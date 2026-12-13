@@ -1,0 +1,9 @@
+numpy==2.5.3
+pillow==13.0.0.post1
+requests==2.34.2
+h5py==3.16.0
+eccodes==2.50.1
+eccodeslib==2.50.0.34
+findlibs==0.1.5
+cffi==2.1.1
+attrs==26.1.0

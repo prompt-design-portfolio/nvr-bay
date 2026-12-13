@@ -91,6 +91,28 @@ function ndbcTable(raw, cols) {
   return out;
 }
 
+// Every row of the last day, newest first, each column as NDBC gave it (a
+// number, or null for "MM"). For the Hot Map's 24-hour buoy graphs.
+export function ndbcRows(raw, cols) {
+  if (!raw) return { error: 'not fetched' };
+  if (raw.status !== 200) return { error: raw.error || `answered ${raw.status}` };
+  const lines = raw.body.split('\n').filter(Boolean);
+  if (lines.length < 3) return { error: 'no reading' };
+  const head = lines[0].replace(/^#/, '').trim().split(/\s+/);
+  const idx = k => head.indexOf(k);
+  const rows = [];
+  for (const l of lines.slice(2)) {
+    const r = l.trim().split(/\s+/);
+    const at = new Date(Date.UTC(+r[idx('YY')], +r[idx('MM')] - 1, +r[idx('DD')], +r[idx('hh')], +r[idx('mm')]));
+    if (Number.isNaN(at.getTime())) continue;
+    if (rows.length && rows[0].at - at > 24 * 3600000) break;
+    const row = { at };
+    for (const [name, k] of Object.entries(cols)) { const v = idx(k) < 0 ? 'MM' : r[idx(k)]; row[name] = v == null || v === 'MM' ? null : Number(v); }
+    rows.push(row);
+  }
+  return rows.length ? { rows } : { error: 'no reading' };
+}
+
 export const ndbcLatest = raw => ndbcTable(raw, { wspd: 'WSPD', gst: 'GST', wdir: 'WDIR', pres: 'PRES', wtmp: 'WTMP', wvht: 'WVHT' });
 export const ndbcOcean = raw => ndbcTable(raw, { sal: 'SAL', o2: 'O2PPM', turb: 'TURB' });
 

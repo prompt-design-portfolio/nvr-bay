@@ -5,6 +5,7 @@
 // estimates or fills in a value.
 import { scoreAt, explain, word, WORD_LABEL, bestWindow, readingFor, contextFrom } from './score.js';
 import { regionCards, seasonParts, waterParts, chart } from '../app.js';
+import { createForecast, FC_LAYERS } from './forecast.js';
 
 const TZ = 'America/New_York';
 const $ = s => document.querySelector(s);
@@ -136,6 +137,7 @@ const LAYERS = [
   { id: 'tide', label: 'Tide predictions', on: false },
   { id: 'current', label: 'Current predictions', on: false },
   { id: 'restricted', label: 'Restricted areas', on: true },
+  ...FC_LAYERS.map(l => ({ ...l, on: false, fc: true })),
 ];
 
 function initMap() {
@@ -219,7 +221,13 @@ function initMap() {
       const z = map.queryRenderedFeatures(e.point, { layers: ['zone-fill', 'zone-line'] })[0];
       if (z) { select(z.properties.id, { fly: false }); return setSheet('half'); }
       const r = map.queryRenderedFeatures(e.point, { layers: ['restricted-fill'] })[0];
-      if (r) new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setDOMContent(h('div', h('strong', r.properties.OBJNAM || 'Restricted area'), h('p.sub', 'A restricted, security or military area on NOAA\'s chart. The map rates nothing inside it. Check the chart and the Coast Guard before you go near it.'))).addTo(map);
+      if (r) return new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setDOMContent(h('div', h('strong', r.properties.OBJNAM || 'Restricted area'), h('p.sub', 'A restricted, security or military area on NOAA\'s chart. The map rates nothing inside it. Check the chart and the Coast Guard before you go near it.'))).addTo(map);
+      // Anywhere else: the forecast for that point and hour.
+      // On a phone the card floats across the map, with a gold ring at the
+      // point; a popup does not fit beside the point on a narrow screen.
+      if (innerWidth < 600) return showTapCard(e.lngLat);
+      const pop = new maplibregl.Popup({ maxWidth: '300px', className: 'fc-popup' }).setLngLat(e.lngLat).setDOMContent(h('p.sub', 'Loading the forecast…')).addTo(map);
+      fc.tapCard(e.lngLat).then(node => pop.setDOMContent(node));
     };
     map.on('click', tap);
     for (const id of ['spot', 'zone-fill']) { map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; }); }
@@ -227,6 +235,9 @@ function initMap() {
     if (region !== 'all') fitRegion(region, false);
   });
   map.on('moveend', onMove);
+  map.on('movestart', () => fc.moving());
+  map.on('moveend', () => fc.moved());
+  map.on('resize', () => fc.moved());
   map.on('zoomend', zoomClass);
   map.on('moveend', () => requestAnimationFrame(declutter));
 }
@@ -238,8 +249,21 @@ function refreshMap() {
   map.getSource('curst')?.setData(predGeo('current'));
   map.setFilter('spot-sel', ['==', ['get', 'id'], selected || '']);
 }
+let tapMark = null;
+function closeTapCard() { $('#fc-tap').hidden = true; tapMark?.remove(); tapMark = null; }
+async function showTapCard(lngLat) {
+  const box = $('#fc-tap'), body = $('#fc-tap-body');
+  tapMark?.remove();
+  tapMark = new maplibregl.Marker({ element: h('div.tapring', { 'aria-hidden': 'true' }) }).setLngLat(lngLat).addTo(map);
+  body.replaceChildren(h('p.sub', 'Loading the forecast…')); box.hidden = false;
+  body.replaceChildren(await fc.tapCard(lngLat));
+}
+$('#fc-tap-x').addEventListener('click', closeTapCard);
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#fc-tap').hidden) closeTapCard(); });
 function setLayer(id, on) {
   const l = LAYERS.find(x => x.id === id); l.on = on;
+  // The moving forecast layers: one at a time.
+  if (l.fc) { if (on) for (const x of LAYERS) if (x.fc && x !== l) x.on = false; fc.setLayer(id, on); return; }
   if (!map?.getLayer) return;
   const ids = id === 'restricted' ? ['restricted', 'restricted-fill'] : [`st-${id}`];
   for (const x of ids) if (map.getLayer(x)) map.setLayoutProperty(x, 'visibility', on ? 'visible' : 'none');
@@ -376,7 +400,11 @@ function renderDetail() { if (ctx) renderCtx(); }
 function backBtn() { return h('button.back', { type: 'button', 'data-back': '' }, `‹ Back to ${tab[0].toUpperCase()}${tab.slice(1)}`); }
 function renderCtx() {
   const box = $('#ctx'); box.replaceChildren(backBtn());
-  if (ctx.kind === 'station') return box.append(...stationView(ctx.id, ctx.key), h('p.sub', 'Readings are the station\'s own numbers, with the time measured. Not for navigation.'));
+  if (ctx.kind === 'station') {
+    box.append(...stationView(ctx.id, ctx.key), h('p.sub', 'Readings are the station\'s own numbers, with the time measured. Not for navigation.'));
+    if (ctx.id && isBuoy(ctx.id)) box.append(fc.section(`buoy:${ctx.id}`, { buoy: ctx.id }));
+    return;
+  }
   if (ctx.kind === 'join') return box.append(...joinView());
   const p = placeById(ctx.id), rs = rateById(ctx.id);
   if (!p) return box.append(h('p.sub', 'This place is not on today\'s map.'));
@@ -412,6 +440,7 @@ function renderCtx() {
   else sources.push(h('li', 'Current: no NOAA current prediction within 8 miles'));
   sources.push(h('li', `Chart: ${p.depth_ft?.[0] != null ? `${p.depth_ft[0]}${p.depth_ft[1] != null ? `–${p.depth_ft[1]}` : '+'} ft charted depth` : 'depth not charted here'}${p.edge_ft ? `, ${p.edge_ft} ft change in charted depth within 300 m` : ''}. ${p.source}.`));
   box.append(h('h2', 'Where the numbers come from'), h('ul.sub', ...sources));
+  box.append(fc.section(p.id));
   const isMine = mine.has(p.id);
   box.append(h('div.acts',
     h(`button${isMine ? '' : '.gold'}`, { type: 'button', 'data-mine': p.id, 'aria-pressed': String(isMine) }, isMine ? 'Saved in My spots' : 'Save to My spots'),
@@ -567,6 +596,7 @@ function setSheet(state) {
     st.setProperty('--map-b', `${sheetPx('half')}px`);
   }
   setTimeout(() => map?.resize(), 280);
+  if (state !== 'full') fc.resume();
 }
 function renderPeek() {
   const pk = $('#peek'); if (!R || !report) return;
@@ -628,6 +658,7 @@ function renderChips() {
 
 // ---------- the panel: tabs, or something open in context ----------
 function renderPanel() {
+  if (!ctx || ctx.kind === 'join') fc.clearBand();
   for (const b of document.querySelectorAll('.sheet-tabs [data-tab]')) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on && !ctx)); b.tabIndex = on ? 0 : -1; }
   for (const t of TABS) $(`#pane-${t}`).hidden = !!ctx || t !== tab;
   $('#ctx').hidden = !ctx;
@@ -652,6 +683,7 @@ const CARDS = [
   { id: 'salinity', label: 'Salinity', layer: 'salinity' },
   { id: 'river', label: 'River flow', layer: null },
   { id: 'sun', label: 'Sun and moon', layer: null },
+  { id: 'forecast', label: 'Forecast', layer: 'fc-wind' },
 ];
 const READ = { wind: 'wind', water: 'water_temperature', waves: 'waves', salinity: 'salinity' };
 function cardData(id, rr) {
@@ -665,6 +697,7 @@ function cardData(id, rr) {
     const any = rr.stations.some(s => s.readings[k]);
     return { big: '—', line: any ? 'Not reporting this morning' : 'No station here measures this', nr: true };
   }
+  if (id === 'forecast') return { big: '48 h', line: 'Wind, waves and currents, hour by hour, at each buoy' };
   if (id === 'river') {
     const v = rr.river;
     if (v?.ok) return { big: `${v.value.toLocaleString('en-US')} cfs`, line: `${v.name}, ${fmtTime(v.at)}${v.provisional ? ' · provisional' : ''}` };
@@ -682,7 +715,11 @@ function renderConditions() {
   if (!cond) return box.append(h('p.sub', 'Tap a card for its detail. Tide, wind, water temperature, waves and salinity also switch on that layer on the map.'));
   const c = CARDS.find(x => x.id === cond);
   box.append(h('h2', c.label));
-  if (READ[cond]) {
+  if (cond === 'forecast') {
+    const hold = h('div', h('p.sub', 'Loading the forecast…'));
+    box.append(hold);
+    fc.conditionsDetail(rr.stations.filter(s => s.source === 'ndbc').map(s => s.id)).then(n => hold.replaceChildren(n));
+  } else if (READ[cond]) {
     const k = READ[cond], sts = rr.stations.filter(s => s.readings[k]);
     if (cond === 'wind') box.append(...(rr.forecast.ok ? [...rr.forecast.periods.slice(0, 3).map(p => h('p', h('strong', `${p.name}: `), p.text)), h('p.sub', `National Weather Service marine forecast, zone ${rr.forecast.zone}, issued ${fmtDay(rr.forecast.updated)} ${fmtTime(rr.forecast.updated)}. `, link(rr.forecast.link, 'Latest forecast'))] : [h('p.nr', 'The marine forecast could not be read. '), link(rr.forecast.link, 'Read it at weather.gov')]));
     if (cond === 'water' && (rr.lines.week || rr.lines.month)) box.append(h('p', [rr.lines.week, rr.lines.month].filter(Boolean).join('; '), '.'));
@@ -702,7 +739,7 @@ function renderConditions() {
       ...Object.entries(days).slice(1).map(([d, x]) => h('p.sub', `${fmtDay(x.rise)}: sunrise ${fmtTime(x.rise)}, sunset ${fmtTime(x.set)} (${x.at})`)),
       h('p.sub', 'Worked out from the date and position, not measured.'));
   }
-  if (c.layer) box.append(h('p.sub', `Shown on the map: the ${LAYERS.find(l => l.id === c.layer).label.toLowerCase()} layer is on. Turn it off under Layers.`));
+  if (c.layer) box.append(h('p.sub', `Shown on the map: the ${LAYERS.find(l => l.id === c.layer).label.toLowerCase().replace(' (moving)', '')} layer is on. Turn it off under Layers.`));
 }
 
 // ---------- Report: the written Bay report, the part in view first ----------
@@ -798,6 +835,9 @@ $('#species-sheet').addEventListener('click', e => { if (e.target.id === 'specie
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#species-sheet').hidden = true; });
 $('#slider').addEventListener('input', e => setHour(Number(e.target.value)));
 $('#layers-btn').addEventListener('click', () => { const l = $('#layers'); l.hidden = !l.hidden; $('#layers-btn').setAttribute('aria-expanded', String(!l.hidden)); });
+
+const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
+const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map, onHour: i => { if (R && i !== hour) setHour(i); }, ratingHours: () => R?.hours, panelFull: () => sheet === 'full' && !wide() });
 
 // The map library (about 270 KB compressed) loads alongside the data and
 // never holds up the lists: Top spots, the table and the report show first.

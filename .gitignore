@@ -2,3 +2,5 @@ node_modules/
 # The Hot Map ratings are rebuilt from the archive when the page is published.
 site/map/ratings/
 site/map/rules/
+site/map/fc/
+__pycache__/

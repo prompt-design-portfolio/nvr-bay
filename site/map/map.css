@@ -212,3 +212,60 @@ body.doc #rules li { margin: 4px 0; }
 .pill.info { background: var(--coal); }
 .timebar { background: var(--black); }
 .nav-note { background: var(--black); }
+/* ---------- forecasts ---------- */
+#fc-canvas { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+body.fc-on .timebar:not(.fcbar) { display: none; }
+.fcbar { flex-wrap: wrap; row-gap: 0; }
+.fcbar[hidden] { display: none; }
+.play { flex: none; min-width: 56px; height: 32px; border-radius: 16px; border: 0; background: var(--gold); color: var(--black); font-weight: 800; font-size: 13px; cursor: pointer; }
+.play[aria-pressed="true"] { background: var(--white); }
+#fc-slider { flex: 1; min-width: 80px; height: 32px; accent-color: var(--gold); margin: 0; }
+.fcsrc { flex-basis: 100%; margin: 0 0 4px; font-size: 11px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fcband { flex-basis: 100%; display: flex; gap: 1px; height: 4px; margin: 0 2px 2px 64px; }
+.fcband[hidden] { display: none; }
+.fcband i { flex: 1; background: var(--seam); } .fcband i.in { background: var(--gold); } .fcband i.over { background: #3a1f1c; } .fcband i.unknown { background: #333; }
+.fc-legend { display: flex; align-items: center; gap: 2px; align-self: flex-start; background: var(--black); border: 1px solid var(--seam); border-radius: 8px; padding: 3px 6px; font-size: 10px; font-weight: 700; }
+.fc-legend[hidden] { display: none; }
+.fc-legend .sw2 { min-width: 26px; text-align: center; padding: 1px 2px; color: var(--black); border-radius: 2px; }
+.fc-legend .sw2:first-of-type { color: var(--black); }
+.fc-legend .lt { color: var(--ash); padding: 0 3px; }
+.tag { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; background: var(--gold); color: var(--black); border-radius: 4px; padding: 0 5px; vertical-align: 1px; }
+.tag.m { background: var(--white); }
+.fc-popup .maplibregl-popup-content { background: var(--black); color: var(--white); border: 1px solid var(--seam); border-radius: 12px; padding: 10px 12px; }
+.fc-popup .maplibregl-popup-tip { border-top-color: var(--seam); border-bottom-color: var(--seam); }
+.fcpop dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0; font-size: 14px; }
+.fcpop dt { color: var(--ash); } .fcpop dd { margin: 0; } .fcpop dd .sub { display: block; font-size: 11px; }
+.fcpop .meas { border-top: 1px solid var(--seam); padding-top: 6px; }
+.fch { margin: 0; font-weight: 700; }
+section.fc { margin-top: 14px; border-top: 1px solid var(--seam); padding-top: 10px; }
+.fcviews, .fcunits { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.fcviews button, .fcunits button { min-height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--seam); background: var(--black); color: var(--white); font-weight: 700; font-size: 13px; cursor: pointer; }
+.fcviews button[aria-pressed="true"], .fcunits button[aria-pressed="true"] { background: var(--gold); color: var(--black); border-color: var(--gold); }
+.fcwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-height: 60vh; overflow-y: auto; }
+table.fct { border-collapse: collapse; font-size: 13px; width: 100%; font-variant-numeric: tabular-nums; }
+table.fct caption { text-align: left; font-size: 12px; color: var(--ash); padding: 4px 0; }
+table.fct th, table.fct td { padding: 4px 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid #161616; }
+table.fct th:first-child { text-align: left; }
+table.fct thead th { position: sticky; top: 0; background: var(--black); color: var(--ash); font-size: 11px; font-weight: 700; z-index: 1; }
+table.fct tr.day th { text-align: left; color: var(--gold); font-size: 12px; padding-top: 8px; }
+table.fct tr.in th:first-child { box-shadow: inset 3px 0 0 var(--gold); }
+table.fct td.lim { text-align: left; font-size: 12px; white-space: normal; min-width: 140px; }
+table.fct td.lim.in { color: var(--gold); font-weight: 700; } table.fct td.lim.over { color: var(--white); } table.fct td.lim.unknown { color: var(--ash); }
+table.vst td { text-align: left; white-space: normal; }
+.limform { display: grid; gap: 8px; margin: 8px 0; padding: 10px; border: 1px solid var(--seam); border-radius: 12px; }
+.limform[hidden] { display: none; }
+.limform label { display: grid; gap: 4px; font-size: 14px; }
+.limform input { min-height: 44px; border-radius: 10px; border: 1px solid var(--seam); background: var(--black); color: var(--white); padding: 0 12px; font: inherit; }
+.g24 h3, .vs h3 { font-size: 14px; margin: 12px 0 4px; }
+.c24 .lg { margin: 4px 0; font-size: 12px; } .c24 .l1, .c24 .l2 { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--gold); vertical-align: middle; } .c24 .l2 { border-top: 2px dashed var(--white); }
+.chart text { font-family: inherit; }
+/* With the taller forecast bar, the note and zoom buttons sit above it. */
+body.fc-on .nav-note { bottom: calc(var(--fcb, 78px) + 8px); }
+body.fc-on .maplibregl-ctrl-bottom-right { bottom: calc(var(--fcb, 78px) + 2px); }
+.fc-popup { max-width: min(300px, calc(100vw - 24px)) !important; }
+.fcpop dl { grid-template-columns: auto minmax(0, 1fr); }
+.fcpop dd, .fcpop .sub { white-space: normal; overflow-wrap: anywhere; }
+.fc-tap { position: absolute; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); top: 108px; z-index: 4; max-height: calc(100% - 220px); overflow-y: auto; background: var(--black); border: 1px solid var(--seam); border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
+.fc-tap[hidden] { display: none; }
+.fc-tap-x { position: absolute; top: 4px; right: 4px; width: 40px; height: 40px; border: 0; background: none; color: var(--white); font-size: 22px; cursor: pointer; }
+.tapring { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--gold); box-shadow: 0 0 0 2px var(--black), 0 0 12px var(--gold); }

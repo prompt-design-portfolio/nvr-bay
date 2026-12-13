@@ -112,7 +112,9 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     assert.ok(rows.length && rows.every(r => r.includes('Upper Bay')), 'Spots shows only the Upper Bay');
     await page.click('#tab-conditions'); await page.waitForTimeout(250);
     assert.match(await page.innerText('#cond-where'), /^Upper Bay/);
-    assert.equal(await page.$$eval('#cards .ccard', e => e.length), 7, 'seven cards: tide, wind, water, waves, salinity, river, sun and moon');
+    const IDS = ['forecast', 'river', 'salinity', 'sun', 'tide', 'water', 'waves', 'wind'];
+    assert.deepEqual(await page.$$eval('#cards .ccard', e => e.map(x => x.dataset.card)).then(ids => [...ids].sort()),
+      IDS, 'eight cards: tide, wind, water, waves, salinity, river, sun and moon, forecast');
     await page.click('[data-card="wind"]'); await page.waitForTimeout(300);
     assert.equal(await page.isChecked('#layer-list [data-layer="wind"]'), true, 'tapping a card switches its layer on');
     assert.match(await page.innerText('#cond-detail'), /wind/i);

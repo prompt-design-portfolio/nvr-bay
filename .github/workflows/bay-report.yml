@@ -10,6 +10,12 @@ on:
     - cron: '35 8 * * *'   # 3:35 am EST (skipped) / 4:35 am EDT
     - cron: '35 9 * * *'   # 4:35 am EST / 5:35 am EDT
     - cron: '5 10 * * *'   # 5:05 am EST / 6:05 am EDT (retry)
+    # The forecast is rebuilt three more times a day, about two hours after
+    # each run of NOAA's Bay model; the report itself is already in the
+    # archive by then, so only the forecast changes.
+    - cron: '35 15 * * *'  # 10:35 am EST
+    - cron: '35 21 * * *'  # 4:35 pm EST
+    - cron: '35 3 * * *'   # 10:35 pm EST
   workflow_dispatch: {}
 permissions:
   contents: write
@@ -21,7 +27,7 @@ concurrency:
 jobs:
   report:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
@@ -45,6 +51,32 @@ jobs:
             git commit -m "Bay report for $(TZ=America/New_York date +%F)"
             git push
           fi
+      # The forecasts for the Hot Map's moving layers and tables (official
+      # NOAA and Weather Service grids, decoded and packed by a script, no AI).
+      # If the build fails, the page keeps the forecast already live, labelled
+      # with its own issue time. A failed check is reported, never hidden.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: forecast/requirements.txt
+      - run: pip install -r forecast/requirements.txt
+      - run: python3 -m unittest discover -s forecast -p 'test_*.py'
+      - id: forecast
+        name: Build the forecast
+        continue-on-error: true
+        run: python3 forecast/build.py --out site/map/fc
+      - name: Keep the live forecast if this run could not build one
+        if: steps.forecast.outcome == 'failure'
+        continue-on-error: true
+        run: rm -rf site/map/fc && python3 forecast/keep_live.py site/map/fc
+      - name: The buoys' last 24 hours
+        continue-on-error: true
+        run: node src/buoys.mjs site/map/fc
+      - name: Check the forecast against the official sources
+        if: steps.forecast.outcome == 'success'
+        continue-on-error: true
+        run: python3 forecast/check.py site/map/fc
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

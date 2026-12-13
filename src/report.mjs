@@ -20,7 +20,7 @@ const usgsPage = id => `https://waterdata.usgs.gov/monitoring-location/${id.repl
 export const zonePage = z => `https://forecast.weather.gov/shmrn.php?mz=${z.toLowerCase()}`;
 
 // Check one value: fresh, in range, not flagged by its source.
-function judge(v, { kind, now, config, lastGood }) {
+export function judge(v, { kind, now, config, lastGood }) {
   if (!v || v.error) return { ok: false, why: v?.error || 'no reading', last_good: lastGood || null };
   const limit = config.fresh_minutes[kind];
   const age = (now - v.at) / 60000;
@@ -35,7 +35,7 @@ function judge(v, { kind, now, config, lastGood }) {
 }
 
 // The station's readings, as each source gave them.
-function stationReadings(s, raw) {
+export function stationReadings(s, raw) {
   const out = {};
   if (s.source === 'coops') {
     for (const p of s.products) out[p] = P.coopsLatest(raw[`coops:${s.id}:${p}`], p);
