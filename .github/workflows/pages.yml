@@ -1,11 +1,11 @@
 # Publishes the page again when an owner changes something on it from NVR HQ
-# (a batch page published, the striped bass calendar, or the Hot Map rules). The daily Bay report job publishes it every
+# (a batch page published, the striped bass calendar, the Hot Map rules or its forecast program). The daily Bay report job publishes it every
 # morning as well; its own saves do not start this one.
 name: Publish page
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'rules/**', 'season/**']
+    paths: ['site/**', 'rules/**', 'season/**', 'forecast/**']
   workflow_dispatch: {}
 permissions:
   contents: read
