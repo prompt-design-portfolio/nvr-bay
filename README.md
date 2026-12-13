@@ -54,6 +54,12 @@ measurement and never a promise of fish, and the page says so.
 - The page is a draft preview at `/map/`, hidden from search, until both
   owners approve the rules.
 
+**Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
+4x, files compressed as GitHub Pages serves them): on 4G, Top spots 1.6 s
+and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit
+shows Top spots in 0.9 s from the phone's saved copy. First visit downloads
+about 940 KB including map tiles and fonts.
+
 ## Running it
 
     npm ci
