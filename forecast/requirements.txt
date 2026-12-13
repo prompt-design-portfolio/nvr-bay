@@ -1,5 +1,5 @@
 numpy==2.5.3
-pillow==13.0.0.post1
+pillow==13.0.0
 requests==2.34.2
 h5py==3.16.0
 eccodes==2.50.1
