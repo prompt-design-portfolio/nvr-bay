@@ -34,6 +34,8 @@ jobs:
       - run: npm test
       - name: Build today's report
         run: node src/run.mjs
+      - name: The Hot Map's ratings, rebuilt from the archive
+        run: node src/run.mjs --rebuild-map
       - name: Save it in the archive
         run: |
           git config user.name "nvr-bay-report"

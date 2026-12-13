@@ -50,7 +50,10 @@
             "salinity",
             "oxygen",
             "turbidity"
-          ]
+          ],
+          "lat": 39.152,
+          "lon": -76.391,
+          "position_source": "NDBC station page, read 13 Dec 2026"
         },
         {
           "id": "44057",
@@ -65,7 +68,10 @@
             "salinity",
             "oxygen",
             "turbidity"
-          ]
+          ],
+          "lat": 39.54,
+          "lon": -76.074,
+          "position_source": "NDBC station page, read 13 Dec 2026"
         }
       ],
       "river": {
@@ -105,7 +111,10 @@
             "wind",
             "air_pressure",
             "water_temperature"
-          ]
+          ],
+          "lat": 38.899,
+          "lon": -76.436,
+          "position_source": "NDBC station page, read 13 Dec 2026"
         },
         {
           "id": "8571892",
@@ -132,7 +141,10 @@
             "salinity",
             "oxygen",
             "turbidity"
-          ]
+          ],
+          "lat": 38.963,
+          "lon": -76.448,
+          "position_source": "NDBC station page, read 13 Dec 2026"
         },
         {
           "id": "44062",
@@ -147,7 +159,10 @@
             "salinity",
             "oxygen",
             "turbidity"
-          ]
+          ],
+          "lat": 38.556,
+          "lon": -76.415,
+          "position_source": "NDBC station page, read 13 Dec 2026"
         }
       ]
     },
@@ -197,7 +212,10 @@
             "salinity",
             "oxygen",
             "turbidity"
-          ]
+          ],
+          "lat": 38.033,
+          "lon": -76.335,
+          "position_source": "NDBC station page, read 13 Dec 2026"
         }
       ]
     },
@@ -260,7 +278,10 @@
             "salinity",
             "oxygen",
             "turbidity"
-          ]
+          ],
+          "lat": 38.788,
+          "lon": -77.036,
+          "position_source": "NDBC station page, read 13 Dec 2026"
         },
         {
           "id": "44042",
@@ -275,7 +296,10 @@
             "salinity",
             "oxygen",
             "turbidity"
-          ]
+          ],
+          "lat": 38.033,
+          "lon": -76.335,
+          "position_source": "NDBC station page, read 13 Dec 2026"
         }
       ],
       "river": {

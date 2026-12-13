@@ -1,0 +1,202 @@
+// The Hot Map's daily ratings. A script, no AI: it reads the rules files,
+// the named places, the day's report (for measured readings) and NOAA's tide
+// and current predictions, and scores every place for every species with
+// site/map/score.js, the same code the page uses to explain a rating.
+//
+// The ratings files hold no measured values. A place points at the station
+// its reading comes from (and how far away it is); the page takes the value
+// from the day's report, so the map, the report and the data file cannot
+// disagree.
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import { scoreAt, bestWindow, word, bayMiddle, contextFrom } from '../site/map/score.js';
+import { seasonFor } from './season.mjs';
+import { sunTimes } from './sun.mjs';
+import { mdDate, mdMidnight, addDays, coopsTime, fromCoops } from './time.mjs';
+import { miles, inGeom, bbox } from '../tools/geo.mjs';
+
+export const DAYS = 3, FIRST_HOUR = 4, LAST_HOUR = 21;
+const COOPS = 'https://api.tidesandcurrents.noaa.gov/api/prod/datagetter';
+const APP = 'nvr_bay_report';
+
+export function loadRules(dir) {
+  return fs.readdirSync(dir).filter(f => f.endsWith('.yaml')).sort().map(f => YAML.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+}
+
+// The hours the map covers: 4 am to 9 pm Maryland time, today and the next
+// two days.
+export function hoursFor(day) {
+  const out = [];
+  for (let d = 0; d < DAYS; d++) {
+    const mid = mdMidnight(addDays(day, d)).getTime();
+    for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) out.push(new Date(mid + h * 3600000).toISOString());
+  }
+  // mdMidnight gives Maryland midnight; across a clock change the hour
+  // arithmetic above is still right because it counts real hours from it,
+  // except on the change day itself, where it is off by one hour (accepted:
+  // there is no clock change between December and March).
+  return out;
+}
+
+// Requests for the predictions the places need, as { key, url }.
+export function predictionPlan(places, now) {
+  const start = coopsTime(mdMidnight(mdDate(now)));
+  const reqs = [], seen = new Set();
+  const add = (key, url) => { if (!seen.has(key)) { seen.add(key); reqs.push({ key, url }); } };
+  for (const s of places.spots) {
+    if (s.tide_station) add(`hot:tide:${s.tide_station.id}`, `${COOPS}?product=predictions&datum=MLLW&interval=hilo&station=${s.tide_station.id}&begin_date=${encodeURIComponent(start)}&range=${(DAYS + 1) * 24}&units=english&time_zone=gmt&format=json&application=${APP}`);
+    if (s.current_station) add(`hot:cur:${s.current_station.id}:${s.current_station.bin}`, `${COOPS}?product=currents_predictions&station=${s.current_station.id}&bin=${s.current_station.bin}&begin_date=${encodeURIComponent(start)}&range=${(DAYS + 1) * 24}&interval=MAX_SLACK&units=english&time_zone=gmt&format=json&application=${APP}`);
+  }
+  return reqs;
+}
+
+const body = r => { try { return r?.status === 200 ? JSON.parse(r.body) : null; } catch { return null; } };
+export function tideEvents(raw) {
+  const d = body(raw);
+  const p = (d?.predictions || []).filter(x => x.v !== '' && (x.type === 'H' || x.type === 'L'));
+  return p.length ? p.map(x => ({ at: fromCoops(x.t).toISOString(), type: x.type === 'H' ? 'high' : 'low', ft: Number(x.v) })) : null;
+}
+export function currentEvents(raw) {
+  const d = body(raw);
+  const p = (d?.current_predictions?.cp || []).filter(x => ['flood', 'ebb', 'slack'].includes(x.Type));
+  return p.length ? p.map(x => ({ at: fromCoops(x.Time).toISOString(), type: x.Type, kn: Math.abs(Number(x.Velocity_Major)) })) : null;
+}
+
+// Stations in the day's report that reported a reading of this kind. A
+// reading the report marks as disagreeing with a nearby station is shown in
+// the report as reported, but not used to rate a place: we cannot tell which
+// of the two is right.
+export function readingStations(report, kind) {
+  const seen = new Map();
+  for (const r of report.regions) for (const s of r.stations) {
+    const v = s.readings?.[kind];
+    if (s.lat != null && v?.ok && !v.disagrees && !seen.has(s.id)) seen.set(s.id, { id: s.id, name: s.name, lat: s.lat, lon: s.lon, value: v.value, at: v.at });
+  }
+  return [...seen.values()];
+}
+function nearestReading(list, spot, maxMiles) {
+  let best = null;
+  for (const s of list) { const d = miles([spot.lon, spot.lat], [s.lon, s.lat]); if (d <= maxMiles && (!best || d < best.d || (d === best.d && s.id < best.s.id))) best = { s, d }; }
+  return best ? { ...best.s, miles: Math.round(best.d * 10) / 10 } : null;
+}
+
+// The ratings for every species. `yesterday` is { species: ratings } from
+// the archive, or empty.
+export function buildRatings({ rulesList, places, report, raw, calendar, now, yesterday = {} }) {
+  const day = report.day || mdDate(now);
+  const hours = hoursFor(day);
+  const t = hours.map(h => Date.parse(h));
+  const nowIndex = Math.max(0, t.findLastIndex(x => x <= now.getTime()));
+  const temps = readingStations(report, 'water_temperature'), sals = readingStations(report, 'salinity');
+  const bayMid = bayMiddle(report);
+  const links = report.links || {};
+  // Predictions, shared by every place that uses the station.
+  const tide = {}, cur = {};
+  for (const s of places.spots) {
+    if (s.tide_station && !(s.tide_station.id in tide)) { const ev = tideEvents(raw[`hot:tide:${s.tide_station.id}`]); tide[s.tide_station.id] = ev ? { name: s.tide_station.name, events: ev } : null; }
+    if (s.current_station) { const k = `${s.current_station.id}:${s.current_station.bin}`; if (!(k in cur)) { const ev = currentEvents(raw[`hot:cur:${k}`]); cur[k] = ev ? { name: s.current_station.name, events: ev } : null; } }
+  }
+  // Sun by region and day, at the region's first station with a position.
+  const regions = report.regions.map(r => r.id);
+  const sun = {};
+  for (const r of report.regions) {
+    const pos = r.stations.find(s => s.lat != null);
+    sun[r.id] = {};
+    for (let d = 0; d < DAYS; d++) { const dd = addDays(day, d); const s = pos ? sunTimes(dd, pos.lat, pos.lon) : null; sun[r.id][dd] = s ? { rise: s.rise.toISOString(), set: s.set.toISOString(), at: pos.name } : null; }
+  }
+  const dayOf = i => addDays(day, Math.floor(i / (LAST_HOUR - FIRST_HOUR + 1)));
+  // Zone membership: which places sit inside each fishing ground.
+  const zoneSpots = places.zones.map(z => {
+    const [w, s, e, n] = bbox(z.geometry);
+    return places.spots.filter(p => p.id === z.id || (p.lon >= w && p.lon <= e && p.lat >= s && p.lat <= n && inGeom([p.lon, p.lat], z.geometry))).map(p => p.id);
+  });
+
+  const out = {};
+  for (const rules of rulesList) {
+    const f = rules.factors;
+    // The gate for each day: in season by month, and the owners' striped
+    // bass calendar where the rules say it applies.
+    const gate = {};
+    for (let d = 0; d < DAYS; d++) {
+      const dd = addDays(day, d), month = Number(dd.slice(5, 7));
+      const regionStatus = {};
+      for (const r of regions) {
+        if (!rules.regions.includes(r)) { regionStatus[r] = { status: 'not_rated', line: `${rules.name} is not rated in this part of the Bay.` }; continue; }
+        if (rules.season_calendar) {
+          const s = seasonFor(calendar, dd, r, links);
+          regionStatus[r] = { status: s.status, line: s.line, link: s.link };
+        } else regionStatus[r] = { status: 'open' };
+      }
+      gate[dd] = { in_season: rules.in_season.months.includes(month), peak: (rules.in_season.peak_months || []).includes(month), regions: regionStatus };
+    }
+    const rated = st => st === 'open' || st === 'catch-and-release';
+    const spots = [];
+    for (const p of places.spots) {
+      if (!rules.regions.includes(p.region)) continue;
+      const temp = f.temperature ? nearestReading(temps, p, f.temperature.max_miles) : null;
+      const sal = f.salinity ? nearestReading(sals, p, f.salinity.max_miles) : null;
+      const tideEv = p.tide_station && p.tide_station.miles <= (f.tide?.max_miles ?? Infinity) ? tide[p.tide_station.id]?.events : null;
+      const curKey = p.current_station && p.current_station.miles <= (f.current?.max_miles ?? Infinity) ? `${p.current_station.id}:${p.current_station.bin}` : null;
+      const curEv = curKey ? cur[curKey]?.events : null;
+      const sc = [], notes = new Set();
+      // The place's references, exactly as written to the ratings file; the
+      // context comes from them and the report, as on the page.
+      const refs = { ...(temp ? { temp: { st: temp.id, mi: temp.miles } } : {}), ...(sal ? { sal: { st: sal.id, mi: sal.miles } } : {}), ...(tideEv ? { tide: p.tide_station.id } : {}), ...(curEv ? { cur: curKey } : {}) };
+      const shared = { tide: Object.fromEntries(Object.entries(tide).filter(([, v]) => v)), cur: Object.fromEntries(Object.entries(cur).filter(([, v]) => v)), sun };
+      for (let i = 0; i < hours.length; i++) {
+        const dd = dayOf(i), g = gate[dd];
+        if (!g.in_season || !rated(g.regions[p.region].status)) { sc.push(null); continue; }
+        const ctx = contextFrom(report, shared, p, refs, dd, bayMid);
+        const r = scoreAt(p, rules, ctx, t[i]);
+        if (r.not_rated) notes.add(r.not_rated);
+        sc.push(r.score);
+      }
+      const today = [0, LAST_HOUR - FIRST_HOUR + 1];
+      const peak = Math.max(-1, ...sc.slice(...today).filter(x => x != null));
+      const y = yesterday[rules.species]?.spots?.find(s => s.id === p.id);
+      spots.push({
+        id: p.id, sc, ...refs,
+        ...(notes.size ? { nr: [...notes][0] } : {}),
+        best: bestWindow(hours, sc, rules, ...today),
+        peak: peak < 0 ? null : peak,
+        ...(y && y.peak != null ? { yd: y.peak } : {}),
+      });
+    }
+    const byId = new Map(spots.map(s => [s.id, s]));
+    const pct = v => (v == null ? null : Math.round(v * 100));
+    const zones = places.zones.map((z, zi) => {
+      const members = zoneSpots[zi].map(id => byId.get(id)).filter(Boolean);
+      if (!members.length) return null;
+      const sc = hours.map((_, i) => { const v = members.map(m => m.sc[i]).filter(x => x != null); return v.length ? Math.max(...v) : null; });
+      return { id: z.id, spots: members.map(m => m.id), sc: sc.map(pct) };
+    }).filter(Boolean);
+    // Scores are written as whole numbers out of 100 (the page divides by
+    // 100); a third of the size of the file.
+    for (const s of spots) { s.sc = s.sc.map(pct); s.peak = pct(s.peak); if (s.best) s.best.score = pct(s.best.score); }
+    out[rules.species] = {
+      format: 'nvr-hot-map-ratings/2', scale: 100, species: rules.species, name: rules.name,
+      rules_version: rules.version, rules_status: rules.status, reviewed_by: rules.reviewed_by || [],
+      day, generated_at: now.toISOString(), report_generated_at: report.generated_at,
+      hours, now_index: nowIndex, gate, sun, bay_mid_temp_station_count: temps.length,
+      tide: Object.fromEntries(Object.entries(tide).filter(([, v]) => v)),
+      cur: Object.fromEntries(Object.entries(cur).filter(([, v]) => v)),
+      spots, zones,
+    };
+  }
+  return out;
+}
+
+// For the index: each species' state today in one line.
+export function summary(r, rules) {
+  const g = r.gate[r.day];
+  const rated = r.spots.filter(s => s.peak != null);
+  const top = [...rated].sort((a, b) => b.peak - a.peak || a.id.localeCompare(b.id))[0];
+  const words = {}; for (const s of rated) { const w = word(s.peak / 100, rules); words[w] = (words[w] || 0) + 1; }
+  return {
+    species: r.species, name: r.name, rules_version: r.rules_version, rules_status: r.rules_status,
+    in_season: g.in_season, peak_season: g.peak,
+    regions: Object.fromEntries(Object.entries(g.regions).map(([k, v]) => [k, v.status])),
+    rated: rated.length, top_word: top ? word(top.peak / 100, rules) : null, peaks_by_word: words,
+  };
+}

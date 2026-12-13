@@ -1,11 +1,11 @@
 # Publishes the page again when an owner changes something on it from NVR HQ
-# (a batch page published). The daily Bay report job publishes it every
+# (a batch page published, the striped bass calendar, or the Hot Map rules). The daily Bay report job publishes it every
 # morning as well; its own saves do not start this one.
 name: Publish page
 on:
   push:
     branches: [main]
-    paths: ['site/**']
+    paths: ['site/**', 'rules/**', 'season/**']
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -23,6 +23,13 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      # The Hot Map's ratings are not kept in the repository; they are
+      # rebuilt from the archive with the current rules and season calendar.
+      - run: node src/run.mjs --rebuild-map
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

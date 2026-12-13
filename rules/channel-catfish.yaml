@@ -1,0 +1,100 @@
+# NVR Hot Map rules: Channel catfish. Version 0.2 (base).
+# How to read this file: docs in rules/README.md. "basis: source" rests on a
+# published agency page that was opened and read on the date given.
+# "basis: judgement" is NVR's own base setting, labelled as such on the map.
+# Edit the numbers, raise the version, and both owners approve it.
+species: channel-catfish
+name: Channel catfish
+version: '0.2'
+status: base
+reviewed_by: []
+updated: '2026-12-13'
+in_season:
+  months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  basis: judgement
+  note: NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed by
+    NVR.
+regions: [upper, potomac]
+factors:
+  temperature:
+    weight: 2
+    poor_above: 88
+    good_from: 55
+    good_to: 84
+    poor_below: 42
+    max_miles: 15
+    basis: judgement
+    note: NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed
+      by NVR.
+  salinity:
+    weight: 2
+    good_to: 3
+    poor_above: 8
+    max_miles: 15
+    basis: source
+    source: 'Maryland DNR Fish Facts: channel catfish "live mainly in fresh water"'
+    link: https://dnr.maryland.gov/fisheries/pages/fish-facts.aspx?fishname=Channel+Catfish
+    read: '2026-12-13'
+    note: The numbers 3 and 8 are NVR base setting, 13 Dec 2026. No published source we could open gives
+      this; to be reviewed by NVR.
+  tide:
+    weight: 1
+    basis: source
+    source: 'Maryland DNR, Click Before You Cast: "Rising tides can move fish into shallower areas." "Falling
+      tides can pull prey out of the shallower areas into deeper channels."'
+    link: https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm
+    read: '2026-12-13'
+    rising: [shoal, point, ground]
+    falling: [edge, creek, bridge, reef]
+    match: 1.0
+    other: 0.5
+    max_miles: 12
+  current:
+    weight: 2
+    basis: judgement
+    note: NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed
+      by NVR.
+    slack_minutes: 40
+    moving: 1.0
+    slack: 0.3
+    max_miles: 8
+  light:
+    weight: 1
+    basis: judgement
+    note: NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed
+      by NVR.
+    window_minutes: 120
+    in_window: 1.0
+    day: 0.6
+    night: 0.9
+structure:
+  weight: 4
+  scores:
+    creek: 0.9
+    bridge: 0.9
+    point: 0.6
+    shoal: 0.5
+    ground: 0.4
+    reef: 0.5
+  depth_ft: [6, 40]
+  basis: source
+  source: 'Maryland DNR Fish Facts: "Channel catfish prefer deep pools around logs, rocks and other structure
+    where they can hide."'
+  link: https://dnr.maryland.gov/fisheries/pages/fish-facts.aspx?fishname=Channel+Catfish
+  read: '2026-12-13'
+  edge:
+    basis: source
+    source: 'Maryland DNR, Click Before You Cast: "gamefish will often congregate on or near areas where
+      relatively deep water is near shallow water or habitat edges."'
+    link: https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm
+    read: '2026-12-13'
+    edge_ft: 8
+    edge_bonus: 0.25
+words:
+  prime: 0.92
+  very_good: 0.85
+  good: 0.75
+  fair: 0.62
+words_basis: NVR base setting, 13 Dec 2026, set so that on the first real day (13 Dec 2026) only a few places
+  rated Prime. No published source gives these; to be reviewed by NVR.
+not_rated_without: [tide, structure]

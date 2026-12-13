@@ -258,6 +258,9 @@ function latestLastGood(r, kind) {
 }
 
 function metaOf(raw, s) {
+  // Buoys: the position NDBC publishes on its station page, kept in the
+  // configuration (a buoy that is offline still has a place on the map).
+  if (s.source === 'ndbc') return s.lat != null ? { lat: s.lat, lon: s.lon } : null;
   if (s.source !== 'coops') return null;
   for (const p of s.products) {
     try { const m = JSON.parse(raw[`coops:${s.id}:${p}`]?.body || 'null')?.metadata; if (m?.lat) return { lat: Number(m.lat), lon: Number(m.lon) }; } catch { /* next */ }

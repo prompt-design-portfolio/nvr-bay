@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000000">
+<title>NVR Hot Map · Chesapeake Bay and tidal Potomac · NVR Baits</title>
+<meta name="description" content="Where today's conditions and charted structure line up best on the Maryland Chesapeake Bay and tidal Potomac, rated by species, from NOAA, National Weather Service and Maryland DNR data. Updated every morning. Not for navigation.">
+<meta property="og:title" content="NVR Hot Map · Chesapeake Bay">
+<meta property="og:description" content="Today's best-lined-up water on the Maryland Bay and tidal Potomac, by species. Updated every morning.">
+<meta property="og:image" content="share.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="ratings/index.json" as="fetch" crossorigin>
+<link rel="preload" href="../data/latest.json" as="fetch" crossorigin>
+<link rel="preload" href="places.json" as="fetch" crossorigin>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="map.css">
+</head>
+<body data-report="../data/latest.json" data-report-manual>
+<a class="skip" href="#list">Skip to the list of places</a>
+<div class="draft" role="note">Draft preview · base rules, not yet reviewed by NVR · not public</div>
+<div id="app">
+  <header class="bar">
+    <div class="brand"><span class="mark">NVR</span><span class="title">Hot Map</span></div>
+    <button class="species" id="species-btn" type="button" aria-haspopup="dialog" aria-controls="species-sheet">Loading…</button>
+    <p class="upd" id="upd" aria-live="polite"></p>
+  </header>
+  <div id="banners" aria-live="polite"></div>
+  <div class="mapwrap">
+    <div id="map" role="application" aria-label="Map of the Maryland Chesapeake Bay and tidal Potomac. The same places and ratings are listed below the map."></div>
+    <div class="nav-note" role="note">Not for navigation</div>
+    <button class="layers-btn" id="layers-btn" type="button" aria-expanded="false" aria-controls="layers">Layers</button>
+    <div class="layers" id="layers" hidden></div>
+    <div class="legend" aria-hidden="true"><span class="sw prime"></span>Prime <span class="sw very_good"></span>Very good <span class="sw good"></span>Good <span class="sw fair"></span>Fair <span class="sw poor"></span>Poor</div>
+  </div>
+  <section class="timebar" aria-label="Time">
+    <div class="timehead"><span id="time-label"></span><span id="time-kind" class="kind"></span></div>
+    <input id="slider" type="range" min="0" max="53" step="1" value="0" aria-label="Hour shown on the map">
+    <div class="ticks" id="ticks" aria-hidden="true"></div>
+    <p class="timenote">Later hours: NOAA tide, current and light predictions; water readings held as measured this morning.</p>
+  </section>
+  <aside class="panel" id="panel" aria-label="Top places">
+    <div id="detail" hidden></div>
+    <div id="lists">
+      <section id="mine-box" hidden><h2>My spots</h2><ol class="spots" id="mine"></ol></section>
+      <section><h2 id="top-head">Top spots today</h2><ol class="spots" id="top"></ol></section>
+    </div>
+  </aside>
+</div>
+<main class="below" id="below">
+  <section class="card notice">
+    <p id="notice">NVR's ratings are our own guide to how well today's conditions and structure line up. They are a model, not a measurement and not a promise of fish. Check Maryland's regulations and the marine forecast before you go. Conditions change. Not for navigation.</p>
+    <p class="brandline">Never Baits. Never Miss. The map sometimes will: it is public data, sorted our way, and the fish do not read it.</p>
+  </section>
+  <section class="card" id="list" tabindex="-1">
+    <h2>Every place, by rating</h2>
+    <p class="sub" id="list-sub"></p>
+    <div class="chips" id="list-regions" role="group" aria-label="Part of the Bay"></div>
+    <div id="list-body"></div>
+  </section>
+  <section class="card" id="how">
+    <h2>How the ratings work</h2>
+    <p>Each place is a named spot from NOAA's charts or Maryland DNR: a bridge, an artificial reef, a fishing ground, a charted shoal, a point or a creek mouth. Places inside restricted, security or military areas on NOAA's chart are left out.</p>
+    <p>For each species, each hour from 4 am to 9 pm, a script scores how well that place lines up: the kind of structure and the charted depth and drop-off next to it; the water temperature and salinity at the nearest station that reported this morning; NOAA's tide and current predictions; and the light. The rules, with their sources, are public: <a id="rules-link" href="https://github.com/prompt-design-portfolio/nvr-bay/tree/main/rules">read the rules</a>. Where a rule rests on NVR's own judgement and no published source, the rules file says so.</p>
+    <p>Readings are the station's own number, shown with its station, time and distance. Water readings are held as measured this morning for later hours; tides, currents and light for later hours are predictions, marked as such. A reading that disagrees sharply with a nearby station is shown in the report as reported but not used for ratings. A place with no tide prediction close enough is "not rated today". Nothing is estimated or filled in.</p>
+    <p id="rules-version" class="sub"></p>
+  </section>
+  <section class="card" id="sources-box">
+    <h2>Sources</h2>
+    <div id="sources"></div>
+  </section>
+  <section class="card join" id="join-box">
+    <h2>Join the NVR waiting list</h2>
+    <p>NVR Baits makes the Peanut Bunker Paddle Tail in Maryland. Get first word on drops.</p>
+    <p class="sub" id="join-note">The sign-up works on nvrbaits.com. In this preview it is switched off.</p>
+    <form id="join" onsubmit="return false"><label for="join-email">Email</label><input id="join-email" type="email" autocomplete="email" disabled><label class="tick"><input type="checkbox" disabled> Email me about NVR drops</label><button type="submit" disabled>Join</button></form>
+  </section>
+  <h2 class="report-head">The written report</h2>
+  <header class="top"><p class="when" id="when">Loading…</p></header>
+  <div id="alerts"></div>
+  <nav class="chips" id="regions" aria-label="Choose your part of the Bay"></nav>
+  <div id="region"></div>
+  <section class="card" id="season"></section>
+  <section class="card" id="water"></section>
+  <section class="card small" id="about">
+    <p class="warn"><strong>Not for navigation. Check the official marine forecast before you go.</strong></p>
+    <p id="credits"></p>
+  </section>
+  <footer class="foot"><span class="mark">NVR</span> Baits · Maryland · <a href="https://nvrbaits.com">nvrbaits.com</a></footer>
+</main>
+<div class="sheet" id="species-sheet" role="dialog" aria-modal="true" aria-label="Choose a species" hidden><div class="sheet-in"><h2>Species</h2><div id="species-list"></div><button type="button" class="close" data-close>Close</button></div></div>
+<script type="module" src="map.js"></script>
+</body>
+</html>

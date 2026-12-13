@@ -13,8 +13,10 @@ const h = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
   return el;
 };
-const time = iso => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).toLowerCase();
-const day = iso => new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso));
+const TIME_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+const time = iso => TIME_F.format(new Date(iso)).toLowerCase();
+const DAY_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
+const day = iso => DAY_F.format(new Date(iso));
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 const KIND = { water_temperature: 'Water temperature', wind: 'Wind', air_pressure: 'Pressure', salinity: 'Salinity', water_level: 'Water level', waves: 'Waves', oxygen: 'Dissolved oxygen', turbidity: 'Turbidity' };
 
@@ -164,7 +166,7 @@ function renderWater() {
 
 async function load() {
   try {
-    const res = await fetch('data/latest.json', { cache: 'no-store' });
+    const res = await fetch(document.body.dataset.report || 'data/latest.json', { cache: 'no-store' });
     report = await res.json();
   } catch {
     $('#when').textContent = 'The report could not be loaded. Try again in a moment.';
@@ -175,4 +177,13 @@ async function load() {
   if (!report.regions.some(r => r.id === regionId)) regionId = report.regions[0].id;
   renderAlerts(); renderRegions(); renderRegion(); renderSeason(); renderWater();
 }
-load();
+// The Hot Map page shows this report under the map and loads it itself, so
+// it can share the copy it already has.
+if (document.body.dataset.reportManual == null) load();
+export function showReport(r) {
+  report = r;
+  $('#when').textContent = `${report.title.replace('Chesapeake Bay report, ', '')} · updated ${time(report.generated_at)}`;
+  $('#credits').textContent = report.credits;
+  if (!report.regions.some(x => x.id === regionId)) regionId = report.regions[0].id;
+  renderAlerts(); renderRegions(); renderRegion(); renderSeason(); renderWater();
+}

@@ -34,6 +34,26 @@ Maryland Chesapeake Bay and the tidal Potomac, published by NVR Baits.
 - `config/stations.json` `page_address` is the address printed on the card
   and caption. It is empty until the owners' page on nvrbaits.com is open.
 
+## The NVR Hot Map (draft preview, `site/map/`)
+
+The Hot Map rates named places on the Bay and tidal Potomac by how well
+today's conditions and their charted structure line up, by species. This is
+an owners' decision of 13 December 2026: the written report and the card stay
+factual as above; the map rates places. A rating is NVR's model, never a
+measurement and never a promise of fish, and the page says so.
+
+- Places: named spots from NOAA's charts (bridges, shoals, points, creek
+  mouths) and Maryland DNR's open data (fishing grounds, artificial reefs),
+  built by `tools/charts.sh` and `tools/build-places.mjs`. Places inside
+  restricted, security or military areas on NOAA's chart are left out.
+- Rules: `rules/`, one file per species, with the source of every number or
+  a note that it is NVR's judgement. See `rules/README.md`.
+- Ratings: `src/hotmap.mjs`, run with the daily report. The ratings files
+  name the station a reading comes from and how far away it is; the page
+  takes the value from the day's report, so the two cannot disagree (tested).
+- The page is a draft preview at `/map/`, hidden from search, until both
+  owners approve the rules.
+
 ## Running it
 
     npm ci
