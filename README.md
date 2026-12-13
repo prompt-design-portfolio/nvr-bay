@@ -61,6 +61,13 @@ bottom sheet (closed, half, full). Tablet and desktop: a side panel.
 part of the morning job) and fails if the map drops below 60% of the screen
 at 390 x 844 or 412 x 915.
 
+The panel at the bottom (beside the map on a tablet or computer) has four
+tabs: Spots, Conditions, Report and About, with region chips that filter
+every tab. The page itself never scrolls. The full explanation, sources and
+licences are on `site/map/about.html`. The layout test also checks the tabs,
+the chips, the Conditions cards, context and back, the plain list and the
+sign-up button.
+
 **Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
 4x, files compressed as GitHub Pages serves them): on 4G, Top spots 1.6 s
 and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit

@@ -91,7 +91,15 @@ function renderRegions() {
 
 function renderRegion() {
   const r = report.regions.find(x => x.id === regionId) || report.regions[0];
-  const box = $('#region'); box.replaceChildren();
+  $('#region').replaceChildren(...regionCards(r));
+}
+
+// The cards for one part of the Bay: today at a glance, the tide chart, water
+// temperature over a week and a month, the marine forecast and every station.
+// The Hot Map's Report tab shows the same cards.
+export function regionCards(r, rep = report) {
+  report = rep;
+  const box = { list: [], append(...x) { this.list.push(...x); } };
   const wt = r.stations.find(s => s.readings.water_temperature?.ok);
   const td = r.stations.find(s => s.tide?.ok);
   // Today at a glance.
@@ -138,11 +146,15 @@ function renderRegion() {
       h('div', ...Object.entries(s.readings).map(([k, v]) => h('div.row', h('span.k', KIND[k] || k), h('span.v', value(k, v), v.disagrees ? h('div.diff', v.disagrees) : null))),
         s.tide ? h('div.row', h('span.k', 'Tide'), h('span.v', s.tide.ok ? s.tide.events.map(e => `${e.type === 'high' ? 'High' : 'Low'} ${time(e.at)} (${e.ft.toFixed(1)} ft)`).join(' · ') : h('span.nr', 'no prediction'))) : null,
         h('p.sub', link(s.link, s.source === 'coops' ? 'NOAA station page' : 'NOAA buoy page')))))));
+  return box.list;
 }
 
-function renderSeason() {
+function renderSeason() { $('#season').replaceChildren(...seasonParts()); }
+export function seasonParts(rep = report) {
+  report = rep;
+  const s = { list: [], append(...x) { this.list.push(...x); } };
   const lines = [...new Set(report.regions.map(r => r.season.line))];
-  const s = $('#season'); s.replaceChildren(h('h2', 'Striped bass'));
+  s.append(h('h2', 'Striped bass'));
   if (lines.length === 1) s.append(h('p.line', lines[0]));
   else for (const r of report.regions) s.append(h('p.line', `${r.name}: ${r.season.line}`));
   const L = report.links;
@@ -150,19 +162,22 @@ function renderSeason() {
   s.append(h('p.sub', 'From Maryland DNR: ', link(L.dnr_regulations, 'current rules'), ' · ', link(L.dnr_catch_and_release, 'catch and release'),
     month >= 5 && month <= 9 ? [' · ', link(L.dnr_advisory, 'striped bass advisory'), ' · ', link(L.dnr_habitat, 'habitat conditions')] : null,
     ' · ', link(L.dnr_fishing_report, 'DNR fishing report'), ' · ', link(L.dnr_click_before_you_cast, 'Click Before You Cast')));
+  return s.list;
 }
 
 // Water quality from Maryland DNR: links only. Eyes on the Bay's data-use
 // policy does not allow passing its numbers on without DNR's written permission.
-function renderWater() {
-  const L = report.links, w = $('#water');
-  if (!w) return;
+function renderWater() { const w = $('#water'); if (w) w.replaceChildren(...waterParts()); }
+export function waterParts(rep = report) {
+  report = rep;
+  const L = report.links;
   const off = (report.optional_buoys || []).filter(b => !b.reporting.length).map(b => b.name);
-  w.replaceChildren(h('h2', 'Water quality'),
+  return [h('h2', 'Water quality'),
     report.regions.some(r => r.lines.oxygen || r.lines.turbidity) ? null : h('p.line', 'Dissolved oxygen and clarity: no NOAA buoy is reporting them right now.'),
     off.length ? h('p.sub', `Not reporting (several buoys are taken out for winter): ${off.join(', ')}.`) : null,
-    h('p.sub', 'From Maryland DNR: ', link(L.eotb_gauges, 'Eyes on the Bay real-time data gauges'), ' · ', link(L.eotb_satellite, 'Eyes on the Bay Satellite Maps'), '. Maryland DNR, eyesonthebay.net.'));
+    h('p.sub', 'From Maryland DNR: ', link(L.eotb_gauges, 'Eyes on the Bay real-time data gauges'), ' · ', link(L.eotb_satellite, 'Eyes on the Bay Satellite Maps'), '. Maryland DNR, eyesonthebay.net.')].filter(Boolean);
 }
+export { chart, value, time, day, KIND };
 
 async function load() {
   try {

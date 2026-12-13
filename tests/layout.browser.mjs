@@ -4,7 +4,9 @@
 //
 // The map is the screen (Corey, 13 Dec 2026): on a phone the map must be at
 // least 60% of the screen height on first load; on a tablet or desktop the
-// list sits beside the map, not stacked above or below it.
+// list sits beside the map, not stacked above or below it. Everything else
+// lives in the tabbed panel (Spots, Conditions, Report, About), so the page
+// itself never scrolls and a finger on the map only ever moves the map.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -72,6 +74,74 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     assert.deepEqual(page.errors, []);
     await ctx.close();
   });
+
+  test(`phone ${w} x ${h}: the page never scrolls; four tabs hold everything`, async () => {
+    const { ctx, page } = await open(w, h);
+    const scroll = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+    assert.ok(scroll <= 1, `the page itself does not scroll (${scroll} px too tall)`);
+    // The closed line is the day in one line, from measured and official values only.
+    const peek = await page.innerText('#peek');
+    const data = await page.evaluate(() => fetch('../data/latest.json').then(r => r.json()));
+    const temps = data.regions.flatMap(r => r.stations).map(s => s.readings.water_temperature).filter(r => r?.ok).map(r => `${r.value.toFixed(1)}°F`);
+    const t = /Water (\d+\.\d°F)/.exec(peek);
+    assert.ok(t && temps.includes(t[1]), `the summary's water temperature is a station's own reading (${peek})`);
+    for (const a of data.alerts || []) if (a.regions.includes('middle')) assert.ok(peek.includes(a.event), 'an advisory for the part in view is in the summary');
+    await page.click('#sheet-head'); await page.waitForTimeout(350);
+    for (const tab of ['spots', 'conditions', 'report', 'about']) {
+      await page.click(`#tab-${tab}`); await page.waitForTimeout(250);
+      assert.equal(await page.getAttribute(`#tab-${tab}`, 'aria-selected'), 'true');
+      assert.ok(await page.isVisible(`#pane-${tab}`), `${tab} pane shows`);
+      assert.ok((await page.innerText(`#pane-${tab}`)).length > 40, `${tab} pane has content`);
+    }
+    assert.match(await page.innerText('#pane-about'), /Not for navigation/);
+    assert.ok(await page.$('#pane-about a[href="about.html"]'), 'About links to the full rules, sources and licences');
+    // The last tab is remembered.
+    await page.reload(); await page.waitForSelector('body[data-ready]'); await page.click('#sheet-head'); await page.waitForTimeout(350);
+    assert.equal(await page.getAttribute('#tab-about', 'aria-selected'), 'true', 'the last tab is remembered');
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  });
+
+  test(`phone ${w} x ${h}: region chips, Conditions cards, context and back, the plain list, the sign-up`, async () => {
+    const { ctx, page } = await open(w, h);
+    await page.click('#sheet-head'); await page.waitForTimeout(350);
+    // A region chip filters every tab.
+    await page.click('[data-region="upper"]'); await page.waitForTimeout(500);
+    await page.click('#tab-spots'); await page.waitForTimeout(250);
+    const rows = await page.$$eval('#top li', els => els.map(e => e.querySelector('.rs').textContent));
+    assert.ok(rows.length && rows.every(r => r.includes('Upper Bay')), 'Spots shows only the Upper Bay');
+    await page.click('#tab-conditions'); await page.waitForTimeout(250);
+    assert.match(await page.innerText('#cond-where'), /^Upper Bay/);
+    assert.equal(await page.$$eval('#cards .ccard', e => e.length), 7, 'seven cards: tide, wind, water, waves, salinity, river, sun and moon');
+    await page.click('[data-card="wind"]'); await page.waitForTimeout(300);
+    assert.equal(await page.isChecked('#layer-list [data-layer="wind"]'), true, 'tapping a card switches its layer on');
+    assert.match(await page.innerText('#cond-detail'), /wind/i);
+    await page.click('#tab-report'); await page.waitForTimeout(300);
+    assert.deepEqual(await page.$$eval('[data-region-sec]', e => e.map(x => x.dataset.regionSec)), ['upper'], 'Report shows only the Upper Bay');
+    await page.click('[data-region="all"]'); await page.waitForTimeout(500);
+    assert.equal(await page.$$eval('[data-region-sec]', e => e.length), 4, 'All: every part of the Bay, the one in view first and open');
+    // A spot opens in context; Back returns to the tab.
+    await page.click('#tab-spots'); await page.waitForTimeout(250);
+    await page.click('#top li button'); await page.waitForTimeout(400);
+    await page.click('#sheet-head'); await page.waitForTimeout(350);
+    assert.ok(await page.isVisible('#ctx'), 'the spot fills the panel');
+    assert.ok(!(await page.isVisible('#pane-spots')));
+    await page.click('#ctx [data-mine]'); await page.waitForTimeout(200);
+    await page.click('#ctx [data-back]'); await page.waitForTimeout(300);
+    assert.ok(await page.isVisible('#pane-spots'), 'Back returns to the full list');
+    // One gentle prompt, after saving a spot.
+    assert.ok(await page.isVisible('#prompt .prompt'), 'the morning report prompt shows after a spot is saved');
+    await page.click('#prompt .x'); await page.waitForTimeout(200);
+    assert.ok(!(await page.isVisible('#prompt .prompt')));
+    // The plain list holds zones and places.
+    await page.click('#list summary'); await page.waitForTimeout(200);
+    assert.ok(await page.$$eval('#list-body tbody tr', e => e.length) > 60, 'zones and places in the plain list');
+    // The morning report button opens the sign-up in the panel.
+    await page.click('.morning'); await page.waitForTimeout(300);
+    assert.match(await page.innerText('#ctx'), /Get the morning report/i);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  });
 }
 
 for (const [w, h] of [[820, 1180], [1440, 900]]) {
@@ -80,6 +150,8 @@ for (const [w, h] of [[820, 1180], [1440, 900]]) {
     const map = await box(page, '#map'), panel = await box(page, '#panel');
     assert.ok(panel.x + panel.w <= map.x + 1, 'the panel is to the left of the map');
     assert.ok(map.h >= 0.8 * h && map.y + map.h <= h + 1, `the map fills the height and no more (${Math.round(map.h)} px)`);
+    for (const tab of ['spots', 'conditions', 'report', 'about']) { await page.click(`#tab-${tab}`); await page.waitForTimeout(250); assert.ok(await page.isVisible(`#pane-${tab}`), `${tab} in the side panel`); }
+    assert.ok((await box(page, '#map')).w > 0.5 * w, 'the map keeps its place beside the tabs');
     assert.deepEqual(page.errors, []);
     await ctx.close();
   });

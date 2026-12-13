@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000000">
+<title>How the NVR Hot Map works · sources and licences · NVR Baits</title>
+<meta name="description" content="How the NVR Hot Map rates places on the Maryland Chesapeake Bay and tidal Potomac, every source it uses and their licences. Not for navigation.">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="map.css">
+</head>
+<body class="doc">
+<main class="below">
+  <p><a class="btn-line" href="./">‹ Back to the Hot Map</a></p>
+  <h1 class="doc-title"><span class="mark">NVR</span> Hot Map: how it works</h1>
+  <section class="card notice">
+    <p>NVR's ratings are our own guide to how well today's conditions and structure line up. They are a model, not a measurement and not a promise of fish. Check Maryland's regulations and the marine forecast before you go. Conditions change. Not for navigation.</p>
+    <p class="brandline">Never Baits. Never Miss. The map sometimes will: it is public data, sorted our way, and the fish do not read it.</p>
+  </section>
+  <section class="card" id="how">
+    <h2>How the ratings work</h2>
+    <p>Each place is a named spot from NOAA's charts or Maryland DNR: a bridge, an artificial reef, a fishing ground, a charted shoal, a point or a creek mouth. Places inside restricted, security or military areas on NOAA's chart are left out.</p>
+    <p>For each species, each hour from 4 am to 9 pm, a script scores how well that place lines up: the kind of structure and the charted depth and drop-off next to it; the water temperature and salinity at the nearest station that reported this morning; NOAA's tide and current predictions; and the light. Where a rule rests on NVR's own judgement and no published source, the rules file says so.</p>
+    <p>Readings are the station's own number, shown with its station, time and distance. Water readings are held as measured this morning for later hours; tides, currents and light for later hours are predictions, marked as such. A reading that disagrees sharply with a nearby station is shown in the report as reported but not used for ratings. A place with no tide prediction close enough is "not rated today". Nothing is estimated or filled in.</p>
+    <p>Striped bass follow Maryland DNR's season rules as NVR enters them. When a part of the Bay is closed to targeting striped bass, or no rule is entered for today, striped bass are not rated there.</p>
+  </section>
+  <section class="card"><h2>The rules, by species</h2><ul id="rules"></ul><p class="sub">Version and status of each species' rules. "Base" means set by NVR and not yet reviewed.</p></section>
+  <section class="card"><h2>Sources this morning</h2><div id="sources"><p class="sub">Loading…</p></div></section>
+  <section class="card">
+    <h2>Licences</h2>
+    <p>NOAA charts, tide and current predictions, buoy and station data, and National Weather Service forecasts: U.S. Government works. USGS river data: U.S. Government work, provisional data subject to revision. Maryland DNR place data: freely distributed with its metadata unchanged (MD iMAP). Maryland DNR's own numbers are linked, never shown.</p>
+    <p>Map drawn with MapLibre (BSD licence) and PMTiles (BSD licence). Fonts: Archivo and Hanken Grotesk (SIL Open Font Licence).</p>
+    <p class="sub" id="credits"></p>
+  </section>
+  <p class="warn"><strong>Not for navigation. Check the official marine forecast before you go.</strong></p>
+  <footer class="foot"><span class="mark">NVR</span> Baits · Maryland · <a href="https://nvrbaits.com">nvrbaits.com</a></footer>
+</main>
+<script type="module" src="about.js"></script>
+</body>
+</html>

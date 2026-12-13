@@ -4,7 +4,7 @@
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
 import { scoreAt, explain, word, WORD_LABEL, bestWindow, readingFor, contextFrom } from './score.js';
-import { showReport } from '../app.js';
+import { regionCards, seasonParts, waterParts, chart } from '../app.js';
 
 const TZ = 'America/New_York';
 const $ = s => document.querySelector(s);
@@ -27,13 +27,20 @@ const mdToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 const TYPE = { bridge: 'Bridge', reef: 'Artificial reef', ground: 'Fishing ground', shoal: 'Shoal', point: 'Point', creek: 'Creek mouth' };
 const REGION = { upper: 'Upper Bay', middle: 'Middle Bay', lower: 'Lower Bay', potomac: 'Tidal Potomac' };
+const SHORT = { upper: 'Upper', middle: 'Middle', lower: 'Lower', potomac: 'Potomac' };
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
 let places, index, report, rules, R, map, hour = null, selected = null, species = store.get('nvr-hot-species', 'striped-bass');
-let listRegion = 'all';
+// The panel: which tab is open (remembered on this phone), the part of the
+// Bay chosen with the chips ('all' = no filter), what is open in context (a
+// spot, a station, or the sign-up), and which Conditions card is open.
+let tab = store.get('nvr-hot-tab', 'spots'), region = store.get('nvr-hot-region', 'all'), ctx = null, cond = null, showAll = false;
+const TABS = ['spots', 'conditions', 'report', 'about'];
+if (!TABS.includes(tab)) tab = 'spots';
+if (region !== 'all' && !REGION[region]) region = 'all';
 const mine = new Set(store.get('nvr-hot-mine', []));
 const cache = { ratings: {}, rules: {} };
 let stale = null; // set when a copy saved on this phone is shown
@@ -198,7 +205,7 @@ function initMap() {
       const f = map.queryRenderedFeatures(e.point, { layers: ['spot'] }).filter(x => map.getZoom() >= 10.5 || x.properties.big)[0];
       if (f) { select(f.properties.id, { fly: false }); return setSheet('half'); }
       const st = map.queryRenderedFeatures(e.point, { layers: LAYERS.filter(l => l.on && l.id !== 'restricted').map(l => `st-${l.id}`).filter(id => map.getLayer(id)) })[0];
-      if (st) return stationPopup(st, e.lngLat);
+      if (st) { openCtx({ kind: 'station', id: st.properties.id ?? null, key: st.properties.key ?? null }); return setSheet('half'); }
       const z = map.queryRenderedFeatures(e.point, { layers: ['zone-fill', 'zone-line'] })[0];
       if (z) { select(z.properties.id, { fly: false }); return setSheet('half'); }
       const r = map.queryRenderedFeatures(e.point, { layers: ['restricted-fill'] })[0];
@@ -207,7 +214,9 @@ function initMap() {
     map.on('click', tap);
     for (const id of ['spot', 'zone-fill']) { map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; }); }
     document.body.dataset.mapReady = '1';
+    if (region !== 'all') fitRegion(region, false);
   });
+  map.on('moveend', onMove);
 }
 function refreshMap() {
   if (!map?.getSource('spots')) return;
@@ -223,23 +232,31 @@ function setLayer(id, on) {
   const ids = id === 'restricted' ? ['restricted', 'restricted-fill'] : [`st-${id}`];
   for (const x of ids) if (map.getLayer(x)) map.setLayoutProperty(x, 'visibility', on ? 'visible' : 'none');
 }
-function stationPopup(f, at) {
-  const box = h('div');
-  const id = f.properties.id ?? null, key = f.properties.key ?? null;
+// A station or prediction point tapped on the map, shown in the panel.
+function stationView(id, key) {
+  const box = [];
   if (key && R.tide[key]) {
     const t = R.tide[key];
-    box.append(h('strong', t.name), h('p.sub', 'NOAA tide predictions'), ...t.events.filter(e => Date.parse(e.at) >= Date.now() - 3 * 3600000).slice(0, 4).map(e => h('div', `${e.type === 'high' ? 'High' : 'Low'} ${fmtDay(e.at)} ${fmtTime(e.at)}, ${e.ft.toFixed(1)} ft`)), link(`https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=${key}`, 'NOAA station page'));
+    box.push(h('h3', t.name), h('p.sub', 'NOAA tide predictions'), h('ul', ...t.events.filter(e => Date.parse(e.at) >= Date.now() - 3 * 3600000).slice(0, 6).map(e => h('li', `${e.type === 'high' ? 'High' : 'Low'} ${fmtDay(e.at)} ${fmtTime(e.at)}, ${e.ft.toFixed(1)} ft`))), h('p', link(`https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=${key}`, 'NOAA station page')));
   } else if (key && R.cur[key]) {
     const c = R.cur[key];
-    box.append(h('strong', c.name), h('p.sub', 'NOAA current predictions'), ...c.events.filter(e => Date.parse(e.at) >= Date.now() - 3 * 3600000).slice(0, 4).map(e => h('div', `${e.type === 'slack' ? 'Slack' : `Max ${e.type}`} ${fmtDay(e.at)} ${fmtTime(e.at)}${e.type === 'slack' ? '' : `, ${e.kn.toFixed(1)} kn`}`)), link(`https://tidesandcurrents.noaa.gov/noaacurrents/predictions?id=${key.split(':')[0]}`, 'NOAA station page'));
+    box.push(h('h3', c.name), h('p.sub', 'NOAA current predictions'), h('ul', ...c.events.filter(e => Date.parse(e.at) >= Date.now() - 3 * 3600000).slice(0, 6).map(e => h('li', `${e.type === 'slack' ? 'Slack' : `Max ${e.type}`} ${fmtDay(e.at)} ${fmtTime(e.at)}${e.type === 'slack' ? '' : `, ${e.kn.toFixed(1)} kn`}`))), h('p', link(`https://tidesandcurrents.noaa.gov/noaacurrents/predictions?id=${key.split(':')[0]}`, 'NOAA station page')));
   } else {
     let s = null; for (const g of report.regions) for (const x of g.stations) if (x.id === id) s = x;
-    if (!s) return;
-    const KIND = { water_temperature: ['Water', r => `${r.value.toFixed(1)}°F`], salinity: ['Salinity', r => `${r.value} PSU`], wind: ['Wind', r => `${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn${r.gust != null ? `, gusts ${r.gust.toFixed(1)}` : ''}`], waves: ['Waves', r => `${r.value.toFixed(1)} ft`], air_pressure: ['Pressure', r => `${r.value.toFixed(1)} mb`], water_level: ['Water level', r => `${r.value.toFixed(2)} ft above MLLW`] };
-    box.append(h('strong', s.name), ...Object.entries(s.readings).filter(([k]) => KIND[k]).map(([k, r]) => h('div', `${KIND[k][0]}: `, r.ok ? `${KIND[k][1](r)} at ${fmtTime(r.at)}` : h('span.sub', r.last_good ? `not reporting since ${fmtDate(r.last_good)} ${fmtTime(r.last_good)}` : 'not reporting'),
-      r.ok && r.week_ago ? h('span.sub', ` (${r.value - r.week_ago.value >= 0 ? 'up' : 'down'} ${Math.abs(r.value - r.week_ago.value).toFixed(1)} on a week ago)`) : null)), link(s.link, s.source === 'coops' ? 'NOAA station page' : 'NOAA buoy page'));
+    if (!s) return [h('p.sub', 'This station is not in today\'s report.')];
+    box.push(h('h3', s.name), h('p.sub', s.source === 'coops' ? 'NOAA tide station' : 'NOAA buoy'), ...Object.keys(s.readings).filter(k => RKIND[k]).map(k => stationLine(s, k)), h('p', link(s.link, s.source === 'coops' ? 'NOAA station page' : 'NOAA buoy page')));
   }
-  new maplibregl.Popup({ maxWidth: '280px' }).setLngLat(at).setDOMContent(box).addTo(map);
+  return box;
+}
+// One reading at one station: the station's own number and time, or when it
+// last reported. Never a value from anywhere else.
+const RKIND = { water_temperature: ['Water', r => `${r.value.toFixed(1)}°F`], salinity: ['Salinity', r => `${r.value} PSU`], wind: ['Wind', r => `${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn${r.gust != null ? `, gusts ${r.gust.toFixed(1)}` : ''}`], waves: ['Waves', r => `${r.value.toFixed(1)} ft`], air_pressure: ['Pressure', r => `${r.value.toFixed(1)} mb`], water_level: ['Water level', r => `${r.value.toFixed(2)} ft above MLLW`], oxygen: ['Dissolved oxygen', r => `${r.value.toFixed(1)} mg/L`], turbidity: ['Turbidity', r => `${r.value} FTU`] };
+function stationLine(s, k, withName = false) {
+  const r = s.readings[k];
+  return h('div.row', h('span.k', withName ? link(s.link, s.name) : RKIND[k][0]), h('span.v', r.ok ? [RKIND[k][1](r), h('span.sub', ` · ${fmtTime(r.at)}`),
+    r.ok && r.week_ago ? h('div.sub', `${r.value - r.week_ago.value >= 0 ? 'up' : 'down'} ${Math.abs(r.value - r.week_ago.value).toFixed(1)} on a week ago`) : null,
+    r.disagrees ? h('div.diff', r.disagrees) : null]
+    : h('span.nr', r.last_good ? `not reporting since ${fmtDate(r.last_good)} ${fmtTime(r.last_good)}` : 'not reporting')));
 }
 
 // ---------- lists and the detail sheet ----------
@@ -272,14 +289,14 @@ function changeLine(rs) {
 }
 function renderLists() {
   const today = R.hours.map((x, i) => i).filter(i => i < 18);
-  const ranked = R.spots.filter(s => s.peak != null).sort((a, b) => (b.sc[hour] ?? -1) - (a.sc[hour] ?? -1) || b.peak - a.peak || a.id.localeCompare(b.id));
+  const ranked = R.spots.filter(s => s.peak != null && (region === 'all' || placeById(s.id)?.region === region)).sort((a, b) => (b.sc[hour] ?? -1) - (a.sc[hour] ?? -1) || b.peak - a.peak || a.id.localeCompare(b.id));
   const top = $('#top'); top.replaceChildren();
   const ahead = hour > R.now_index;
-  $('#top-head').textContent = ahead ? `Top spots, ${fmtDay(R.hours[hour])} ${fmtTime(R.hours[hour])} (predicted)` : 'Top spots now';
+  $('#top-head').textContent = `${ahead ? `Top spots, ${fmtDay(R.hours[hour])} ${fmtTime(R.hours[hour])} (predicted)` : 'Top spots now'}${region === 'all' ? '' : ` · ${REGION[region]}`}`;
   const g = R.gate[R.day];
   if (!ranked.length) {
     const lines = [...new Set(Object.values(g?.regions || {}).filter(x => x.line && x.status !== 'not_rated').map(x => x.line))];
-    top.append(h('li.sub', !g?.in_season ? `${rules.name} is out of season in our rules this month.` : lines.length ? lines.join(' ') : 'Nothing rated today.'),
+    top.append(h('li.sub', !g?.in_season ? `${rules.name} is out of season in our rules this month.` : lines.length ? lines.join(' ') : region === 'all' ? 'Nothing rated today.' : `Nothing rated today in the ${REGION[region]}.`),
       rules.page_link ? h('li', link(rules.page_link.link, rules.page_link.text)) : null,
       h('li.sub', 'Try another species: ', h('button.back', { type: 'button', 'data-open-species': '' }, 'choose species')));
   } else for (const s of ranked.slice(0, 10)) top.append(spotRow(s.id, hour, countdown(s.best)));
@@ -289,14 +306,15 @@ function renderLists() {
   for (const id of ids) { const rs = rateById(id); ml.append(spotRow(id, hour, rs ? [countdown(rs.best), changeLine(rs)].filter(Boolean).join(' · ') : null)); }
   void today;
 }
-function renderDetail() {
-  const box = $('#detail'), lists = $('#lists');
-  if (!selected) { box.hidden = true; lists.hidden = false; return; }
-  const p = placeById(selected), rs = rateById(selected);
-  box.hidden = false; lists.hidden = true;
-  box.replaceChildren();
+function renderDetail() { if (ctx) renderCtx(); }
+function backBtn() { return h('button.back', { type: 'button', 'data-back': '' }, `‹ Back to ${tab[0].toUpperCase()}${tab.slice(1)}`); }
+function renderCtx() {
+  const box = $('#ctx'); box.replaceChildren(backBtn());
+  if (ctx.kind === 'station') return box.append(...stationView(ctx.id, ctx.key), h('p.sub', 'Readings are the station\'s own numbers, with the time measured. Not for navigation.'));
+  if (ctx.kind === 'join') return box.append(...joinView());
+  const p = placeById(ctx.id), rs = rateById(ctx.id);
+  if (!p) return box.append(h('p.sub', 'This place is not on today\'s map.'));
   const i = hour, s = rs?.sc[i];
-  box.append(h('button.back', { type: 'button', 'data-back': '' }, '‹ Top spots'));
   box.append(h('div.head', h('h3', p.name), wordTag(s ?? null)));
   box.append(h('p.sub', `${TYPE[p.type]} · ${REGION[p.region]} · ${rules.name} · ${fmtDay(R.hours[i])} ${fmtTime(R.hours[i])}${i > R.now_index ? ' (predicted)' : ''}`), s != null ? meter(s) : null);
   if (!rs) box.append(h('p', `${rules.name} is not rated in this part of the Bay in our rules.`));
@@ -336,23 +354,27 @@ function renderDetail() {
   box.append(h('p.sub', 'A rating is NVR\'s model, not a measurement and not a promise of fish. Not for navigation.'));
 }
 function select(id, { fly = true } = {}) {
-  selected = id; renderDetail(); refreshMap();
+  selected = id; ctx = { kind: 'spot', id }; renderPanel(); refreshMap();
   if (fly) { const p = placeById(id); map?.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), p.type === 'ground' ? 11 : 12.5), speed: 1.6 }); }
   $('#sheet-body').scrollTop = 0;
-  renderPeek();
 }
+function openCtx(c) { ctx = c; selected = c.kind === 'spot' ? c.id : null; renderPanel(); refreshMap(); $('#sheet-body').scrollTop = 0; }
 
 // ---------- every place, as a list (screen readers, keyboards) ----------
 function renderTable() {
-  const regions = ['all', ...Object.keys(REGION)];
-  const chips = $('#list-regions'); chips.replaceChildren(...regions.map(r => h('button', { type: 'button', 'data-lr': r, 'aria-pressed': String(listRegion === r) }, r === 'all' ? 'All' : REGION[r])));
-  const rows = places.spots.filter(p => listRegion === 'all' || p.region === listRegion).map(p => ({ p, rs: rateById(p.id) }))
+  const rows = places.spots.filter(p => region === 'all' || p.region === region).map(p => ({ p, rs: rateById(p.id) }))
     .sort((a, b) => (b.rs?.sc[hour] ?? -1) - (a.rs?.sc[hour] ?? -1) || a.p.name.localeCompare(b.p.name));
-  const shown = rows.slice(0, 60);
-  $('#list-sub').textContent = `${rules.name}, ${fmtDay(R.hours[hour])} ${fmtTime(R.hours[hour])}${hour > R.now_index ? ' (predicted)' : ''}. ${rows.length} places${rows.length > shown.length ? `; the best ${shown.length} shown` : ''}.`;
-  $('#list-body').replaceChildren(h('table', h('thead', h('tr', h('th', 'Place'), h('th', 'Rating'), h('th', 'Why'))),
-    h('tbody', ...shown.map(({ p, rs }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': p.id }, p.name), h('div.sub', `${TYPE[p.type]} · ${REGION[p.region]}`)),
-      h('td', rs?.sc[hour] != null ? WORD_LABEL[wordOf(rs.sc[hour])] : 'Not rated'), h('td.sub', rs ? oneLine(p, rs, hour) : `${rules.name} is not rated here`))))));
+  const shown = showAll ? rows : rows.slice(0, 60);
+  const zones = places.zones.filter(z => region === 'all' || z.region === region).map(z => ({ z, s: indexOf(R.zones).get(z.id)?.sc[hour] ?? null }))
+    .sort((a, b) => (b.s ?? -1) - (a.s ?? -1) || a.z.name.localeCompare(b.z.name));
+  $('#list-sub').textContent = `${rules.name}, ${fmtDay(R.hours[hour])} ${fmtTime(R.hours[hour])}${hour > R.now_index ? ' (predicted)' : ''}${region === 'all' ? '' : `, ${REGION[region]}`}. ${zones.length} zones and ${rows.length} places${rows.length > shown.length ? `; the best ${shown.length} places shown` : ''}.`;
+  $('#list-body').replaceChildren(
+    h('table', h('caption', 'Zones'), h('thead', h('tr', h('th', 'Zone'), h('th', 'Rating'))),
+      h('tbody', ...zones.map(({ z, s }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': z.id }, z.name), h('div.sub', REGION[z.region])), h('td', s != null ? WORD_LABEL[wordOf(s)] : 'Not rated'))))),
+    h('table', h('caption', 'Places'), h('thead', h('tr', h('th', 'Place'), h('th', 'Rating'), h('th', 'Why'))),
+      h('tbody', ...shown.map(({ p, rs }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': p.id }, p.name), h('div.sub', `${TYPE[p.type]} · ${REGION[p.region]}`)),
+        h('td', rs?.sc[hour] != null ? WORD_LABEL[wordOf(rs.sc[hour])] : 'Not rated'), h('td.sub', rs ? oneLine(p, rs, hour) : `${rules.name} is not rated here`))))),
+    rows.length > shown.length ? h('button.back', { type: 'button', 'data-showall': '' }, `Show all ${rows.length} places`) : null);
 }
 
 // ---------- the time slider ----------
@@ -365,7 +387,7 @@ function renderTime() {
   k.className = `kind${hour > R.now_index ? ' ahead' : ''}`;
   $('#ticks').replaceChildren(...[0, 18, 36].map(i => h('span', fmtDay(R.hours[i]))), h('span', ''));
 }
-function setHour(i) { hour = i; renderTime(); refreshMap(); renderLists(); renderDetail(); renderTable(); renderPeek(); }
+function setHour(i) { hour = i; renderTime(); refreshMap(); if (ctx?.kind === 'spot') renderCtx(); else if (tab === 'spots') { renderLists(); renderTable(); } renderPeek(); }
 
 // ---------- species ----------
 function renderSpecies() {
@@ -381,8 +403,7 @@ async function loadSpecies(sp) {
   if (hour == null || hour >= R.hours.length) hour = R.now_index;
   $('#rules-version').textContent = `${rules.name} rules version ${rules.version} (${rules.status === 'base' ? 'base: set by NVR, not yet reviewed' : rules.status}${rules.reviewed_by?.length ? `, reviewed by ${rules.reviewed_by.join(' and ')}` : ''}).`;
   $('#rules-link').href = `https://github.com/prompt-design-portfolio/nvr-bay/blob/main/rules/${sp}.yaml`;
-  renderSpecies(); renderTime(); refreshMap(); renderLists(); renderDetail(); renderTable(); renderPeek();
-  if (report) renderBanners();
+  renderSpecies(); renderTime(); refreshMap(); if (report) { renderPanel(); renderBanners(); }
 }
 
 // Scores arrive as whole numbers out of 100. "Now" is this phone's clock:
@@ -482,15 +503,181 @@ function setSheet(state) {
   setTimeout(() => map?.resize(), 280);
 }
 function renderPeek() {
-  const pk = $('#peek'); if (!R) return;
-  if (selected) {
-    const p = placeById(selected), s = rateById(selected)?.sc[hour];
-    pk.replaceChildren(p ? p.name : '', wordTag(s ?? null), sheet === 'closed' ? h('span.sub', ' · Why ▲') : '');
-  } else {
-    const n = R.spots.filter(x => x.sc[hour] != null).length;
-    pk.replaceChildren(`${hour > R.now_index ? 'Top spots (predicted)' : 'Top spots now'} · ${n.toLocaleString('en-US')} rated`, sheet === 'closed' ? h('span.sub', ' ▲') : '');
+  const pk = $('#peek'); if (!R || !report) return;
+  const open = sheet === 'closed' && !wide() ? h('span.sub', ' ▲') : '';
+  if (ctx?.kind === 'spot') {
+    const p = placeById(ctx.id), s = rateById(ctx.id)?.sc[hour];
+    return pk.replaceChildren(p ? p.name : '', wordTag(s ?? null), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ▲') : '');
   }
+  if (ctx?.kind === 'station') { const n = stationView(ctx.id, ctx.key)[0]?.textContent; return pk.replaceChildren(n || 'Station', open); }
+  pk.replaceChildren(...summary(), open);
 }
+// The day in one line, for the part of the Bay in view: any advisory in the
+// Weather Service's own name for it, the tide from NOAA's predictions and
+// this phone's clock, and the latest measured wind and water temperature.
+function summary() {
+  const rr = regionReport(inView()), out = [h('span.where', REGION[rr.id])];
+  const adv = (report.alerts || []).filter(a => !a.regions || a.regions.includes(rr.id));
+  if (!report.alerts) out.push(h('span.adv', 'Advisories not read'));
+  for (const a of adv.slice(0, 1)) out.push(h('span.adv', a.event || a.headline));
+  const t = tideState(rr), w = firstOk(rr, 'wind'), wt = firstOk(rr, 'water_temperature');
+  if (t) out.push(`${t.next.type === 'high' ? 'Rising' : 'Falling'} to ${fmtTime(t.next.at)}`);
+  if (w) out.push(`Wind ${RKIND.wind[1](w.r).replace(/, gusts.*/, '')}`);
+  if (wt) out.push(`Water ${RKIND.water_temperature[1](wt.r)}`);
+  return out.flatMap((x, n) => (n > 1 ? [' · ', x] : n === 1 ? [' ', x] : [x]));
+}
+const regionReport = id => report.regions.find(x => x.id === id) || report.regions[0];
+const firstOk = (rr, k) => { for (const s of rr.stations) if (s.readings[k]?.ok) return { s, r: s.readings[k] }; return null; };
+function tideState(rr) {
+  const td = rr.stations.find(s => s.tide?.ok);
+  const next = td?.tide.events.find(e => Date.parse(e.at) > Date.now());
+  return next ? { td, next } : null;
+}
+
+// ---------- the part of the Bay: chips, and which part is in view ----------
+const BAY = [[-77.35, 37.9], [-75.85, 39.62]];
+let lastView = null;
+function inView() {
+  if (region !== 'all') return region;
+  if (!map) return lastView || 'middle';
+  const b = map.getBounds(), n = {};
+  for (const p of places.spots) if (b.contains([p.lon, p.lat])) n[p.region] = (n[p.region] || 0) + 1;
+  return Object.entries(n).sort((x, y) => y[1] - x[1])[0]?.[0] || 'middle';
+}
+function onMove() {
+  const v = inView(); if (v === lastView) return;
+  lastView = v; renderPeek();
+  if (!ctx && (tab === 'conditions' || tab === 'report')) renderTab();
+}
+function fitRegion(rg, animate = true) {
+  if (!map) return;
+  if (rg === 'all') return map.fitBounds(BAY, { padding: 10, animate });
+  let a = [180, 90, -180, -90];
+  for (const p of places.spots) if (p.region === rg) a = [Math.min(a[0], p.lon), Math.min(a[1], p.lat), Math.max(a[2], p.lon), Math.max(a[3], p.lat)];
+  map.fitBounds([[a[0], a[1]], [a[2], a[3]]], { padding: 24, animate, maxZoom: 11 });
+}
+function renderChips() {
+  $('#region-chips').replaceChildren(...['all', ...Object.keys(REGION)].map(r => h('button', { type: 'button', 'data-region': r, 'aria-pressed': String(region === r), 'aria-label': r === 'all' ? 'All of the Bay' : REGION[r] }, r === 'all' ? 'All' : SHORT[r])));
+}
+
+// ---------- the panel: tabs, or something open in context ----------
+function renderPanel() {
+  for (const b of document.querySelectorAll('.sheet-tabs [data-tab]')) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on && !ctx)); b.tabIndex = on ? 0 : -1; }
+  for (const t of TABS) $(`#pane-${t}`).hidden = !!ctx || t !== tab;
+  $('#ctx').hidden = !ctx;
+  renderChips();
+  if (ctx) renderCtx(); else renderTab();
+  renderPeek();
+}
+function renderTab() {
+  if (tab === 'spots') { renderPrompt(); renderLists(); renderTable(); }
+  else if (tab === 'conditions') renderConditions();
+  else if (tab === 'report') renderReport();
+  else renderAbout();
+}
+function setTab(t) { tab = t; ctx = null; selected = null; store.set('nvr-hot-tab', t); renderPanel(); refreshMap(); $('#sheet-body').scrollTop = 0; }
+
+// ---------- Conditions: one card per kind of reading ----------
+const CARDS = [
+  { id: 'tide', label: 'Tide', layer: 'tide' },
+  { id: 'wind', label: 'Wind', layer: 'wind' },
+  { id: 'water', label: 'Water temperature', layer: 'water_temperature' },
+  { id: 'waves', label: 'Waves', layer: 'waves' },
+  { id: 'salinity', label: 'Salinity', layer: 'salinity' },
+  { id: 'river', label: 'River flow', layer: null },
+  { id: 'sun', label: 'Sun and moon', layer: null },
+];
+const READ = { wind: 'wind', water: 'water_temperature', waves: 'waves', salinity: 'salinity' };
+function cardData(id, rr) {
+  if (id === 'tide') {
+    const t = tideState(rr);
+    return t ? { big: t.next.type === 'high' ? 'Rising' : 'Falling', line: `${t.next.type === 'high' ? 'High' : 'Low'} ${fmtTime(t.next.at)} at ${t.td.name} · NOAA prediction` } : { big: '—', line: 'No NOAA tide prediction in today\'s report', nr: true };
+  }
+  if (READ[id]) {
+    const k = READ[id], f = firstOk(rr, k);
+    if (f) return { big: RKIND[k][1](f.r).replace(/, gusts.*/, ''), line: `${f.r.gust != null ? `Gusts ${f.r.gust.toFixed(1)} kn · ` : ''}${f.s.name}, ${fmtTime(f.r.at)}` };
+    const any = rr.stations.some(s => s.readings[k]);
+    return { big: '—', line: any ? 'Not reporting this morning' : 'No station here measures this', nr: true };
+  }
+  if (id === 'river') {
+    const v = rr.river;
+    if (v?.ok) return { big: `${v.value.toLocaleString('en-US')} cfs`, line: `${v.name}, ${fmtTime(v.at)}${v.provisional ? ' · provisional' : ''}` };
+    return { big: '—', line: v ? v.text : 'No USGS river gauge for this part of the Bay', nr: true };
+  }
+  const sun = rr.sun;
+  return { big: sun ? `${fmtTime(sun.rise).replace(/ am/, '')}–${fmtTime(sun.set).replace(/ pm/, '')}` : '—', line: `${sun ? `Sunrise and sunset, ${sun.at}` : 'Sun times missing'} · ${report.moon?.text || 'moon missing'}` };
+}
+function renderConditions() {
+  const rr = regionReport(inView());
+  $('#cond-where').textContent = `${rr.name}${region === 'all' ? ' (the part of the Bay in view)' : ''}. Measured values are the station's own number with the time it was measured.`;
+  $('#cards').replaceChildren(...CARDS.map(c => { const d = cardData(c.id, rr); return h('button.ccard', { type: 'button', role: 'listitem', 'data-card': c.id, 'aria-pressed': String(cond === c.id) },
+    h('span.lbl', c.label), h(`span.bigv${d.nr ? '.nr' : ''}`, d.big), h('span.ln', d.line)); }));
+  const box = $('#cond-detail'); box.replaceChildren();
+  if (!cond) return box.append(h('p.sub', 'Tap a card for its detail. Tide, wind, water temperature, waves and salinity also switch on that layer on the map.'));
+  const c = CARDS.find(x => x.id === cond);
+  box.append(h('h2', c.label));
+  if (READ[cond]) {
+    const k = READ[cond], sts = rr.stations.filter(s => s.readings[k]);
+    if (cond === 'wind') box.append(...(rr.forecast.ok ? [...rr.forecast.periods.slice(0, 3).map(p => h('p', h('strong', `${p.name}: `), p.text)), h('p.sub', `National Weather Service marine forecast, zone ${rr.forecast.zone}, issued ${fmtDay(rr.forecast.updated)} ${fmtTime(rr.forecast.updated)}. `, link(rr.forecast.link, 'Latest forecast'))] : [h('p.nr', 'The marine forecast could not be read. '), link(rr.forecast.link, 'Read it at weather.gov')]));
+    if (cond === 'water' && (rr.lines.week || rr.lines.month)) box.append(h('p', [rr.lines.week, rr.lines.month].filter(Boolean).join('; '), '.'));
+    if (cond === 'water') { const wt = firstOk(rr, 'water_temperature'); const all = wt?.r.series; if (all?.length) { const ws = Date.parse(all[all.length - 1][0]) - 7 * 86400000; box.append(chart(all.filter(p => Date.parse(p[0]) >= ws), { unit: '°F', label: `Water temperature at ${wt.s.name}, last week` }), h('p.sub', `Hourly readings at ${wt.s.name}, last week. Tap the chart to read a value.`)); } }
+    box.append(...(sts.length ? sts.map(s => stationLine(s, k, true)) : [h('p.nr', 'No station in this part of the Bay measures this.')]));
+  } else if (cond === 'tide') {
+    const td = rr.stations.find(s => s.tide?.ok);
+    if (td?.tide.curve?.length) box.append(chart(td.tide.curve, { unit: ' ft', nowIso: new Date().toISOString(), label: `Predicted tide at ${td.name} today`, marks: td.tide.events.filter(e => e.at >= td.tide.curve[0][0] && e.at <= td.tide.curve[td.tide.curve.length - 1][0]).map(e => ({ at: e.at, v: e.ft, text: `${e.type === 'high' ? 'H' : 'L'} ${fmtTime(e.at)}`, top: e.type === 'high' })) }));
+    box.append(...rr.stations.filter(s => s.tide).map(s => h('div.row', h('span.k', link(s.link, s.name)), h('span.v', s.tide.ok ? s.tide.events.map(e => `${e.type === 'high' ? 'High' : 'Low'} ${fmtTime(e.at)}`).join(' · ') : h('span.nr', 'no prediction')))),
+      rr.lines.level ? h('p.sub', rr.lines.level) : null, h('p.sub', 'NOAA predictions, in feet above mean lower low water. Current predictions are on the map under Layers.'));
+  } else if (cond === 'river') {
+    box.append(rr.river ? h('p', rr.river.ok ? link(rr.river.link, rr.river.text) : h('span.nr', rr.river.text)) : h('p.nr', 'No USGS river gauge for this part of the Bay in the report.'),
+      ...report.regions.filter(x => x.id !== rr.id && x.river).map(x => h('p.sub', `${x.name}: `, x.river.ok ? link(x.river.link, x.river.text) : x.river.text)));
+  } else {
+    const days = R.sun?.[rr.id] || {};
+    box.append(h('p', rr.lines.sun, '.'), h('p', `Moon: ${report.moon?.text || 'missing'}.`),
+      ...Object.entries(days).slice(1).map(([d, x]) => h('p.sub', `${fmtDay(x.rise)}: sunrise ${fmtTime(x.rise)}, sunset ${fmtTime(x.set)} (${x.at})`)),
+      h('p.sub', 'Worked out from the date and position, not measured.'));
+  }
+  if (c.layer) box.append(h('p.sub', `Shown on the map: the ${LAYERS.find(l => l.id === c.layer).label.toLowerCase()} layer is on. Turn it off under Layers.`));
+}
+
+// ---------- Report: the written Bay report, the part in view first ----------
+function renderReport() {
+  const v = inView(), pane = $('#pane-report');
+  const regs = region !== 'all' ? [regionReport(region)] : [regionReport(v), ...report.regions.filter(r => r.id !== v)];
+  pane.replaceChildren(h('p.sub', `${report.title.replace('Chesapeake Bay report, ', '')} · updated ${fmtTime(report.generated_at)}`),
+    ...(report.alerts ? report.alerts.map(a => h('div.alert', { role: 'alert' }, a.headline, ' ', link(a.link, 'Details at weather.gov'))) : [h('div.alert', 'The Weather Service advisories could not be read this morning. ', link('https://www.weather.gov/lwx/', 'Check weather.gov'), ' before you go.')]),
+    ...regs.map((r, n) => h('details.rsec', { open: n === 0, 'data-region-sec': r.id }, h('summary', r.name, n === 0 && region === 'all' ? h('span.sub', ' · in view') : null), ...regionCards(r, report))),
+    h('details.rsec', h('summary', 'Striped bass season'), h('div.card', ...seasonParts(report))),
+    h('details.rsec', h('summary', 'Water quality'), h('div.card', ...waterParts(report))),
+    h('p.warn', h('strong', report.footer)), h('p.sub', report.credits));
+}
+
+// ---------- About ----------
+function renderAbout() {
+  const ok = report.health.reduce((n, x) => n + x.ok, 0), bad = report.health.reduce((n, x) => n + x.failed, 0);
+  $('#source-sum').textContent = `This morning ${ok} readings came in good and ${bad} did not, from ${report.health.length} sources. Updated ${fmtDate(report.generated_at)}, ${fmtTime(report.generated_at)}.`;
+}
+
+// ---------- the sign-up: a button in the panel, and one gentle prompt ----------
+function joinView() {
+  return [h('h3', 'Get the morning report'), h('p', 'NVR Baits makes the Peanut Bunker Paddle Tail in Maryland. Join the waiting list for first word on drops, and the Bay report in your inbox each morning once it starts.'),
+    h('p.sub', 'The sign-up works on nvrbaits.com. In this preview it is switched off.'),
+    h('form.join', { onsubmit: 'return false' }, h('label', { for: 'join-email' }, 'Email'), h('input', { id: 'join-email', type: 'email', autocomplete: 'email', disabled: true }),
+      h('label.tick', h('input', { type: 'checkbox', disabled: true }), ' Email me the morning report and NVR drops'), h('button', { type: 'submit', disabled: true }, 'Join'))];
+}
+const today = mdToday();
+const days = store.get('nvr-hot-days', []);
+if (!days.includes(today)) { days.push(today); store.set('nvr-hot-days', days.slice(-14)); }
+function renderPrompt() {
+  const box = $('#prompt'); box.replaceChildren();
+  const shown = store.get('nvr-hot-prompt', null);
+  const due = shown ? shown.day === today && !shown.done : days.length > 1 || mine.size > 0;
+  if (!due) return;
+  if (!shown) store.set('nvr-hot-prompt', { day: today });
+  const x = h('button.x', { type: 'button', 'aria-label': 'No thanks' }, '×');
+  x.addEventListener('click', () => { store.set('nvr-hot-prompt', { day: today, done: true }); box.replaceChildren(); });
+  box.append(h('div.prompt', h('span', 'Want this in your inbox each morning?'), h('button', { type: 'button', 'data-join': '' }, 'Get the morning report'), x));
+}
+
 (function sheetGestures() {
   const head = $('#sheet-head'), panel = $('#panel');
   let y0 = null, h0 = 0, moved = false;
@@ -515,28 +702,28 @@ function renderPeek() {
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); });
 
-function renderSources() {
-  $('#sources').replaceChildren(
-    h('ul', ...report.health.map(x => h('li', `${x.name}: ${x.ok} reporting, ${x.failed} not${x.notes?.length ? ` (${x.notes.join('; ')})` : ''}`)),
-      h('li', `NOAA tide predictions: ${Object.keys(R.tide).length} stations; current predictions: ${Object.keys(R.cur).length} stations.`)),
-    h('p.sub', ...places.sources.map((s, n) => [n ? ' · ' : '', link(s.link, s.name)])),
-    h('p.sub', 'Maryland DNR place data: freely distributed with its metadata unchanged (MD iMAP). NOAA charts and predictions: U.S. Government works. Map drawn with MapLibre (BSD licence) and PMTiles (BSD licence). Fonts: Archivo and Hanken Grotesk (SIL Open Font Licence).'),
-    h('p.sub', report.credits));
-}
-
 // ---------- start ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-spot],[data-back],[data-mine],[data-share],[data-fly],[data-species],[data-open-species],[data-close],[data-lr]');
+  const t = e.target.closest('[data-spot],[data-back],[data-mine],[data-share],[data-fly],[data-species],[data-open-species],[data-close],[data-tab],[data-region],[data-card],[data-join],[data-showall],a.skip');
   if (!t) return;
-  if (t.dataset.spot) { select(t.dataset.spot); setSheet('closed'); if (t.closest('#list')) document.querySelector('#app').scrollIntoView({ behavior: 'smooth' }); }
-  else if (t.hasAttribute('data-back')) { selected = null; renderDetail(); refreshMap(); renderPeek(); }
-  else if (t.dataset.mine) { mine.has(t.dataset.mine) ? mine.delete(t.dataset.mine) : mine.add(t.dataset.mine); store.set('nvr-hot-mine', [...mine]); renderDetail(); renderLists(); refreshMap(); }
+  if (t.classList.contains('skip')) { e.preventDefault(); setTab('spots'); setSheet('full'); $('#list').open = true; $('#list summary').focus(); }
+  else if (t.dataset.spot) { select(t.dataset.spot); setSheet('closed'); }
+  else if (t.hasAttribute('data-back')) { ctx = null; selected = null; renderPanel(); refreshMap(); }
+  else if (t.dataset.mine) { const add = !mine.has(t.dataset.mine); add ? mine.add(t.dataset.mine) : mine.delete(t.dataset.mine); store.set('nvr-hot-mine', [...mine]); renderCtx(); refreshMap(); renderPeek(); }
   else if (t.dataset.share) share(t.dataset.share);
   else if (t.dataset.fly) { select(t.dataset.fly, { fly: true }); setSheet('closed'); }
   else if (t.dataset.species) { $('#species-sheet').hidden = true; loadSpecies(t.dataset.species); }
   else if (t.hasAttribute('data-open-species')) { $('#species-sheet').hidden = false; $('#species-list button[aria-pressed="true"]')?.focus(); }
   else if (t.hasAttribute('data-close')) $('#species-sheet').hidden = true;
-  else if (t.dataset.lr) { listRegion = t.dataset.lr; renderTable(); }
+  else if (t.dataset.tab) { setTab(t.dataset.tab); if (t.hasAttribute('data-open') && sheet === 'closed') setSheet('half'); }
+  else if (t.dataset.region) { region = t.dataset.region; store.set('nvr-hot-region', region); ctx = null; selected = null; showAll = false; lastView = null; renderPanel(); refreshMap(); fitRegion(region); }
+  else if (t.dataset.card) { cond = cond === t.dataset.card ? null : t.dataset.card; const l = CARDS.find(c => c.id === cond)?.layer; if (l) { setLayer(l, true); const box = $(`#layer-list [data-layer="${l}"]`); if (box) box.checked = true; } renderConditions(); }
+  else if (t.hasAttribute('data-join')) { openCtx({ kind: 'join' }); store.set('nvr-hot-prompt', { day: today, done: true }); if (sheet === 'closed') setSheet('half'); }
+  else if (t.hasAttribute('data-showall')) { showAll = true; renderTable(); }
+});
+document.querySelector('.sheet-tabs').addEventListener('keydown', e => {
+  const n = TABS.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0);
+  if (n !== TABS.indexOf(tab) && n >= 0 && n < TABS.length) { setTab(TABS[n]); $(`#tab-${TABS[n]}`).focus(); }
 });
 $('#species-btn').addEventListener('click', () => { $('#species-sheet').hidden = false; $('#species-list button[aria-pressed="true"]')?.focus(); });
 $('#species-sheet').addEventListener('click', e => { if (e.target.id === 'species-sheet') e.target.hidden = true; });
@@ -568,14 +755,13 @@ async function start() {
   if (hash.get('species') && index.species.some(s => s.species === hash.get('species'))) species = hash.get('species');
   $('#layer-list').replaceChildren(...LAYERS.map(l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.label)));
   $('#layers').addEventListener('change', e => { if (e.target.dataset.layer) setLayer(e.target.dataset.layer, e.target.checked); });
-  showReport(report);
   await loadSpecies(species);
-  renderBanners(); renderSources();
+  renderBanners();
   const spot = hash.get('spot') && placeById(hash.get('spot')) ? hash.get('spot') : null;
   if (spot) select(spot, { fly: false });
   document.body.dataset.ready = '1';
   mapLib.then(() => { initMap(); if (spot) map.once('load', () => select(spot)); })
-    .catch(() => $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the list below still work.')));
+    .catch(() => $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the plain list in the Spots tab still work.')));
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 start();
