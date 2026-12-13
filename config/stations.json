@@ -1,0 +1,255 @@
+{
+  "_about": "Regions, stations and the checks for the NVR Chesapeake Bay report. Every station here was checked as live on 13 Dec 2026. No numbers are averaged across stations.",
+  "regions": [
+    {
+      "id": "upper",
+      "name": "Upper Bay and Baltimore",
+      "zones": [
+        "ANZ530",
+        "ANZ531",
+        "ANZ538",
+        "ANZ539"
+      ],
+      "forecast_zone": "ANZ531",
+      "stations": [
+        {
+          "id": "8573364",
+          "name": "Tolchester Beach",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "water_level"
+          ]
+        },
+        {
+          "id": "8574680",
+          "name": "Baltimore",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "salinity",
+            "water_level"
+          ]
+        }
+      ],
+      "river": {
+        "id": "USGS-01578310",
+        "name": "Susquehanna River at Conowingo"
+      }
+    },
+    {
+      "id": "middle",
+      "name": "Middle Bay",
+      "zones": [
+        "ANZ532",
+        "ANZ533",
+        "ANZ540",
+        "ANZ541",
+        "ANZ542"
+      ],
+      "forecast_zone": "ANZ532",
+      "stations": [
+        {
+          "id": "8575512",
+          "name": "Annapolis",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "water_level"
+          ]
+        },
+        {
+          "id": "TPLM2",
+          "name": "Thomas Point Light",
+          "source": "ndbc",
+          "products": [
+            "wind",
+            "air_pressure",
+            "water_temperature"
+          ]
+        },
+        {
+          "id": "8571892",
+          "name": "Cambridge",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "water_level"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lower",
+      "name": "Lower Bay (Maryland)",
+      "zones": [
+        "ANZ534",
+        "ANZ543"
+      ],
+      "forecast_zone": "ANZ534",
+      "stations": [
+        {
+          "id": "8577330",
+          "name": "Solomons Island",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "water_level"
+          ]
+        },
+        {
+          "id": "8571421",
+          "name": "Bishops Head",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "water_level"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "potomac",
+      "name": "Tidal Potomac",
+      "zones": [
+        "ANZ535",
+        "ANZ536",
+        "ANZ537"
+      ],
+      "forecast_zone": "ANZ537",
+      "stations": [
+        {
+          "id": "8594900",
+          "name": "Washington DC",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "water_level"
+          ]
+        },
+        {
+          "id": "8635027",
+          "name": "Dahlgren",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "air_pressure",
+            "water_level"
+          ]
+        },
+        {
+          "id": "8635750",
+          "name": "Lewisetta",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "salinity",
+            "water_level"
+          ]
+        }
+      ],
+      "river": {
+        "id": "USGS-01646500",
+        "name": "Potomac River near Washington (Little Falls)"
+      }
+    }
+  ],
+  "fresh_minutes": {
+    "water_temperature": 180,
+    "wind": 120,
+    "air_pressure": 120,
+    "salinity": 360,
+    "water_level": 120,
+    "river": 360,
+    "forecast": 720
+  },
+  "ranges": {
+    "water_temperature": [
+      28,
+      95
+    ],
+    "wind_speed": [
+      0,
+      100
+    ],
+    "wind_gust": [
+      0,
+      130
+    ],
+    "air_pressure": [
+      940,
+      1060
+    ],
+    "salinity": [
+      0,
+      36
+    ],
+    "water_level": [
+      -8,
+      12
+    ],
+    "river": [
+      0,
+      1500000
+    ]
+  },
+  "agree": [
+    {
+      "a": "8575512",
+      "b": "TPLM2",
+      "what": "air_pressure",
+      "max_diff": 3,
+      "unit": "mb"
+    },
+    {
+      "a": "8575512",
+      "b": "TPLM2",
+      "what": "water_temperature",
+      "max_diff": 5,
+      "unit": "°F"
+    },
+    {
+      "a": "8573364",
+      "b": "8574680",
+      "what": "water_temperature",
+      "max_diff": 5,
+      "unit": "°F"
+    }
+  ],
+  "links": {
+    "dnr_striped_bass": "https://dnr.maryland.gov/fisheries/Pages/striped_bass.aspx",
+    "dnr_regulations": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+    "dnr_advisory": "https://dnr.maryland.gov/fisheries/Pages/SB_forecast.aspx",
+    "dnr_habitat": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/StripedBassHabitatConditions.cfm",
+    "dnr_catch_and_release": "https://dnr.maryland.gov/fisheries/pages/catch-and-release.aspx",
+    "dnr_fishing_report": "https://dnr.maryland.gov/fisheries/Pages/fishingreport/index.aspx",
+    "dnr_click_before_you_cast": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/ClickBeforeCast.cfm",
+    "eyes_on_the_bay": "https://eyesonthebay.dnr.maryland.gov/",
+    "waiting_list": "https://nvrbaits.com"
+  }
+}

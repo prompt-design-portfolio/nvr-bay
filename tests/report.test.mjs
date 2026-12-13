@@ -1,0 +1,269 @@
+// The Bay report against real answers recorded from the sources at 04:51 UTC
+// on 13 Dec 2026, and against changed copies of them for each failure case:
+// a buoy offline, a source timing out, a stale reading, an advisory in force,
+// a no-targeting closure, a day the calendar does not cover, and no data.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { build } from '../src/report.mjs';
+import { caption, hashtags } from '../src/caption.mjs';
+import { cardSvg } from '../src/card.mjs';
+import { sunTimes, moon } from '../src/sun.mjs';
+import { NEVER, ROCKFISH, FOOTER } from '../src/words.mjs';
+import { runDay } from '../src/run.mjs';
+import { plan } from '../src/sources.mjs';
+import { mdDate, mdMidnight, fmtTime } from '../src/time.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/stations.json'), 'utf8'));
+const RAW = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ROOT, 'tests/fixtures/2026-12-13T0451Z-raw.json.gz'))));
+const NOW = new Date('2026-12-13T04:51:32Z');
+const EMPTY = { periods: [] };
+const raw = () => structuredClone(RAW);
+const make = (o = {}) => build({ raw: o.raw || raw(), config, calendar: o.calendar || EMPTY, now: o.now || NOW, previous: o.previous || null });
+const region = (r, id) => r.regions.find(x => x.id === id);
+const allText = r => [caption(r), ...r.regions.flatMap(g => Object.values(g.lines).filter(Boolean)), cardSvg(r)].join('\n');
+
+test('every number is the source\'s own, with its station and time', () => {
+  const r = make();
+  const mid = region(r, 'middle');
+  const ann = mid.stations.find(s => s.id === '8575512');
+  assert.equal(ann.readings.water_temperature.value, 50.2);
+  assert.equal(ann.readings.water_temperature.at, '2026-12-13T04:42:00.000Z');
+  assert.equal(ann.link, 'https://tidesandcurrents.noaa.gov/stationhome.html?id=8575512');
+  assert.equal(mid.lines.water, 'Water 50.2°F at Annapolis, 11:42 pm');
+  assert.equal(mid.lines.wind, 'Wind SSE 2.9 kn, gusts 6.0 kn at Annapolis, 11:42 pm');
+  assert.equal(mid.lines.tide, 'Falling tide until 2:08 am (low 0.2 ft) at Annapolis');
+  // The month of hourly readings gives the trend; the report says by how much.
+  assert.match(mid.lines.week, /^\d+° (colder|warmer) than a week ago$|^about the same/);
+});
+
+test('the Upper Bay leads with open-Bay water and shows Baltimore\'s difference, not hides it', () => {
+  const r = make();
+  const up = region(r, 'upper');
+  assert.equal(up.lines.water.startsWith('Water 48.0°F at Tolchester Beach'), true);
+  const balt = up.stations.find(s => s.id === '8574680').readings.water_temperature;
+  assert.equal(balt.ok, true);
+  assert.equal(balt.value, 60.8);
+  assert.match(balt.disagrees, /differs from Tolchester Beach by 12\.8 °F; both shown as reported/);
+  assert.match(up.lines.water, /differs from Baltimore by 12\.8 °F/);
+});
+
+test('a value flagged by NOAA\'s own check is not shown; it says not reporting', () => {
+  const r = make();
+  const ann = region(r, 'middle').stations.find(s => s.id === '8575512');
+  assert.equal(ann.readings.water_level.ok, false);
+  assert.equal(ann.readings.water_level.why, 'marked as suspect by the source');
+  assert.match(ann.readings.water_level.text, /^not reporting/);
+});
+
+test('an advisory in force goes at the top, in the Weather Service\'s own headline, with a link', () => {
+  const r = make();
+  assert.equal(r.alerts.length, 1);
+  assert.equal(r.alerts[0].event, 'Gale Watch');
+  assert.match(r.alerts[0].headline, /^Gale Watch issued December 12 at 8:58PM EST/);
+  assert.match(r.alerts[0].link, /^https:\/\/forecast\.weather\.gov\/shmrn\.php\?mz=anz5\d\d$/);
+  const cap = caption(r).split('\n');
+  assert.equal(cap[1], `⚠️ ${r.alerts[0].headline}`, 'right under the title');
+  assert.match(cardSvg(r), /Gale Watch in effect/);
+});
+
+test('no advisories in force: none shown, and the post can still go', () => {
+  const x = raw();
+  x['nws:alerts'].body = JSON.stringify({ type: 'FeatureCollection', features: [] });
+  const r = make({ raw: x });
+  assert.deepEqual(r.alerts, []);
+  assert.equal(r.post.skip, false);
+  assert.doesNotMatch(caption(r), /⚠️/);
+});
+
+test('a buoy offline: its readings say not reporting, the rest of the region carries on', () => {
+  const x = raw();
+  x['ndbc:TPLM2'] = { ...x['ndbc:TPLM2'], status: 404, body: 'Not Found' };
+  const r = make({ raw: x });
+  const tp = region(r, 'middle').stations.find(s => s.id === 'TPLM2');
+  assert.equal(tp.readings.wind.ok, false);
+  assert.equal(tp.readings.wind.why, 'answered 404');
+  assert.equal(region(r, 'middle').lines.water, 'Water 50.2°F at Annapolis, 11:42 pm');
+  assert.ok(r.health.find(h => h.name === 'NOAA buoys (NDBC)').failed >= 3);
+});
+
+test('a source timing out: not reporting, with the last good time from yesterday\'s report', () => {
+  const x = raw();
+  for (const k of Object.keys(x)) if (k.startsWith('coops:8575512:')) x[k] = { key: k, url: x[k].url, status: 0, error: 'timed out', fetched_at: x[k].fetched_at };
+  const previous = { last_good: { '8575512:water_temperature': '2026-12-12T09:42:00.000Z' } };
+  const r = make({ raw: x, previous });
+  const ann = region(r, 'middle').stations.find(s => s.id === '8575512');
+  assert.equal(ann.readings.water_temperature.ok, false);
+  assert.equal(ann.readings.water_temperature.why, 'timed out');
+  assert.equal(ann.readings.water_temperature.text, 'not reporting since Sat 12 Dec, 4:42 am');
+  // The region falls to the next reporting station; Annapolis's value is not carried forward.
+  assert.equal(region(r, 'middle').lines.water.startsWith('Water 50.2°F'), false);
+  assert.match(region(r, 'middle').lines.water, /at Cambridge/);
+  assert.equal(r.last_good['8575512:water_temperature'], '2026-12-12T09:42:00.000Z', 'kept for tomorrow');
+});
+
+test('a stale reading: older than its limit, shown as not reporting since its own time', () => {
+  const later = new Date(NOW.getTime() + 4 * 3600000); // water temperature allows 3 hours
+  const r = make({ now: later });
+  const mid = region(r, 'middle');
+  const ann = mid.stations.find(s => s.id === '8575512');
+  assert.equal(ann.readings.water_temperature.ok, false);
+  assert.match(ann.readings.water_temperature.why, /hours old/);
+  assert.equal(ann.readings.water_temperature.text, 'not reporting since Sat 12 Dec, 11:42 pm');
+  assert.match(mid.lines.water, /^Water temperature: not reporting since/);
+});
+
+test('an out-of-range value is not shown', () => {
+  const x = raw();
+  const b = JSON.parse(x['coops:8575512:water_temperature'].body);
+  b.data[0].v = '120.0';
+  x['coops:8575512:water_temperature'].body = JSON.stringify(b);
+  const ann = region(make({ raw: x }), 'middle').stations.find(s => s.id === '8575512');
+  assert.equal(ann.readings.water_temperature.ok, false);
+  assert.match(ann.readings.water_temperature.why, /outside the believable range/);
+});
+
+test('a day the calendar does not cover: "check Maryland DNR" and a flag for the owners', () => {
+  const r = make();
+  for (const g of r.regions) assert.equal(g.season.line, 'Striped bass: check Maryland DNR for current rules.');
+  assert.deepEqual(r.season.flags, ['The season calendar has no entry covering 2026-12-12.']);
+  assert.equal(r.season.calendar_stale, true, 'never checked yet');
+  assert.match(caption(r), /Striped bass: check Maryland DNR for current rules\./);
+});
+
+test('entries that disagree are treated as not covered', () => {
+  const calendar = { checked_at: '2026-12-10T10:00:00-05:00', periods: [
+    { from: '2026-12-01', to: '2026-12-31', status: 'open' },
+    { from: '2026-12-10', to: '2026-12-15', status: 'no-targeting' }] };
+  const r = make({ calendar });
+  assert.equal(region(r, 'upper').season.status, 'unknown');
+  assert.match(r.season.flags[0], /entries that disagree/);
+});
+
+test('a no-targeting closure: the season line, and no rockfish word, picture or hashtag anywhere else', () => {
+  const calendar = { checked_at: '2026-12-10T10:00:00-05:00', checked_by: 'Corey', periods: [
+    { from: '2026-12-01', to: '2026-12-31', status: 'no-targeting', source: 'https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx' }] };
+  const r = make({ calendar });
+  assert.equal(r.season.no_targeting, true);
+  const cap = caption(r);
+  assert.match(cap, /Striped bass: no targeting allowed\./);
+  assert.ok(!hashtags(r).some(t => ROCKFISH.some(re => re.test(t))));
+  const withoutSeason = cap.replaceAll('Striped bass: no targeting allowed.', '');
+  for (const re of ROCKFISH) assert.doesNotMatch(withoutSeason, re);
+  const svg = cardSvg(r).replaceAll('Striped bass: no targeting allowed.', '');
+  for (const re of ROCKFISH) assert.doesNotMatch(svg, re);
+});
+
+test('open season everywhere is the only time the rockfish hashtag appears; at most five hashtags', () => {
+  const open = { checked_at: '2026-12-10T10:00:00-05:00', periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'open' }] };
+  assert.ok(hashtags(make({ calendar: open })).includes('#Rockfish'));
+  const cr = { checked_at: '2026-12-10T10:00:00-05:00', periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'catch-and-release' }] };
+  assert.ok(!hashtags(make({ calendar: cr })).includes('#Rockfish'));
+  assert.ok(hashtags(make({ calendar: open })).length <= 5);
+  const tags = caption(make({ calendar: open })).match(/#\w+/g);
+  assert.ok(tags.length <= 5);
+});
+
+test('a region can have its own season entry', () => {
+  const calendar = { checked_at: '2026-12-10T10:00:00-05:00', periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'catch-and-release', regions: ['upper', 'middle', 'lower'] }] };
+  const r = make({ calendar });
+  assert.equal(region(r, 'middle').season.status, 'catch-and-release');
+  assert.equal(region(r, 'potomac').season.status, 'unknown');
+});
+
+test('a day with no data at all: nothing invented, every line not reporting, no post', () => {
+  const x = raw();
+  for (const k of Object.keys(x)) x[k] = { key: k, url: x[k].url, status: 0, error: 'timed out', fetched_at: x[k].fetched_at };
+  const r = make({ raw: x });
+  assert.equal(r.alerts, null);
+  assert.equal(r.post.skip, true);
+  assert.deepEqual(r.post.reasons, ['the Weather Service advisories could not be read', 'fewer than three regions have a tide prediction', 'fewer than three regions have a water temperature']);
+  for (const g of r.regions) {
+    assert.match(g.lines.water, /not reporting/);
+    assert.match(g.lines.tide, /not reporting/);
+    assert.match(g.lines.wind, /not reporting/);
+    assert.equal(g.forecast.ok, false);
+  }
+  assert.doesNotMatch(allText(r), /\d+\.\d°F/, 'no temperature shown');
+  assert.match(caption(r), /advisories could not be read/);
+});
+
+test('the skip rule: two regions missing water temperature means no post', () => {
+  const x = raw();
+  for (const k of Object.keys(x)) if (/water_temperature/.test(k) && /(8574680|8573364|8575512|8571892)/.test(k)) x[k] = { ...x[k], status: 500, body: '' };
+  x['ndbc:TPLM2'] = { ...x['ndbc:TPLM2'], status: 500, body: '' };
+  const r = make({ raw: x });
+  assert.equal(r.post.skip, true);
+  assert.deepEqual(r.post.reasons, ['fewer than three regions have a water temperature']);
+});
+
+test('nothing published says safe, predicts fishing, or leaves out the warning line', () => {
+  const r = make();
+  const text = [caption(r), ...r.regions.flatMap(g => Object.values(g.lines).filter(Boolean))].join('\n');
+  for (const re of NEVER) assert.doesNotMatch(text, re);
+  assert.match(caption(r), new RegExp(FOOTER.replace('.', '\\.')));
+  assert.match(cardSvg(r), /Not for navigation\. Check the official marine forecast before you go\./);
+});
+
+test('sunrise and sunset within two minutes of an independent library (astral 3.2)', () => {
+  const near = (d, hhmmss) => {
+    const [h, m, s] = hhmmss.split(':').map(Number);
+    const local = new Date(d.getTime() - 5 * 3600000); // EST
+    return Math.abs((local.getUTCHours() * 3600 + local.getUTCMinutes() * 60 + local.getUTCSeconds()) - (h * 3600 + m * 60 + s)) <= 120;
+  };
+  const a = sunTimes('2026-12-13', 38.9839, -76.48);
+  assert.ok(near(a.rise, '07:16:27') && near(a.set, '16:43:50'), `${a.rise.toISOString()} ${a.set.toISOString()}`);
+  const b = sunTimes("2026-06-21", 39.2667, -76.5783); // summer time: UTC−4, one hour later than EST
+  assert.ok(near(new Date(b.rise.getTime() + 3600000), '05:40:18') && near(new Date(b.set.getTime() + 3600000), '20:36:02'));
+  const c = sunTimes('2027-03-20', 38.8733, -77.0217);
+  assert.ok(near(new Date(c.rise.getTime() + 3600000), '07:12:02') && near(new Date(c.set.getTime() + 3600000), '19:19:39'));
+});
+
+test('moon phase within a day of an independent library (astral 3.2)', () => {
+  for (const [d, astral] of [['2026-12-13', 3.77], ['2026-12-24', 14.34], ['2027-01-03', 24.38], ['2027-01-18', 9.6]]) {
+    const ours = moon(new Date(`${d}T00:00:00Z`)).age / 29.530588853;
+    const theirs = astral / 28;
+    const gap = Math.min(Math.abs(ours - theirs), 1 - Math.abs(ours - theirs));
+    assert.ok(gap < 1 / 29.5 * 1.2, `${d}: ours ${ours.toFixed(3)} astral ${theirs.toFixed(3)}`);
+  }
+  assert.equal(moon(new Date('2026-12-24T12:00:00Z')).name, 'Full moon');
+});
+
+test('Maryland time: the day changes at Maryland midnight, and summer time is handled', () => {
+  assert.equal(mdDate(new Date('2026-12-13T04:59:00Z')), '2026-12-12');
+  assert.equal(mdDate(new Date('2026-12-13T05:00:00Z')), '2026-12-13');
+  assert.equal(mdMidnight('2026-07-04').toISOString(), '2026-07-04T04:00:00.000Z');
+  assert.equal(fmtTime(new Date('2026-07-04T16:05:00Z')), '12:05 pm');
+});
+
+test('the run plan asks every source with GMT times and the Weather Service with all Maryland zones', () => {
+  const p = plan(config, NOW);
+  assert.ok(p.every(r => !r.url.includes('coops') || r.url.includes('time_zone=gmt')));
+  const al = p.find(r => r.key === 'nws:alerts').url;
+  for (const z of ['ANZ530', 'ANZ531', 'ANZ532', 'ANZ533', 'ANZ534', 'ANZ535', 'ANZ536', 'ANZ537', 'ANZ538', 'ANZ539', 'ANZ540', 'ANZ541', 'ANZ542', 'ANZ543']) assert.ok(al.includes(z), z);
+});
+
+test('the archive: a day is written once and never overwritten', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bay-'));
+  for (const d of ['config', 'season', 'fonts']) fs.cpSync(path.join(ROOT, d), path.join(root, d), { recursive: true });
+  const first = await runDay({ root, raw: raw(), now: NOW });
+  const dir = path.join(root, 'archive/2026/12/12');
+  assert.equal(first.dir, dir);
+  for (const f of ['raw.json.gz', 'report.json', 'caption.txt', 'card.svg', 'card.png']) assert.ok(fs.existsSync(path.join(dir, f)), f);
+  const report = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
+  assert.equal(report.regions[1].stations[0].readings.water_temperature.series, undefined, 'the month of readings stays in the raw answers');
+  assert.match(report.card.fingerprint, /^[0-9a-f]{64}$/);
+  const before = fs.readFileSync(path.join(dir, 'report.json'));
+  const second = await runDay({ root, raw: raw(), now: new Date(NOW.getTime() + 5 * 60000) }); // same Maryland day
+  assert.equal(second.already, true);
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'report.json')), before);
+  // The PNG is a real 1080 × 1350 image.
+  const png = fs.readFileSync(path.join(dir, 'card.png'));
+  assert.equal(png.readUInt32BE(16), 1080);
+  assert.equal(png.readUInt32BE(20), 1350);
+});

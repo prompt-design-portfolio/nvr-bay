@@ -1,0 +1,148 @@
+// The public Bay report page. It only shows what data/latest.json holds:
+// each number with its station, time and link. Nothing is worked out here
+// except drawing the charts and formatting times in Maryland time.
+const TZ = 'America/New_York';
+const $ = s => document.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  // The second argument is attributes only when it is a plain object.
+  if (attrs == null || typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs)) { kids.unshift(attrs); attrs = {}; }
+  const [name, ...cls] = tag.split('.');
+  const el = document.createElement(name);
+  if (cls.length) el.className = cls.join(' ');
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, v);
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
+  return el;
+};
+const time = iso => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).toLowerCase();
+const day = iso => new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso));
+const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+const KIND = { water_temperature: 'Water temperature', wind: 'Wind', air_pressure: 'Pressure', salinity: 'Salinity', water_level: 'Water level' };
+
+let report, regionId = new URLSearchParams(location.search).get('region') || localStorage.getItem('bay-region') || 'middle';
+
+function value(kind, r) {
+  if (!r?.ok) return h('span.nr', r?.text || 'not reporting');
+  const at = ` · ${time(r.at)}`;
+  if (kind === 'wind') return `${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn${r.gust != null ? `, gusts ${r.gust.toFixed(1)}` : ''}${at}${r.converted ? ' (converted from m/s)' : ''}`;
+  if (kind === 'water_temperature') return `${r.value.toFixed(1)}°F${at}${r.converted ? ' (converted from °C)' : ''}`;
+  if (kind === 'air_pressure') return `${r.value.toFixed(1)} mb${at}`;
+  if (kind === 'salinity') return `${r.value} PSU${at}`;
+  if (kind === 'water_level') return `${r.value.toFixed(2)} ft above MLLW${at}`;
+  return String(r.value);
+}
+
+// A line chart of [iso, value] points, with a tap-to-read readout.
+function chart(points, { unit, fmt = v => v.toFixed(1), marks = [], nowIso = null, label }) {
+  const W = 340, H = 140, P = { l: 34, r: 8, t: 10, b: 22 };
+  const xs = points.map(p => Date.parse(p[0])), ys = points.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pad = (y1 - y0) * 0.1 || 1;
+  const X = t => P.l + (t - x0) / (x1 - x0 || 1) * (W - P.l - P.r);
+  const Y = v => H - P.b - (v - (y0 - pad)) / ((y1 + pad) - (y0 - pad)) * (H - P.t - P.b);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'chart'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label);
+  const add = (n, a) => { const e = document.createElementNS(ns, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); svg.append(e); return e; };
+  for (const v of [y0, y1]) { add('line', { x1: P.l, x2: W - P.r, y1: Y(v), y2: Y(v), stroke: '#2A2A2D', 'stroke-width': 1 }); add('text', { x: 2, y: Y(v) + 4 }).textContent = fmt(v); }
+  add('path', { d: points.map((p, i) => `${i ? 'L' : 'M'}${X(xs[i]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(''), fill: 'none', stroke: '#EBB92A', 'stroke-width': 2, 'stroke-linejoin': 'round' });
+  for (const m of marks) { add('circle', { cx: X(Date.parse(m.at)), cy: Y(m.v), r: 4, fill: '#FFFFFF', stroke: '#0B0B0C', 'stroke-width': 2 }); add('text', { x: X(Date.parse(m.at)), y: Y(m.v) + (m.top ? -8 : 16), 'text-anchor': 'middle' }).textContent = m.text; }
+  if (nowIso) { const nx = X(Date.parse(nowIso)); if (nx >= P.l && nx <= W - P.r) add('line', { x1: nx, x2: nx, y1: P.t, y2: H - P.b, stroke: '#FFFFFF', 'stroke-dasharray': '3 3', 'stroke-width': 1 }); }
+  const cross = add('line', { x1: 0, x2: 0, y1: P.t, y2: H - P.b, stroke: '#FFFFFF', 'stroke-width': 1, opacity: 0 });
+  const readout = h('div.readout', { 'aria-live': 'polite' });
+  const read = ev => {
+    const r = svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) / r.width * W;
+    let best = 0;
+    for (let i = 1; i < xs.length; i++) if (Math.abs(X(xs[i]) - px) < Math.abs(X(xs[best]) - px)) best = i;
+    cross.setAttribute('x1', X(xs[best])); cross.setAttribute('x2', X(xs[best])); cross.setAttribute('opacity', 1);
+    readout.textContent = `${day(points[best][0])}, ${time(points[best][0])}: ${fmt(ys[best])}${unit}`;
+  };
+  svg.addEventListener('pointerdown', read); svg.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'mouse') read(e); });
+  return h('div', {}, svg, readout);
+}
+
+function renderAlerts() {
+  const box = $('#alerts'); box.replaceChildren();
+  if (!report.alerts) box.append(h('div.alert', 'The Weather Service advisories could not be read this morning. ', link('https://www.weather.gov/lwx/', 'Check weather.gov'), ' before you go.'));
+  else for (const a of report.alerts) box.append(h('div.alert', { role: 'alert' }, a.headline, ' ', link(a.link, 'Details at weather.gov')));
+}
+
+function renderRegions() {
+  const nav = $('#regions'); nav.replaceChildren();
+  for (const r of report.regions) nav.append(h('button', { type: 'button', 'aria-pressed': String(r.id === regionId), 'data-region': r.id }, r.name));
+  nav.onclick = e => { const b = e.target.closest('[data-region]'); if (!b) return; regionId = b.dataset.region; localStorage.setItem('bay-region', regionId); renderRegions(); renderRegion(); };
+}
+
+function renderRegion() {
+  const r = report.regions.find(x => x.id === regionId) || report.regions[0];
+  const box = $('#region'); box.replaceChildren();
+  const wt = r.stations.find(s => s.readings.water_temperature?.ok);
+  const td = r.stations.find(s => s.tide?.ok);
+  // Today at a glance.
+  box.append(h('section.card', { 'data-glance': '' },
+    h('h2', r.name),
+    wt ? [h('p.big', `${wt.readings.water_temperature.value.toFixed(1)}°F`), h('p.sub', 'Water at ', link(wt.link, wt.name), `, ${time(wt.readings.water_temperature.at)}`),
+      wt.readings.water_temperature.disagrees ? h('p.diff', wt.readings.water_temperature.disagrees) : null]
+      : h('p.line.nr', r.lines.water),
+    r.lines.week ? h('p.line', r.lines.week[0].toUpperCase() + r.lines.week.slice(1), r.lines.month ? `; ${r.lines.month}.` : '.') : null,
+    h('p.line', r.lines.tide), r.lines.level ? h('p.sub', r.lines.level) : null,
+    h('p.line', r.lines.wind),
+    r.lines.salinity ? h('p.line', r.lines.salinity) : null,
+    r.river ? h('p.line', r.river.ok ? link(r.river.link, r.river.text) : h('span.nr', r.river.text)) : null,
+    h('p.sub', `${r.lines.sun}. Moon: ${report.moon.text}.`)));
+  // Tide chart.
+  if (td?.tide.curve?.length) {
+    box.append(h('section.card', h('h2', `Tide today · ${td.name}`),
+      chart(td.tide.curve, { unit: ' ft', fmt: v => v.toFixed(1), nowIso: report.generated_at, label: `Predicted tide at ${td.name} today`,
+        marks: td.tide.events.filter(e => e.at >= td.tide.curve[0][0] && e.at <= td.tide.curve[td.tide.curve.length - 1][0]).map(e => ({ at: e.at, v: e.ft, text: `${e.type === 'high' ? 'H' : 'L'} ${time(e.at)}`, top: e.type === 'high' })) }),
+      h('p.sub', 'Predictions from NOAA, in feet above mean lower low water. ', link(td.link, 'Station page'))));
+  }
+  // Water temperature over a week and a month.
+  if (wt?.readings.water_temperature.series?.length) {
+    const all = wt.readings.water_temperature.series;
+    const weekStart = Date.parse(all[all.length - 1][0]) - 7 * 86400000;
+    const holder = h('div');
+    const show = span => { holder.replaceChildren(chart(span === 'week' ? all.filter(p => Date.parse(p[0]) >= weekStart) : all, { unit: '°F', label: `Water temperature at ${wt.name}, last ${span}` })); tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.span === span))); };
+    const tabs = h('div.chips', {}, h('button', { type: 'button', 'data-span': 'week' }, 'Week'), h('button', { type: 'button', 'data-span': 'month' }, 'Month'));
+    tabs.onclick = e => { const b = e.target.closest('[data-span]'); if (b) show(b.dataset.span); };
+    box.append(h('section.card', h('h2', `Water temperature · ${wt.name}`), tabs, holder, h('p.sub', 'Hourly readings from NOAA. Tap the chart to read a value.')));
+    show('week');
+  }
+  // Marine forecast, in the Weather Service's own words.
+  box.append(h('section.card.forecast', h('h2', 'Marine forecast'),
+    r.forecast.ok ? [...r.forecast.periods.map(p => h('p', h('strong', `${p.name}: `), p.text)), h('p.sub', `National Weather Service, zone ${r.forecast.zone}, issued ${day(r.forecast.updated)} ${time(r.forecast.updated)}. `, link(r.forecast.link, 'Full forecast'))]
+      : [h('p.nr', `The forecast could not be read (${r.forecast.why}). `), link(r.forecast.link, 'Read it at weather.gov')]));
+  // Every station.
+  box.append(h('section.card', h('h2', 'Every station'),
+    ...r.stations.map(s => h('details', h('summary', s.name),
+      h('div', ...Object.entries(s.readings).map(([k, v]) => h('div.row', h('span.k', KIND[k] || k), h('span.v', value(k, v), v.disagrees ? h('div.diff', v.disagrees) : null))),
+        s.tide ? h('div.row', h('span.k', 'Tide'), h('span.v', s.tide.ok ? s.tide.events.map(e => `${e.type === 'high' ? 'High' : 'Low'} ${time(e.at)} (${e.ft.toFixed(1)} ft)`).join(' · ') : h('span.nr', 'no prediction'))) : null,
+        h('p.sub', link(s.link, s.source === 'coops' ? 'NOAA station page' : 'NOAA buoy page')))))));
+}
+
+function renderSeason() {
+  const lines = [...new Set(report.regions.map(r => r.season.line))];
+  const s = $('#season'); s.replaceChildren(h('h2', 'Striped bass'));
+  if (lines.length === 1) s.append(h('p.line', lines[0]));
+  else for (const r of report.regions) s.append(h('p.line', `${r.name}: ${r.season.line}`));
+  const L = report.links;
+  const month = Number(report.day.slice(5, 7));
+  s.append(h('p.sub', 'From Maryland DNR: ', link(L.dnr_regulations, 'current rules'), ' · ', link(L.dnr_catch_and_release, 'catch and release'),
+    month >= 5 && month <= 9 ? [' · ', link(L.dnr_advisory, 'striped bass advisory'), ' · ', link(L.dnr_habitat, 'habitat conditions')] : null,
+    ' · ', link(L.dnr_fishing_report, 'DNR fishing report'), ' · ', link(L.dnr_click_before_you_cast, 'Click Before You Cast')));
+}
+
+async function load() {
+  try {
+    const res = await fetch('data/latest.json', { cache: 'no-store' });
+    report = await res.json();
+  } catch {
+    $('#when').textContent = 'The report could not be loaded. Try again in a moment.';
+    return;
+  }
+  $('#when').textContent = `${report.title.replace('Chesapeake Bay report, ', '')} · updated ${time(report.generated_at)}`;
+  $('#credits').textContent = report.credits;
+  if (!report.regions.some(r => r.id === regionId)) regionId = report.regions[0].id;
+  renderAlerts(); renderRegions(); renderRegion(); renderSeason();
+}
+load();

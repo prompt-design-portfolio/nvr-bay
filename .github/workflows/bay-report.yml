@@ -1,0 +1,49 @@
+# The daily Bay report. Runs before first light, writes the day's archive
+# and the page's data, commits them, and publishes the page with GitHub
+# Pages. No AI anywhere in it. GitHub's scheduled runs can start late at busy
+# times, so it is scheduled twice; the second run does nothing if the day
+# is already in the archive.
+name: Bay report
+on:
+  schedule:
+    - cron: '15 8 * * *'   # 3:15 am EST / 4:15 am EDT
+    - cron: '15 9 * * *'   # 4:15 am EST / 5:15 am EDT (retry)
+  workflow_dispatch: {}
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: bay-report
+  cancel-in-progress: false
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Build today's report
+        run: node src/run.mjs
+      - name: Save it in the archive
+        run: |
+          git config user.name "nvr-bay-report"
+          git config user.email "nvr-bay-report@users.noreply.github.com"
+          git add archive site/data
+          if git diff --cached --quiet; then echo "Nothing new."; else
+            git commit -m "Bay report for $(TZ=America/New_York date +%F)"
+            git push
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,46 @@
+# NVR Chesapeake Bay report
+
+A daily report of tides, water temperature, wind and advisories for the
+Maryland Chesapeake Bay and the tidal Potomac, published by NVR Baits.
+
+**Not for navigation. Check the official marine forecast before you go.**
+
+## How it works
+
+- A small program (`src/`), with **no AI in it**, fetches the official data
+  every morning: NOAA tides and currents, NOAA buoys (NDBC), the National
+  Weather Service marine forecast and advisories, and USGS river flow.
+- It checks every value: fresh, in a believable range, not flagged by its
+  source, and in agreement with a nearby source where one exists. A value that
+  fails is shown as "not reporting", never estimated, averaged from other
+  stations or carried forward from another day.
+- Every sentence comes from fixed templates (`src/words.mjs`). No fishing
+  predictions, nothing about where fish are, and never a word saying
+  conditions are safe.
+- Advisories go at the top, in the Weather Service's own words.
+- The striped bass line comes only from `season/striped-bass.json`, kept by
+  the NVR owners from Maryland DNR's published rules, with DNR's link. With no
+  entry for a day it says "check Maryland DNR for current rules".
+- Every day's raw answers, report, card and caption are kept in `archive/`
+  and are never overwritten.
+
+## Running it
+
+    npm ci
+    npm test                       # tests on real recorded answers
+    node src/run.mjs               # today's report
+    node src/run.mjs --record dir  # only fetch and save the answers
+
+Behind a proxy, run Node with `NODE_USE_ENV_PROXY=1`.
+
+The scheduled job is `.github/workflows/bay-report.yml`.
+
+## Sources and credit
+
+Data from NOAA National Ocean Service (CO-OPS), NOAA National Data Buoy
+Center, the National Weather Service and the U.S. Geological Survey (USGS
+data are provisional and subject to revision). Sunrise, sunset and the moon
+are worked out by formula. Links to Maryland DNR are for its own pages; none
+of its text is copied here.
+
+Fonts: Unbounded and Inter, under the SIL Open Font License (`fonts/`).

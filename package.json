@@ -1,0 +1,14 @@
+{
+  "name": "nvr-bay",
+  "private": true,
+  "type": "module",
+  "description": "The NVR Chesapeake Bay report: official data, checked and formatted by a script with no AI.",
+  "scripts": {
+    "report": "node src/run.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2"
+  },
+  "engines": { "node": ">=20" }
+}
