@@ -21,34 +21,47 @@
 </head>
 <body data-report="../data/latest.json" data-report-manual>
 <a class="skip" href="#list">Skip to the list of places</a>
-<div class="draft" role="note">Draft preview · base rules, not yet reviewed by NVR · not public</div>
 <div id="app">
   <header class="bar">
-    <div class="brand"><span class="mark">NVR</span><span class="title">Hot Map</span></div>
-    <button class="species" id="species-btn" type="button" aria-haspopup="dialog" aria-controls="species-sheet">Loading…</button>
+    <div class="brand"><span class="mark">NVR</span><span class="title">Hot Map</span><span class="draft" role="note" title="Draft preview: base rules, not yet reviewed by NVR. Not public.">Draft · not public</span></div>
     <p class="upd" id="upd" aria-live="polite"></p>
+    <button class="species" id="species-btn" type="button" aria-haspopup="dialog" aria-controls="species-sheet">Loading…</button>
+    <a class="report-btn" href="#below">Report</a>
   </header>
-  <div id="banners" aria-live="polite"></div>
-  <div class="mapwrap">
-    <div id="map" role="application" aria-label="Map of the Maryland Chesapeake Bay and tidal Potomac. The same places and ratings are listed below the map."></div>
-    <div class="nav-note" role="note">Not for navigation</div>
-    <button class="layers-btn" id="layers-btn" type="button" aria-expanded="false" aria-controls="layers">Layers</button>
-    <div class="layers" id="layers" hidden></div>
-    <div class="legend" aria-hidden="true"><span class="sw prime"></span>Prime <span class="sw very_good"></span>Very good <span class="sw good"></span>Good <span class="sw fair"></span>Fair <span class="sw poor"></span>Poor</div>
-  </div>
-  <section class="timebar" aria-label="Time">
-    <div class="timehead"><span id="time-label"></span><span id="time-kind" class="kind"></span></div>
-    <input id="slider" type="range" min="0" max="53" step="1" value="0" aria-label="Hour shown on the map">
-    <div class="ticks" id="ticks" aria-hidden="true"></div>
-    <p class="timenote">Later hours: NOAA tide, current and light predictions; water readings held as measured this morning.</p>
-  </section>
-  <aside class="panel" id="panel" aria-label="Top places">
-    <div id="detail" hidden></div>
-    <div id="lists">
-      <section id="mine-box" hidden><h2>My spots</h2><ol class="spots" id="mine"></ol></section>
-      <section><h2 id="top-head">Top spots today</h2><ol class="spots" id="top"></ol></section>
+  <div class="stage" id="stage">
+    <div class="mapwrap" id="mapwrap">
+      <div id="map" role="application" aria-label="Map of the Maryland Chesapeake Bay and tidal Potomac. The same places and ratings are listed below the map."></div>
+      <div class="top-dock">
+        <div id="banners" aria-live="polite"></div>
+        <div id="note"></div>
+        <div class="tools">
+          <div class="legend-bar" aria-hidden="true"><span>Poor</span><i></i><span>Prime</span></div>
+          <button class="layers-btn" id="layers-btn" type="button" aria-expanded="false" aria-controls="layers">Layers</button>
+        </div>
+        <div class="layers" id="layers" hidden>
+          <div id="layer-list"></div>
+          <div class="key"><h2>Key</h2><p><span class="sw prime"></span>Prime <span class="sw very_good"></span>Very good <span class="sw good"></span>Good <span class="sw fair"></span>Fair <span class="sw poor"></span>Poor</p><p class="sub">Brighter gold means conditions and structure line up better for the chosen fish. A rating is NVR's model, not a measurement. Grey stations are not reporting. Red dashed areas are restricted, security or military areas on NOAA's chart; nothing inside them is rated.</p></div>
+        </div>
+      </div>
+      <div class="nav-note" role="note"><strong>Not for navigation</strong> <span>· Charts and tides: NOAA · Places: NOAA, Maryland DNR</span></div>
+      <section class="timebar" aria-label="Time">
+        <span class="tlabel"><span id="time-label"></span> <span id="time-kind" class="kind"></span></span>
+        <input id="slider" type="range" min="0" max="53" step="1" value="0" aria-label="Hour shown on the map">
+        <button class="info-btn" id="time-info-btn" type="button" aria-expanded="false" aria-controls="time-info" aria-label="About the time slider">i</button>
+        <div class="time-info" id="time-info" hidden><div class="ticks" id="ticks" aria-hidden="true"></div><p class="timenote">The slider runs from 4 am to 9 pm over three days. Later hours use NOAA tide, current and light predictions; water readings are held as measured this morning.</p></div>
+      </section>
     </div>
-  </aside>
+    <aside class="panel" id="panel" data-state="closed" aria-label="Top places">
+      <button class="sheet-head" id="sheet-head" type="button" aria-controls="sheet-body" aria-expanded="false"><span class="grip" aria-hidden="true"></span><span class="peek" id="peek">Top spots</span></button>
+      <div class="sheet-body" id="sheet-body">
+        <div id="detail" hidden></div>
+        <div id="lists">
+          <section id="mine-box" hidden><h2>My spots</h2><ol class="spots" id="mine"></ol></section>
+          <section><h2 id="top-head">Top spots today</h2><ol class="spots" id="top"></ol></section>
+        </div>
+      </div>
+    </aside>
+  </div>
 </div>
 <main class="below" id="below">
   <section class="card notice">
@@ -91,7 +104,7 @@
   </section>
   <footer class="foot"><span class="mark">NVR</span> Baits · Maryland · <a href="https://nvrbaits.com">nvrbaits.com</a></footer>
 </main>
-<div class="sheet" id="species-sheet" role="dialog" aria-modal="true" aria-label="Choose a species" hidden><div class="sheet-in"><h2>Species</h2><div id="species-list"></div><button type="button" class="close" data-close>Close</button></div></div>
+<div class="sheet" id="species-sheet" role="dialog" aria-modal="true" aria-label="Choose a species" hidden><div class="sheet-in"><h2>Species</h2><p class="species-note" id="species-note" hidden></p><div id="species-list"></div><button type="button" class="close" data-close>Close</button></div></div>
 <script type="module" src="map.js"></script>
 </body>
 </html>

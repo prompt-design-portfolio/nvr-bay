@@ -54,6 +54,13 @@ measurement and never a promise of fish, and the page says so.
 - The page is a draft preview at `/map/`, hidden from search, until both
   owners approve the rules.
 
+**Layout: the map is the screen** (Corey, 13 Dec 2026). On a phone the map
+fills everything under a slim header; the rest floats over it or sits in a
+bottom sheet (closed, half, full). Tablet and desktop: a side panel.
+`npm run test:layout` checks it in a real browser (needs Playwright; not
+part of the morning job) and fails if the map drops below 60% of the screen
+at 390 x 844 or 412 x 915.
+
 **Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
 4x, files compressed as GitHub Pages serves them): on 4G, Top spots 1.6 s
 and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit

@@ -127,7 +127,7 @@ function initMap() {
   maplibregl.addProtocol('pmtiles', protocol.tile);
   const tiles = new URL('bay.pmtiles', location.href).href;
   map = new maplibregl.Map({
-    container: 'map', attributionControl: { compact: true },
+    container: 'map', attributionControl: false,
     bounds: [[-77.35, 37.9], [-75.85, 39.62]], fitBoundsOptions: { padding: 10 },
     maxBounds: [[-78.2, 37.4], [-75.0, 40.1]], minZoom: 6.5, maxZoom: 15.5, dragRotate: false, pitchWithRotate: false, touchPitch: false,
     style: {
@@ -153,8 +153,8 @@ function initMap() {
       ],
     },
   });
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
-  map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, trackUserLocation: false }), 'top-left');
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+  map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, trackUserLocation: false }), 'bottom-right');
   map.on('load', () => {
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
     map.addSource('spots', { type: 'geojson', data: spotsGeo() });
@@ -196,11 +196,11 @@ function initMap() {
     for (const l of LAYERS) setLayer(l.id, l.on);
     const tap = e => {
       const f = map.queryRenderedFeatures(e.point, { layers: ['spot'] }).filter(x => map.getZoom() >= 10.5 || x.properties.big)[0];
-      if (f) return select(f.properties.id, { fly: false });
+      if (f) { select(f.properties.id, { fly: false }); return setSheet('half'); }
       const st = map.queryRenderedFeatures(e.point, { layers: LAYERS.filter(l => l.on && l.id !== 'restricted').map(l => `st-${l.id}`).filter(id => map.getLayer(id)) })[0];
       if (st) return stationPopup(st, e.lngLat);
       const z = map.queryRenderedFeatures(e.point, { layers: ['zone-fill', 'zone-line'] })[0];
-      if (z) return select(z.properties.id, { fly: false });
+      if (z) { select(z.properties.id, { fly: false }); return setSheet('half'); }
       const r = map.queryRenderedFeatures(e.point, { layers: ['restricted-fill'] })[0];
       if (r) new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setDOMContent(h('div', h('strong', r.properties.OBJNAM || 'Restricted area'), h('p.sub', 'A restricted, security or military area on NOAA\'s chart. The map rates nothing inside it. Check the chart and the Coast Guard before you go near it.'))).addTo(map);
     };
@@ -338,7 +338,8 @@ function renderDetail() {
 function select(id, { fly = true } = {}) {
   selected = id; renderDetail(); refreshMap();
   if (fly) { const p = placeById(id); map?.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), p.type === 'ground' ? 11 : 12.5), speed: 1.6 }); }
-  $('#panel').scrollTop = 0;
+  $('#sheet-body').scrollTop = 0;
+  renderPeek();
 }
 
 // ---------- every place, as a list (screen readers, keyboards) ----------
@@ -364,7 +365,7 @@ function renderTime() {
   k.className = `kind${hour > R.now_index ? ' ahead' : ''}`;
   $('#ticks').replaceChildren(...[0, 18, 36].map(i => h('span', fmtDay(R.hours[i]))), h('span', ''));
 }
-function setHour(i) { hour = i; renderTime(); refreshMap(); renderLists(); renderDetail(); renderTable(); }
+function setHour(i) { hour = i; renderTime(); refreshMap(); renderLists(); renderDetail(); renderTable(); renderPeek(); }
 
 // ---------- species ----------
 function renderSpecies() {
@@ -380,7 +381,8 @@ async function loadSpecies(sp) {
   if (hour == null || hour >= R.hours.length) hour = R.now_index;
   $('#rules-version').textContent = `${rules.name} rules version ${rules.version} (${rules.status === 'base' ? 'base: set by NVR, not yet reviewed' : rules.status}${rules.reviewed_by?.length ? `, reviewed by ${rules.reviewed_by.join(' and ')}` : ''}).`;
   $('#rules-link').href = `https://github.com/prompt-design-portfolio/nvr-bay/blob/main/rules/${sp}.yaml`;
-  renderSpecies(); renderTime(); refreshMap(); renderLists(); renderDetail(); renderTable();
+  renderSpecies(); renderTime(); refreshMap(); renderLists(); renderDetail(); renderTable(); renderPeek();
+  if (report) renderBanners();
 }
 
 // Scores arrive as whole numbers out of 100. "Now" is this phone's clock:
@@ -430,15 +432,89 @@ async function share(id) {
 }
 
 // ---------- banners: advisories, late or old data ----------
+// Over the map: a one-line pill per advisory (tap Details for the Weather
+// Service's full words; never hidden while one is in force), small pills
+// for a late or saved copy, and one dismissible note on striped bass.
+function pill(kind, text, ...extra) { return h(`div.pill.${kind}`, h('span.tx', text), ...extra); }
 function renderBanners() {
   const b = $('#banners'); b.replaceChildren();
-  if (!report.alerts) b.append(h('div.b.adv', 'The Weather Service advisories could not be read this morning. ', link('https://www.weather.gov/lwx/', 'Check weather.gov')));
-  else for (const a of report.alerts) b.append(h('div.b.adv', { role: 'alert' }, a.headline, ' ', link(a.link, 'Details')));
-  if (R.day !== mdToday()) b.append(h('div.b.info', `Today's ratings are not in yet. Showing ${fmtDate(R.hours[0])}'s, worked out ${fmtTime(R.generated_at)}.`));
-  if (stale) b.append(h('div.b.info', `No signal: showing the copy saved on this phone (${stale}).`));
-  if (firstNote && species !== 'striped-bass') b.append(h('div.b.info', 'Striped bass are not rated today: ', firstNote.in_season ? 'the map follows Maryland DNR\'s season rules, and today\'s are not entered yet. ' : 'out of season. ', h('button.back', { type: 'button', 'data-open-species': '' }, 'Choose species')));
+  if (!report.alerts) b.append(pill('adv', 'The Weather Service advisories could not be read this morning.', h('a.more', { href: 'https://www.weather.gov/lwx/', target: '_blank', rel: 'noopener' }, 'Check')));
+  else for (const a of report.alerts) {
+    const full = h('div.full', a.headline, ' ', link(a.link, 'Read it on weather.gov'));
+    full.hidden = true;
+    const btn = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Details');
+    const el = pill('adv', a.headline, btn, full); el.setAttribute('role', 'alert');
+    btn.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; btn.textContent = open ? 'Less' : 'Details'; btn.setAttribute('aria-expanded', String(open)); });
+    b.append(el);
+  }
+  if (R.day !== mdToday()) b.append(pill('info', `Today's ratings are not in yet. Showing ${fmtDate(R.hours[0])}'s, worked out ${fmtTime(R.generated_at)}.`));
+  if (stale) b.append(pill('info', `No signal: showing the copy saved on this phone (${stale}).`));
+  const why = firstNote ? (firstNote.in_season ? 'Striped bass are not rated today: the map follows Maryland DNR\'s season rules, and today\'s are not entered yet.' : 'Striped bass are out of season in our rules.') : null;
+  const sn = $('#species-note'); sn.hidden = !why; sn.textContent = why || '';
+  const n = $('#note'); n.replaceChildren();
+  const key = `nvr-hot-note-${mdToday()}`;
+  if (why && species !== 'striped-bass' && !store.get(key, false)) {
+    const x = h('button.x', { type: 'button', 'aria-label': 'Dismiss' }, '×');
+    x.addEventListener('click', () => { store.set(key, true); n.replaceChildren(); });
+    n.append(pill('info', 'Striped bass not rated today', h('button', { type: 'button', 'data-open-species': '' }, 'Why'), x));
+  }
   $('#upd').textContent = `Updated ${fmtDate(R.generated_at)}, ${fmtTime(R.generated_at)}`;
 }
+
+// ---------- the bottom sheet (phone): closed, half or full ----------
+const wide = () => matchMedia('(min-width: 768px)').matches;
+let sheet = 'closed';
+function sheetPx(state) {
+  const H = $('#stage').clientHeight, safe = parseFloat(getComputedStyle($('#sheet-head')).paddingBottom) || 0;
+  return state === 'full' ? Math.max(120, H - 8) : state === 'half' ? Math.round(H * 0.45) : $('#sheet-head').offsetHeight + safe * 0;
+}
+function setSheet(state) {
+  sheet = state; renderPeek();
+  const p = $('#panel'); p.dataset.state = state; p.style.height = '';
+  $('#sheet-head').setAttribute('aria-expanded', String(state !== 'closed'));
+  const st = $('#stage').style;
+  if (wide() || state === 'closed') { st.removeProperty('--sheet-h'); st.removeProperty('--map-b'); if (wide()) return; }
+  else {
+    st.setProperty('--sheet-h', `${sheetPx(state)}px`);
+    // Full: the sheet covers the map, which stays at its half size behind it.
+    st.setProperty('--map-b', `${sheetPx('half')}px`);
+  }
+  setTimeout(() => map?.resize(), 280);
+}
+function renderPeek() {
+  const pk = $('#peek'); if (!R) return;
+  if (selected) {
+    const p = placeById(selected), s = rateById(selected)?.sc[hour];
+    pk.replaceChildren(p ? p.name : '', wordTag(s ?? null), sheet === 'closed' ? h('span.sub', ' · Why ▲') : '');
+  } else {
+    const n = R.spots.filter(x => x.sc[hour] != null).length;
+    pk.replaceChildren(`${hour > R.now_index ? 'Top spots (predicted)' : 'Top spots now'} · ${n.toLocaleString('en-US')} rated`, sheet === 'closed' ? h('span.sub', ' ▲') : '');
+  }
+}
+(function sheetGestures() {
+  const head = $('#sheet-head'), panel = $('#panel');
+  let y0 = null, h0 = 0, moved = false;
+  head.addEventListener('pointerdown', e => { if (wide()) return; y0 = e.clientY; h0 = panel.offsetHeight; moved = false; head.setPointerCapture(e.pointerId); });
+  head.addEventListener('pointermove', e => {
+    if (y0 == null) return;
+    const dy = y0 - e.clientY; if (Math.abs(dy) > 6) moved = true;
+    if (moved) { panel.classList.add('dragging'); panel.style.height = `${Math.max(sheetPx('closed'), Math.min(sheetPx('full'), h0 + dy))}px`; }
+  });
+  const end = () => {
+    if (y0 == null) return; y0 = null; panel.classList.remove('dragging');
+    if (!moved) { setSheet(sheet === 'closed' ? 'half' : sheet === 'half' ? 'full' : 'closed'); renderPeek(); return; }
+    const now = panel.offsetHeight, opts = ['closed', 'half', 'full'];
+    setSheet(opts.reduce((a, b) => Math.abs(sheetPx(b) - now) < Math.abs(sheetPx(a) - now) ? b : a)); renderPeek();
+  };
+  head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+  head.addEventListener('keydown', e => { if (e.key === 'ArrowUp') { setSheet(sheet === 'closed' ? 'half' : 'full'); renderPeek(); } if (e.key === 'ArrowDown') { setSheet(sheet === 'full' ? 'half' : 'closed'); renderPeek(); } });
+  // Rotation, browser bars and desktop/phone changes: keep the sheet's size right.
+  const fit = () => { if (sheet !== 'closed' || wide()) setSheet(sheet); map?.resize(); };
+  addEventListener('resize', fit); addEventListener('orientationchange', fit);
+  if ('ResizeObserver' in window) new ResizeObserver(() => map?.resize()).observe($('#mapwrap'));
+})();
+$('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); });
+
 function renderSources() {
   $('#sources').replaceChildren(
     h('ul', ...report.health.map(x => h('li', `${x.name}: ${x.ok} reporting, ${x.failed} not${x.notes?.length ? ` (${x.notes.join('; ')})` : ''}`)),
@@ -452,11 +528,11 @@ function renderSources() {
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-spot],[data-back],[data-mine],[data-share],[data-fly],[data-species],[data-open-species],[data-close],[data-lr]');
   if (!t) return;
-  if (t.dataset.spot) { select(t.dataset.spot); if (t.closest('#list')) document.querySelector('#app').scrollIntoView({ behavior: 'smooth' }); }
-  else if (t.hasAttribute('data-back')) { selected = null; renderDetail(); refreshMap(); }
+  if (t.dataset.spot) { select(t.dataset.spot); setSheet('closed'); if (t.closest('#list')) document.querySelector('#app').scrollIntoView({ behavior: 'smooth' }); }
+  else if (t.hasAttribute('data-back')) { selected = null; renderDetail(); refreshMap(); renderPeek(); }
   else if (t.dataset.mine) { mine.has(t.dataset.mine) ? mine.delete(t.dataset.mine) : mine.add(t.dataset.mine); store.set('nvr-hot-mine', [...mine]); renderDetail(); renderLists(); refreshMap(); }
   else if (t.dataset.share) share(t.dataset.share);
-  else if (t.dataset.fly) select(t.dataset.fly, { fly: true });
+  else if (t.dataset.fly) { select(t.dataset.fly, { fly: true }); setSheet('closed'); }
   else if (t.dataset.species) { $('#species-sheet').hidden = true; loadSpecies(t.dataset.species); }
   else if (t.hasAttribute('data-open-species')) { $('#species-sheet').hidden = false; $('#species-list button[aria-pressed="true"]')?.focus(); }
   else if (t.hasAttribute('data-close')) $('#species-sheet').hidden = true;
@@ -477,7 +553,7 @@ async function start() {
   try {
     [index, report, places] = await Promise.all([getJson('ratings/index.json'), getJson('../data/latest.json'), getJson('places.json')]);
   } catch {
-    $('#banners').replaceChildren(h('div.b.info', 'The Hot Map could not be loaded, and there is no copy saved on this phone. Try again with a signal.'));
+    $('#banners').replaceChildren(pill('info', 'The Hot Map could not be loaded, and there is no copy saved on this phone. Try again with a signal.'));
     return;
   }
   // First visit: striped bass if it is rated today, otherwise the first
@@ -490,7 +566,7 @@ async function start() {
   }
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.get('species') && index.species.some(s => s.species === hash.get('species'))) species = hash.get('species');
-  $('#layers').replaceChildren(...LAYERS.map(l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.label)));
+  $('#layer-list').replaceChildren(...LAYERS.map(l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.label)));
   $('#layers').addEventListener('change', e => { if (e.target.dataset.layer) setLayer(e.target.dataset.layer, e.target.checked); });
   showReport(report);
   await loadSpecies(species);
@@ -499,7 +575,7 @@ async function start() {
   if (spot) select(spot, { fly: false });
   document.body.dataset.ready = '1';
   mapLib.then(() => { initMap(); if (spot) map.once('load', () => select(spot)); })
-    .catch(() => $('#banners').append(h('div.b.info', 'The map itself could not be loaded. Top spots and the list below still work.')));
+    .catch(() => $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the list below still work.')));
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 start();
