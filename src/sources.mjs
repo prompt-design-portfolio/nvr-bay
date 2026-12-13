@@ -10,7 +10,8 @@ const APP = 'nvr_bay_report';
 // The list of requests for a run, as { key, url }. Keys name what each is.
 export function plan(config, now) {
   const reqs = [];
-  const add = (key, url) => reqs.push({ key, url });
+  // A station listed in two regions is fetched once.
+  const add = (key, url) => { if (!reqs.some(r => r.key === key)) reqs.push({ key, url }); };
   const monthAgo = new Date(now.getTime() - 31 * 86400000);
   // Tide predictions for the whole Maryland day, and the high and low
   // times through tomorrow so "until" always has a next tide.
@@ -33,6 +34,7 @@ export function plan(config, now) {
         }
       } else if (s.source === 'ndbc') {
         add(`ndbc:${s.id}`, `https://www.ndbc.noaa.gov/data/realtime2/${s.id}.txt`);
+        if (s.ocean) add(`ndbc-ocean:${s.id}`, `https://www.ndbc.noaa.gov/data/realtime2/${s.id}.ocean`);
       }
     }
     if (r.river) add(`usgs:${r.river.id}`, `https://api.waterdata.usgs.gov/ogcapi/v0/collections/latest-continuous/items?monitoring_location_id=${r.river.id}&parameter_code=00060&f=json`);

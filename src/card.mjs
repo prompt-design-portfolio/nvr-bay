@@ -18,24 +18,26 @@ function wrap(text, max) {
 const f1 = n => (Math.round(n * 10) / 10).toFixed(1);
 
 // The card's short lines for one region.
+// Nothing on the card goes out of date during the morning: tides are the
+// day's predictions, wind is the Weather Service's forecast in its own
+// words, and the water temperature prints its station and time.
 export function cardLines(r) {
   const wt = r.stations.find(s => s.readings.water_temperature?.ok);
-  const wd = r.stations.find(s => s.readings.wind?.ok);
   const td = r.stations.find(s => s.tide?.ok);
   const w = wt && wt.readings.water_temperature;
-  const n = td && td.tide.next;
-  const v = wd && wd.readings.wind;
+  const ev = r.tides_today || [];
+  const list = type => ev.filter(e => e.type === type).map(e => fmtTime(new Date(e.at))).join(', ');
   return {
     water: w ? `${f1(w.value)}°F` : 'not reporting',
-    waterAt: w ? wt.name : '',
-    tide: n ? `${n.type === 'high' ? 'Rising' : 'Falling'} until ${fmtTime(new Date(n.at))}` : 'Tide: not reporting',
-    tideAt: n ? td.name : '',
-    wind: v ? `Wind ${v.dir ? v.dir + ' ' : ''}${f1(v.speed)} kn${v.gust != null ? `, gusts ${f1(v.gust)}` : ''}` : 'Wind: not reporting',
-    windAt: v ? wd.name : '',
+    waterAt: w ? `${wt.name}, ${fmtTime(new Date(w.at))}` : '',
+    highs: td && ev.length ? (list('high') ? `High ${list('high')}` : 'No high tide today') : 'Tides: not reporting',
+    lows: td && ev.length ? (list('low') ? `Low ${list('low')}` : 'No low tide today') : '',
+    tideAt: td && ev.length ? `tides at ${td.name}` : '',
+    wind: r.lines.forecast_wind || 'Wind forecast: not available',
   };
 }
 
-export function cardSvg(report) {
+export function cardSvg(report, { address = '' } = {}) {
   const parts = [];
   const T = (x, y, s, { size = 32, fill = WHITE, font = 'Inter', weight = 400, anchor = 'start' } = {}) =>
     parts.push(`<text x="${x}" y="${y}" font-family="${font}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}">${esc(s)}</text>`);
@@ -59,18 +61,19 @@ export function cardSvg(report) {
     y += h + 30;
   } else y += 20;
   // Four regions.
-  const rowH = report.alerts?.length ? 190 : 205;
+  const rowH = report.alerts?.length ? 196 : 210;
   for (const r of report.regions) {
     const c = cardLines(r);
     parts.push(`<line x1="72" y1="${y}" x2="1008" y2="${y}" stroke="#2A2A2D" stroke-width="2"/>`);
-    T(72, y + 52, r.name.toUpperCase(), { size: 28, fill: GOLD, font: 'Unbounded', weight: 600 });
-    T(72, y + 130, c.water, { size: 72, weight: 700 });
-    T(72, y + 168, c.waterAt ? `water at ${c.waterAt}` : '', { size: 24, fill: GREY });
-    T(470, y + 100, c.tide, { size: 32, weight: 600 });
-    // One station name when tide and wind come from the same station.
-    T(470, y + 132, c.tideAt, { size: 24, fill: GREY });
-    T(470, y + 172, c.wind + (c.windAt && c.windAt !== c.tideAt ? ` · ${c.windAt}` : ''), { size: 26 });
-    y += rowH;
+    T(72, y + 46, r.name.toUpperCase(), { size: 28, fill: GOLD, font: 'Unbounded', weight: 600 });
+    T(72, y + 118, c.water, { size: 68, weight: 700 });
+    T(72, y + 150, c.waterAt ? `water at ${c.waterAt}` : '', { size: 22, fill: GREY });
+    T(470, y + 88, c.highs, { size: 30, weight: 600 });
+    T(470, y + 124, c.lows, { size: 30, weight: 600 });
+    T(470, y + 150, c.tideAt, { size: 22, fill: GREY });
+    // The forecast wind, the Weather Service's own words, never cut short.
+    wrap(c.wind, 76).forEach((l, i) => T(72, y + 184 + i * 26, l, { size: 22 }));
+    y += rowH + Math.max(0, wrap(c.wind, 76).length - 1) * 26;
   }
   parts.push(`<line x1="72" y1="${y}" x2="1008" y2="${y}" stroke="#2A2A2D" stroke-width="2"/>`);
   y += 56;
@@ -80,8 +83,8 @@ export function cardSvg(report) {
   }
   // Footer, fixed to the bottom.
   T(72, 1232, 'Not for navigation. Check the official marine forecast before you go.', { size: 26, fill: GOLD, weight: 600 });
-  T(72, 1276, 'Data: NOAA, National Weather Service, USGS. Full report and sources:', { size: 22, fill: GREY });
-  T(72, 1306, 'prompt-design-portfolio.github.io/nvr-bay', { size: 22, fill: GREY });
+  T(72, 1276, 'Data: NOAA, National Weather Service, USGS.', { size: 22, fill: GREY });
+  if (address) T(72, 1306, `Full report and sources: ${address}`, { size: 22, fill: GREY });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350"><rect width="1080" height="1350" fill="${BLACK}"/>${parts.join('')}</svg>`;
 }
 

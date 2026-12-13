@@ -4,7 +4,6 @@
 import crypto from 'node:crypto';
 import { FOOTER } from './words.mjs';
 
-export const PAGE_URL = 'https://prompt-design-portfolio.github.io/nvr-bay/';
 const TAGS_ALWAYS = ['#ChesapeakeBay', '#MarylandFishing', '#NVRBaits', '#BayReport'];
 const TAG_ROCKFISH = '#Rockfish';
 
@@ -13,19 +12,23 @@ export function hashtags(report) {
   return allOpen ? [...TAGS_ALWAYS, TAG_ROCKFISH] : TAGS_ALWAYS;
 }
 
-export function caption(report) {
+// address: where the full report lives, printed only once the owners' page
+// on nvrbaits.com is open to the public (config page_address).
+export function caption(report, { address = '' } = {}) {
   const out = [report.title + '.'];
   for (const a of report.alerts || []) out.push(`⚠️ ${a.headline}`);
   if (!report.alerts) out.push('⚠️ The Weather Service advisories could not be read: check weather.gov before you go.');
   out.push('');
   for (const r of report.regions) {
-    out.push(`${r.name}: ${r.lines.water}. ${r.lines.tide}. ${r.lines.wind}.`);
+    out.push(`${r.name}: ${r.lines.water}. ${r.lines.tide}.${r.lines.forecast_wind ? ` ${r.lines.forecast_wind}` : ''}`);
   }
   out.push('');
   const seasonLines = [...new Set(report.regions.map(r => r.season.line))];
   if (seasonLines.length === 1) out.push(seasonLines[0]);
   else for (const r of report.regions) out.push(`${r.name}: ${r.season.line}`);
-  out.push('', FOOTER, `Full report and sources: ${PAGE_URL}`, '', hashtags(report).join(' '));
+  out.push('', FOOTER);
+  if (address) out.push(`Full report and sources: ${address}`);
+  out.push('', hashtags(report).join(' '));
   return out.join('\n');
 }
 

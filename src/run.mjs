@@ -15,6 +15,8 @@ import { build } from './report.mjs';
 import { caption, fingerprint } from './caption.mjs';
 import { cardSvg, renderPng } from './card.mjs';
 
+export const EARLIEST = 4 * 60 + 30; // 4:30 am Maryland time
+export const mdMinutes = d => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).split(':').map(Number); return h * 60 + m; };
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 const readJson = p => JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -45,8 +47,8 @@ export async function runDay({ root = ROOT, raw, now, write = true, png = true }
   if (write && fs.existsSync(path.join(dir, 'report.json'))) return { already: true, day, dir };
   if (!raw) raw = await fetchAll(plan(config, now));
   const report = build({ raw, config, calendar, now, previous: previousReport(root, day) });
-  const cap = caption(report);
-  const svg = cardSvg(report);
+  const cap = caption(report, { address: config.page_address || '' });
+  const svg = cardSvg(report, { address: config.page_address || '' });
   const image = png ? await renderPng(svg, root) : null;
   report.card = { caption: cap, fingerprint: image ? fingerprint(image, cap) : null, image: `archive/${day.replaceAll('-', '/')}/card.png` };
   if (!write) return { report, svg, image, cap };
@@ -77,6 +79,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const bad = Object.values(raw).filter(r => r.status !== 200);
     console.log(`Recorded ${Object.keys(raw).length} answers at ${now.toISOString()}; ${bad.length} failed.`);
     for (const b of bad) console.log(`  ${b.key}: ${b.error || b.status}`);
+  } else if (!arg('--replay') && !arg('--now') && !process.argv.includes('--any-time') && mdMinutes(now) < EARLIEST) {
+    // The schedule runs in UTC, so it fires at several times; before 4:30 am
+    // Maryland time the Weather Service's morning forecast is not out yet.
+    console.log('Before 4:30 am in Maryland: waiting for a later run.');
   } else {
     const raw = arg('--replay') ? readJson(arg('--replay')) : null;
     const out = await runDay({ raw, now });

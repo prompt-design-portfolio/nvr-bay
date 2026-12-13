@@ -1,13 +1,15 @@
 # The daily Bay report. Runs before first light, writes the day's archive
 # and the page's data, commits them, and publishes the page with GitHub
-# Pages. No AI anywhere in it. GitHub's scheduled runs can start late at busy
-# times, so it is scheduled twice; the second run does nothing if the day
-# is already in the archive.
+# Pages. No AI anywhere in it. The schedule is in UTC and GitHub's runs can
+# start late, so it fires three times; the program skips a run before 4:30 am
+# Maryland time (the Weather Service's morning marine forecast comes out
+# around 3:30 to 4 am) and does nothing if the day is already in the archive.
 name: Bay report
 on:
   schedule:
-    - cron: '15 8 * * *'   # 3:15 am EST / 4:15 am EDT
-    - cron: '15 9 * * *'   # 4:15 am EST / 5:15 am EDT (retry)
+    - cron: '35 8 * * *'   # 3:35 am EST (skipped) / 4:35 am EDT
+    - cron: '35 9 * * *'   # 4:35 am EST / 5:35 am EDT
+    - cron: '5 10 * * *'   # 5:05 am EST / 6:05 am EDT (retry)
   workflow_dispatch: {}
 permissions:
   contents: write

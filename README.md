@@ -23,6 +23,16 @@ Maryland Chesapeake Bay and the tidal Potomac, published by NVR Baits.
   entry for a day it says "check Maryland DNR for current rules".
 - Every day's raw answers, report, card and caption are kept in `archive/`
   and are never overwritten.
+- Nothing on the card goes out of date during the morning: it shows the
+  day's predicted highs and lows, the Weather Service's wind forecast in its
+  own words, and the water temperature with its station and time. The page
+  works out "rising" or "falling" on the reader's own phone.
+- It runs from 4:30 am Maryland time (the schedule fires at 4:35 and retries
+  later; a day already in the archive is never redone).
+- Maryland DNR's Eyes on the Bay is linked, not copied: its data-use policy
+  does not allow passing its numbers on without DNR's written permission.
+- `config/stations.json` `page_address` is the address printed on the card
+  and caption. It is empty until the owners' page on nvrbaits.com is open.
 
 ## Running it
 

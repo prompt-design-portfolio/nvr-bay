@@ -37,7 +37,7 @@ test('every number is the source\'s own, with its station and time', () => {
   assert.equal(ann.link, 'https://tidesandcurrents.noaa.gov/stationhome.html?id=8575512');
   assert.equal(mid.lines.water, 'Water 50.2°F at Annapolis, 11:42 pm');
   assert.equal(mid.lines.wind, 'Wind SSE 2.9 kn, gusts 6.0 kn at Annapolis, 11:42 pm');
-  assert.equal(mid.lines.tide, 'Falling tide until 2:08 am (low 0.2 ft) at Annapolis');
+  assert.equal(mid.lines.tide, 'Tides at Annapolis: high 7:35 pm');
   // The month of hourly readings gives the trend; the report says by how much.
   assert.match(mid.lines.week, /^\d+° (colder|warmer) than a week ago$|^about the same/);
 });
@@ -266,4 +266,68 @@ test('the archive: a day is written once and never overwritten', async () => {
   const png = fs.readFileSync(path.join(dir, 'card.png'));
   assert.equal(png.readUInt32BE(16), 1080);
   assert.equal(png.readUInt32BE(20), 1350);
+});
+
+// A second recording, taken at 12:49 am on 13 Dec 2026 after the NOAA buoys
+// were added. Nothing on the card or caption goes out of date in the morning.
+const RAW2 = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ROOT, 'tests/fixtures/2026-12-13T0549Z-raw.json.gz'))));
+const NOW2 = new Date('2026-12-13T05:49:06Z');
+const make2 = (o = {}) => build({ raw: o.raw || structuredClone(RAW2), config, calendar: o.calendar || EMPTY, now: NOW2 });
+
+test('the card and caption show the whole day\'s tides and the forecast wind, not the state at run time', () => {
+  const r = make2();
+  const mid = region(r, 'middle');
+  assert.equal(mid.lines.tide, 'Tides at Annapolis: low 2:08 am, high 7:21 am, low 1:26 pm, high 8:13 pm');
+  assert.equal(mid.lines.forecast_wind, 'Forecast (Sun): S winds 10 to 15 kt with gusts to 20 kt.');
+  const cap = caption(r), svg = cardSvg(r);
+  // (An advisory keeps its own end time, in the Weather Service's words.)
+  assert.doesNotMatch(cap + svg, /Rising|Falling/);
+  for (const g of r.regions) assert.doesNotMatch(g.lines.tide + (g.lines.forecast_wind || ''), /until/);
+  assert.match(svg, /High 7:21 am, 8:13 pm/);
+  assert.match(svg, /Low 2:08 am, 1:26 pm/);
+  // The forecast sentence is the Weather Service's own, word for word.
+  const fc = mid.forecast.periods.map(p => p.text).join(' ');
+  assert.ok(fc.includes('S winds 10 to 15 kt with gusts to 20 kt.'));
+  // The water temperature prints its station and time.
+  assert.match(svg, /water at Annapolis, 12:42 am/);
+});
+
+test('NOAA buoys add waves and salinity; buoys pulled for winter say not reporting and are not counted as a failure', () => {
+  const r = make2();
+  const mid = region(r, 'middle');
+  assert.equal(mid.lines.waves, 'Waves 1.3 ft at Annapolis buoy, 12:12 am (converted from metres)');
+  assert.equal(mid.lines.salinity, 'Salinity 12.6 PSU at Annapolis buoy, 12:24 am');
+  const ann = mid.stations.find(s => s.id === '44063');
+  assert.equal(ann.readings.waves.ok, true);
+  assert.equal(ann.readings.oxygen.ok, false);      // the column is there but empty
+  assert.equal(ann.readings.turbidity.ok, false);
+  assert.equal(mid.lines.oxygen, null);
+  const pat = region(r, 'upper').stations.find(s => s.id === '44043');
+  assert.equal(pat.readings.water_temperature.ok, false);
+  assert.equal(r.optional_buoys.find(b => b.id === '44043').reporting.length, 0);
+  const ndbc = r.health.find(h => h.name === 'NOAA buoys (NDBC)');
+  assert.ok(!ndbc.notes.some(n => /Patapsco|Susquehanna|Upper Potomac/.test(n)));
+  // The same buoy in two regions is fetched once and shown the same.
+  const keys = plan(config, NOW2).map(q => q.key);
+  assert.equal(keys.filter(k => k === 'ndbc:44042').length, 1);
+  assert.equal(region(r, 'lower').lines.waves, region(r, 'potomac').lines.waves);
+  // Nothing is averaged: each line names one buoy.
+  assert.match(region(r, 'lower').lines.waves, /^Waves 1\.0 ft at Potomac buoy \(river mouth\), 12:12 am/);
+});
+
+test('no address is printed until the owners\' page on nvrbaits.com is open', () => {
+  const r = make2();
+  assert.doesNotMatch(caption(r) + cardSvg(r), /github\.io|Full report and sources/);
+  const addr = 'nvrbaits.com/pages/bay-report';
+  assert.match(caption(r, { address: addr }), /Full report and sources: nvrbaits\.com\/pages\/bay-report/);
+  assert.match(cardSvg(r, { address: addr }), /nvrbaits\.com\/pages\/bay-report/);
+});
+
+test('the season calendar needs a check when it is empty or more than 60 days old', () => {
+  const cal = (days, periods = [{ from: '2026-01-01', to: '2026-12-31', status: 'open' }]) => ({ checked_by: 'Corey', checked_at: new Date(NOW2 - days * 86400000).toISOString(), periods });
+  assert.equal(make2({ calendar: cal(59) }).season.calendar_stale, false);
+  assert.equal(make2({ calendar: cal(61) }).season.calendar_stale, true);
+  const e = make2({ calendar: cal(1, []) }).season;
+  assert.equal(e.calendar_stale, true);
+  assert.equal(e.calendar_empty, true);
 });

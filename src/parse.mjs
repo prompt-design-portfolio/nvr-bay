@@ -60,18 +60,31 @@ export function coopsCurve(raw) {
 
 // NDBC realtime2: two header lines, then rows, newest first. "MM" is missing.
 // Units as NDBC gives them: wind m/s, pressure hPa, water temperature °C.
-export function ndbcLatest(raw) {
+// For each column, the newest row that has a value, with that row's own
+// time (wave and ocean readings are less frequent than wind). Rows older
+// than a day are not looked at; the freshness check judges the rest.
+function ndbcTable(raw, cols) {
   if (!raw) return { error: 'not fetched' };
   if (raw.status !== 200) return { error: raw.error || `answered ${raw.status}` };
   const lines = raw.body.split('\n').filter(Boolean);
   if (lines.length < 3) return { error: 'no reading' };
   const head = lines[0].replace(/^#/, '').trim().split(/\s+/);
-  const row = lines[2].trim().split(/\s+/);
-  const col = k => { const i = head.indexOf(k); const v = row[i]; return i < 0 || v === 'MM' || v == null ? null : Number(v); };
-  const at = new Date(Date.UTC(col('YY'), col('MM') - 1, col('DD'), col('hh'), col('mm')));
-  if (Number.isNaN(at.getTime())) return { error: 'answer was not readable' };
-  return { at, wspd: col('WSPD'), gst: col('GST'), wdir: col('WDIR'), pres: col('PRES'), wtmp: col('WTMP') };
+  const rows = lines.slice(2, 2 + 24 * 6).map(l => l.trim().split(/\s+/));
+  const idx = k => head.indexOf(k);
+  const timeOf = row => new Date(Date.UTC(+row[idx('YY')], +row[idx('MM')] - 1, +row[idx('DD')], +row[idx('hh')], +row[idx('mm')]));
+  const first = timeOf(rows[0]);
+  if (Number.isNaN(first.getTime())) return { error: 'answer was not readable' };
+  const out = { at: first };
+  for (const [name, k] of Object.entries(cols)) {
+    const i = idx(k);
+    const row = i < 0 ? null : rows.find(r => r[i] != null && r[i] !== 'MM');
+    out[name] = row ? { value: Number(row[i]), at: timeOf(row) } : null;
+  }
+  return out;
 }
+
+export const ndbcLatest = raw => ndbcTable(raw, { wspd: 'WSPD', gst: 'GST', wdir: 'WDIR', pres: 'PRES', wtmp: 'WTMP', wvht: 'WVHT' });
+export const ndbcOcean = raw => ndbcTable(raw, { sal: 'SAL', o2: 'O2PPM', turb: 'TURB' });
 
 export function usgsLatest(raw) {
   const { data, error } = json(raw);

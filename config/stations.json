@@ -1,5 +1,5 @@
 {
-  "_about": "Regions, stations and the checks for the NVR Chesapeake Bay report. Every station here was checked as live on 13 Dec 2026. No numbers are averaged across stations.",
+  "_about": "Regions, stations and the checks for the NVR Chesapeake Bay report. Every station here was checked as live on 13 Dec 2026. No numbers are averaged across stations. NOAA buoys (NDBC ids 44043, 44057, 44061, 44062, 44063, 44042) were added 13 Dec 2026; several are pulled for winter and show as not reporting. Eyes on the Bay numbers are not used: its data-use policy forbids passing them on without DNR's written permission, so the page links to it instead. page_address is the address printed on the card and caption; empty until the owners' page on nvrbaits.com is open to the public.",
   "regions": [
     {
       "id": "upper",
@@ -35,6 +35,36 @@
             "air_pressure",
             "salinity",
             "water_level"
+          ]
+        },
+        {
+          "id": "44043",
+          "name": "Patapsco buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity",
+            "oxygen",
+            "turbidity"
+          ]
+        },
+        {
+          "id": "44057",
+          "name": "Susquehanna buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity",
+            "oxygen",
+            "turbidity"
           ]
         }
       ],
@@ -88,6 +118,36 @@
             "air_pressure",
             "water_level"
           ]
+        },
+        {
+          "id": "44063",
+          "name": "Annapolis buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity",
+            "oxygen",
+            "turbidity"
+          ]
+        },
+        {
+          "id": "44062",
+          "name": "Gooses Reef buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity",
+            "oxygen",
+            "turbidity"
+          ]
         }
       ]
     },
@@ -122,6 +182,21 @@
             "wind",
             "air_pressure",
             "water_level"
+          ]
+        },
+        {
+          "id": "44042",
+          "name": "Potomac buoy (river mouth)",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity",
+            "oxygen",
+            "turbidity"
           ]
         }
       ]
@@ -171,6 +246,36 @@
             "salinity",
             "water_level"
           ]
+        },
+        {
+          "id": "44061",
+          "name": "Upper Potomac buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity",
+            "oxygen",
+            "turbidity"
+          ]
+        },
+        {
+          "id": "44042",
+          "name": "Potomac buoy (river mouth)",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity",
+            "oxygen",
+            "turbidity"
+          ]
         }
       ],
       "river": {
@@ -186,7 +291,10 @@
     "salinity": 360,
     "water_level": 120,
     "river": 360,
-    "forecast": 720
+    "forecast": 720,
+    "waves": 180,
+    "oxygen": 360,
+    "turbidity": 360
   },
   "ranges": {
     "water_temperature": [
@@ -216,6 +324,18 @@
     "river": [
       0,
       1500000
+    ],
+    "waves": [
+      0,
+      20
+    ],
+    "oxygen": [
+      0,
+      20
+    ],
+    "turbidity": [
+      0,
+      4000
     ]
   },
   "agree": [
@@ -250,6 +370,9 @@
     "dnr_fishing_report": "https://dnr.maryland.gov/fisheries/Pages/fishingreport/index.aspx",
     "dnr_click_before_you_cast": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/ClickBeforeCast.cfm",
     "eyes_on_the_bay": "https://eyesonthebay.dnr.maryland.gov/",
-    "waiting_list": "https://nvrbaits.com"
-  }
+    "waiting_list": "https://nvrbaits.com",
+    "eotb_gauges": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/m/index.cfm",
+    "eotb_satellite": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/satellite.cfm"
+  },
+  "page_address": ""
 }

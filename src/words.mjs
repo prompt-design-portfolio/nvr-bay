@@ -29,10 +29,26 @@ export function wind(v, station) {
   return `Wind ${dir}${f1(v.speed)} kn${gust} at ${station}, ${fmtTime(v.at)}`;
 }
 export const pressure = (v, station) => `Pressure ${f1(v.value)} mb at ${station}`;
-export const salinity = (v, station) => `Salinity ${fmtNum(v.value, 1)} PSU at ${station}`;
-export function tideNow(next, station) {
-  if (!next) return `No tide prediction for ${station}`;
-  return `${next.type === 'high' ? 'Rising' : 'Falling'} tide until ${fmtTime(next.at)} (${next.type} ${f1(next.ft)} ft) at ${station}`;
+export const salinity = (v, station) => `Salinity ${fmtNum(v.value, 1)} PSU at ${station}, ${fmtTime(v.at)}`;
+export const waves = (v, station) => `Waves ${f1(v.value)} ft at ${station}, ${fmtTime(v.at)}`;
+export const oxygen = (v, station) => `Dissolved oxygen ${f1(v.value)} mg/L at ${station}, ${fmtTime(v.at)}`;
+export const turbidity = (v, station) => `Turbidity ${fmtNum(v.value, 1)} FTU at ${station}, ${fmtTime(v.at)}`;
+
+// The day's predicted tides, in order: valid all day, whenever it is read.
+export function tideDay(events, station) {
+  if (!events.length) return `No tide prediction for ${station} today`;
+  return `Tides at ${station}: ` + events.map(e => `${e.type} ${fmtTime(e.at)}`).join(', ');
+}
+
+// The Weather Service's wind for the coming daytime period, in its own words:
+// the first sentence that mentions wind, from the first period that is not a
+// night. Nothing is reworded; with no such sentence there is no line.
+export function forecastWind(forecast) {
+  if (!forecast?.ok) return null;
+  const p = forecast.periods.find(x => !/night|overnight/i.test(x.name));
+  if (!p) return null;
+  const s = String(p.text).split(/(?<=\.)\s+/).find(x => /\bwinds?\b/i.test(x));
+  return s ? { period: p.name, text: s.trim() } : null;
 }
 export const tideEvent = e => `${e.type === 'high' ? 'High' : 'Low'} ${fmtTime(e.at)}, ${f1(e.ft)} ft`;
 export function levelVsPrediction(diff, at) {
@@ -45,3 +61,4 @@ export const sun = s => s ? `Sunrise ${fmtTime(s.rise)}, sunset ${fmtTime(s.set)
 export const moonLine = m => `${m.name}, ${Math.round(m.lit * 100)}% lit`;
 export const disagree = (other, diffText) => `differs from ${other} by ${diffText}; both shown as reported`;
 export const converted = 'converted from NDBC\'s metric units';
+export const convertedLength = 'converted from metres';

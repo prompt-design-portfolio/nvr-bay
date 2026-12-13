@@ -16,7 +16,7 @@ const h = (tag, attrs = {}, ...kids) => {
 const time = iso => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).toLowerCase();
 const day = iso => new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso));
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
-const KIND = { water_temperature: 'Water temperature', wind: 'Wind', air_pressure: 'Pressure', salinity: 'Salinity', water_level: 'Water level' };
+const KIND = { water_temperature: 'Water temperature', wind: 'Wind', air_pressure: 'Pressure', salinity: 'Salinity', water_level: 'Water level', waves: 'Waves', oxygen: 'Dissolved oxygen', turbidity: 'Turbidity' };
 
 let report, regionId = new URLSearchParams(location.search).get('region') || localStorage.getItem('bay-region') || 'middle';
 
@@ -28,6 +28,9 @@ function value(kind, r) {
   if (kind === 'air_pressure') return `${r.value.toFixed(1)} mb${at}`;
   if (kind === 'salinity') return `${r.value} PSU${at}`;
   if (kind === 'water_level') return `${r.value.toFixed(2)} ft above MLLW${at}`;
+  if (kind === 'waves') return `${r.value.toFixed(1)} ft${at}${r.converted ? ' (converted from metres)' : ''}`;
+  if (kind === 'oxygen') return `${r.value.toFixed(1)} mg/L${at}`;
+  if (kind === 'turbidity') return `${r.value} FTU${at}`;
   return String(r.value);
 }
 
@@ -61,6 +64,17 @@ function chart(points, { unit, fmt = v => v.toFixed(1), marks = [], nowIso = nul
   return h('div', {}, svg, readout);
 }
 
+// Rising or falling right now, worked out on this phone from NOAA's
+// predicted highs and lows and the phone's clock: never the state at the time
+// the report was built.
+function tideNow(td) {
+  if (!td?.tide?.events?.length) return null;
+  const now = Date.now();
+  const next = td.tide.events.find(e => Date.parse(e.at) > now);
+  if (!next) return null;
+  return h('p.line', h('strong', `${next.type === 'high' ? 'Rising' : 'Falling'} until ${time(next.at)}`), ` (predicted ${next.type} at ${td.name})`);
+}
+
 function renderAlerts() {
   const box = $('#alerts'); box.replaceChildren();
   if (!report.alerts) box.append(h('div.alert', 'The Weather Service advisories could not be read this morning. ', link('https://www.weather.gov/lwx/', 'Check weather.gov'), ' before you go.'));
@@ -85,15 +99,19 @@ function renderRegion() {
       wt.readings.water_temperature.disagrees ? h('p.diff', wt.readings.water_temperature.disagrees) : null]
       : h('p.line.nr', r.lines.water),
     r.lines.week ? h('p.line', r.lines.week[0].toUpperCase() + r.lines.week.slice(1), r.lines.month ? `; ${r.lines.month}.` : '.') : null,
-    h('p.line', r.lines.tide), r.lines.level ? h('p.sub', r.lines.level) : null,
-    h('p.line', r.lines.wind),
+    tideNow(td), h('p.line', r.lines.tide), r.lines.level ? h('p.sub', r.lines.level) : null,
+    r.lines.forecast_wind ? h('p.line', r.lines.forecast_wind, h('span.sub', ' (National Weather Service)')) : null,
+    h('p.line', 'Measured: ', r.lines.wind),
+    r.lines.waves ? h('p.line', r.lines.waves) : null,
     r.lines.salinity ? h('p.line', r.lines.salinity) : null,
+    r.lines.oxygen ? h('p.line', r.lines.oxygen) : null,
+    r.lines.turbidity ? h('p.line', r.lines.turbidity) : null,
     r.river ? h('p.line', r.river.ok ? link(r.river.link, r.river.text) : h('span.nr', r.river.text)) : null,
     h('p.sub', `${r.lines.sun}. Moon: ${report.moon.text}.`)));
   // Tide chart.
   if (td?.tide.curve?.length) {
     box.append(h('section.card', h('h2', `Tide today · ${td.name}`),
-      chart(td.tide.curve, { unit: ' ft', fmt: v => v.toFixed(1), nowIso: report.generated_at, label: `Predicted tide at ${td.name} today`,
+      chart(td.tide.curve, { unit: ' ft', fmt: v => v.toFixed(1), nowIso: new Date().toISOString(), label: `Predicted tide at ${td.name} today`,
         marks: td.tide.events.filter(e => e.at >= td.tide.curve[0][0] && e.at <= td.tide.curve[td.tide.curve.length - 1][0]).map(e => ({ at: e.at, v: e.ft, text: `${e.type === 'high' ? 'H' : 'L'} ${time(e.at)}`, top: e.type === 'high' })) }),
       h('p.sub', 'Predictions from NOAA, in feet above mean lower low water. ', link(td.link, 'Station page'))));
   }
@@ -132,6 +150,18 @@ function renderSeason() {
     ' · ', link(L.dnr_fishing_report, 'DNR fishing report'), ' · ', link(L.dnr_click_before_you_cast, 'Click Before You Cast')));
 }
 
+// Water quality from Maryland DNR: links only. Eyes on the Bay's data-use
+// policy does not allow passing its numbers on without DNR's written permission.
+function renderWater() {
+  const L = report.links, w = $('#water');
+  if (!w) return;
+  const off = (report.optional_buoys || []).filter(b => !b.reporting.length).map(b => b.name);
+  w.replaceChildren(h('h2', 'Water quality'),
+    report.regions.some(r => r.lines.oxygen || r.lines.turbidity) ? null : h('p.line', 'Dissolved oxygen and clarity: no NOAA buoy is reporting them right now.'),
+    off.length ? h('p.sub', `Not reporting (several buoys are taken out for winter): ${off.join(', ')}.`) : null,
+    h('p.sub', 'From Maryland DNR: ', link(L.eotb_gauges, 'Eyes on the Bay real-time data gauges'), ' · ', link(L.eotb_satellite, 'Eyes on the Bay Satellite Maps'), '. Maryland DNR, eyesonthebay.net.'));
+}
+
 async function load() {
   try {
     const res = await fetch('data/latest.json', { cache: 'no-store' });
@@ -143,6 +173,6 @@ async function load() {
   $('#when').textContent = `${report.title.replace('Chesapeake Bay report, ', '')} · updated ${time(report.generated_at)}`;
   $('#credits').textContent = report.credits;
   if (!report.regions.some(r => r.id === regionId)) regionId = report.regions[0].id;
-  renderAlerts(); renderRegions(); renderRegion(); renderSeason();
+  renderAlerts(); renderRegions(); renderRegion(); renderSeason(); renderWater();
 }
 load();

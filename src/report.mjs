@@ -11,6 +11,7 @@ import { sunTimes, moon } from './sun.mjs';
 import { mdDate, mdStamp, fmtDay } from './time.mjs';
 
 const KN = 1.943844; // knots in one metre a second
+const FT = 3.280840; // feet in one metre
 const cToF = c => c * 9 / 5 + 32;
 
 const coopsPage = id => `https://tidesandcurrents.noaa.gov/stationhome.html?id=${id}`;
@@ -44,9 +45,17 @@ function stationReadings(s, raw) {
     const n = P.ndbcLatest(raw[`ndbc:${s.id}`]);
     if (n.error) { for (const p of s.products) out[p] = { error: n.error }; return out; }
     const conv = { converted: true };
-    if (s.products.includes('wind')) out.wind = n.wspd == null ? { error: 'no reading' } : { at: n.at, speed: n.wspd * KN, gust: n.gst == null ? null : n.gst * KN, dir: n.wdir == null ? null : compass(n.wdir), deg: n.wdir, unit: 'kn', ...conv };
-    if (s.products.includes('air_pressure')) out.air_pressure = n.pres == null ? { error: 'no reading' } : { at: n.at, value: n.pres, unit: 'mb' };
-    if (s.products.includes('water_temperature')) out.water_temperature = n.wtmp == null ? { error: 'no reading' } : { at: n.at, value: cToF(n.wtmp), unit: '°F', ...conv };
+    // Gust and direction only when they come from the same reading as the speed.
+    const same = c => c && n.wspd && c.at.getTime() === n.wspd.at.getTime() ? c.value : null;
+    if (s.products.includes('wind')) out.wind = !n.wspd ? { error: 'no reading' } : { at: n.wspd.at, speed: n.wspd.value * KN, gust: same(n.gst) == null ? null : same(n.gst) * KN, dir: same(n.wdir) == null ? null : compass(same(n.wdir)), deg: same(n.wdir), unit: 'kn', ...conv };
+    if (s.products.includes('air_pressure')) out.air_pressure = !n.pres ? { error: 'no reading' } : { at: n.pres.at, value: n.pres.value, unit: 'mb' };
+    if (s.products.includes('water_temperature')) out.water_temperature = !n.wtmp ? { error: 'no reading' } : { at: n.wtmp.at, value: cToF(n.wtmp.value), unit: '°F', ...conv };
+    if (s.products.includes('waves')) out.waves = !n.wvht ? { error: 'no reading' } : { at: n.wvht.at, value: n.wvht.value * FT, unit: 'ft', ...conv };
+    if (s.ocean) {
+      const o = P.ndbcOcean(raw[`ndbc-ocean:${s.id}`]);
+      const put = (kind, c, unit) => { if (s.products.includes(kind)) out[kind] = o.error ? { error: o.error } : !c ? { error: 'no reading' } : { at: c.at, value: c.value, unit }; };
+      put('salinity', o.sal, 'PSU'); put('oxygen', o.o2, 'mg/L'); put('turbidity', o.turb, 'FTU');
+    }
     return out;
   }
   return out;
@@ -86,6 +95,8 @@ export function build({ raw, config, calendar, now, previous = null }) {
   }));
 
   const readingsById = {};
+  const marked = new Set();
+  const optional = {};
   const regions = config.regions.map(r => {
     const stations = r.stations.map(s => {
       const got = stationReadings(s, raw);
@@ -93,7 +104,10 @@ export function build({ raw, config, calendar, now, previous = null }) {
       for (const [kind, v] of Object.entries(got)) {
         const key = `${s.id}:${kind}`;
         const j = judge(v, { kind, now, config, lastGood: lastGoodOf(previous, key) });
-        mark(s.source === 'coops' ? 'NOAA tides and currents' : 'NOAA buoys (NDBC)', j.ok, !j.ok && `${s.name} ${kind.replace('_', ' ')}: ${j.why}`);
+        // Optional buoys (several are pulled for winter) are not counted as a
+        // source failure: they are listed under "optional, not reporting".
+        if (!s.optional && !marked.has(key)) mark(s.source === 'coops' ? 'NOAA tides and currents' : 'NOAA buoys (NDBC)', j.ok, !j.ok && `${s.name} ${kind.replace('_', ' ')}: ${j.why}`);
+        marked.add(key);
         if (j.ok) {
           lastGood[key] = v.at.toISOString();
           readings[kind] = { ok: true, ...v, at: v.at.toISOString() };
@@ -101,6 +115,10 @@ export function build({ raw, config, calendar, now, previous = null }) {
           if (j.last_good) lastGood[key] = j.last_good;
           readings[kind] = { ok: false, why: j.why, last_good: j.last_good, text: W.notReporting(j.last_good) };
         }
+      }
+      if (s.optional) {
+        const live = Object.entries(readings).filter(([, v]) => v.ok).map(([k]) => k);
+        optional[s.id] = { name: s.name, reporting: live };
       }
       // Water temperature trend from the month of hourly readings.
       if (readings.water_temperature?.ok && s.source === 'coops') {
@@ -183,19 +201,28 @@ export function build({ raw, config, calendar, now, previous = null }) {
   for (const r of regions) {
     const firstOk = kind => r.stations.find(s => s.readings[kind]?.ok);
     const wt = firstOk('water_temperature'), wd = firstOk('wind'), sal = firstOk('salinity');
+    const wv = firstOk('waves'), ox = firstOk('oxygen'), tb = firstOk('turbidity');
     const td = r.stations.find(s => s.tide?.ok);
+    const todays = td ? td.tide.events.filter(e => mdDate(new Date(e.at)) === day).map(e => ({ ...e, at: new Date(e.at) })) : [];
+    const fw = W.forecastWind(r.forecast);
+    const at = (st, kind) => ({ ...st.readings[kind], at: new Date(st.readings[kind].at) });
     const wtR = wt?.readings.water_temperature;
     r.lines = {
       water: wt ? `${W.water({ ...wtR, at: new Date(wtR.at) }, wt.name)}${wtR.disagrees ? ` (${wtR.disagrees})` : ''}` : `Water temperature: ${W.notReporting(latestLastGood(r, 'water_temperature'))}`,
       week: wtR && wtR.week_ago !== undefined ? W.trend(wtR.week_ago ? wtR.value - wtR.week_ago.value : null, 'a week') : null,
       month: wtR && wtR.month_ago !== undefined ? W.trend(wtR.month_ago ? wtR.value - wtR.month_ago.value : null, 'a month') : null,
-      tide: td ? W.tideNow({ ...td.tide.next, at: new Date(td.tide.next.at) }, td.name) : `Tide: ${W.notReporting(null)}`,
+      tide: td ? W.tideDay(todays, td.name) : `Tide: ${W.notReporting(null)}`,
+      forecast_wind: fw ? `Forecast (${fw.period}): ${fw.text}` : null,
+      waves: wv ? W.waves(at(wv, 'waves'), wv.name) + (wv.readings.waves.converted ? ` (${W.convertedLength})` : '') : null,
+      oxygen: ox ? W.oxygen(at(ox, 'oxygen'), ox.name) : null,
+      turbidity: tb ? W.turbidity(at(tb, 'turbidity'), tb.name) : null,
       level: td?.tide?.vs_prediction ? W.levelVsPrediction(td.tide.vs_prediction.diff, new Date(td.tide.vs_prediction.at)) : null,
       wind: wd ? W.wind({ ...wd.readings.wind, at: new Date(wd.readings.wind.at) }, wd.name) + (wd.readings.wind.converted ? ` (${W.converted})` : '') : `Wind: ${W.notReporting(latestLastGood(r, 'wind'))}`,
-      salinity: sal ? W.salinity(sal.readings.salinity, sal.name) : null,
+      salinity: sal ? W.salinity(at(sal, 'salinity'), sal.name) : null,
       sun: W.sun(r.sun && { rise: new Date(r.sun.rise), set: new Date(r.sun.set) }),
     };
-    r.has = { water: !!wt, tide: !!td, wind: !!wd };
+    r.has = { water: !!wt, tide: !!td, wind: !!wd, forecast_wind: !!fw };
+    r.tides_today = todays.map(e => ({ type: e.type, at: e.at.toISOString(), ft: e.ft }));
   }
 
   const m = moon(now);
@@ -216,8 +243,9 @@ export function build({ raw, config, calendar, now, previous = null }) {
     alerts, alerts_error: al.error || null,
     regions,
     moon: { name: m.name, lit: Math.round(m.lit * 100), text: W.moonLine(m) },
-    season: { calendar_checked_at: calAge.checked_at, calendar_checked_by: calAge.by, calendar_stale: calAge.stale, flags: seasonFlags, no_targeting: noTargeting },
+    season: { calendar_checked_at: calAge.checked_at, calendar_checked_by: calAge.by, calendar_stale: calAge.stale, calendar_empty: !!calAge.empty, flags: seasonFlags, no_targeting: noTargeting },
     health: Object.entries(health).map(([name, h]) => ({ name, ok: h.ok, failed: h.failed, notes: h.notes })),
+    optional_buoys: Object.entries(optional).map(([id, o]) => ({ id, name: o.name, reporting: o.reporting })),
     post: { skip: skip.length > 0, reasons: skip },
     footer: W.FOOTER, credits: W.CREDITS, links: config.links,
     last_good: lastGood,
