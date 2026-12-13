@@ -10,7 +10,15 @@ const json = raw => {
 
 // CO-OPS flags: "f" is "max,min,rate of change" (and more for some
 // products); a 1 means NOAA's own check marked the value as suspect.
-const flagged = f => typeof f === 'string' && f.split(',').some(x => x === '1');
+// For water level the flags are O,F,R,L, and O is a count of one-second
+// samples outside NOAA's 3-sigma band, not a pass or fail: a 1 there is routine.
+// The water level is suspect only when F (flat), R (rate of change) or L
+// (limits) is set.
+const flagged = (f, product) => {
+  if (typeof f !== 'string') return false;
+  const p = f.split(',');
+  return (product === 'water_level' ? p.slice(1) : p).some(x => x === '1');
+};
 
 export function coopsLatest(raw, product) {
   const { data, error } = json(raw);
@@ -30,7 +38,7 @@ export function coopsLatest(raw, product) {
   }
   if (row.v === '' || row.v == null) return { error: 'no reading' };
   const unit = { water_temperature: '°F', air_pressure: 'mb', water_level: 'ft' }[product];
-  return { at, value: Number(row.v), unit, flagged: flagged(row.f) };
+  return { at, value: Number(row.v), unit, flagged: flagged(row.f, product) };
 }
 
 // Hourly water temperature over the last month: [{ at, value }].

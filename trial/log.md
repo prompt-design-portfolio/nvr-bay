@@ -17,3 +17,14 @@ at the cause, never hidden.
 - Noted: Baltimore's water temperature reads 12.8 °F above Tolchester Beach
   and has for a month, with no NOAA flag. Tolchester leads the Upper Bay;
   the difference is shown on the page.
+
+## 13 Dec 2026, 6 am: a mistake in reading NOAA's water level flags (fixed)
+
+This morning six stations' water level showed as "not reporting, marked as
+suspect by the source". They were not suspect. For water level NOAA's flags
+are O, F, R, L, and the first (O) is a count of one-second samples outside its
+3-sigma band, where a 1 is routine; the program had read it as a failure flag.
+Now only F (flat), R (rate of change) or L (limits) makes a water level
+suspect. Tested on the recorded answers. Today's archive was made before the
+fix and is kept as it was (the archive is never rewritten); tomorrow's report
+shows the water levels.

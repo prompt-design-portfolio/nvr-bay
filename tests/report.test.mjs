@@ -53,12 +53,22 @@ test('the Upper Bay leads with open-Bay water and shows Baltimore\'s difference,
   assert.match(up.lines.water, /differs from Baltimore by 12\.8 °F/);
 });
 
-test('a value flagged by NOAA\'s own check is not shown; it says not reporting', () => {
-  const r = make();
-  const ann = region(r, 'middle').stations.find(s => s.id === '8575512');
-  assert.equal(ann.readings.water_level.ok, false);
-  assert.equal(ann.readings.water_level.why, 'marked as suspect by the source');
-  assert.match(ann.readings.water_level.text, /^not reporting/);
+test('a value flagged by NOAA\'s own check is not shown; a routine outlier count is not a flag', () => {
+  // Water level flags are O,F,R,L. O counts one-second samples outside the
+  // 3-sigma band (a 1 is routine); F, R or L set means the value is suspect.
+  const withFlag = f => { const x = raw(); const k = 'coops:8575512:water_level'; const d = JSON.parse(x[k].body); d.data[0].f = f; x[k] = { ...x[k], body: JSON.stringify(d) }; return x; };
+  const lvl = f => region(make({ raw: withFlag(f) }), 'middle').stations.find(s => s.id === '8575512').readings.water_level;
+  assert.equal(lvl('1,0,0,0').ok, true, 'an outlier count of 1 is not a flag');
+  assert.equal(lvl('0,0,0,0').ok, true);
+  for (const f of ['0,1,0,0', '0,0,1,0', '0,0,0,1']) {
+    const v = lvl(f);
+    assert.equal(v.ok, false, f);
+    assert.equal(v.why, 'marked as suspect by the source');
+    assert.match(v.text, /^not reporting/);
+  }
+  // Other products' flags (max, min, rate of change) are each pass or fail.
+  const x = raw(); const k = 'coops:8575512:water_temperature'; const d = JSON.parse(x[k].body); d.data[0].f = '1,0,0'; x[k] = { ...x[k], body: JSON.stringify(d) };
+  assert.equal(region(make({ raw: x }), 'middle').stations.find(s => s.id === '8575512').readings.water_temperature.ok, false);
 });
 
 test('an advisory in force goes at the top, in the Weather Service\'s own headline, with a link', () => {
