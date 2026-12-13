@@ -208,3 +208,7 @@ body.doc #rules li { margin: 4px 0; }
 .mk.pred { background: var(--coal); color: var(--white); border-color: var(--seam); font-weight: 600; }
 .z-low .mk.pred { display: none; }
 .pill[hidden] { display: none; }
+.mk.hid { visibility: hidden; }
+.pill.info { background: var(--coal); }
+.timebar { background: var(--black); }
+.nav-note { background: var(--black); }

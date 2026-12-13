@@ -228,6 +228,7 @@ function initMap() {
   });
   map.on('moveend', onMove);
   map.on('zoomend', zoomClass);
+  map.on('moveend', () => requestAnimationFrame(declutter));
 }
 function refreshMap() {
   if (!map?.getSource('spots')) return;
@@ -270,17 +271,32 @@ function renderMarkers() {
       const key = f.properties.key, src = kind === 'tide' ? R.tide[key] : R.cur[key];
       const next = src?.events.find(e => Date.parse(e.at) > Date.parse(R.hours[hour]));
       if (!next) continue;
-      const txt = kind === 'tide' ? `${next.type === 'high' ? 'H' : 'L'} ${fmtTime(next.at)}` : `${next.type === 'slack' ? 'Slack' : next.type === 'flood' ? 'Flood' : 'Ebb'} ${fmtTime(next.at)}`;
+      const txt = kind === 'tide' ? `${next.type === 'high' ? 'H' : 'L'} ${fmtTime(next.at)}` : `${next.type === 'slack' ? 'Slack' : next.type === 'flood' ? 'Max flood' : 'Max ebb'} ${fmtTime(next.at)}`;
       add(f.geometry.coordinates[0], f.geometry.coordinates[1], h('button.mk.pred', { type: 'button', 'data-pred': key, title: `${src.name}: next ${txt} (NOAA prediction)` }, txt), kind === 'current' && on.some(l => l.id === 'tide') ? 1 : 0);
     }
   }
   zoomClass();
+}
+// Labels never sit on top of each other: in order (readings that are in,
+// then not reporting, then tide, then current), a label that would overlap
+// one already shown waits until you zoom in.
+function declutter() {
+  const rank = m => { const el = m.getElement(); return el.classList.contains('pred') ? (el.dataset.pred.includes(':') ? 3 : 2) : el.classList.contains('off') ? 1 : 0; };
+  const kept = [];
+  for (const m of [...markers].sort((a, b) => rank(a) - rank(b))) {
+    const el = m.getElement(); el.classList.remove('hid');
+    if (!el.offsetParent) continue;
+    const r = el.getBoundingClientRect();
+    if (kept.some(k => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2)) el.classList.add('hid');
+    else kept.push(r);
+  }
 }
 function zoomClass() {
   if (!map) return;
   const low = map.getZoom() < 9.5;
   map.getContainer().classList.toggle('z-low', low);
   $('#zoomhint').hidden = !(low && LAYERS.some(l => (l.id === 'tide' || l.id === 'current') && l.on));
+  requestAnimationFrame(declutter);
 }
 // A station or prediction point tapped on the map, shown in the panel.
 function stationView(id, key) {
