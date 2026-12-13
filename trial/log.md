@@ -28,3 +28,17 @@ Now only F (flat), R (rate of change) or L (limits) makes a water level
 suspect. Tested on the recorded answers. Today's archive was made before the
 fix and is kept as it was (the archive is never rewritten); tomorrow's report
 shows the water levels.
+
+## 13 Dec 2026 (daily check, 7:17 am)
+
+- **Scheduled runs:** GitHub started none this morning (the schedule was
+  changed at about 12:51 am). The job was started by hand at 5:46 am Maryland
+  time (10:46 UTC) and succeeded: report built 5:47 am.
+- **Compared with NOAA:** 31 NOAA tides-and-currents values (water
+  temperature, wind, pressure, salinity, water level at 9 stations), all the
+  same as the source. No mismatches.
+- **Not compared by the tool yet:** the NOAA buoy (NDBC) values; checked by
+  eye from the station links instead.
+- **Not reporting:** Patapsco, Susquehanna and Upper Potomac buoys (out for
+  winter); Thomas Point Light water temperature. The six water levels shown
+  as "suspect" this morning were the program's own mistake (entry above).
