@@ -94,12 +94,21 @@ function zonesGeo() {
   const byId = new Map(R.zones.map(z => [z.id, z]));
   return { type: 'FeatureCollection', features: places.zones.map((z, n) => ({ type: 'Feature', id: n, geometry: z.geometry, properties: { id: z.id, s: byId.get(z.id)?.sc[hour] ?? 0, rated: byId.get(z.id)?.sc[hour] != null ? 1 : 0 } })) };
 }
+// Where each station is: the report's own position, or the configured one
+// (ratings/stations.json) for a buoy the report was built without.
+let POS = {};
+const posOf = s => (s.lat != null ? { lat: s.lat, lon: s.lon } : POS[s.id] || null);
+function allStations() {
+  const seen = new Map();
+  for (const g of report.regions) for (const s of g.stations) if (!seen.has(s.id) && posOf(s)) seen.set(s.id, s);
+  return [...seen.values()];
+}
 function stationsGeo() {
   const f = [];
-  for (const g of report.regions) for (const s of g.stations) {
-    if (s.lat == null || f.some(x => x.properties.id === s.id)) continue;
+  for (const s of allStations()) {
+    const { lat, lon } = posOf(s);
     const kinds = Object.entries(s.readings || {});
-    f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: {
+    f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: {
       id: s.id, ok: kinds.some(([, v]) => v.ok) ? 1 : 0,
       water_temperature: s.readings.water_temperature?.ok ? 1 : s.readings.water_temperature ? 0 : -1,
       salinity: s.readings.salinity?.ok ? 1 : s.readings.salinity ? 0 : -1,
@@ -201,6 +210,7 @@ function initMap() {
     map.addLayer({ id: 'st-tide', type: 'circle', source: 'tidest', layout: { visibility: 'none' }, paint: { 'circle-radius': 5, 'circle-color': '#000', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
     map.addLayer({ id: 'st-current', type: 'circle', source: 'curst', layout: { visibility: 'none' }, paint: { 'circle-radius': 4, 'circle-color': '#fff', 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
     for (const l of LAYERS) setLayer(l.id, l.on);
+    renderMarkers();
     const tap = e => {
       const f = map.queryRenderedFeatures(e.point, { layers: ['spot'] }).filter(x => map.getZoom() >= 10.5 || x.properties.big)[0];
       if (f) { select(f.properties.id, { fly: false }); return setSheet('half'); }
@@ -217,6 +227,7 @@ function initMap() {
     if (region !== 'all') fitRegion(region, false);
   });
   map.on('moveend', onMove);
+  map.on('zoomend', zoomClass);
 }
 function refreshMap() {
   if (!map?.getSource('spots')) return;
@@ -231,6 +242,45 @@ function setLayer(id, on) {
   if (!map?.getLayer) return;
   const ids = id === 'restricted' ? ['restricted', 'restricted-fill'] : [`st-${id}`];
   for (const x of ids) if (map.getLayer(x)) map.setLayoutProperty(x, 'visibility', on ? 'visible' : 'none');
+  renderMarkers();
+}
+// Each switched-on layer labels its stations with the reading itself, the
+// station's own number (or "not reporting" in grey), above its true position.
+// Tide and current predictions show their next high, low or slack, and only
+// once zoomed in, as there are many of them.
+let markers = [];
+const SHORTV = { water_temperature: r => `${r.value.toFixed(1)}°F`, salinity: r => `${r.value} PSU`, wind: r => `${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn`, waves: r => `${r.value.toFixed(1)} ft` };
+function renderMarkers() {
+  for (const m of markers) m.remove(); markers = [];
+  if (!map || !report) return;
+  const on = LAYERS.filter(l => l.on && l.id !== 'restricted');
+  const add = (lon, lat, el, k) => markers.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -8 - 22 * k] }).setLngLat([lon, lat]).addTo(map));
+  // One label per station, with every switched-on reading it has.
+  const vals = on.filter(l => SHORTV[l.id]);
+  for (const s of allStations()) {
+    const rs = vals.map(l => s.readings[l.id]).filter(Boolean);
+    if (!rs.length) continue;
+    const { lat, lon } = posOf(s), ok = vals.filter(l => s.readings[l.id]?.ok);
+    const txt = ok.map(l => SHORTV[l.id](s.readings[l.id])).join(' · ');
+    add(lon, lat, h(`button.mk${ok.length ? '' : '.off'}`, { type: 'button', 'data-station': s.id, title: `${s.name}: ${ok.length ? `${txt}, measured ${fmtTime(s.readings[ok[0].id].at)}` : 'not reporting'}` }, ok.length ? txt : '—'), 0);
+  }
+  for (const kind of ['tide', 'current']) {
+    if (!on.some(l => l.id === kind)) continue;
+    for (const f of predGeo(kind).features) {
+      const key = f.properties.key, src = kind === 'tide' ? R.tide[key] : R.cur[key];
+      const next = src?.events.find(e => Date.parse(e.at) > Date.parse(R.hours[hour]));
+      if (!next) continue;
+      const txt = kind === 'tide' ? `${next.type === 'high' ? 'H' : 'L'} ${fmtTime(next.at)}` : `${next.type === 'slack' ? 'Slack' : next.type === 'flood' ? 'Flood' : 'Ebb'} ${fmtTime(next.at)}`;
+      add(f.geometry.coordinates[0], f.geometry.coordinates[1], h('button.mk.pred', { type: 'button', 'data-pred': key, title: `${src.name}: next ${txt} (NOAA prediction)` }, txt), kind === 'current' && on.some(l => l.id === 'tide') ? 1 : 0);
+    }
+  }
+  zoomClass();
+}
+function zoomClass() {
+  if (!map) return;
+  const low = map.getZoom() < 9.5;
+  map.getContainer().classList.toggle('z-low', low);
+  $('#zoomhint').hidden = !(low && LAYERS.some(l => (l.id === 'tide' || l.id === 'current') && l.on));
 }
 // A station or prediction point tapped on the map, shown in the panel.
 function stationView(id, key) {
@@ -387,7 +437,7 @@ function renderTime() {
   k.className = `kind${hour > R.now_index ? ' ahead' : ''}`;
   $('#ticks').replaceChildren(...[0, 18, 36].map(i => h('span', fmtDay(R.hours[i]))), h('span', ''));
 }
-function setHour(i) { hour = i; renderTime(); refreshMap(); if (ctx?.kind === 'spot') renderCtx(); else if (tab === 'spots') { renderLists(); renderTable(); } renderPeek(); }
+function setHour(i) { hour = i; renderTime(); refreshMap(); if (LAYERS.some(l => (l.id === 'tide' || l.id === 'current') && l.on)) renderMarkers(); if (ctx?.kind === 'spot') renderCtx(); else if (tab === 'spots') { renderLists(); renderTable(); } renderPeek(); }
 
 // ---------- species ----------
 function renderSpecies() {
@@ -704,6 +754,8 @@ $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info');
 
 // ---------- start ----------
 document.addEventListener('click', e => {
+  const mk = e.target.closest('[data-station],[data-pred]');
+  if (mk) { openCtx({ kind: 'station', id: mk.dataset.station || null, key: mk.dataset.pred || null }); if (sheet === 'closed') setSheet('half'); return; }
   const t = e.target.closest('[data-spot],[data-back],[data-mine],[data-share],[data-fly],[data-species],[data-open-species],[data-close],[data-tab],[data-region],[data-card],[data-join],[data-showall],a.skip');
   if (!t) return;
   if (t.classList.contains('skip')) { e.preventDefault(); setTab('spots'); setSheet('full'); $('#list').open = true; $('#list summary').focus(); }
@@ -739,6 +791,7 @@ const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('ven
 async function start() {
   try {
     [index, report, places] = await Promise.all([getJson('ratings/index.json'), getJson('../data/latest.json'), getJson('places.json')]);
+    POS = await getJson('ratings/stations.json').catch(() => ({}));
   } catch {
     $('#banners').replaceChildren(pill('info', 'The Hot Map could not be loaded, and there is no copy saved on this phone. Try again with a signal.'));
     return;

@@ -88,7 +88,7 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .report-btn { flex: none; height: 36px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 18px; border: 1px solid var(--seam); background: var(--black); color: var(--white); text-decoration: none; font-size: 13px; font-weight: 700; cursor: pointer; }
 .stage { position: relative; flex: 1; min-height: 0; --sheet-h: calc(52px + env(safe-area-inset-bottom)); --map-b: var(--sheet-h); }
 .mapwrap { position: absolute; left: 0; right: 0; top: 0; bottom: var(--map-b); transition: bottom .25s ease; }
-#map { position: absolute; inset: 0; background: var(--black); }
+#map { position: absolute; inset: 0; background: var(--black); isolation: isolate; z-index: 0; }
 
 /* Over the map: banners, the note, the legend bar and Layers at the top. */
 .top-dock { position: absolute; top: 8px; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); z-index: 3; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
@@ -202,3 +202,9 @@ body.hot { overflow: hidden; overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 body.doc .doc-title { font-size: 20px; font-weight: 900; margin: 8px 0; } body.doc .doc-title .mark { font-size: 24px; }
 body.doc #rules li { margin: 4px 0; }
+/* Layer labels: each station's own reading above its true position. */
+.mk { font: 700 12px 'Hanken Grotesk', system-ui, sans-serif; color: var(--black); background: var(--white); border: 1px solid var(--black); border-radius: 10px; padding: 1px 7px; white-space: nowrap; box-shadow: 0 1px 6px rgba(0,0,0,.6); cursor: pointer; min-height: 20px; }
+.mk.off { background: #555; color: #ddd; }
+.mk.pred { background: var(--coal); color: var(--white); border-color: var(--seam); font-weight: 600; }
+.z-low .mk.pred { display: none; }
+.pill[hidden] { display: none; }

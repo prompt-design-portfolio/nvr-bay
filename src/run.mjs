@@ -162,6 +162,12 @@ export function writeMapData(root, ratings, rulesList) {
   fs.mkdirSync(path.join(map, 'rules'), { recursive: true });
   for (const [sp, r] of Object.entries(ratings)) fs.writeFileSync(path.join(map, 'ratings', `${sp}.json`), JSON.stringify(r));
   for (const r of rulesList) fs.writeFileSync(path.join(map, 'rules', `${r.species}.json`), JSON.stringify(r, null, 1));
+  // Station positions for the map's layers, from the configuration: a buoy
+  // NOAA has pulled for winter, or one a report was built without, still has
+  // its true place on the map (grey, not reporting).
+  const pos = {};
+  (function walk(o) { if (Array.isArray(o)) return o.forEach(walk); if (o && typeof o === 'object') { if (o.id && o.lat != null && o.lon != null) pos[o.id] = { lat: o.lat, lon: o.lon }; Object.values(o).forEach(walk); } })(readJson(path.join(root, 'config', 'stations.json')));
+  fs.writeFileSync(path.join(map, 'ratings', 'stations.json'), JSON.stringify(pos));
   const first = Object.values(ratings)[0];
   fs.writeFileSync(path.join(map, 'ratings', 'index.json'), JSON.stringify({
     format: 'nvr-hot-map-index/1', day: first?.day, generated_at: first?.generated_at,
