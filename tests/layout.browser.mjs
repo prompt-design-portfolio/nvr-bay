@@ -362,6 +362,7 @@ test('first visit: the waiting-list ask first, then an eight-step tour, shown on
   assert.ok(seen.some(t => /morning report/i.test(t) && /top right/i.test(t) && /tides/i.test(t)), 'a step on the Report, top right, and what it covers');
   assert.ok(seen.some(t => /^Layers/im.test(t) && /wind, wave and current/i.test(t)), 'a step on the layers');
   assert.match(await page.innerText('#tour'), /Made for the Bay/i);
+  assert.equal(await page.$eval('#tour-ring', r => r.hidden), true, 'the last card does not point at the waiting-list bar');
   assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Start exploring']);
   await page.click('[data-tour-end]'); await page.waitForTimeout(200);
   assert.equal(await page.$('#tour'), null, 'Start exploring closes it');

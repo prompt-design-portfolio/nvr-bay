@@ -964,7 +964,7 @@ const TOUR = [
     text: 'Layers, at the top of the map, switches what is drawn over the water: the moving wind, wave and current forecasts (one moves at a time), and each station\u2019s measured water temperature, salinity, wind and waves, NOAA tide and current predictions, and restricted areas. Tap any station on the map for its reading, the time it was taken and a link to the source.' },
   { at: ['#fcbar', '.timebar', '#slider'], title: 'The next 48 hours',
     text: 'Press Play to run the forecast forward, or drag to any hour. Anything forecast is labelled Forecast; measured readings show their station and time.' },
-  { at: ['#joinbar'], title: 'Made for the Bay. Made for you.', last: true, sign: 'Never Baits. Never Miss.',
+  { at: ['#mapwrap'], title: 'Made for the Bay. Made for you.', last: true, sign: 'Never Baits. Never Miss.',
     text: 'We built the Hot Map for anglers who fish this water, and we hope it earns a place in your mornings. We’re NVR Baits, a Maryland lure brand, and we’re hoping our baits earn a place in your boat too.' },
 ];
 let tourAt = -1, tourBack = null, steps = TOUR;
