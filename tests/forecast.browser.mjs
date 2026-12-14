@@ -50,12 +50,16 @@ const BANNED = /\bsafe\b|\bshould (go|head)\b|\bgo out\b|good to go/i;
 
 async function open(width, height, opts = {}, query = '?waves=0&tour=0') {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, ...opts });
+  // USGS's background is stood in for by one plain tile, so the counts never depend on its servers.
+  await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
   // Spot checks need rated spots. Striped bass, the first-visit fish, is not
   // rated while the owners' season calendar is empty, so open on white perch.
   await ctx.addInitScript(() => { if (!localStorage.getItem('nvr-hot-species')) localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')); });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   await page.goto(URL_ + query); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
   await page.waitForTimeout(500);
+  // The map as it opened, with no forecast layer on, for the wash count.
+  if (query.includes('waves=0')) { await page.waitForTimeout(1500); const box = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); page.baseline = (await page.screenshot({ clip: box })).toString('base64'); }
   return { ctx, page };
 }
 const layer = (page, id) => page.evaluate(id => [...document.querySelectorAll('#layer-list input')].find(e => e.dataset.layer === id).click(), id);
@@ -72,13 +76,21 @@ test('every frame the meta file lists is there', { skip }, () => {
 async function washPixels(page) {
   const box = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
   const png = (await page.screenshot({ clip: box })).toString('base64');
-  return page.evaluate(async b64 => {
-    const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
-    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-    const d = g.getImageData(0, 0, c.width, c.height).data; let wash = 0, gold = 0;
-    for (let i = 0; i < d.length; i += 4) { if (d[i + 2] > d[i] + 25 && d[i + 2] > 40) wash++; if (d[i] > 200 && d[i + 1] > 150 && d[i + 1] < 215 && d[i + 2] < 90) gold++; }
+  // The water is blue under the satellite picture (14 Dec 2026), so the wash
+  // is the cool colour the forecast adds: pixels bluer and brighter than the
+  // same pixel on the map as it opened, before any forecast layer was on.
+  return page.evaluate(async ([b64, base]) => {
+    const read = async src => { const img = new Image(); img.src = `data:image/png;base64,${src}`; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return g.getImageData(0, 0, c.width, c.height).data; };
+    const d = await read(b64), o = base ? await read(base) : null; let wash = 0, gold = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const cool = d[i + 2] > d[i] + 25 && d[i + 2] > 40;
+      if (cool && (!o || o.length !== d.length || (d[i + 2] - o[i + 2]) + (d[i + 1] - o[i + 1]) > 30)) wash++;
+      if (d[i] > 200 && d[i + 1] > 150 && d[i + 1] < 215 && d[i + 2] < 90) gold++;
+    }
     return { wash, gold, all: d.length / 4 };
-  }, png);
+  }, [png, page.baseline]);
 }
 const stats = page => page.evaluate(() => window.nvrForecastStats.get());
 const NUMBER = { 'fc-wind': /^\d+ (kn|mph)$/, 'fc-waves': /^\d+\.\d ft( · \d+ s)?$/, 'fc-current': /^\d+\.\d kn$/ };
@@ -89,7 +101,7 @@ test('one forecast layer at a time: wash, marks and numbers, each named with its
   assert.ok(before.wash < before.all * 0.02, 'no wash before a forecast layer is on');
   for (const id of ['fc-wind', 'fc-waves', 'fc-current']) {
     await layer(page, id); await page.waitForTimeout(2500);
-    const on = await page.$$eval('#layer-list input:checked', e => e.map(x => x.dataset.layer).filter(x => x.startsWith('fc-')));
+    const on = await page.$$eval('#layer-list input[data-layer]:checked', e => e.map(x => x.dataset.layer).filter(x => x.startsWith('fc-')));
     assert.deepEqual(on, [id], 'only this forecast layer is on');
     assert.equal(await page.$eval('#fcbar', e => e.hidden), false, 'the forecast bar shows');
     assert.match(await page.textContent('#fc-src'), /(NWS|NOAA).*(issued|run)/, 'the bar names the model and its time');
@@ -154,7 +166,7 @@ test('one tap back to the Hot Map', { skip }, async () => {
   await layer(page, 'fc-waves'); await page.waitForTimeout(2000);
   await page.click('#fc-back'); await page.waitForTimeout(600);
   assert.equal(await page.$eval('#fcbar', e => e.hidden), true, 'the forecast bar is gone');
-  assert.equal(await page.$$eval('#layer-list input:checked', e => e.filter(x => x.dataset.layer.startsWith('fc-')).length), 0, 'the layer is switched off in Layers too');
+  assert.equal(await page.$$eval('#layer-list input[data-layer]:checked', e => e.filter(x => x.dataset.layer.startsWith('fc-')).length), 0, 'the layer is switched off in Layers too');
   assert.equal(await page.$$eval('.fcb', e => e.length), 0, 'the numbers are gone');
   assert.notEqual(await page.$eval('.legend-bar', e => getComputedStyle(e).display), 'none', 'the heat key is back');
   const px = await washPixels(page);
