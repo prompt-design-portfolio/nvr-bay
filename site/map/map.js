@@ -968,7 +968,10 @@ function applyBase(b) {
   vis(['deep4', 'deep5', 'contour', 'shore4', 'shore5'], b !== 'topo');
   vis(NAME_TIERS.map(t => `names-${t[0]}`), b !== 'topo');
   // Over the satellite, the water is tinted by depth so the heat reads and gaps in the imagery do not show.
-  for (const id of ['deep4', 'deep5']) map.setPaintProperty(id, 'fill-opacity', b === 'sat' ? 0.72 : 1);
+  // NOAA's coarse chart (band 4) runs over land the fine chart (band 5) draws;
+  // over the satellite there is no land drawn on top, so it fades out as you zoom in.
+  map.setPaintProperty('deep4', 'fill-opacity', b === 'sat' ? ['interpolate', ['linear'], ['zoom'], 8, 0.72, 9.5, 0] : 1);
+  map.setPaintProperty('deep5', 'fill-opacity', b === 'sat' ? 0.72 : 1);
   for (const id of ['shore4', 'shore5']) map.setPaintProperty(id, 'line-opacity', b === 'sat' ? 0.35 : 0.6);
   for (const el of document.querySelectorAll('[data-base]')) el.checked = el.value === b;
 }

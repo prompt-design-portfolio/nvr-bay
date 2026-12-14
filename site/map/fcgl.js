@@ -26,16 +26,31 @@ void main() { v_uv = a_uv; gl_Position = u_c + u_m * vec4(a_pos, 0.0, 0.0); }`;
 const WASH_FS = `
 precision mediump float;
 uniform sampler2D u_a; uniform sampler2D u_b; uniform sampler2D u_lut; uniform float u_mix; uniform float u_alpha;
+uniform sampler2D u_w; uniform vec4 u_wt; uniform float u_wo;
 varying vec2 v_uv;
 void main() {
+  // Water only: the land in the satellite picture is never coloured.
+  float wm = 1.0;
+  if (u_wo > 0.5) { vec2 q = v_uv * u_wt.xy + u_wt.zw; wm = (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) ? 0.0 : texture2D(u_w, q).r; }
+  if (wm < 0.05) discard;
   vec4 a = texture2D(u_a, v_uv); vec4 b = texture2D(u_b, v_uv);
   float va = a.a > 0.001 ? a.r / a.a : 0.0; float vb = b.a > 0.001 ? b.r / b.a : 0.0;
   float wa = (1.0 - u_mix) * a.a; float wb = u_mix * b.a; float w = wa + wb;
   if (w < 0.002) discard;
   float v = (va * wa + vb * wb) / w;
   vec4 c = texture2D(u_lut, vec2(clamp(v, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, 0.5));
-  gl_FragColor = c * smoothstep(0.3, 0.6, w) * u_alpha;
+  gl_FragColor = c * smoothstep(0.3, 0.6, w) * u_alpha * smoothstep(0.2, 0.8, wm);
 }`;
+// Where the Bay is water, in plain longitude and latitude (site/map/water.png,
+// built from the chart tiles by tools/build-water-mask.mjs; keep these equal).
+export const WATER = { src: 'water.png', lon0: -77.45, lon1: -75.55, lat0: 37.8, lat1: 39.72 };
+let waterImg = null;
+function waterImage() {
+  if (waterImg) return waterImg;
+  waterImg = new Image(); waterImg.decoding = 'async';
+  try { waterImg.src = new URL(WATER.src, location.href).href; } catch { /* no page: no mask */ }
+  return waterImg;
+}
 const SEG_VS = `
 attribute vec2 a_corner; attribute vec4 a_seg; attribute vec4 a_tw;
 uniform mat4 u_m; uniform vec4 u_c; uniform vec2 u_half;
@@ -82,7 +97,18 @@ export function blend(vec, lon, lat) {
 
 export function createFcGl({ getMap, canRun, onSlow }) {
   let gl = null, ok = true, inst = null, vao = null;
-  let washP = null, segP = null, cornerBuf = null, segBuf = null, lutTex = null;
+  let washP = null, segP = null, cornerBuf = null, segBuf = null, lutTex = null, waterTex = null;
+  // The water texture is made once the image has arrived; until then the wash is drawn unmasked.
+  function water() {
+    if (waterTex) return waterTex;
+    const img = waterImage(); if (!img.complete || !img.naturalWidth) return null;
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return (waterTex = t);
+  }
   let cfg = null;                     // the layer shown: { name, vmax, colors, stops, floor, mode }
   let mesh = null;                    // wash mesh for cfg's grid
   const texOf = new Map();            // frame key -> texture
@@ -140,7 +166,10 @@ export function createFcGl({ getMap, canRun, onSlow }) {
     for (let r = 0; r <= ROWS; r++) { const t = r / ROWS, y = merY(latA + (latB - latA) * t) - cy; out.push(merX(lonA) - cx, y, 0, t, merX(lonB) - cx, y, 1, t); }
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
     if (mesh) gl.deleteBuffer(mesh.buf);
-    mesh = { buf, n: (ROWS + 1) * 2, cx, cy, key: `${cfg.name}/${fr.w}x${fr.h}` };
+    // The mesh's corner-to-corner texture position, carried over to the water picture.
+    const W = WATER, wx = (W.lon1 - W.lon0), wy = (W.lat1 - W.lat0);
+    const wt = [(lonB - lonA) / wx, (latA - latB) / wy, (lonA - W.lon0) / wx, (W.lat1 - latA) / wy];
+    mesh = { buf, n: (ROWS + 1) * 2, cx, cy, wt, key: `${cfg.name}/${fr.w}x${fr.h}` };
   }
 
   const layer = {
@@ -158,9 +187,9 @@ export function createFcGl({ getMap, canRun, onSlow }) {
         segBuf = gl.createBuffer();
         if (inst) vao = { wash: inst.mk(), seg: inst.mk() };
       } catch (e) { ok = false; console.warn('forecast layer:', e.message); }
-      texOf.clear(); mesh = null; lutTex = null;
+      texOf.clear(); mesh = null; lutTex = null; waterTex = null;
     },
-    onRemove() { gl = null; texOf.clear(); mesh = null; lutTex = null; },
+    onRemove() { gl = null; texOf.clear(); mesh = null; lutTex = null; waterTex = null; },
     render(_gl, args) {
       if (!ok || !cfg || !B) return;
       const map = getMap(), M = args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;
@@ -186,6 +215,9 @@ export function createFcGl({ getMap, canRun, onSlow }) {
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tb); gl.uniform1i(washP.loc.u_b, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lutTex); gl.uniform1i(washP.loc.u_lut, 2);
       gl.uniform1f(washP.loc.u_mix, mix); gl.uniform1f(washP.loc.u_alpha, cfg.alpha);
+      const wtex = water();
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(washP.loc.u_w, 3);
+      gl.uniform4fv(washP.loc.u_wt, mesh.wt); gl.uniform1f(washP.loc.u_wo, wtex ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, mesh.n);
       gl.activeTexture(gl.TEXTURE0);
 
