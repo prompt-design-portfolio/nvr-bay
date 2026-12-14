@@ -45,6 +45,9 @@ after(async () => { await browser.close(); server.close(); });
 
 async function open(width, height, phone = true, query = '') {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
+  // These checks need rated spots. Striped bass, the first-visit fish, is not
+  // rated while the owners' season calendar is empty, so open on white perch.
+  await ctx.addInitScript(() => { if (!localStorage.getItem('nvr-hot-species')) localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')); });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   await page.goto(URL_ + (query ? query + '&' : '?') + 'waves=0&tour=0'); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
   await page.waitForTimeout(500);
@@ -295,17 +298,30 @@ test('the store page says how the sign-up went, inside the map', async () => {
   }
 });
 
+// First visit opens on striped bass (owners, 14 Dec 2026); a visitor's own choice is kept.
+test('first visit: striped bass is the fish shown', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto(URL_); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
+  assert.match(await page.textContent('#species-btn'), /Striped bass/i);
+  await page.evaluate(() => localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')));
+  await page.reload(); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
+  assert.match(await page.textContent('#species-btn'), /White perch/i, 'a visitor\u2019s own pick is remembered');
+  await ctx.close();
+});
+
 // The first-visit tour (owners, 13 Dec 2026).
-test('first visit: a seven-step tour, skippable, shown once, replayed from About', async () => {
+test('first visit: an eight-step tour, skippable, shown once, replayed from About', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   await page.goto(URL_); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.equal(await page.getAttribute('#tour', 'role'), 'dialog');
   assert.match(await page.innerText('#tour'), /wave forecast/i, 'it opens on the waves, so it starts with them');
-  assert.match(await page.innerText('#tour'), /1 of 7/);
+  assert.match(await page.innerText('#tour'), /1 of 8/);
   assert.doesNotMatch(await page.innerText('#tour'), /\bnull\b/, 'no stray null on the first step');
   const seen = [];
-  for (let i = 2; i <= 7; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 7`)); assert.doesNotMatch(t, /\bnull\b/, 'no stray null in a tour step'); }
+  for (let i = 2; i <= 8; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 8`));
+    if (i === 2) { assert.match(t, /First, the founding 1,000/i); assert.match(t, /Keep going/); assert.ok(await page.$('#tour [data-tour-join]'), 'the ask card has a Join button'); } assert.doesNotMatch(t, /\bnull\b/, 'no stray null in a tour step'); }
   assert.ok(seen.some(t => /morning report/i.test(t) && /top right/i.test(t) && /tides/i.test(t)), 'a step on the Report, top right, and what it covers');
   assert.ok(seen.some(t => /^Layers/im.test(t) && /wind, wave and current/i.test(t)), 'a step on the layers');
   assert.match(await page.innerText('#tour'), /founding 1,000/i);
@@ -324,7 +340,7 @@ test('first visit: a seven-step tour, skippable, shown once, replayed from About
   await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
   await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.match(await page.innerText('#tour'), /lines up/i);
-  assert.match(await page.innerText('#tour'), /1 of 6/);
+  assert.match(await page.innerText('#tour'), /1 of 7/);
   assert.doesNotMatch(await page.innerText('#tour'), /wave forecast/i);
   await page.click('[data-tour-end]');
   // Skip on the first step also counts as seen.

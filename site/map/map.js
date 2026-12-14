@@ -54,7 +54,7 @@ if (region !== 'all' && !REGION[region]) region = 'all';
 const mine = new Set(store.get('nvr-hot-mine', []));
 const cache = { ratings: {}, rules: {} };
 let stale = null; // set when a copy saved on this phone is shown
-let firstNote = null; // why striped bass is not the first map shown
+let firstNote = null; // set when striped bass are not rated today, to say why
 
 async function getJson(url) {
   const res = await fetch(url, { cache: 'no-cache' });
@@ -589,7 +589,7 @@ function renderBanners() {
   const sn = $('#species-note'); sn.hidden = !why; sn.textContent = why || '';
   const n = $('#note'); n.replaceChildren();
   const key = `nvr-hot-note-${mdToday()}`;
-  if (why && species !== 'striped-bass' && !store.get(key, false)) {
+  if (why && !store.get(key, false)) {
     const x = h('button.x', { type: 'button', 'aria-label': 'Dismiss' }, '×');
     x.addEventListener('click', () => { store.set(key, true); n.replaceChildren(); });
     n.append(pill('info', 'Striped bass not rated today', h('button', { type: 'button', 'data-open-species': '' }, 'Why'), x));
@@ -928,17 +928,20 @@ const loadScript = src => new Promise((ok, fail) => { const el = document.create
 const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('vendor/pmtiles.js')]);
 
 
-// A short first-visit tour (owners, 13 Dec 2026): seven steps (six without the waves), skippable at
+// A short first-visit tour (owners, 13 Dec 2026): eight steps (seven without the waves), skippable at
 // any point, shown once per phone and replayed from About. It points at the
-// real controls and ends on one action: join the founding 1,000.
+// real controls. The founding 1,000 ask is the first card after Show me
+// (owners, 14 Dec 2026), and the tour ends on the brand's thank-you.
 const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 2;
 const TOUR = [
   { when: wavesOn, at: ['#fc-legend', '#mapwrap'], title: 'The Bay, moving',
     text: 'The map opens on the wave forecast. Colour is wave height, the white streaks show which way the waves run, and the bubbles give height and period. Tap the water for the forecast at that spot.' },
-  { when: wavesOn, at: ['#fc-back', '#mapwrap'], title: 'Gold dots are spots',
-    text: 'Each gold dot is one of today’s top-rated spots for your fish. Tap one to see why it rates as it does, and what is working against it. ‹ Hot Map shows the full gold heat.' },
   { when: () => !wavesOn(), at: ['.legend-bar', '#mapwrap'], title: 'The gold is where it lines up',
     text: 'Brighter gold means today\u2019s conditions and charted structure line up better for your fish. Tap a spot or the water to see why, and what is working against it. Layers holds the moving wind, wave and current forecasts.' },
+  { at: ['#joinbar'], title: 'First, the founding 1,000', ask: true,
+    text: 'NVR Baits is a Maryland lure brand, and our first bait is the Peanut Bunker Paddle Tail swimbait. The first 1,000 people on our list get 24 hours\u2019 early access to the launch drop and 15% off their first order. Join now, or keep going and join at the end.' },
+  { when: wavesOn, at: ['#fc-back', '#mapwrap'], title: 'Gold dots are spots',
+    text: 'Each gold dot is one of today’s top-rated spots for your fish. Tap one to see why it rates as it does, and what is working against it. ‹ Hot Map shows the full gold heat.' },
   { at: ['#species-btn'], title: 'Pick your fish',
     text: () => `Switch species here. Each fish has its own ratings and rules. The panel ${wide() ? 'on the left' : 'at the bottom'} holds Spots, Conditions, the written Report and About${wide() ? '.' : ': drag it up for more.'}` },
   { at: ['.report-btn'], title: 'The morning report',
@@ -969,7 +972,9 @@ function tourShow(i) {
   const step = steps[i], ring = $('#tour-ring'), el = tourTarget(step);
   if (el && el.id !== 'mapwrap') { const r = el.getBoundingClientRect(); Object.assign(ring.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' }); ring.hidden = false; }
   else ring.hidden = true;
-  const next = step.last
+  const next = step.ask
+    ? [h('button', { type: 'button', 'data-tour-next': '' }, 'Keep going'), h('button.gold', { type: 'button', 'data-tour-join': '' }, 'Join the founding 1,000')]
+    : step.last
     ? [h('button.gold', { type: 'button', 'data-tour-join': '' }, 'Join the founding 1,000'), h('button', { type: 'button', 'data-tour-end': '' }, 'Start exploring')]
     : [h('button', { type: 'button', 'data-tour-end': '' }, 'Skip'), h('button.gold', { type: 'button', 'data-tour-next': '' }, i === 0 ? 'Show me' : 'Next')];
   box.replaceChildren(h('p.count', `${i + 1} of ${steps.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), ...(step.sign ? [h('p.sign', step.sign)] : []), h('div.row', ...next));
@@ -1018,14 +1023,14 @@ async function start() {
     $('#banners').replaceChildren(pill('info', 'The Hot Map could not be loaded, and there is no copy saved on this phone. Try again with a signal.'));
     return;
   }
-  // First visit: striped bass if it is rated today, otherwise the first
-  // species in this order that is. A visitor's own choice is remembered.
-  const ORDER = ['striped-bass', 'white-perch', 'blue-catfish', 'yellow-perch', 'channel-catfish', 'largemouth-bass', 'spot', 'croaker', 'bluefish', 'summer-flounder', 'speckled-trout', 'red-drum', 'black-drum', 'spanish-mackerel', 'cobia', 'snakehead'];
+  // First visit: striped bass, always (owners, 14 Dec 2026), even on a day it
+  // is not rated; the map then says why and offers the other fish. A
+  // visitor's own choice is remembered.
   if (!localStorage.getItem('nvr-hot-species') || !index.species.some(s => s.species === species)) {
-    const rated = ORDER.map(sp => index.species.find(s => s.species === sp)).filter(s => s && s.rated);
-    species = (rated[0] || index.species[0]).species;
-    if (species !== 'striped-bass') firstNote = index.species.find(s => s.species === 'striped-bass');
+    species = index.species.some(s => s.species === 'striped-bass') ? 'striped-bass' : index.species[0].species;
   }
+  // On a day striped bass are not rated, say so on the map and offer the other fish.
+  { const sb = index.species.find(s => s.species === 'striped-bass'); if (sb && !sb.rated) firstNote = sb; }
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.get('species') && index.species.some(s => s.species === hash.get('species'))) species = hash.get('species');
   $('#layer-list').replaceChildren(...LAYERS.map(l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.label)));
