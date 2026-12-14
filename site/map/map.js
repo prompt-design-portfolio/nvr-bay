@@ -575,13 +575,26 @@ function pill(kind, text, ...extra) { return h(`div.pill.${kind}`, h('span.tx', 
 function renderBanners() {
   const b = $('#banners'); b.replaceChildren();
   if (!report.alerts) b.append(pill('adv', 'The Weather Service advisories could not be read this morning.', h('a.more', { href: 'https://www.weather.gov/lwx/', target: '_blank', rel: 'noopener' }, 'Check')));
-  else for (const a of report.alerts) {
-    const full = h('div.full', a.headline, ' ', link(a.link, 'Read it on weather.gov'));
-    full.hidden = true;
-    const btn = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Details');
-    const el = pill('adv', a.headline, btn, full); el.setAttribute('role', 'alert');
-    btn.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; btn.textContent = open ? 'Less' : 'Details'; btn.setAttribute('aria-expanded', String(open)); });
-    b.append(el);
+  else if (report.alerts.length) {
+    // Once seen, the warnings fold into one small gold chip that stays at the
+    // top (owners, 14 Dec 2026); a new or changed warning opens them again.
+    const key = 'nvr-hot-adv-' + report.alerts.map(a => a.headline).join('|');
+    const n = report.alerts.length, word = n === 1 ? 'weather warning' : 'weather warnings';
+    if (store.get('nvr-hot-adv-folded', '') === key) {
+      const show = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Show');
+      show.addEventListener('click', () => { store.set('nvr-hot-adv-folded', ''); renderBanners(); });
+      const chip = pill('adv.mini', `${n} ${word} in force`, show); chip.setAttribute('role', 'status');
+      b.append(chip);
+    } else for (const a of report.alerts) {
+      const full = h('div.full', a.headline, ' ', link(a.link, 'Read it on weather.gov'));
+      full.hidden = true;
+      const btn = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Details');
+      const x = h('button.x', { type: 'button', 'aria-label': `Fold the ${word} into one line` }, '\u00d7');
+      x.addEventListener('click', () => { store.set('nvr-hot-adv-folded', key); renderBanners(); });
+      const el = pill('adv', a.headline, btn, x, full); el.setAttribute('role', 'alert');
+      btn.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; btn.textContent = open ? 'Less' : 'Details'; btn.setAttribute('aria-expanded', String(open)); });
+      b.append(el);
+    }
   }
   if (R.day !== mdToday()) b.append(pill('info', `Today's ratings are not in yet. Showing ${fmtDate(R.hours[0])}'s, worked out ${fmtTime(R.generated_at)}.`));
   if (stale) b.append(pill('info', `No signal: showing the copy saved on this phone (${stale}).`));

@@ -298,6 +298,28 @@ test('the store page says how the sign-up went, inside the map', async () => {
   }
 });
 
+// Weather warnings fold into one chip once seen (owners, 14 Dec 2026); it stays at the top.
+test('weather warnings fold into one chip at the top, and open again', async () => {
+  const { ctx, page } = await open(390, 844);
+  const n = await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length);
+  if (!n || await page.$('#banners .pill.adv .more')) { await ctx.close(); return; } // no warnings in today's data
+  await page.click('#banners .pill.adv .x'); await page.waitForTimeout(200);
+  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), 0, 'the full bars are folded');
+  const chip = await page.innerText('#banners .pill.adv.mini');
+  assert.match(chip, new RegExp(`${n} weather warning`), 'the chip says how many are in force');
+  const map = await box(page, '#map'), c = await box(page, '#banners .pill.adv.mini');
+  assert.ok(c.y < map.y + map.h * 0.3 && c.h <= 34, 'a small chip, still at the top');
+  await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(500);
+  assert.ok(await page.$('#banners .pill.adv.mini'), 'stays folded on this phone');
+  await page.evaluate(() => localStorage.setItem('nvr-hot-adv-folded', JSON.stringify('nvr-hot-adv-an older warning')));
+  await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(500);
+  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), n, 'a new or changed warning opens them again');
+  await page.click('#banners .pill.adv .x'); await page.waitForTimeout(200);
+  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
+  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), n, 'Show opens them');
+  await ctx.close();
+});
+
 // Restricted areas start switched off (owners, 14 Dec 2026); Layers turns them on.
 test('restricted areas are off until switched on in Layers', async () => {
   const { ctx, page } = await open(390, 844);
