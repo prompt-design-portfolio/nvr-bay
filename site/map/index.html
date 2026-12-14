@@ -23,7 +23,7 @@
 <a class="skip" href="#list">Skip to the list of places</a>
 <div id="app">
   <header class="bar">
-    <div class="brand"><span class="mark">NVR</span><span class="title">Hot Map</span><span class="draft" role="note" title="Draft preview: base rules, not yet reviewed by NVR. Not public.">Draft · not public</span></div>
+    <div class="brand"><span class="mark">NVR</span><span class="title">Hot Map</span></div>
     <p class="upd" id="upd" aria-live="polite"></p>
     <button class="species" id="species-btn" type="button" aria-haspopup="dialog" aria-controls="species-sheet">Loading…</button>
     <button class="report-btn" type="button" data-tab="report" data-open>Report</button>
@@ -50,7 +50,7 @@
           <div class="key"><h2>Key</h2><p><span class="sw prime"></span>Prime <span class="sw very_good"></span>Very good <span class="sw good"></span>Good <span class="sw fair"></span>Fair <span class="sw poor"></span>Poor</p><p class="sub">Brighter gold means conditions and structure line up better for the chosen fish. A rating is NVR's model, not a measurement. Grey stations are not reporting. Red dashed areas are restricted, security or military areas on NOAA's chart; nothing inside them is rated.</p></div>
         </div>
       </div>
-      <form class="joinbar" id="joinbar" aria-label="Join the waiting list"><label for="joinbar-email">Get the morning report</label><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email"><button type="submit">Join</button></form>
+      <form class="joinbar" id="joinbar" aria-label="Join the waiting list"><label for="joinbar-email">Join the waiting list</label><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email"><button type="submit">Join</button></form>
       <section class="timebar" aria-label="Time">
         <span class="tlabel"><span id="time-label"></span> <span id="time-kind" class="kind"></span></span>
         <input id="slider" type="range" min="0" max="53" step="1" value="0" aria-label="Hour shown on the map">
@@ -77,7 +77,7 @@
       </div>
       <div class="region-row">
         <div class="chips" id="region-chips" role="group" aria-label="Part of the Bay"></div>
-        <button class="morning" type="button" data-join>Get the morning report</button>
+        <button class="morning" type="button" data-join>Join the waiting list</button>
       </div>
       <div class="sheet-body" id="sheet-body">
         <div id="ctx" hidden></div>

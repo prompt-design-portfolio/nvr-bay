@@ -8,6 +8,11 @@ import { regionCards, seasonParts, waterParts, chart } from '../app.js';
 import { createForecast, FC_LAYERS } from './forecast.js';
 
 const TZ = 'America/New_York';
+// Inside the store's Bay page (nvrbaits.com/pages/bay) the map runs in a frame
+// with ?embed=store: the store page carries Shopify's own sign-up form, so the
+// map hides its own sign-up box, button and prompt.
+const EMBED = new URLSearchParams(location.search).get('embed') === 'store';
+if (EMBED) document.body.classList.add('embed');
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
   if (attrs == null || typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs)) { kids.unshift(attrs); attrs = {}; }
@@ -761,10 +766,10 @@ function renderAbout() {
 
 // ---------- the sign-up: a button in the panel, and one gentle prompt ----------
 function joinView() {
-  return [h('h3', 'Get the morning report'), h('p', 'NVR Baits makes the Peanut Bunker Paddle Tail in Maryland. Join the waiting list for first word on drops, and the Bay report in your inbox each morning once it starts.'),
+  return [h('h3', 'Join the NVR Baits waiting list'), h('p', 'NVR Baits makes the Peanut Bunker Paddle Tail swimbait in Maryland. Join the waiting list to hear first when our baits go on sale, and about limited drops.'),
     h('p.sub', 'The sign-up works on nvrbaits.com. In this preview it is switched off: nothing you type here is saved or sent.'),
     h('form.join', { onsubmit: 'return false' }, h('label', { for: 'join-email' }, 'Email'), h('input', { id: 'join-email', type: 'email', autocomplete: 'email', disabled: true }),
-      h('label.tick', h('input', { type: 'checkbox', disabled: true }), ' Email me the morning report and NVR drops'), h('button', { type: 'submit', disabled: true }, 'Join'))];
+      h('label.tick', h('input', { type: 'checkbox', disabled: true }), ' Email me when NVR baits go on sale, and about drops'), h('button', { type: 'submit', disabled: true }, 'Join'))];
 }
 const today = mdToday();
 const days = store.get('nvr-hot-days', []);
@@ -774,13 +779,14 @@ if (!days.includes(today)) { days.push(today); store.set('nvr-hot-days', days.sl
 $('#joinbar').addEventListener('submit', e => { e.preventDefault(); $('#joinbar-email').value = ''; openCtx({ kind: 'join' }); if (sheet === 'closed') setSheet('half'); });
 function renderPrompt() {
   const box = $('#prompt'); box.replaceChildren();
+  if (EMBED) return;
   const shown = store.get('nvr-hot-prompt', null);
   const due = shown ? shown.day === today && !shown.done : days.length > 1 || mine.size > 0;
   if (!due) return;
   if (!shown) store.set('nvr-hot-prompt', { day: today });
   const x = h('button.x', { type: 'button', 'aria-label': 'No thanks' }, '×');
   x.addEventListener('click', () => { store.set('nvr-hot-prompt', { day: today, done: true }); box.replaceChildren(); });
-  box.append(h('div.prompt', h('span', 'Want this in your inbox each morning?'), h('button', { type: 'button', 'data-join': '' }, 'Get the morning report'), x));
+  box.append(h('div.prompt', h('span', 'Hear first when NVR baits go on sale?'), h('button', { type: 'button', 'data-join': '' }, 'Join the waiting list'), x));
 }
 
 (function sheetGestures() {

@@ -43,10 +43,10 @@ const URL_ = `http://localhost:${server.address().port}/map/`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 after(async () => { await browser.close(); server.close(); });
 
-async function open(width, height, phone = true) {
+async function open(width, height, phone = true, query = '') {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
-  await page.goto(URL_); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
+  await page.goto(URL_ + query); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
   await page.waitForTimeout(500);
   return { ctx, page };
 }
@@ -147,15 +147,16 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     await page.click('#ctx [data-back]'); await page.waitForTimeout(300);
     assert.ok(await page.isVisible('#pane-spots'), 'Back returns to the full list');
     // One gentle prompt, after saving a spot.
-    assert.ok(await page.isVisible('#prompt .prompt'), 'the morning report prompt shows after a spot is saved');
+    assert.ok(await page.isVisible('#prompt .prompt'), 'the waiting-list prompt shows after a spot is saved');
     await page.click('#prompt .x'); await page.waitForTimeout(200);
     assert.ok(!(await page.isVisible('#prompt .prompt')));
     // The plain list holds zones and places.
     await page.click('#list summary'); await page.waitForTimeout(200);
     assert.ok(await page.$$eval('#list-body tbody tr', e => e.length) > 60, 'zones and places in the plain list');
-    // The morning report button opens the sign-up in the panel.
+    // The waiting-list button opens the sign-up in the panel; it is about the baits.
     await page.click('.morning'); await page.waitForTimeout(300);
-    assert.match(await page.innerText('#ctx'), /Get the morning report/i);
+    assert.match(await page.innerText('#ctx'), /Join the NVR Baits waiting list/i);
+    assert.doesNotMatch(await page.innerText('#ctx'), /morning report/i);
     assert.deepEqual(page.errors, []);
     await ctx.close();
   });
@@ -173,3 +174,23 @@ for (const [w, h] of [[820, 1180], [1440, 900]]) {
     await ctx.close();
   });
 }
+
+// Inside the store's Bay page (option B, owners 14 Dec 2026) the store carries
+// Shopify's own sign-up form, so the map's own sign-up never shows there; the
+// warnings at the top stay. No draft tag anywhere once the owners approved.
+test('store page frame (?embed=store): no sign-up of its own, warnings kept, no draft tag', async () => {
+  const { ctx, page } = await open(390, 844, true, '?embed=store');
+  assert.ok(await page.$eval('body', b => b.classList.contains('embed')));
+  for (const sel of ['#joinbar', '.morning']) assert.ok(!(await page.isVisible(sel)), `${sel} hidden in the store page`);
+  assert.ok(await page.isVisible('.nav-note'), 'Not for navigation stays');
+  assert.equal(await page.$('.draft'), null, 'no draft tag');
+  assert.ok((await box(page, '#map')).h >= 0.6 * 844);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+test('on its own address the sign-up box is about the waiting list', async () => {
+  const { ctx, page } = await open(412, 915);
+  assert.match(await page.innerText('#joinbar'), /Join the waiting list/);
+  assert.equal(await page.$('.draft'), null, 'no draft tag');
+  await ctx.close();
+});
