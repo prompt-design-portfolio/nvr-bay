@@ -160,7 +160,7 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     // The waiting-list button opens the sign-up in the panel; it is about the baits.
     await page.click('.morning'); await page.waitForTimeout(300);
     assert.match(await page.innerText('#ctx'), /Join the founding 1,000/i);
-    assert.match(await page.innerText('#ctx'), /24 hours. early access to the launch drop/);
+    assert.match(await page.innerText('#ctx'), /One week\u2019s early access to the launch drop/);
     assert.match(await page.innerText('#ctx'), /15% off your first order/);
     assert.doesNotMatch(await page.innerText('#ctx'), /morning report/i);
     assert.deepEqual(page.errors, []);
@@ -350,9 +350,12 @@ test('first visit: the waiting-list ask first, then an eight-step tour, shown on
   // The very first card is the waiting-list ask, with exactly two buttons.
   const first = await page.innerText('#tour');
   assert.match(first, /1 of 8/);
-  assert.match(first, /Join the founding 1,000/i);
-  assert.match(first, /15% off/);
-  assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Start the tutorial', 'Join the waiting list']);
+  assert.match(first, /Built for this water\./i);
+  assert.match(first, /it\u2019s yours, free/);
+  assert.match(first, /The first 1,000 on the list get in a week early\./);
+  assert.doesNotMatch(first, /15%|24 hours/, 'the 15% and the full terms stay in the sign-up panel');
+  assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Show me the map', 'Join the list']);
+  assert.equal(await page.$eval('#tour button.gold', b => b.textContent.trim()), 'Show me the map', 'Show me the map is the gold main button');
   assert.doesNotMatch(first, /\bnull\b/, 'no stray null on the first step');
   const seen = [];
   for (let i = 2; i <= 8; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 8`)); assert.doesNotMatch(t, /\bnull\b/, 'no stray null in a tour step');
@@ -361,7 +364,9 @@ test('first visit: the waiting-list ask first, then an eight-step tour, shown on
   assert.match(seen[0], /wave forecast/i, 'the tutorial starts on the waves');
   assert.ok(seen.some(t => /morning report/i.test(t) && /top right/i.test(t) && /tides/i.test(t)), 'a step on the Report, top right, and what it covers');
   assert.ok(seen.some(t => /^Layers/im.test(t) && /wind, wave and current/i.test(t)), 'a step on the layers');
-  assert.match(await page.innerText('#tour'), /Made for the Bay/i);
+  assert.match(await page.innerText('#tour'), /That\u2019s the map\./i);
+  assert.match(await page.innerText('#tour'), /Check it before you go\. We\u2019ll keep it sharp\./);
+  assert.match(await page.innerText('#tour'), /NVR Baits \u00b7 Never Miss/i);
   assert.equal(await page.$eval('#tour-ring', r => r.hidden), true, 'the last card does not point at the waiting-list bar');
   assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Start exploring']);
   await page.click('[data-tour-end]'); await page.waitForTimeout(200);
@@ -379,12 +384,12 @@ test('first visit: the waiting-list ask first, then an eight-step tour, shown on
   await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
   await page.click('#tour [data-tour-join]'); await page.waitForTimeout(300);
   assert.equal(await page.$('#tour'), null, 'Join closes the tour');
-  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '3', 'and counts as seen');
+  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '4', 'and counts as seen');
   // Without the waves on, the tutorial starts on the gold heat instead.
   await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
   await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.match(await page.innerText('#tour'), /1 of 7/);
-  assert.match(await page.innerText('#tour'), /Join the founding 1,000/i);
+  assert.match(await page.innerText('#tour'), /Built for this water/i);
   await page.click('[data-tour-next]'); await page.waitForTimeout(150);
   assert.match(await page.innerText('#tour'), /lines up/i);
   assert.doesNotMatch(await page.innerText('#tour'), /wave forecast/i);

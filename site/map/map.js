@@ -822,7 +822,7 @@ addEventListener('message', e => {
 function joinView() {
   const head = [h('h3', 'Join the founding 1,000'),
     h('p', 'NVR Baits is a Maryland lure brand. Our first bait is the Peanut Bunker Paddle Tail swimbait, designed in Maryland for Chesapeake water. Never Baits. Never Miss.'),
-    h('div.offer', h('strong', 'Founding 1,000'), h('ul', h('li', '24 hours’ early access to the launch drop'), h('li', '15% off your first order')),
+    h('div.offer', h('strong', 'Founding 1,000'), h('ul', h('li', 'One week’s early access to the launch drop'), h('li', '15% off your first order')),
       h('p.sub', 'For the first 1,000 people on the list. We email your code and early-access link before launch. One per person.'))];
   if (joined) return [...head, h('p.ok', { role: 'status' }, 'You\u2019re on the NVR Baits list.'), h('p.sub', 'If you\u2019re one of the first 1,000, your code and early-access link come by email before launch.')];
   if (!EMBED) return [...head, h('p.sub', 'The sign-up works on nvrbaits.com. On this preview address it is switched off: nothing you type here is saved or sent.'),
@@ -868,7 +868,7 @@ function renderPrompt() {
   if (!shown) store.set('nvr-hot-prompt', { day: today });
   const x = h('button.x', { type: 'button', 'aria-label': 'No thanks' }, '×');
   x.addEventListener('click', () => { store.set('nvr-hot-prompt', { day: today, done: true }); box.replaceChildren(); });
-  box.append(h('div.prompt', h('span', h('strong', 'Founding 1,000: '), 'early access to the launch drop and 15% off your first order.'), h('button', { type: 'button', 'data-join': '' }, 'Join'), x));
+  box.append(h('div.prompt', h('span', h('strong', 'Founding 1,000: '), 'a week’s early access to the launch drop and 15% off your first order.'), h('button', { type: 'button', 'data-join': '' }, 'Join'), x));
 }
 
 (function sheetGestures() {
@@ -946,10 +946,11 @@ const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('ven
 // real controls. The waiting-list ask is the very first card, with Join the
 // waiting list and Start the tutorial (owners, 14 Dec 2026); it is asked
 // once, and the tour ends on the brand's thank-you.
-const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 3;
+const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 4;
 const TOUR = [
-  { at: ['#joinbar'], title: 'Join the founding 1,000', ask: true,
-    text: 'NVR Baits is a Maryland lure brand, and our first bait is the Peanut Bunker Paddle Tail swimbait. The first 1,000 people on our list get 24 hours\u2019 early access to the launch drop and 15% off their first order.' },
+  { at: ['#joinbar'], title: 'Built for this water.', ask: true,
+    text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free. If it earns a place in your mornings, we hope our baits earn a place in your box.',
+    more: 'Our first drop is coming. The first 1,000 on the list get in a week early.' },
   { when: wavesOn, at: ['#fc-legend', '#mapwrap'], title: 'The Bay, moving',
     text: 'The map opens on the wave forecast. Colour is wave height, the white streaks show which way the waves run, and the bubbles give height and period. Tap the water for the forecast at that spot.' },
   { when: () => !wavesOn(), at: ['.legend-bar', '#mapwrap'], title: 'The gold is where it lines up',
@@ -964,8 +965,8 @@ const TOUR = [
     text: 'Layers, at the top of the map, switches what is drawn over the water: the moving wind, wave and current forecasts (one moves at a time), and each station\u2019s measured water temperature, salinity, wind and waves, NOAA tide and current predictions, and restricted areas. Tap any station on the map for its reading, the time it was taken and a link to the source.' },
   { at: ['#fcbar', '.timebar', '#slider'], title: 'The next 48 hours',
     text: 'Press Play to run the forecast forward, or drag to any hour. Anything forecast is labelled Forecast; measured readings show their station and time.' },
-  { at: ['#mapwrap'], title: 'Made for the Bay. Made for you.', last: true, sign: 'Never Baits. Never Miss.',
-    text: 'We built the Hot Map for anglers who fish this water, and we hope it earns a place in your mornings. We’re NVR Baits, a Maryland lure brand, and we’re hoping our baits earn a place in your boat too.' },
+  { at: ['#mapwrap'], title: 'That\u2019s the map.', last: true, sign: 'NVR Baits \u00b7 Never Miss',
+    text: 'Check it before you go. We\u2019ll keep it sharp.' },
 ];
 let tourAt = -1, tourBack = null, steps = TOUR;
 function wavesOn() { return document.body.classList.contains('fc-on') && !!document.querySelector('#layer-list input[data-layer="fc-waves"]:checked'); }
@@ -987,11 +988,11 @@ function tourShow(i) {
   if (el && el.id !== 'mapwrap') { const r = el.getBoundingClientRect(); Object.assign(ring.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' }); ring.hidden = false; }
   else ring.hidden = true;
   const next = step.ask
-    ? [h('button', { type: 'button', 'data-tour-next': '' }, 'Start the tutorial'), h('button.gold', { type: 'button', 'data-tour-join': '' }, 'Join the waiting list')]
+    ? [h('button.gold', { type: 'button', 'data-tour-next': '' }, 'Show me the map'), h('button', { type: 'button', 'data-tour-join': '' }, 'Join the list')]
     : step.last
     ? [h('button.gold', { type: 'button', 'data-tour-end': '' }, 'Start exploring')]
     : [h('button', { type: 'button', 'data-tour-end': '' }, 'Skip'), h('button.gold', { type: 'button', 'data-tour-next': '' }, 'Next')];
-  box.replaceChildren(h('p.count', `${i + 1} of ${steps.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), ...(step.sign ? [h('p.sign', step.sign)] : []), h('div.row', ...next));
+  box.replaceChildren(h('p.count', `${i + 1} of ${steps.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), ...(step.more ? [h('p', step.more)] : []), ...(step.sign ? [h('p.sign', step.sign)] : []), h('div.row', ...next));
   // Keep the card clear of the thing it points at.
   const r = el && el.id !== 'mapwrap' ? el.getBoundingClientRect() : null;
   box.classList.toggle('top', !!r && r.top + r.height / 2 > innerHeight / 2);
