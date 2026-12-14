@@ -178,8 +178,8 @@ function initMap() {
         // edges of the chart sheets do not show. Water is black, a shade
         // lighter where it is shallow (under 6 ft and under 16 ft charted).
         { id: 'land', type: 'background', paint: { 'background-color': '#2b2e31' } },
-        { id: 'base-img', type: 'raster', source: 'usgsImg', paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.92, 'raster-fade-duration': 150 } },
-        { id: 'base-topo', type: 'raster', source: 'usgsTopo', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150 } },
+        { id: 'base-img', type: 'raster', source: 'usgsImg', layout: { visibility: base === 'sat' ? 'visible' : 'none' }, paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.92, 'raster-fade-duration': 150 } },
+        { id: 'base-topo', type: 'raster', source: 'usgsTopo', layout: { visibility: base === 'topo' ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 150 } },
         { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
         { id: 'deep5', type: 'fill', source: 'bay', 'source-layer': 'depth5', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
         { id: 'contour', type: 'line', source: 'bay', 'source-layer': 'contour', paint: { 'line-color': '#fff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.05, 13, 0.18], 'line-width': 0.6 } },
