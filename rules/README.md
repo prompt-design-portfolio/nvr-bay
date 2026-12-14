@@ -5,7 +5,7 @@ species from today's conditions and the place's charted structure. A script
 (`src/hotmap.mjs`, scoring in `site/map/score.js`) reads these files every
 morning. No AI is involved.
 
-**Status today: version 0.3, approved by NVR on 14 December 2026.** They
+**Status today: version 0.3, approved by NVR on 13 December 2026.** They
 began as base rules on 13 December 2026. NVR may still check the ratings
 against days on the water and change the numbers; each change raises the
 version and the page shows it.

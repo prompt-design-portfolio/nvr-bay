@@ -1,4 +1,4 @@
-# NVR Hot Map rules: Speckled trout (spotted seatrout). Version 0.3 (approved by NVR, 14 Dec 2026).
+# NVR Hot Map rules: Speckled trout (spotted seatrout). Version 0.3 (approved by NVR, 13 Dec 2026).
 # How to read this file: docs in rules/README.md. "basis: source" rests on a
 # published agency page that was opened and read on the date given.
 # "basis: judgement" is NVR's own base setting, labelled as such on the map.
@@ -8,7 +8,7 @@ name: Speckled trout (spotted seatrout)
 version: '0.3'
 status: approved
 reviewed_by: [NVR]
-updated: '2026-12-14'
+updated: '2026-12-13'
 in_season:
   months: [4, 5, 6, 7, 8, 9, 10, 11]
   basis: source
