@@ -38,6 +38,12 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      # The striped bass season calendar, read from Maryland DNR's own
+      # regulations page by a script (owners, 14 Dec 2026). If the page cannot
+      # be read, the calendar is left as it was and the reason is recorded.
+      - name: Read the striped bass season from Maryland DNR
+        continue-on-error: true
+        run: node src/dnr-season.mjs
       - name: Build today's report
         run: node src/run.mjs
       - name: The Hot Map's ratings, rebuilt from the archive
@@ -46,7 +52,7 @@ jobs:
         run: |
           git config user.name "nvr-bay-report"
           git config user.email "nvr-bay-report@users.noreply.github.com"
-          git add archive site/data
+          git add archive site/data season
           if git diff --cached --quiet; then echo "Nothing new."; else
             git commit -m "Bay report for $(TZ=America/New_York date +%F)"
             git push

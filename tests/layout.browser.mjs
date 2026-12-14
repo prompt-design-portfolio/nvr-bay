@@ -342,21 +342,27 @@ test('first visit: striped bass is the fish shown', async () => {
 });
 
 // The first-visit tour (owners, 13 Dec 2026).
-test('first visit: an eight-step tour, skippable, shown once, replayed from About', async () => {
+test('first visit: the waiting-list ask first, then an eight-step tour, shown once, replayed from About', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   await page.goto(URL_); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.equal(await page.getAttribute('#tour', 'role'), 'dialog');
-  assert.match(await page.innerText('#tour'), /wave forecast/i, 'it opens on the waves, so it starts with them');
-  assert.match(await page.innerText('#tour'), /1 of 8/);
-  assert.doesNotMatch(await page.innerText('#tour'), /\bnull\b/, 'no stray null on the first step');
+  // The very first card is the waiting-list ask, with exactly two buttons.
+  const first = await page.innerText('#tour');
+  assert.match(first, /1 of 8/);
+  assert.match(first, /Join the founding 1,000/i);
+  assert.match(first, /15% off/);
+  assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Start the tutorial', 'Join the waiting list']);
+  assert.doesNotMatch(first, /\bnull\b/, 'no stray null on the first step');
   const seen = [];
-  for (let i = 2; i <= 8; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 8`));
-    if (i === 2) { assert.match(t, /First, the founding 1,000/i); assert.match(t, /Keep going/); assert.ok(await page.$('#tour [data-tour-join]'), 'the ask card has a Join button'); } assert.doesNotMatch(t, /\bnull\b/, 'no stray null in a tour step'); }
+  for (let i = 2; i <= 8; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 8`)); assert.doesNotMatch(t, /\bnull\b/, 'no stray null in a tour step');
+    assert.equal(await page.$('#tour [data-tour-join]'), null, `no second waiting-list ask (step ${i})`);
+    assert.doesNotMatch(t, /15% off|founding 1,000/i, `the offer is not repeated (step ${i})`); }
+  assert.match(seen[0], /wave forecast/i, 'the tutorial starts on the waves');
   assert.ok(seen.some(t => /morning report/i.test(t) && /top right/i.test(t) && /tides/i.test(t)), 'a step on the Report, top right, and what it covers');
   assert.ok(seen.some(t => /^Layers/im.test(t) && /wind, wave and current/i.test(t)), 'a step on the layers');
-  assert.match(await page.innerText('#tour'), /founding 1,000/i);
   assert.match(await page.innerText('#tour'), /Made for the Bay/i);
+  assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Start exploring']);
   await page.click('[data-tour-end]'); await page.waitForTimeout(200);
   assert.equal(await page.$('#tour'), null, 'Start exploring closes it');
   await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(2500);
@@ -367,18 +373,21 @@ test('first visit: an eight-step tour, skippable, shown once, replayed from Abou
   assert.ok(await page.$('#tour'), 'Show me around replays it');
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
   assert.equal(await page.$('#tour'), null, 'Esc closes it');
-  // Without the waves on, the tour talks about the gold heat instead.
-  await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
-  await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
-  assert.match(await page.innerText('#tour'), /lines up/i);
-  assert.match(await page.innerText('#tour'), /1 of 7/);
-  assert.doesNotMatch(await page.innerText('#tour'), /wave forecast/i);
-  await page.click('[data-tour-end]');
-  // Skip on the first step also counts as seen.
+  // Join the waiting list on the first card closes the tour and opens the sign-up.
   await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
   await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
+  await page.click('#tour [data-tour-join]'); await page.waitForTimeout(300);
+  assert.equal(await page.$('#tour'), null, 'Join closes the tour');
+  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '3', 'and counts as seen');
+  // Without the waves on, the tutorial starts on the gold heat instead.
+  await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
+  await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
+  assert.match(await page.innerText('#tour'), /1 of 7/);
+  assert.match(await page.innerText('#tour'), /Join the founding 1,000/i);
+  await page.click('[data-tour-next]'); await page.waitForTimeout(150);
+  assert.match(await page.innerText('#tour'), /lines up/i);
+  assert.doesNotMatch(await page.innerText('#tour'), /wave forecast/i);
   await page.click('[data-tour-end]');
-  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '2');
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });

@@ -6,7 +6,7 @@
 // where one is known.
 import * as P from './parse.mjs';
 import * as W from './words.mjs';
-import { seasonFor, calendarAge } from './season.mjs';
+import { seasonFor, calendarAge, autoReadFlag } from './season.mjs';
 import { sunTimes, moon } from './sun.mjs';
 import { mdDate, mdStamp, fmtDay } from './time.mjs';
 
@@ -226,7 +226,7 @@ export function build({ raw, config, calendar, now, previous = null }) {
   }
 
   const m = moon(now);
-  const seasonFlags = [...new Set(regions.filter(r => r.season.flag).map(r => r.season.flag))];
+  const seasonFlags = [...new Set([...regions.filter(r => r.season.flag).map(r => r.season.flag), autoReadFlag(calendar)].filter(Boolean))];
   const calAge = calendarAge(calendar, now);
   const noTargeting = regions.some(r => r.season.status === 'no-targeting');
 

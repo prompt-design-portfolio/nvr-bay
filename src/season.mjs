@@ -1,7 +1,8 @@
-// The striped bass season line. It comes only from season/striped-bass.json,
-// which the owners keep from Maryland DNR's published rules. Agents never
-// write that file, and this program never restates a rule beyond the status
-// and DNR's link.
+// The striped bass season line. It comes only from season/striped-bass.json:
+// the whole-Bay periods src/dnr-season.mjs reads each morning from Maryland
+// DNR's regulations page (owners, 14 Dec 2026), plus any periods the owners
+// enter in NVR HQ. Claude agents never write that file, and this program never
+// restates a rule beyond the status and DNR's link.
 export const STALE_DAYS = 60;
 export const STATUSES = ['open', 'catch-and-release', 'no-targeting'];
 export const LINES = {
@@ -27,10 +28,23 @@ export function seasonFor(calendar, day, regionId, links) {
   };
 }
 
-// Owners' last check of the calendar, and whether it is older than 60 days
-// (owners, 13 Dec 2026). An empty calendar always needs a check.
+// The calendar's last check against DNR, and whether it is older than 60
+// days (owners, 13 Dec 2026): the later of the owners' own "checked" stamp
+// and the last good automatic read of DNR's page (owners, 14 Dec 2026).
+// An empty calendar always needs a check.
 export function calendarAge(calendar, now) {
-  const at = calendar?.checked_at ? new Date(calendar.checked_at) : null;
-  if (!at || Number.isNaN(at.getTime())) return { checked_at: null, by: null, stale: true, empty: !(calendar?.periods || []).length };
-  return { checked_at: calendar.checked_at, by: calendar.checked_by || null, stale: now - at > STALE_DAYS * 86400000 || !(calendar.periods || []).length, empty: !(calendar.periods || []).length };
+  const empty = !(calendar?.periods || []).length;
+  const seen = [[calendar?.checked_at, calendar?.checked_by || null], [calendar?.auto?.last_ok_at, 'Maryland DNR page (automatic)']]
+    .map(([t, by]) => ({ t: t ? new Date(t) : null, at: t, by })).filter(x => x.t && !Number.isNaN(x.t.getTime()))
+    .sort((a, b) => b.t - a.t);
+  if (!seen.length) return { checked_at: null, by: null, stale: true, empty };
+  return { checked_at: seen[0].at, by: seen[0].by, stale: now - seen[0].t > STALE_DAYS * 86400000 || empty, empty };
+}
+
+// A failed automatic read of DNR's page, as a plain flag for System status
+// and the morning digest; null when the last read worked or there is none.
+export function autoReadFlag(calendar) {
+  const a = calendar?.auto;
+  if (!a || a.ok !== false) return null;
+  return `This morning\u2019s automatic read of Maryland DNR\u2019s striped bass page did not work: ${a.note}`;
 }
