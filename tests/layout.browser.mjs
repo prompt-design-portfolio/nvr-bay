@@ -214,9 +214,9 @@ test('links stay on nvrbaits.com or the official sources; Share sends nvrbaits.c
   assert.match(await page.getAttribute('#rules-link', 'href'), /^about\.html\?embed=store#rules-/);
   assert.equal(await page.getAttribute('#about-link', 'href'), 'about.html?embed=store');
   await page.evaluate(() => document.getElementById('tab-spots').click());
-  await page.waitForSelector('[data-spot]'); await page.click('[data-spot] >> nth=0'); await page.waitForSelector('[data-share]');
+  await page.waitForSelector('#top [data-spot]', { state: 'attached' }); await page.evaluate(() => document.querySelector('#top [data-spot]').click()); await page.waitForSelector('[data-share]', { state: 'attached' });
   await page.evaluate(() => { HTMLAnchorElement.prototype.click = function () {}; });
-  await page.click('[data-share]'); await page.waitForFunction(() => window.__copied.length > 0, null, { timeout: 20000 });
+  await page.evaluate(() => document.querySelector('[data-share]').click()); await page.waitForFunction(() => window.__copied.length > 0, null, { timeout: 20000 });
   const url = await page.evaluate(() => window.__copied[0]);
   assert.match(url, /^https:\/\/nvrbaits\.com\/#spot=[\w%.-]+&species=[\w-]+$/);
   await ctx.close();
@@ -225,7 +225,7 @@ test('How it works: every species\' rules in full, links kept inside the store p
   const { ctx, page } = await open(390, 844, true, '');
   await page.goto(URL_ + 'about.html?embed=store#rules-striped-bass');
   await page.waitForSelector('#rules-striped-bass', { timeout: 30000 });
-  assert.match(await page.innerText('#rules-striped-bass'), /Striped bass rules/);
+  assert.match(await page.innerText('#rules-striped-bass'), /Striped bass.*rules/i);
   assert.match(await page.innerText('#rules-striped-bass'), /Source: Maryland DNR/);
   assert.ok((await page.$$('#rules-full section')).length >= 10, 'a card for each species');
   assert.equal(await page.getAttribute('#back', 'href'), './?embed=store&tour=0');

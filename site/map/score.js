@@ -1,6 +1,6 @@
 // NVR Hot Map scoring: the one place a rating is worked out. The daily job
 // uses it to write the ratings, and the page uses the same code to explain
-// them, so the two can never disagree. No AI, no randomness: the same
+// them, so the two can never disagree. No guesswork, no randomness: the same
 // readings, predictions and rules always give the same rating.
 //
 // A rating is NVR's model of how well today's conditions and a place's

@@ -8,9 +8,8 @@ import { regionCards, seasonParts, waterParts, chart } from '../app.js';
 import { createForecast, FC_LAYERS } from './forecast.js';
 
 const TZ = 'America/New_York';
-// Inside the store's Bay page (nvrbaits.com/pages/bay) the map runs in a frame
-// with ?embed=store: the store page carries Shopify's own sign-up form, so the
-// map hides its own sign-up box, button and prompt.
+// On nvrbaits.com the map runs inside the store's page with ?embed=store: the
+// sign-up hands the email to the store's own form.
 const QS = new URLSearchParams(location.search);
 const EMBED = QS.get('embed') === 'store';
 // Every visit opens on the moving wave forecast (owners, 13 Dec 2026), with
