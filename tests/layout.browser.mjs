@@ -46,7 +46,7 @@ after(async () => { await browser.close(); server.close(); });
 async function open(width, height, phone = true, query = '') {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
-  await page.goto(URL_ + query); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
+  await page.goto(URL_ + (query ? query + '&' : '?') + 'waves=0&tour=0'); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
   await page.waitForTimeout(500);
   return { ctx, page };
 }
@@ -155,7 +155,9 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     assert.ok(await page.$$eval('#list-body tbody tr', e => e.length) > 60, 'zones and places in the plain list');
     // The waiting-list button opens the sign-up in the panel; it is about the baits.
     await page.click('.morning'); await page.waitForTimeout(300);
-    assert.match(await page.innerText('#ctx'), /Join the NVR Baits waiting list/i);
+    assert.match(await page.innerText('#ctx'), /Join the founding 1,000/i);
+    assert.match(await page.innerText('#ctx'), /24 hours. early access to the launch drop/);
+    assert.match(await page.innerText('#ctx'), /15% off your first order/);
     assert.doesNotMatch(await page.innerText('#ctx'), /morning report/i);
     assert.deepEqual(page.errors, []);
     await ctx.close();
@@ -175,22 +177,102 @@ for (const [w, h] of [[820, 1180], [1440, 900]]) {
   });
 }
 
-// Inside the store's Bay page (option B, owners 14 Dec 2026) the store carries
-// Shopify's own sign-up form, so the map's own sign-up never shows there; the
-// warnings at the top stay. No draft tag anywhere once the owners approved.
-test('store page frame (?embed=store): no sign-up of its own, warnings kept, no draft tag', async () => {
+// On the store's password page (owners, 13 Dec 2026) the map is the whole
+// screen on a phone, so its own sign-up box shows and hands the email to the
+// store's Shopify form. On a wide screen the store shows its own strip, so the
+// map's box is hidden. Warnings stay; no draft tag.
+test('store frame on a phone: the sign-up box shows, warnings kept, no draft tag', async () => {
   const { ctx, page } = await open(390, 844, true, '?embed=store');
   assert.ok(await page.$eval('body', b => b.classList.contains('embed')));
-  for (const sel of ['#joinbar', '.morning']) assert.ok(!(await page.isVisible(sel)), `${sel} hidden in the store page`);
+  assert.ok(await page.isVisible('#joinbar'), 'the map carries the sign-up on a phone');
+  assert.match(await page.innerText('#joinbar'), /Founding 1,000/);
   assert.ok(await page.isVisible('.nav-note'), 'Not for navigation stays');
   assert.equal(await page.$('.draft'), null, 'no draft tag');
   assert.ok((await box(page, '#map')).h >= 0.6 * 844);
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
+test('store frame on a wide screen: the store strip does the sign-up, the map box is hidden', async () => {
+  const { ctx, page } = await open(1440, 900, false, '?embed=store');
+  for (const sel of ['#joinbar', '.morning']) assert.ok(!(await page.isVisible(sel)), `${sel} hidden`);
+  assert.ok(await page.isVisible('.nav-note'));
+  await ctx.close();
+});
 test('on its own address the sign-up box is about the waiting list', async () => {
   const { ctx, page } = await open(412, 915);
-  assert.match(await page.innerText('#joinbar'), /Join the waiting list/);
+  assert.match(await page.innerText('#joinbar'), /Founding 1,000/);
+  // Off the store the sign-up is a preview: nothing typed is sent.
+  await page.fill('#joinbar-email', 'a@example.com'); await page.press('#joinbar-email', 'Enter'); await page.waitForTimeout(400);
+  assert.ok(await page.$eval('#join-email', e => e.disabled), 'the form is switched off on this address');
   assert.equal(await page.$('.draft'), null, 'no draft tag');
+  await ctx.close();
+});
+
+// The sign-up hand-off: the map, framed by the store at nvrbaits.com, posts
+// the email to the store page, which answers and submits Shopify's form. The
+// store page is played here by a stand-in served at the real address.
+test('the map hands the email to the store page, which acknowledges it', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  let got = null;
+  // Both pages over https, as on the real store: the map is served from this
+  // test's own server under a stand-in https address.
+  const ROOT_ = URL_.replace(/map\/$/, ''), MAP = 'https://map.test/';
+  await ctx.route(MAP + '**', async r => r.fulfill({ response: await r.fetch({ url: r.request().url().replace(MAP, ROOT_) }) }));
+  await ctx.route('https://nvrbaits.com/test-frame', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0">
+    <iframe id="m" src="${MAP}map/?embed=store&tour=0" style="border:0;width:100vw;height:100vh"></iframe>
+    <script>addEventListener('message', e => { if (e.data && e.data.type === 'nvr-join') { window.got = e.data.email; e.source.postMessage({ type: 'nvr-join-ack' }, e.origin); } });</script></body>` }));
+  const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+  await page.goto('https://nvrbaits.com/test-frame');
+  const fr = () => page.frames().find(f => f.url().startsWith(MAP));
+  for (let i = 0; i < 120 && !(fr() && await fr().$('body[data-map-ready]')); i++) await page.waitForTimeout(500);
+  const f = fr();
+  await f.fill('#joinbar-email', 'angler@example.com'); await f.press('#joinbar-email', 'Enter'); await page.waitForTimeout(400);
+  assert.equal(await f.inputValue('#join-email'), 'angler@example.com', 'the email typed on the map is carried into the sign-up');
+  await f.fill('#join-email', 'not-an-email'); await f.click('form.join button.live'); await page.waitForTimeout(300);
+  assert.ok(await f.$eval('#join-email', e => !e.checkValidity()), 'the phone itself flags the bad email');
+  assert.equal(await page.evaluate(() => window.got ?? null), null, 'a bad email is never sent');
+  await f.fill('#join-email', 'angler@example.com'); await f.click('form.join button.live'); await page.waitForTimeout(800);
+  got = await page.evaluate(() => window.got);
+  assert.equal(got, 'angler@example.com');
+  assert.match(await f.innerText('form.join'), /Joining/);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+test('the store page says how the sign-up went, inside the map', async () => {
+  for (const [q, re] of [['joined=1', /You.re on the NVR Baits list/i], ['joinerr=1', /did not go through/]]) {
+    const { ctx, page } = await open(390, 844, true, '?embed=store&' + q);
+    await page.waitForTimeout(500);
+    assert.ok(await page.isVisible('#ctx'), q + ': the sign-up panel opens');
+    assert.match(await page.innerText('#ctx'), re);
+    if (q === 'joined=1') assert.match(await page.innerText('#joinbar'), /on the NVR Baits list/);
+    await ctx.close();
+  }
+});
+
+// The first-visit tour (owners, 13 Dec 2026).
+test('first visit: a five-step tour, skippable, shown once, replayed from About', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+  await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
+  assert.equal(await page.getAttribute('#tour', 'role'), 'dialog');
+  assert.match(await page.innerText('#tour'), /1 of 5/);
+  for (let i = 2; i <= 5; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); assert.match(await page.innerText('#tour'), new RegExp(`${i} of 5`)); }
+  assert.match(await page.innerText('#tour'), /founding 1,000/i);
+  await page.click('[data-tour-end]'); await page.waitForTimeout(200);
+  assert.equal(await page.$('#tour'), null, 'Start exploring closes it');
+  await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(2500);
+  assert.equal(await page.$('#tour'), null, 'not shown again on this phone');
+  await page.evaluate(() => { document.getElementById('tab-about').click(); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => document.querySelector('[data-tour]').click());
+  assert.ok(await page.$('#tour'), 'Show me around replays it');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+  assert.equal(await page.$('#tour'), null, 'Esc closes it');
+  // Skip on the first step also counts as seen.
+  await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
+  await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
+  await page.click('[data-tour-end]');
+  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '1');
+  assert.deepEqual(page.errors, []);
   await ctx.close();
 });

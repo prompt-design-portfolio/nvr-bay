@@ -278,20 +278,21 @@ export function createForecast(deps) {
       const name = LAYER_OF[id];
       active = id; cur = null; bubbleBox.replaceChildren(); bubbles = [];
       bar.hidden = false; document.body.classList.add('fc-on'); deps.declutter(true);
-      try { await loadMeta(); } catch { $('#fc-src').textContent = 'The forecast could not be loaded. Try again with a signal.'; return; }
-      if (active !== id) return;
+      try { await loadMeta(); } catch { $('#fc-src').textContent = 'The forecast could not be loaded. Try again with a signal.'; return false; }
+      if (active !== id) return null;
       const l = lay(name);
-      if (!attach()) return;
+      if (!attach()) return null;
       const b = BREAKS[name], vmax = b[b.length - 1] * 1.3;
       // Each colour sits at the middle of its step, and blends to the next.
       const stops = [b[0] / 2, ...b.slice(1).map((x, i) => (x + b[i]) / 2), b[b.length - 1] * 1.15];
       glw.setLayer({ name, ...DRAW[name], vmax, colors: WASH, stops, alpha: WASH_ALPHA, grid: meta.grid, stride: l?.stride || 1 });
-      if (!l?.ok) { renderBar(); $('#fc-src').textContent = l?.why || 'Not available this run.'; return; }
+      if (!l?.ok) { renderBar(); $('#fc-src').textContent = l?.why || 'Not available this run.'; return false; }
       loadMeasured().then(() => { if (active === id) renderBubbles(); });
       if (reduced) setStill(true, 'Still arrows: this phone asks for reduced motion.');
       else if (!glw.canDrawMarks()) setStill(true, 'This phone cannot draw the moving layer, so it shows the colours and numbers only.');
       else if (still && stillWhy) setStill(true, stillWhy);
       await show();
+      return true;
     } else if (active === id) {
       active = null; cur = null; showing++; bar.hidden = true; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
       bubbleBox.replaceChildren(); bubbles = []; const note = $('#fc-still'); if (note) note.hidden = true;

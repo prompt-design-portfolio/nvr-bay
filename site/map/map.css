@@ -82,7 +82,8 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .brand { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 0 1 auto; overflow: hidden; line-height: 1.1; }
 .mark { font-weight: 900; color: var(--gold); font-size: 19px; }
 .title { font-weight: 800; font-size: 11px; color: var(--white); }
-body.embed .joinbar, body.embed .morning, body.embed #prompt { display: none !important; }
+/* On the store page, wide screens have the store's own sign-up strip under the map. */
+@media (min-width: 768px) { body.embed .joinbar, body.embed .morning, body.embed #prompt { display: none !important; } }
 .upd { display: none; margin: 0 0 0 auto; color: var(--ash); font-size: 13px; }
 .species { flex: 0 0 auto; margin-left: auto; height: 36px; padding: 0 10px; letter-spacing: 0; border-radius: 18px; border: 1px solid var(--gold); background: var(--coal); color: var(--gold); font-weight: 800; font-size: 11px; max-width: calc(100vw - 210px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .report-btn { flex: none; height: 36px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 18px; border: 1px solid var(--seam); background: var(--black); color: var(--white); text-decoration: none; font-size: 13px; font-weight: 700; cursor: pointer; }
@@ -280,3 +281,32 @@ body.fc-on .maplibregl-ctrl-bottom-right { bottom: calc(var(--fcb, 78px) + 2px);
 .fc-tap[hidden] { display: none; }
 .fc-tap-x { position: absolute; top: 4px; right: 4px; width: 40px; height: 40px; border: 0; background: none; color: var(--white); font-size: 22px; cursor: pointer; }
 .tapring { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--gold); box-shadow: 0 0 0 2px var(--black), 0 0 12px var(--gold); }
+
+/* The NVR Baits waiting list */
+.joinbar label b { color: var(--gold); font-weight: 800; }
+.joinbar.done { justify-content: center; padding: 6px 12px; }
+.joinbar .done-tx { font-size: 13px; font-weight: 700; color: var(--gold); }
+.offer { border: 1px solid var(--gold); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; }
+.offer strong { display: block; font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--gold); }
+.offer ul { margin: 6px 0 4px; padding-left: 18px; }
+.offer li { margin: 2px 0; font-weight: 700; }
+form.join button.live { opacity: 1; cursor: pointer; }
+form.join button.live:disabled { opacity: .5; }
+form.join .err { color: #ff8a80; margin: 0; }
+p.ok { color: var(--gold); font-weight: 800; }
+.prompt strong { color: var(--gold); }
+
+/* First-visit tour */
+#tour-ring { position: fixed; z-index: 60; border: 2px solid var(--gold); border-radius: 14px; box-shadow: 0 0 0 9999px rgba(0,0,0,.55); pointer-events: none; transition: all .25s ease; }
+#tour-ring[hidden] { display: block; left: 0 !important; top: 0 !important; width: 0 !important; height: 0 !important; border: 0; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); }
+#tour { position: fixed; z-index: 61; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto; background: var(--coal); border: 1px solid var(--gold); border-radius: 16px; padding: 14px 16px; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
+#tour.top { bottom: auto; top: calc(64px + env(safe-area-inset-top)); }
+#tour h3 { margin: 2px 0 6px; font-size: 16px; color: var(--gold); }
+#tour p { margin: 0 0 10px; font-size: 15px; }
+#tour .count { font-size: 12px; color: var(--ash); margin: 0; }
+#tour .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+#tour button { min-height: 44px; border-radius: 22px; padding: 0 16px; border: 1px solid var(--seam); background: transparent; color: var(--white); font: 600 15px 'Hanken Grotesk', system-ui, sans-serif; cursor: pointer; }
+#tour button.gold { background: var(--gold); color: var(--black); border-color: var(--gold); }
+#tour button:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { #tour-ring { transition: none; } }
+button.btn-line { background: none; border: 0; padding: 0; color: var(--gold); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }

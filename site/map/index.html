@@ -50,7 +50,7 @@
           <div class="key"><h2>Key</h2><p><span class="sw prime"></span>Prime <span class="sw very_good"></span>Very good <span class="sw good"></span>Good <span class="sw fair"></span>Fair <span class="sw poor"></span>Poor</p><p class="sub">Brighter gold means conditions and structure line up better for the chosen fish. A rating is NVR's model, not a measurement. Grey stations are not reporting. Red dashed areas are restricted, security or military areas on NOAA's chart; nothing inside them is rated.</p></div>
         </div>
       </div>
-      <form class="joinbar" id="joinbar" aria-label="Join the waiting list"><label for="joinbar-email">Join the waiting list</label><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email"><button type="submit">Join</button></form>
+      <form class="joinbar" id="joinbar" aria-label="Join the NVR Baits waiting list"><label for="joinbar-email"><b>Founding 1,000</b> 15% off</label><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email"><button type="submit">Join</button></form>
       <section class="timebar" aria-label="Time">
         <span class="tlabel"><span id="time-label"></span> <span id="time-kind" class="kind"></span></span>
         <input id="slider" type="range" min="0" max="53" step="1" value="0" aria-label="Hour shown on the map">
@@ -77,7 +77,7 @@
       </div>
       <div class="region-row">
         <div class="chips" id="region-chips" role="group" aria-label="Part of the Bay"></div>
-        <button class="morning" type="button" data-join>Join the waiting list</button>
+        <button class="morning" type="button" data-join>Join the founding 1,000</button>
       </div>
       <div class="sheet-body" id="sheet-body">
         <div id="ctx" hidden></div>
@@ -103,6 +103,7 @@
           <h2>How the ratings work</h2>
           <p>Each place is a named spot from NOAA's charts or Maryland DNR: a bridge, an artificial reef, a fishing ground, a charted shoal, a point or a creek mouth. For each species and each hour, a script scores how well the place lines up: its structure and charted depth, the water temperature and salinity at the nearest station that reported this morning, NOAA's tide and current predictions, and the light. Nothing is estimated or filled in: a place without the data it needs is "not rated today".</p>
           <p>The forecast layers (wind, waves, currents) are official forecasts, not NVR ratings. Their colour wash and moving streaks are drawn from the forecast grid and blended between its squares so the picture is smooth; the numbers on the map and in the tables are the grid's own values for that square of water, never smoothed.</p>
+          <p><button type="button" class="btn-line" data-tour>Show me around the map</button></p>
           <p id="rules-version" class="sub"></p>
           <p class="warn"><strong>Not for navigation.</strong> Check the official marine forecast before you go.</p>
           <p id="source-sum" class="sub"></p>

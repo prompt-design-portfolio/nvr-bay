@@ -11,7 +11,12 @@ const TZ = 'America/New_York';
 // Inside the store's Bay page (nvrbaits.com/pages/bay) the map runs in a frame
 // with ?embed=store: the store page carries Shopify's own sign-up form, so the
 // map hides its own sign-up box, button and prompt.
-const EMBED = new URLSearchParams(location.search).get('embed') === 'store';
+const QS = new URLSearchParams(location.search);
+const EMBED = QS.get('embed') === 'store';
+// Every visit opens on the moving wave forecast (owners, 13 Dec 2026), with
+// the best-rated spots kept as small gold dots; "‹ Hot Map" brings back the
+// full heat. ?waves=0 opens on the Hot Map instead (links and tests).
+const WAVES_FIRST = QS.get('waves') !== '0';
 if (EMBED) document.body.classList.add('embed');
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -88,12 +93,15 @@ function gateReason(p, i) {
 // Very good 0.85, Prime 0.92). The words on the page come from each
 // species' own rules file.
 const COLORS = ['step', ['get', 's'], '#3a3a3a', 0.62, '#6b5418', 0.75, '#b8860b', 0.85, '#ebb92a', 0.92, '#fff1b8'];
+// The top spots for the hour shown, as small dots over a forecast layer.
+const TOP_DOTS = 25;
 function spotsGeo() {
   const byId = new Map(R.spots.map(s => [s.id, s]));
+  const top = new Set(R.spots.filter(s => s.sc[hour] != null).sort((a, b) => b.sc[hour] - a.sc[hour] || (a.id < b.id ? -1 : 1)).slice(0, TOP_DOTS).map(s => s.id));
   return { type: 'FeatureCollection', features: places.spots.map(p => {
     const r = byId.get(p.id), s = r?.sc[hour];
     return { type: 'Feature', id: places.spots.indexOf(p), geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-      properties: { id: p.id, type: p.type, rated: s != null ? 1 : 0, s: s ?? 0, big: ['bridge', 'reef', 'ground', 'shoal'].includes(p.type) ? 1 : 0, mine: mine.has(p.id) ? 1 : 0 } };
+      properties: { id: p.id, type: p.type, rated: s != null ? 1 : 0, s: s ?? 0, big: ['bridge', 'reef', 'ground', 'shoal'].includes(p.type) ? 1 : 0, mine: mine.has(p.id) ? 1 : 0, top: top.has(p.id) ? 1 : 0 } };
   }) };
 }
 function zonesGeo() {
@@ -142,7 +150,7 @@ const LAYERS = [
   { id: 'tide', label: 'Tide predictions', on: false },
   { id: 'current', label: 'Current predictions', on: false },
   { id: 'restricted', label: 'Restricted areas', on: true },
-  ...FC_LAYERS.map(l => ({ ...l, on: false, fc: true })),
+  ...FC_LAYERS.map(l => ({ ...l, on: WAVES_FIRST && l.id === 'fc-waves', fc: true })),
 ];
 
 function initMap() {
@@ -210,16 +218,25 @@ function initMap() {
       'circle-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], 1, 0], 10.5, 1],
       'circle-stroke-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], 1, 0], 10.5, 1] } });
     void minZ;
+    // While a forecast layer is on, the heat steps aside but the day's top
+    // spots (and the visitor's saved ones) stay as small gold dots, tappable.
+    map.addLayer({ id: 'spot-fc', type: 'circle', source: 'spots', layout: { visibility: 'none' }, filter: ['all', ['==', ['get', 'rated'], 1], ['any', ['==', ['get', 'top'], 1], ['==', ['get', 'mine'], 1]]], paint: {
+      'circle-color': COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 10, 5.5, 14, 8], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
     map.addLayer({ id: 'spot-sel', type: 'circle', source: 'spots', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 14, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
     // Condition layers: each station at its true position. Grey when not reporting.
     for (const k of ['water_temperature', 'salinity', 'wind', 'waves']) map.addLayer({ id: `st-${k}`, type: 'circle', source: 'stations', layout: { visibility: 'none' }, filter: ['>=', ['get', k], 0], paint: {
       'circle-radius': 8, 'circle-color': ['case', ['==', ['get', k], 1], '#fff', '#555'], 'circle-stroke-color': '#000', 'circle-stroke-width': 2 } });
     map.addLayer({ id: 'st-tide', type: 'circle', source: 'tidest', layout: { visibility: 'none' }, paint: { 'circle-radius': 5, 'circle-color': '#000', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
     map.addLayer({ id: 'st-current', type: 'circle', source: 'curst', layout: { visibility: 'none' }, paint: { 'circle-radius': 4, 'circle-color': '#fff', 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
-    for (const l of LAYERS) setLayer(l.id, l.on);
+    for (const l of LAYERS) {
+      const done = setLayer(l.id, l.on);
+      // No wave forecast this run: open on the Hot Map rather than an empty layer.
+      if (l.fc && l.on) Promise.resolve(done).then(ok => { if (ok === false && l.on) { const b = document.querySelector(`#layer-list [data-layer="${l.id}"]`); if (b) b.checked = false; setLayer(l.id, false); } });
+    }
     renderMarkers();
     const tap = e => {
-      const f = map.queryRenderedFeatures(e.point, { layers: ['spot'] }).filter(x => map.getZoom() >= 10.5 || x.properties.big)[0];
+      const f = map.queryRenderedFeatures(e.point, { layers: ['spot', 'spot-fc'].filter(id => map.getLayoutProperty(id, 'visibility') !== 'none') })
+        .filter(x => x.layer.id === 'spot-fc' || map.getZoom() >= 10.5 || x.properties.big)[0];
       if (f) { select(f.properties.id, { fly: false }); return setSheet('half'); }
       const st = map.queryRenderedFeatures(e.point, { layers: LAYERS.filter(l => l.on && l.id !== 'restricted').map(l => `st-${l.id}`).filter(id => map.getLayer(id)) })[0];
       if (st) { openCtx({ kind: 'station', id: st.properties.id ?? null, key: st.properties.key ?? null }); return setSheet('half'); }
@@ -267,7 +284,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#fc-tap').hidde
 function setLayer(id, on) {
   const l = LAYERS.find(x => x.id === id); l.on = on;
   // The moving forecast layers: one at a time.
-  if (l.fc) { if (on) for (const x of LAYERS) if (x.fc && x !== l) x.on = false; fc.setLayer(id, on); return; }
+  if (l.fc) { if (on) for (const x of LAYERS) if (x.fc && x !== l) x.on = false; return fc.setLayer(id, on); }
   if (!map?.getLayer) return;
   const ids = id === 'restricted' ? ['restricted', 'restricted-fill'] : [`st-${id}`];
   for (const x of ids) if (map.getLayer(x)) map.setLayoutProperty(x, 'visibility', on ? 'visible' : 'none');
@@ -764,29 +781,77 @@ function renderAbout() {
   $('#source-sum').textContent = `This morning ${ok} readings came in good and ${bad} did not, from ${report.health.length} sources. Updated ${fmtDate(report.generated_at)}, ${fmtTime(report.generated_at)}.`;
 }
 
-// ---------- the sign-up: a button in the panel, and one gentle prompt ----------
+// ---------- the sign-up: the NVR Baits waiting list ----------
+// On nvrbaits.com the map sits inside the store's own page. There the sign-up
+// is real: the email is handed to the store page, which sends it through
+// Shopify's own customer form (tags: newsletter, Bay map, waiting list).
+// Anywhere else (this preview address) it explains and saves nothing.
+const STORE_ORIGINS = ['https://nvrbaits.com', 'https://www.nvrbaits.com'];
+const CONSENT = 'By joining you agree to emails from NVR Baits about the launch and drops. Unsubscribe any time.';
+let joined = QS.get('joined') === '1' || store.get('nvr-hot-joined', false);
+if (QS.get('joined') === '1') store.set('nvr-hot-joined', true);
+let joinState = QS.get('joinerr') === '1' ? 'error' : null, ackTimer = null;
+const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+function sendJoin(email) {
+  joinState = 'sending'; renderCtx();
+  for (const o of STORE_ORIGINS) { try { parent.postMessage({ type: 'nvr-join', email }, o); } catch { /* not framed by the store */ } }
+  clearTimeout(ackTimer);
+  ackTimer = setTimeout(() => { if (joinState === 'sending') { joinState = 'noreach'; if (ctx?.kind === 'join') renderCtx(); } }, 4000);
+}
+addEventListener('message', e => {
+  if (!STORE_ORIGINS.includes(e.origin) || e.data?.type !== 'nvr-join-ack') return;
+  clearTimeout(ackTimer); joinState = 'sent'; if (ctx?.kind === 'join') renderCtx();
+});
 function joinView() {
-  return [h('h3', 'Join the NVR Baits waiting list'), h('p', 'NVR Baits makes the Peanut Bunker Paddle Tail swimbait in Maryland. Join the waiting list to hear first when our baits go on sale, and about limited drops.'),
-    h('p.sub', 'The sign-up works on nvrbaits.com. In this preview it is switched off: nothing you type here is saved or sent.'),
+  const head = [h('h3', 'Join the founding 1,000'),
+    h('p', 'NVR Baits is a Maryland lure brand. Our first bait is the Peanut Bunker Paddle Tail swimbait, designed in Maryland for Chesapeake water. Never Baits. Never Miss.'),
+    h('div.offer', h('strong', 'Founding 1,000'), h('ul', h('li', '24 hours’ early access to the launch drop'), h('li', '15% off your first order')),
+      h('p.sub', 'For the first 1,000 people on the list. We email your code and early-access link before launch. One per person.'))];
+  if (joined) return [...head, h('p.ok', { role: 'status' }, 'You\u2019re on the NVR Baits list.'), h('p.sub', 'If you\u2019re one of the first 1,000, your code and early-access link come by email before launch.')];
+  if (!EMBED) return [...head, h('p.sub', 'The sign-up works on nvrbaits.com. On this preview address it is switched off: nothing you type here is saved or sent.'),
     h('form.join', { onsubmit: 'return false' }, h('label', { for: 'join-email' }, 'Email'), h('input', { id: 'join-email', type: 'email', autocomplete: 'email', disabled: true }),
-      h('label.tick', h('input', { type: 'checkbox', disabled: true }), ' Email me when NVR baits go on sale, and about drops'), h('button', { type: 'submit', disabled: true }, 'Join'))];
+      h('p.sub', CONSENT), h('button', { type: 'submit', disabled: true }, 'Join'))];
+  const email = h('input', { id: 'join-email', type: 'email', name: 'email', autocomplete: 'email', inputmode: 'email', required: true, placeholder: 'you@example.com' });
+  if (ctx?.email) email.value = ctx.email;
+  const msg = joinState === 'error' ? 'That did not go through. Check the email and try again.'
+    : joinState === 'noreach' ? 'The sign-up could not reach the store. Try again, or join at nvrbaits.com.'
+    : joinState === 'bad' ? 'That email does not look right. Check it and try again.'
+    : joinState === 'sending' || joinState === 'sent' ? 'Joining…' : null;
+  const btn = h('button.live', { type: 'submit' }, 'Join the list');
+  if (joinState === 'sending' || joinState === 'sent') btn.disabled = true;
+  const form = h('form.join', h('label', { for: 'join-email' }, 'Email'), email, h('p.sub', CONSENT), msg ? h('p', { role: 'status', class: joinState === 'sending' || joinState === 'sent' ? 'sub' : 'err' }, msg) : null, btn);
+  form.addEventListener('submit', e => {
+    e.preventDefault(); const v = email.value.trim();
+    if (ctx) ctx.email = v;
+    if (!emailOk(v)) { joinState = 'bad'; renderCtx(); $('#join-email')?.focus(); return; }
+    sendJoin(v);
+  });
+  return [...head, form];
+}
+function openJoin(email) {
+  if (joinState !== 'sending' && joinState !== 'sent') joinState = joinState === 'error' ? 'error' : null;
+  openCtx({ kind: 'join', email: email || '' }); if (sheet === 'closed') setSheet('half');
+  setTimeout(() => { if (!joined) $('#join-email')?.focus({ preventScroll: true }); }, 350);
 }
 const today = mdToday();
 const days = store.get('nvr-hot-days', []);
 if (!days.includes(today)) { days.push(today); store.set('nvr-hot-days', days.slice(-14)); }
-// The sign-up box at the bottom of the map. In this preview it opens the
-// explanation; nothing typed is kept or sent anywhere.
-$('#joinbar').addEventListener('submit', e => { e.preventDefault(); $('#joinbar-email').value = ''; openCtx({ kind: 'join' }); if (sheet === 'closed') setSheet('half'); });
+// The join box at the bottom of the map opens the sign-up with the email typed.
+$('#joinbar').addEventListener('submit', e => { e.preventDefault(); const v = $('#joinbar-email').value.trim(); $('#joinbar-email').value = ''; openJoin(v); });
+function renderJoinbar() {
+  const bar = $('#joinbar');
+  if (joined) { bar.classList.add('done'); bar.replaceChildren(h('span.done-tx', '✓ You’re on the NVR Baits list')); }
+}
 function renderPrompt() {
   const box = $('#prompt'); box.replaceChildren();
-  if (EMBED) return;
+  if (joined) return;
   const shown = store.get('nvr-hot-prompt', null);
   const due = shown ? shown.day === today && !shown.done : days.length > 1 || mine.size > 0;
   if (!due) return;
   if (!shown) store.set('nvr-hot-prompt', { day: today });
   const x = h('button.x', { type: 'button', 'aria-label': 'No thanks' }, '×');
   x.addEventListener('click', () => { store.set('nvr-hot-prompt', { day: today, done: true }); box.replaceChildren(); });
-  box.append(h('div.prompt', h('span', 'Hear first when NVR baits go on sale?'), h('button', { type: 'button', 'data-join': '' }, 'Join the waiting list'), x));
+  box.append(h('div.prompt', h('span', h('strong', 'Founding 1,000: '), 'early access to the launch drop and 15% off your first order.'), h('button', { type: 'button', 'data-join': '' }, 'Join'), x));
 }
 
 (function sheetGestures() {
@@ -831,7 +896,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.tab) { setTab(t.dataset.tab); if (t.hasAttribute('data-open') && sheet === 'closed') setSheet('half'); }
   else if (t.dataset.region) { region = t.dataset.region; store.set('nvr-hot-region', region); ctx = null; selected = null; showAll = false; lastView = null; renderPanel(); refreshMap(); fitRegion(region); }
   else if (t.dataset.card) { cond = cond === t.dataset.card ? null : t.dataset.card; const l = CARDS.find(c => c.id === cond)?.layer; if (l) { setLayer(l, true); const box = $(`#layer-list [data-layer="${l}"]`); if (box) box.checked = true; } renderConditions(); }
-  else if (t.hasAttribute('data-join')) { openCtx({ kind: 'join' }); store.set('nvr-hot-prompt', { day: today, done: true }); if (sheet === 'closed') setSheet('half'); }
+  else if (t.hasAttribute('data-join')) { store.set('nvr-hot-prompt', { day: today, done: true }); openJoin(''); }
   else if (t.hasAttribute('data-showall')) { showAll = true; renderTable(); }
 });
 document.querySelector('.sheet-tabs').addEventListener('keydown', e => {
@@ -847,7 +912,8 @@ $('#layers-btn').addEventListener('click', () => { const l = $('#layers'); l.hid
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
 const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map, onHour: i => { if (R && i !== hour) setHour(i); }, ratingHours: () => R?.hours, panelFull: () => sheet === 'full' && !wide(),
   // While a forecast layer is on, the fishing heat and the spots step aside.
-  declutter: on => { if (!map?.getLayer) return; for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible'); },
+  declutter: on => { if (!map?.getLayer) return; for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
+    if (map.getLayer('spot-fc')) map.setLayoutProperty('spot-fc', 'visibility', on ? 'visible' : 'none'); },
   layerOff: id => { const b = document.querySelector(`#layer-list [data-layer="${id}"]`); if (b) b.checked = false; setLayer(id, false); } });
 const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow', 'spot', 'spot-sel'];
 
@@ -855,6 +921,72 @@ const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow',
 // never holds up the lists: Top spots, the table and the report show first.
 const loadScript = src => new Promise((ok, fail) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = fail; document.head.append(el); });
 const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('vendor/pmtiles.js')]);
+
+
+// A short first-visit tour (owners, 13 Dec 2026): five steps, skippable at
+// any point, shown once per phone and replayed from About. It points at the
+// real controls and ends on one action: join the founding 1,000.
+const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 1;
+const TOUR = [
+  { at: ['#fc-legend', '#mapwrap'], title: 'The Bay, moving',
+    text: 'The map opens on the wave forecast. Colour is wave height, the white streaks show which way the waves run, and the bubbles give height and period. Tap the water for the forecast at that spot.' },
+  { at: ['#fc-back', '#mapwrap'], title: 'Gold dots are spots',
+    text: 'Each gold dot is one of today’s top-rated spots for your fish. Tap one to see why it rates as it does, and what is working against it. ‹ Hot Map shows the full gold heat.' },
+  { at: ['#species-btn'], title: 'Pick your fish',
+    text: () => `Switch species here. Each fish has its own ratings and rules. The panel ${wide() ? 'on the left' : 'at the bottom'} holds Spots, Conditions, the written Report and About${wide() ? '.' : ': drag it up for more.'}` },
+  { at: ['#fcbar', '.timebar', '#slider'], title: 'The next 48 hours',
+    text: 'Press Play to run the forecast forward, or drag to any hour. Anything forecast is labelled Forecast; measured readings show their station and time.' },
+  { at: ['#joinbar'], title: 'Never Baits. Never Miss.', last: true,
+    text: 'NVR Baits is a Maryland lure brand. Join the founding 1,000: 24 hours’ early access to the launch drop and 15% off your first order.' },
+];
+let tourAt = -1, tourBack = null;
+const visible = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+function tourTarget(step) { for (const s of step.at) { const el = $(s); if (visible(el)) return el; } return null; }
+function tourShow(i) {
+  tourAt = i;
+  let box = $('#tour');
+  if (!box) {
+    box = h('div', { id: 'tour', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tour-title' });
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); tourEnd(); }
+      if (e.key === 'Tab') { const b = [...box.querySelectorAll('button')]; const k = b.indexOf(document.activeElement);
+        if (e.shiftKey && k <= 0) { e.preventDefault(); b[b.length - 1].focus(); } else if (!e.shiftKey && k === b.length - 1) { e.preventDefault(); b[0].focus(); } }
+    });
+    document.body.append(h('div', { id: 'tour-ring', 'aria-hidden': 'true' }), box);
+  }
+  const step = TOUR[i], ring = $('#tour-ring'), el = tourTarget(step);
+  if (el && el.id !== 'mapwrap') { const r = el.getBoundingClientRect(); Object.assign(ring.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' }); ring.hidden = false; }
+  else ring.hidden = true;
+  const next = step.last
+    ? [h('button.gold', { type: 'button', 'data-tour-join': '' }, 'Join the founding 1,000'), h('button', { type: 'button', 'data-tour-end': '' }, 'Start exploring')]
+    : [h('button', { type: 'button', 'data-tour-end': '' }, 'Skip'), h('button.gold', { type: 'button', 'data-tour-next': '' }, i === 0 ? 'Show me' : 'Next')];
+  box.replaceChildren(h('p.count', `${i + 1} of ${TOUR.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), h('div.row', ...next));
+  // Keep the card clear of the thing it points at.
+  const r = el && el.id !== 'mapwrap' ? el.getBoundingClientRect() : null;
+  box.classList.toggle('top', !!r && r.top + r.height / 2 > innerHeight / 2);
+  box.querySelector('button.gold').focus({ preventScroll: true });
+}
+function tourStart() { if (!$('#tour')) tourBack = document.activeElement; tourShow(0); }
+function tourEnd(join) {
+  store.set(TOUR_KEY, TOUR_EDITION); tourAt = -1;
+  $('#tour')?.remove(); $('#tour-ring')?.remove();
+  if (join) openJoin(''); else tourBack?.focus?.({ preventScroll: true });
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tour],[data-tour-next],[data-tour-end],[data-tour-join]');
+  if (!t) return;
+  if (t.hasAttribute('data-tour')) tourStart();
+  else if (t.hasAttribute('data-tour-next')) tourShow(tourAt + 1);
+  else tourEnd(t.hasAttribute('data-tour-join'));
+});
+addEventListener('resize', () => { if (tourAt >= 0) tourShow(tourAt); });
+// For the tests: which map layers are showing.
+window.nvrLayerVis = id => map?.getLayer(id) ? map.getLayoutProperty(id, 'visibility') ?? 'visible' : null;
+function maybeTour() {
+  if (store.get(TOUR_KEY, 0) >= TOUR_EDITION || QS.get('tour') === '0') return;
+  if (QS.get('joined') || QS.get('joinerr') || new URLSearchParams(location.hash.slice(1)).get('spot')) return;
+  setTimeout(() => { if (tourAt < 0 && !$('#tour')) tourStart(); }, 1200);
+}
 
 async function start() {
   try {
@@ -878,10 +1010,13 @@ async function start() {
   $('#layers').addEventListener('change', e => { if (e.target.dataset.layer) setLayer(e.target.dataset.layer, e.target.checked); });
   await loadSpecies(species);
   renderBanners();
+  renderJoinbar();
+  // Back from the store's sign-up: say how it went, in the sign-up panel.
+  if (EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1')) openJoin('');
   const spot = hash.get('spot') && placeById(hash.get('spot')) ? hash.get('spot') : null;
   if (spot) select(spot, { fly: false });
   document.body.dataset.ready = '1';
-  mapLib.then(() => { initMap(); if (spot) map.once('load', () => select(spot)); })
+  mapLib.then(() => { initMap(); if (spot) map.once('load', () => select(spot)); map.once('load', maybeTour); })
     .catch(() => $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the plain list in the Spots tab still work.')));
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

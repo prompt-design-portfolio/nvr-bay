@@ -48,10 +48,10 @@ const HAVE = fs.existsSync(path.join(SITE, 'map/fc/meta.json'));
 const skip = HAVE ? false : 'no built forecast in site/map/fc (run python3 forecast/build.py --out site/map/fc)';
 const BANNED = /\bsafe\b|\bshould (go|head)\b|\bgo out\b|good to go/i;
 
-async function open(width, height, opts = {}) {
+async function open(width, height, opts = {}, query = '?waves=0&tour=0') {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, ...opts });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
-  await page.goto(URL_); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
+  await page.goto(URL_ + query); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
   await page.waitForTimeout(500);
   return { ctx, page };
 }
@@ -215,5 +215,21 @@ test('reduced motion: still arrows, and the reason', { skip }, async () => {
   const f0 = st.frames; await page.waitForTimeout(1200);
   assert.ok((await stats(page)).frames - f0 <= 2, 'the map is not redrawn over and over');
   assert.ok((await washPixels(page)).wash > 3000, 'the wash is still shown');
+  await ctx.close();
+});
+
+// Every visit opens on the moving wave forecast with today's top spots as
+// gold dots (owners, 13 Dec 2026); ?waves=0 opens on the Hot Map.
+test('the map opens on the wave forecast with the top spots as dots', { skip }, async () => {
+  const { ctx, page } = await open(390, 844, {}, '?tour=0');
+  for (let i = 0; i < 40 && await page.isHidden('#fcbar'); i++) await page.waitForTimeout(500);
+  assert.ok(await page.isVisible('#fcbar'), 'the forecast play bar shows');
+  assert.match(await page.innerText('#fc-src'), /wave/i);
+  assert.ok(await page.$eval('#layer-list input[data-layer="fc-waves"]', e => e.checked), 'Waves is ticked under Layers');
+  const vis = await page.evaluate(() => ['spot-fc', 'spot'].map(id => window.nvrLayerVis(id)));
+  assert.deepEqual(vis, ['visible', 'none'], 'dots for the top spots; the full heat waits behind ‹ Hot Map');
+  await page.click('#fc-back'); await page.waitForTimeout(500);
+  assert.ok(await page.isHidden('#fcbar'), 'one tap returns to the Hot Map');
+  assert.deepEqual(page.errors, []);
   await ctx.close();
 });
