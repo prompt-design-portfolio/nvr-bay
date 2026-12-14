@@ -153,6 +153,7 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     // The plain list holds zones and places.
     await page.click('#list summary'); await page.waitForTimeout(200);
     assert.ok(await page.$$eval('#list-body tbody tr', e => e.length) > 60, 'zones and places in the plain list');
+    assert.doesNotMatch(await page.textContent('#list-body'), /\bnull\b/, 'no stray null in the plain list');
     // The waiting-list button opens the sign-up in the panel; it is about the baits.
     await page.click('.morning'); await page.waitForTimeout(300);
     assert.match(await page.innerText('#ctx'), /Join the founding 1,000/i);
@@ -302,8 +303,9 @@ test('first visit: a seven-step tour, skippable, shown once, replayed from About
   assert.equal(await page.getAttribute('#tour', 'role'), 'dialog');
   assert.match(await page.innerText('#tour'), /wave forecast/i, 'it opens on the waves, so it starts with them');
   assert.match(await page.innerText('#tour'), /1 of 7/);
+  assert.doesNotMatch(await page.innerText('#tour'), /\bnull\b/, 'no stray null on the first step');
   const seen = [];
-  for (let i = 2; i <= 7; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 7`)); }
+  for (let i = 2; i <= 7; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 7`)); assert.doesNotMatch(t, /\bnull\b/, 'no stray null in a tour step'); }
   assert.ok(seen.some(t => /morning report/i.test(t) && /top right/i.test(t) && /tides/i.test(t)), 'a step on the Report, top right, and what it covers');
   assert.ok(seen.some(t => /^Layers/im.test(t) && /wind, wave and current/i.test(t)), 'a step on the layers');
   assert.match(await page.innerText('#tour'), /founding 1,000/i);

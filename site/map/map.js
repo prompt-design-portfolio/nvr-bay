@@ -489,7 +489,7 @@ function renderTable() {
     h('table', h('caption', 'Places'), h('thead', h('tr', h('th', 'Place'), h('th', 'Rating'), h('th', 'Why'))),
       h('tbody', ...shown.map(({ p, rs }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': p.id }, p.name), h('div.sub', `${TYPE[p.type]} · ${REGION[p.region]}`)),
         h('td', rs?.sc[hour] != null ? WORD_LABEL[wordOf(rs.sc[hour])] : 'Not rated'), h('td.sub', rs ? oneLine(p, rs, hour) : `${rules.name} is not rated here`))))),
-    rows.length > shown.length ? h('button.back', { type: 'button', 'data-showall': '' }, `Show all ${rows.length} places`) : null);
+    ...(rows.length > shown.length ? [h('button.back', { type: 'button', 'data-showall': '' }, `Show all ${rows.length} places`)] : []));
 }
 
 // ---------- the time slider ----------
@@ -972,7 +972,7 @@ function tourShow(i) {
   const next = step.last
     ? [h('button.gold', { type: 'button', 'data-tour-join': '' }, 'Join the founding 1,000'), h('button', { type: 'button', 'data-tour-end': '' }, 'Start exploring')]
     : [h('button', { type: 'button', 'data-tour-end': '' }, 'Skip'), h('button.gold', { type: 'button', 'data-tour-next': '' }, i === 0 ? 'Show me' : 'Next')];
-  box.replaceChildren(h('p.count', `${i + 1} of ${steps.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), step.sign ? h('p.sign', step.sign) : null, h('div.row', ...next));
+  box.replaceChildren(h('p.count', `${i + 1} of ${steps.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), ...(step.sign ? [h('p.sign', step.sign)] : []), h('div.row', ...next));
   // Keep the card clear of the thing it points at.
   const r = el && el.id !== 'mapwrap' ? el.getBoundingClientRect() : null;
   box.classList.toggle('top', !!r && r.top + r.height / 2 > innerHeight / 2);
