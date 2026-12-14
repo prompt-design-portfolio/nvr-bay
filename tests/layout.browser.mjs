@@ -298,6 +298,15 @@ test('the store page says how the sign-up went, inside the map', async () => {
   }
 });
 
+// Restricted areas start switched off (owners, 14 Dec 2026); Layers turns them on.
+test('restricted areas are off until switched on in Layers', async () => {
+  const { ctx, page } = await open(390, 844);
+  assert.equal(await page.$eval('[data-layer=restricted]', e => e.checked), false, 'unticked in Layers');
+  await page.$eval('[data-layer=restricted]', e => e.click()); await page.waitForTimeout(300);
+  assert.equal(await page.$eval('[data-layer=restricted]', e => e.checked), true, 'ticks on');
+  await ctx.close();
+});
+
 // First visit opens on striped bass (owners, 14 Dec 2026); a visitor's own choice is kept.
 test('first visit: striped bass is the fish shown', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

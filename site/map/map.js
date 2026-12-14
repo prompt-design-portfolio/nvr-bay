@@ -148,7 +148,7 @@ const LAYERS = [
   { id: 'waves', label: 'Waves', on: false },
   { id: 'tide', label: 'Tide predictions', on: false },
   { id: 'current', label: 'Current predictions', on: false },
-  { id: 'restricted', label: 'Restricted areas', on: true },
+  { id: 'restricted', label: 'Restricted areas', on: false }, // off until switched on (owners, 14 Dec 2026)
   ...FC_LAYERS.map(l => ({ ...l, on: WAVES_FIRST && l.id === 'fc-waves', fc: true })),
 ];
 
@@ -178,8 +178,8 @@ function initMap() {
         { id: 'shore4', type: 'line', source: 'bay', 'source-layer': 'coast4', maxzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.9] } },
         { id: 'shore5', type: 'line', source: 'bay', 'source-layer': 'coast5', minzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.65, 'line-width': 1 } },
         { id: 'piers', type: 'line', source: 'bay', 'source-layer': 'piers', minzoom: 12, paint: { 'line-color': '#fff', 'line-opacity': 0.4, 'line-width': 0.8 } },
-        { id: 'restricted', type: 'line', source: 'bay', 'source-layer': 'restricted', paint: { 'line-color': '#ff6b5e', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [2, 2] } },
-        { id: 'restricted-fill', type: 'fill', source: 'bay', 'source-layer': 'restricted', paint: { 'fill-color': '#ff6b5e', 'fill-opacity': 0.05 } },
+        { id: 'restricted', type: 'line', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'line-color': '#ff6b5e', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [2, 2] } },
+        { id: 'restricted-fill', type: 'fill', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'fill-color': '#ff6b5e', 'fill-opacity': 0.05 } },
       ],
     },
   });
