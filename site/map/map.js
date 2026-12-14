@@ -949,7 +949,7 @@ const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('ven
 const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 4;
 const TOUR = [
   { at: ['#joinbar'], title: 'Built for this water.', ask: true,
-    text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free. If it earns a place in your mornings, we hope our baits earn a place in your box.',
+    text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free. If it earns a place in your mornings, we hope our baits earn a place in your tackle box.',
     more: 'Our first drop is coming. The first 1,000 on the list get in a week early.' },
   { when: wavesOn, at: ['#fc-legend', '#mapwrap'], title: 'The Bay, moving',
     text: 'The map opens on the wave forecast. Colour is wave height, the white streaks show which way the waves run, and the bubbles give height and period. Tap the water for the forecast at that spot.' },
