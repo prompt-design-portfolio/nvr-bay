@@ -793,14 +793,14 @@ if (QS.get('joined') === '1') store.set('nvr-hot-joined', true);
 let joinState = QS.get('joinerr') === '1' ? 'error' : null, ackTimer = null;
 const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 function sendJoin(email) {
-  joinState = 'sending'; renderCtx();
+  joinState = 'sending'; document.body.dataset.join = 'sending'; renderCtx();
   for (const o of STORE_ORIGINS) { try { parent.postMessage({ type: 'nvr-join', email }, o); } catch { /* not framed by the store */ } }
   clearTimeout(ackTimer);
-  ackTimer = setTimeout(() => { if (joinState === 'sending') { joinState = 'noreach'; if (ctx?.kind === 'join') renderCtx(); } }, 4000);
+  ackTimer = setTimeout(() => { if (joinState === 'sending') { joinState = 'noreach'; document.body.dataset.join = 'noreach'; if (ctx?.kind === 'join') renderCtx(); } }, 4000);
 }
 addEventListener('message', e => {
   if (!STORE_ORIGINS.includes(e.origin) || e.data?.type !== 'nvr-join-ack') return;
-  clearTimeout(ackTimer); joinState = 'sent'; if (ctx?.kind === 'join') renderCtx();
+  clearTimeout(ackTimer); joinState = 'sent'; document.body.dataset.join = 'sent'; if (ctx?.kind === 'join') renderCtx();
 });
 function joinView() {
   const head = [h('h3', 'Join the founding 1,000'),
@@ -915,7 +915,8 @@ const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => ma
   declutter: on => { if (!map?.getLayer) return; for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
     if (map.getLayer('spot-fc')) map.setLayoutProperty('spot-fc', 'visibility', on ? 'visible' : 'none'); },
   layerOff: id => { const b = document.querySelector(`#layer-list [data-layer="${id}"]`); if (b) b.checked = false; setLayer(id, false); } });
-const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow', 'spot', 'spot-sel'];
+// The selection ring (spot-sel) is not one of them: it stays on over a forecast.
+const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow', 'spot'];
 
 // The map library (about 270 KB compressed) loads alongside the data and
 // never holds up the lists: Top spots, the table and the report show first.
@@ -928,18 +929,21 @@ const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('ven
 // real controls and ends on one action: join the founding 1,000.
 const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 1;
 const TOUR = [
-  { at: ['#fc-legend', '#mapwrap'], title: 'The Bay, moving',
+  { when: wavesOn, at: ['#fc-legend', '#mapwrap'], title: 'The Bay, moving',
     text: 'The map opens on the wave forecast. Colour is wave height, the white streaks show which way the waves run, and the bubbles give height and period. Tap the water for the forecast at that spot.' },
-  { at: ['#fc-back', '#mapwrap'], title: 'Gold dots are spots',
+  { when: wavesOn, at: ['#fc-back', '#mapwrap'], title: 'Gold dots are spots',
     text: 'Each gold dot is one of today’s top-rated spots for your fish. Tap one to see why it rates as it does, and what is working against it. ‹ Hot Map shows the full gold heat.' },
+  { when: () => !wavesOn(), at: ['.legend-bar', '#mapwrap'], title: 'The gold is where it lines up',
+    text: 'Brighter gold means today\u2019s conditions and charted structure line up better for your fish. Tap a spot or the water to see why, and what is working against it. Layers holds the moving wind, wave and current forecasts.' },
   { at: ['#species-btn'], title: 'Pick your fish',
     text: () => `Switch species here. Each fish has its own ratings and rules. The panel ${wide() ? 'on the left' : 'at the bottom'} holds Spots, Conditions, the written Report and About${wide() ? '.' : ': drag it up for more.'}` },
   { at: ['#fcbar', '.timebar', '#slider'], title: 'The next 48 hours',
     text: 'Press Play to run the forecast forward, or drag to any hour. Anything forecast is labelled Forecast; measured readings show their station and time.' },
-  { at: ['#joinbar'], title: 'Never Baits. Never Miss.', last: true,
-    text: 'NVR Baits is a Maryland lure brand. Join the founding 1,000: 24 hours’ early access to the launch drop and 15% off your first order.' },
+  { at: ['#joinbar'], title: 'Made for the Bay. Made for you.', last: true, sign: 'Never Baits. Never Miss.',
+    text: 'We built the Hot Map for anglers who fish this water, and we hope it earns a place in your mornings. We’re NVR Baits, a Maryland lure brand, and we’re hoping our baits earn a place in your boat too. Join the founding 1,000 for 24 hours’ early access to the launch drop and 15% off your first order.' },
 ];
-let tourAt = -1, tourBack = null;
+let tourAt = -1, tourBack = null, steps = TOUR;
+function wavesOn() { return document.body.classList.contains('fc-on') && !!document.querySelector('#layer-list input[data-layer="fc-waves"]:checked'); }
 const visible = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
 function tourTarget(step) { for (const s of step.at) { const el = $(s); if (visible(el)) return el; } return null; }
 function tourShow(i) {
@@ -954,19 +958,19 @@ function tourShow(i) {
     });
     document.body.append(h('div', { id: 'tour-ring', 'aria-hidden': 'true' }), box);
   }
-  const step = TOUR[i], ring = $('#tour-ring'), el = tourTarget(step);
+  const step = steps[i], ring = $('#tour-ring'), el = tourTarget(step);
   if (el && el.id !== 'mapwrap') { const r = el.getBoundingClientRect(); Object.assign(ring.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' }); ring.hidden = false; }
   else ring.hidden = true;
   const next = step.last
     ? [h('button.gold', { type: 'button', 'data-tour-join': '' }, 'Join the founding 1,000'), h('button', { type: 'button', 'data-tour-end': '' }, 'Start exploring')]
     : [h('button', { type: 'button', 'data-tour-end': '' }, 'Skip'), h('button.gold', { type: 'button', 'data-tour-next': '' }, i === 0 ? 'Show me' : 'Next')];
-  box.replaceChildren(h('p.count', `${i + 1} of ${TOUR.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), h('div.row', ...next));
+  box.replaceChildren(h('p.count', `${i + 1} of ${steps.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), step.sign ? h('p.sign', step.sign) : null, h('div.row', ...next));
   // Keep the card clear of the thing it points at.
   const r = el && el.id !== 'mapwrap' ? el.getBoundingClientRect() : null;
   box.classList.toggle('top', !!r && r.top + r.height / 2 > innerHeight / 2);
   box.querySelector('button.gold').focus({ preventScroll: true });
 }
-function tourStart() { if (!$('#tour')) tourBack = document.activeElement; tourShow(0); }
+function tourStart() { if (!$('#tour')) tourBack = document.activeElement; steps = TOUR.filter(t => !t.when || t.when()); tourShow(0); }
 function tourEnd(join) {
   store.set(TOUR_KEY, TOUR_EDITION); tourAt = -1;
   $('#tour')?.remove(); $('#tour-ring')?.remove();
@@ -985,7 +989,17 @@ window.nvrLayerVis = id => map?.getLayer(id) ? map.getLayoutProperty(id, 'visibi
 function maybeTour() {
   if (store.get(TOUR_KEY, 0) >= TOUR_EDITION || QS.get('tour') === '0') return;
   if (QS.get('joined') || QS.get('joinerr') || new URLSearchParams(location.hash.slice(1)).get('spot')) return;
-  setTimeout(() => { if (tourAt < 0 && !$('#tour')) tourStart(); }, 1200);
+  // Wait until the opening layer has settled (the waves are on, or they could
+  // not be loaded and the box was unticked), so the tour talks about what is
+  // actually on screen. Give up waiting after 10 seconds.
+  const box = () => document.querySelector('#layer-list input[data-layer="fc-waves"]');
+  let tries = 0;
+  const go = () => {
+    if (tourAt >= 0 || $('#tour')) return;
+    const settled = wavesOn() || !box()?.checked || tries++ > 20;
+    if (settled) tourStart(); else setTimeout(go, 500);
+  };
+  setTimeout(go, 1200);
 }
 
 async function start() {

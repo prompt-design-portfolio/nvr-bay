@@ -310,3 +310,4 @@ p.ok { color: var(--gold); font-weight: 800; }
 #tour button:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { #tour-ring { transition: none; } }
 button.btn-line { background: none; border: 0; padding: 0; color: var(--gold); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
+#tour .sign { font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--gold); font-size: 14px; }

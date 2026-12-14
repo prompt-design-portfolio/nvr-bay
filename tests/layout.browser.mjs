@@ -228,14 +228,23 @@ test('the map hands the email to the store page, which acknowledges it', async (
   const f = fr();
   await f.fill('#joinbar-email', 'angler@example.com'); await f.press('#joinbar-email', 'Enter'); await page.waitForTimeout(400);
   assert.equal(await f.inputValue('#join-email'), 'angler@example.com', 'the email typed on the map is carried into the sign-up');
-  await f.fill('#join-email', 'not-an-email'); await f.click('form.join button.live'); await page.waitForTimeout(300);
-  assert.ok(await f.$eval('#join-email', e => !e.checkValidity()), 'the phone itself flags the bad email');
+  // The phone's own check accepts "angler@example" (no dot); the map's check refuses it.
+  await f.fill('#join-email', 'angler@example'); await f.click('form.join button.live'); await page.waitForTimeout(300);
+  assert.match(await f.innerText('form.join'), /does not look right/i);
   assert.equal(await page.evaluate(() => window.got ?? null), null, 'a bad email is never sent');
   await f.fill('#join-email', 'angler@example.com'); await f.click('form.join button.live'); await page.waitForTimeout(800);
   got = await page.evaluate(() => window.got);
   assert.equal(got, 'angler@example.com');
-  assert.match(await f.innerText('form.join'), /Joining/);
+  assert.equal(await f.$eval('body', b => b.dataset.join), 'sent', 'the store page acknowledged it');
   assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+test('no answer from the store page: the map says it could not reach the store', async () => {
+  const { ctx, page } = await open(390, 844, true, '?embed=store');
+  await page.fill('#joinbar-email', 'angler@example.com'); await page.press('#joinbar-email', 'Enter'); await page.waitForTimeout(400);
+  await page.click('form.join button.live'); await page.waitForTimeout(4600);
+  assert.equal(await page.$eval('body', b => b.dataset.join), 'noreach');
+  assert.match(await page.innerText('form.join'), /could not reach the store/i);
   await ctx.close();
 });
 test('the store page says how the sign-up went, inside the map', async () => {
@@ -253,11 +262,13 @@ test('the store page says how the sign-up went, inside the map', async () => {
 test('first visit: a five-step tour, skippable, shown once, replayed from About', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
-  await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
+  await page.goto(URL_); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.equal(await page.getAttribute('#tour', 'role'), 'dialog');
+  assert.match(await page.innerText('#tour'), /wave forecast/i, 'it opens on the waves, so it starts with them');
   assert.match(await page.innerText('#tour'), /1 of 5/);
   for (let i = 2; i <= 5; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); assert.match(await page.innerText('#tour'), new RegExp(`${i} of 5`)); }
   assert.match(await page.innerText('#tour'), /founding 1,000/i);
+  assert.match(await page.innerText('#tour'), /Made for the Bay/i);
   await page.click('[data-tour-end]'); await page.waitForTimeout(200);
   assert.equal(await page.$('#tour'), null, 'Start exploring closes it');
   await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(2500);
@@ -268,6 +279,13 @@ test('first visit: a five-step tour, skippable, shown once, replayed from About'
   assert.ok(await page.$('#tour'), 'Show me around replays it');
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
   assert.equal(await page.$('#tour'), null, 'Esc closes it');
+  // Without the waves on, the tour talks about the gold heat instead.
+  await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
+  await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
+  assert.match(await page.innerText('#tour'), /lines up/i);
+  assert.match(await page.innerText('#tour'), /1 of 4/);
+  assert.doesNotMatch(await page.innerText('#tour'), /wave forecast/i);
+  await page.click('[data-tour-end]');
   // Skip on the first step also counts as seen.
   await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
   await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
