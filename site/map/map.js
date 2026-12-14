@@ -923,7 +923,7 @@ const loadScript = src => new Promise((ok, fail) => { const el = document.create
 const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('vendor/pmtiles.js')]);
 
 
-// A short first-visit tour (owners, 13 Dec 2026): five steps, skippable at
+// A short first-visit tour (owners, 13 Dec 2026): seven steps (six without the waves), skippable at
 // any point, shown once per phone and replayed from About. It points at the
 // real controls and ends on one action: join the founding 1,000.
 const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 2;
@@ -937,7 +937,7 @@ const TOUR = [
   { at: ['#species-btn'], title: 'Pick your fish',
     text: () => `Switch species here. Each fish has its own ratings and rules. The panel ${wide() ? 'on the left' : 'at the bottom'} holds Spots, Conditions, the written Report and About${wide() ? '.' : ': drag it up for more.'}` },
   { at: ['.report-btn'], title: 'The morning report',
-    text: () => `Report, ${wide() ? 'top right' : 'top right of the screen'}, opens the written Bay report for the part of the Bay in view first, then the rest: water temperature and its trend, today\u2019s tides with a chart, wind measured and forecast, waves, salinity, water clarity and oxygen where reported, river flow, sunrise, sunset and the moon. Any Weather Service advisory sits at the top in its own words, then the striped bass season and water quality. Every number shows its station and time.` },
+    text: () => `Report, ${wide() ? 'top right' : 'top right of the screen'}, opens the written Bay report for the part of the Bay in view first, then the rest: water temperature and its trend, today\u2019s tides with a chart, wind measured and forecast, waves, salinity, water clarity and oxygen where reported, river flow, sunrise, sunset and the moon. Any Weather Service advisory sits at the top in its own words, then the striped bass season and water quality. Every measured reading shows its station and time.` },
   { at: ['#layers-btn'], title: 'Layers',
     text: 'Layers, at the top of the map, switches what is drawn over the water: the moving wind, wave and current forecasts (one moves at a time), and each station\u2019s measured water temperature, salinity, wind and waves, NOAA tide and current predictions, and restricted areas. Tap any station on the map for its reading, the time it was taken and a link to the source.' },
   { at: ['#fcbar', '.timebar', '#slider'], title: 'The next 48 hours',

@@ -11,14 +11,14 @@ if (EMBED) $('#back').href = './?embed=store&tour=0';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const REGION = { upper: 'Upper Bay', middle: 'Middle Bay', lower: 'Lower Bay', potomac: 'Tidal Potomac' };
-const FACTOR = { temperature: 'Water temperature', seasonal_temp: 'Warmer or cooler water for the season', tide: 'Tide and current', salinity: 'Salinity',
+const FACTOR = { temperature: 'Water temperature', seasonal_temp: 'Warmer or cooler water for the season', tide: 'Tide (rising or falling)', salinity: 'Salinity',
   structure: 'Structure', depth: 'Depth', light: 'Light and time of day', wind: 'Wind', waves: 'Waves', river: 'River flow', season: 'Season' };
 const SKIP = new Set(['weight', 'basis', 'source', 'link', 'read', 'note', 'sourced']);
 const months = m => Array.isArray(m) && m.length === 12 ? 'all year' : (m || []).map(x => MONTHS[x - 1]).join(', ');
 const words = k => k.replace(/_/g, ' ');
 const isMonths = (k, v) => /months$/.test(k) && Array.isArray(v);
 const prim = v => v == null || typeof v !== 'object' || (Array.isArray(v) && v.every(x => x == null || typeof x !== 'object'));
-const value = (k, v) => isMonths(k, v) ? months(v) : Array.isArray(v) ? v.join(' to ') : String(v);
+const value = (k, v) => isMonths(k, v) ? months(v) : Array.isArray(v) ? v.join(v.length === 2 && v.every(x => typeof x === 'number') ? ' to ' : ', ') : String(v);
 const flat = o => Object.entries(o).filter(([, v]) => !Array.isArray(v) && v && typeof v === 'object' && !('basis' in v) && Object.values(v).every(x => prim(x)));
 const basis = f => f.basis === 'source'
   ? h('p.sub', 'Source: ', f.source || '', f.link ? [' ', a(f.link, 'Open the source')] : null, f.read ? ` (read ${f.read})` : null)
