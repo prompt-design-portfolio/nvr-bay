@@ -787,6 +787,11 @@ function renderAbout() {
 // Anywhere else (this preview address) it explains and saves nothing.
 const STORE_ORIGINS = ['https://nvrbaits.com', 'https://www.nvrbaits.com'];
 const CONSENT = 'By joining you agree to emails from NVR Baits about the launch and drops. Unsubscribe any time.';
+// Shopify's spam check (hCaptcha) guards the store's sign-up. Its notice is shown here, beside
+// the form people actually use, in place of the badge Shopify would otherwise pin over the map.
+const HCAP = () => h('p.sub.hcap', 'This site is protected by hCaptcha and its ',
+  h('a', { href: 'https://www.hcaptcha.com/privacy', target: '_blank', rel: 'noopener' }, 'Privacy Policy'), ' and ',
+  h('a', { href: 'https://www.hcaptcha.com/terms', target: '_blank', rel: 'noopener' }, 'Terms of Service'), ' apply.');
 let joined = QS.get('joined') === '1' || store.get('nvr-hot-joined', false);
 if (QS.get('joined') === '1') store.set('nvr-hot-joined', true);
 let joinState = QS.get('joinerr') === '1' ? 'error' : null, ackTimer = null;
@@ -818,7 +823,7 @@ function joinView() {
     : joinState === 'sending' || joinState === 'sent' ? 'Joining…' : null;
   const btn = h('button.live', { type: 'submit' }, 'Join the list');
   if (joinState === 'sending' || joinState === 'sent') btn.disabled = true;
-  const form = h('form.join', h('label', { for: 'join-email' }, 'Email'), email, h('p.sub', CONSENT), msg ? h('p', { role: 'status', class: joinState === 'sending' || joinState === 'sent' ? 'sub' : 'err' }, msg) : null, btn);
+  const form = h('form.join', h('label', { for: 'join-email' }, 'Email'), email, h('p.sub', CONSENT), HCAP(), msg ? h('p', { role: 'status', class: joinState === 'sending' || joinState === 'sent' ? 'sub' : 'err' }, msg) : null, btn);
   form.addEventListener('submit', e => {
     e.preventDefault(); const v = email.value.trim();
     if (ctx) ctx.email = v;
