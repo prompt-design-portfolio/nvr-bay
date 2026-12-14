@@ -141,6 +141,7 @@ function predGeo(kind) {
   return { type: 'FeatureCollection', features: [...seen.entries()].map(([key, st]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [st.lon ?? 0, st.lat ?? 0] }, properties: { key } })).filter(f => f.geometry.coordinates[0]) };
 }
 
+const NAME_TIERS = [['city', 6.5, 12.5, 'Open Sans Bold'], ['river', 9, 11.5, 'Open Sans Italic'], ['water', 8, 12, 'Open Sans Italic'], ['town', 9.5, 11.5, 'Open Sans Regular'], ['island', 11, 11, 'Open Sans Italic'], ['cdp', 11.5, 11, 'Open Sans Regular']];
 const LAYERS = [
   { id: 'water_temperature', label: 'Water temperature', on: false },
   { id: 'salinity', label: 'Salinity', on: false },
@@ -164,28 +165,50 @@ function initMap() {
       version: 8,
       sources: {
         bay: { type: 'vector', url: `pmtiles://${tiles}`, attribution: 'Charts: NOAA ENC · Places: NOAA, Maryland DNR (MD iMAP) · Not for navigation' },
+        // The background (owners, 14 Dec 2026): USGS The National Map, public
+        // domain, no key. Satellite first, the USGS topo map as the second
+        // choice, and our own chart if USGS does not answer.
+        usgsImg: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'], attribution: 'Imagery: USGS The National Map (USDA NAIP)' },
+        usgsTopo: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'], attribution: 'Map: USGS The National Map' },
+        names: { type: 'geojson', data: new URL('labels.json', location.href).href, attribution: 'Place names: USGS GNIS' },
       },
+      glyphs: new URL('glyphs/', location.href).href + '{fontstack}/{range}.pbf',
       layers: [
         // Land, and everything outside NOAA's charts, is one dark grey, so the
         // edges of the chart sheets do not show. Water is black, a shade
         // lighter where it is shallow (under 6 ft and under 16 ft charted).
-        { id: 'land', type: 'background', paint: { 'background-color': '#121212' } },
-        { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#0a0a0a', 1.8, '#050505', 5, '#000'] } },
-        { id: 'deep5', type: 'fill', source: 'bay', 'source-layer': 'depth5', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#0a0a0a', 1.8, '#050505', 5, '#000'] } },
+        { id: 'land', type: 'background', paint: { 'background-color': '#2b2e31' } },
+        { id: 'base-img', type: 'raster', source: 'usgsImg', paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.92, 'raster-fade-duration': 150 } },
+        { id: 'base-topo', type: 'raster', source: 'usgsTopo', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150 } },
+        { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
+        { id: 'deep5', type: 'fill', source: 'bay', 'source-layer': 'depth5', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
         { id: 'contour', type: 'line', source: 'bay', 'source-layer': 'contour', paint: { 'line-color': '#fff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.05, 13, 0.18], 'line-width': 0.6 } },
-        { id: 'land4', type: 'fill', source: 'bay', 'source-layer': 'land4', paint: { 'fill-antialias': false, 'fill-color': '#121212' } },
-        { id: 'land5', type: 'fill', source: 'bay', 'source-layer': 'land5', paint: { 'fill-antialias': false, 'fill-color': '#121212' } },
+        { id: 'land4', type: 'fill', source: 'bay', 'source-layer': 'land4', paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
+        { id: 'land5', type: 'fill', source: 'bay', 'source-layer': 'land5', paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
         { id: 'shore4', type: 'line', source: 'bay', 'source-layer': 'coast4', maxzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.9] } },
         { id: 'shore5', type: 'line', source: 'bay', 'source-layer': 'coast5', minzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.65, 'line-width': 1 } },
         { id: 'piers', type: 'line', source: 'bay', 'source-layer': 'piers', minzoom: 12, paint: { 'line-color': '#fff', 'line-opacity': 0.4, 'line-width': 0.8 } },
         { id: 'restricted', type: 'line', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'line-color': '#ff6b5e', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [2, 2] } },
         { id: 'restricted-fill', type: 'fill', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'fill-color': '#ff6b5e', 'fill-opacity': 0.05 } },
+        // Place names from USGS GNIS: cities far out, then rivers, towns and
+        // waters, then islands and small places close in. White on a dark halo.
+        ...NAME_TIERS.map(([tier, minzoom, size, font]) => ({ id: `names-${tier}`, type: 'symbol', source: 'names', minzoom, filter: ['==', ['get', 'kind'], tier],
+          layout: { 'text-field': ['get', 'name'], 'text-font': [font], 'text-size': size, 'text-max-width': 8, 'text-padding': 4, 'symbol-sort-key': ['get', 'tier'] },
+          paint: { 'text-color': tier === 'water' || tier === 'river' ? '#cfe3f5' : '#fff', 'text-halo-color': 'rgba(0,0,0,.85)', 'text-halo-width': 1.4, 'text-opacity': 0.92 } })),
       ],
     },
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, trackUserLocation: false }), 'bottom-right');
+  // If USGS does not answer, fall back to our own chart for this visit and say so.
+  let imgOk = false, imgErr = 0;
+  map.on('sourcedata', e => { if ((e.sourceId === 'usgsImg' || e.sourceId === 'usgsTopo') && e.tile) imgOk = true; });
+  map.on('error', e => {
+    if (!['usgsImg', 'usgsTopo'].includes(e.sourceId) || imgOk || baseFailed) return;
+    if (++imgErr >= 4) { baseFailed = true; applyBase('chart'); const n = $('#base-note'); if (n) { n.hidden = false; n.textContent = 'The USGS background is not answering, so our own chart is shown.'; } }
+  });
   map.on('load', () => {
+    applyBase(base);
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
     map.addSource('spots', { type: 'geojson', data: spotsGeo() });
     map.addSource('stations', { type: 'geojson', data: stationsGeo() });
@@ -933,6 +956,24 @@ const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => ma
     if (map.getLayer('spot-fc')) map.setLayoutProperty('spot-fc', 'visibility', on ? 'visible' : 'none'); },
   layerOff: id => { const b = document.querySelector(`#layer-list [data-layer="${id}"]`); if (b) b.checked = false; setLayer(id, false); } });
 // The selection ring (spot-sel) is not one of them: it stays on over a forecast.
+// The background: satellite (the default), the USGS topo map, or our own
+// chart. Saved on this phone. If USGS does not answer, the chart is shown.
+const BASE_KEY = 'nvr-hot-base', BASES = [['sat', 'Satellite'], ['topo', 'Map'], ['chart', 'Chart']];
+let base = ['sat', 'topo', 'chart'].includes(store.get(BASE_KEY)) ? store.get(BASE_KEY) : 'sat', baseFailed = false;
+function applyBase(b) {
+  base = b; if (!map?.getLayer) return;
+  const vis = (ids, on) => { for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
+  vis(['base-img'], b === 'sat'); vis(['base-topo'], b === 'topo');
+  vis(['land4', 'land5'], b === 'chart');
+  vis(['deep4', 'deep5', 'contour', 'shore4', 'shore5'], b !== 'topo');
+  vis(NAME_TIERS.map(t => `names-${t[0]}`), b !== 'topo');
+  // Over the satellite, the water is tinted by depth so the heat reads and gaps in the imagery do not show.
+  for (const id of ['deep4', 'deep5']) map.setPaintProperty(id, 'fill-opacity', b === 'sat' ? 0.72 : 1);
+  for (const id of ['shore4', 'shore5']) map.setPaintProperty(id, 'line-opacity', b === 'sat' ? 0.35 : 0.6);
+  for (const el of document.querySelectorAll('[data-base]')) el.checked = el.value === b;
+}
+function setBase(b) { store.set(BASE_KEY, b); applyBase(b); }
+
 const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow', 'spot'];
 
 // The map library (about 270 KB compressed) loads alongside the data and
@@ -1048,8 +1089,14 @@ async function start() {
   { const sb = index.species.find(s => s.species === 'striped-bass'); if (sb && !sb.rated) firstNote = sb; }
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.get('species') && index.species.some(s => s.species === hash.get('species'))) species = hash.get('species');
-  $('#layer-list').replaceChildren(...LAYERS.map(l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.label)));
-  $('#layers').addEventListener('change', e => { if (e.target.dataset.layer) setLayer(e.target.dataset.layer, e.target.checked); });
+  $('#layer-list').replaceChildren(
+    h('fieldset.base', h('legend', 'Background'), ...BASES.map(([v, label]) => h('label', h('input', { type: 'radio', name: 'base', value: v, 'data-base': '', checked: v === base }), label))),
+    h('p.base-note', { id: 'base-note', hidden: '' }),
+    ...LAYERS.map(l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.label)));
+  $('#layers').addEventListener('change', e => {
+    if (e.target.dataset.layer) setLayer(e.target.dataset.layer, e.target.checked);
+    if (e.target.name === 'base') setBase(e.target.value);
+  });
   await loadSpecies(species);
   renderBanners();
   renderJoinbar();

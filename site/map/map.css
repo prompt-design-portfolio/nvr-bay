@@ -314,3 +314,9 @@ button.btn-line { background: none; border: 0; padding: 0; color: var(--gold); f
 .rules-f { list-style: none; padding: 0; margin: 10px 0; }
 .rules-f li { border-top: 1px solid #262626; padding: 10px 0; }
 .rules-f li p { margin: 4px 0 0; overflow-wrap: anywhere; }
+
+/* The background switch at the top of Layers. */
+.layers fieldset.base { border: 0; margin: 0 0 4px; padding: 0 0 6px; border-bottom: 1px solid var(--seam); display: flex; flex-wrap: wrap; gap: 0 14px; }
+.layers fieldset.base legend { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; padding: 4px 0 0; }
+.layers fieldset.base label { min-height: 40px; }
+.layers .base-note { font-size: 13px; margin: 4px 0; }

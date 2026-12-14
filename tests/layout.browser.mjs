@@ -329,6 +329,43 @@ test('restricted areas are off until switched on in Layers', async () => {
   await ctx.close();
 });
 
+// The background (owners, 14 Dec 2026): USGS satellite first, with place
+// names; Map and Chart in Layers; our own chart if USGS does not answer.
+// USGS is stood in for here, so the test never depends on its servers.
+const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+test('background: satellite first, Map and Chart in Layers, kept on this phone', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ contentType: 'image/png', body: PNG1 }));
+  await ctx.addInitScript(() => localStorage.setItem('nvr-hot-tour', '4'));
+  const page = await ctx.newPage(); await page.goto(URL_);
+  await page.waitForFunction(() => window.nvrLayerVis && window.nvrLayerVis('names-city') !== null && document.querySelector('[data-base]'), null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('base-img')), 'visible', 'satellite on first');
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('base-topo')), 'none');
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('names-city')), 'visible', 'place names on');
+  assert.deepEqual(await page.$$eval('[data-base]', els => els.map(e => e.parentElement.textContent.trim())), ['Satellite', 'Map', 'Chart']);
+  await page.$eval('[data-base][value=topo]', e => e.click()); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('base-topo')), 'visible', 'Map shows the USGS topo');
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('base-img')), 'none');
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('names-city')), 'none', 'topo has its own names');
+  await page.reload(); await page.waitForFunction(() => window.nvrLayerVis && window.nvrLayerVis('base-topo') === 'visible', null, { timeout: 30000 }).catch(() => {});
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('base-topo')), 'visible', 'kept on this phone');
+  assert.equal(await page.$eval('[data-base][value=topo]', e => e.checked), true);
+  await ctx.close();
+});
+test('background: if USGS does not answer, our own chart is shown and the visitor is told', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ status: 503, body: 'down' }));
+  await ctx.addInitScript(() => localStorage.setItem('nvr-hot-tour', '4'));
+  const page = await ctx.newPage(); await page.goto(URL_);
+  await page.waitForFunction(() => document.querySelector('#base-note') && !document.querySelector('#base-note').hidden, null, { timeout: 30000 });
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('land4')), 'visible', 'our chart');
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('base-img')), 'none', 'satellite off');
+  assert.match(await page.$eval('#base-note', e => e.textContent), /USGS background is not answering/);
+  assert.equal(await page.$eval('#base-note', e => e.hidden), false);
+  await ctx.close();
+});
+
 // First visit opens on striped bass (owners, 14 Dec 2026); a visitor's own choice is kept.
 test('first visit: striped bass is the fish shown', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
