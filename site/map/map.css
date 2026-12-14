@@ -213,7 +213,15 @@ body.doc #rules li { margin: 4px 0; }
 .timebar { background: var(--black); }
 .nav-note { background: var(--black); }
 /* ---------- forecasts ---------- */
-#fc-canvas { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.fc-bubbles { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
+.fcb { position: absolute; left: 0; top: 0; font: 700 12px 'Hanken Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--white); background: rgba(0,0,0,0.82); border: 1px solid rgba(255,255,255,0.55); border-radius: 10px; padding: 1px 7px; white-space: nowrap; will-change: transform; }
+.fcb.buoy { border-color: var(--white); box-shadow: 0 0 0 2px rgba(0,0,0,0.6); }
+.fcb[hidden] { display: none; }
+.fc-back { font: 700 12px 'Hanken Grotesk', system-ui, sans-serif; color: var(--white); background: var(--black); border: 1px solid var(--white); border-radius: 14px; padding: 0 10px; min-height: 32px; cursor: pointer; }
+body.fc-on .maplibregl-marker .mk { opacity: 0.35; }
+.fc-back { display: none; align-self: flex-start; pointer-events: auto; }
+body.fc-on .fc-back { display: inline-flex; align-items: center; }
+body.fc-on .legend-bar { display: none; }
 body.fc-on .timebar:not(.fcbar) { display: none; }
 .fcbar { flex-wrap: wrap; row-gap: 0; }
 .fcbar[hidden] { display: none; }
@@ -226,8 +234,8 @@ body.fc-on .timebar:not(.fcbar) { display: none; }
 .fcband i { flex: 1; background: var(--seam); } .fcband i.in { background: var(--gold); } .fcband i.over { background: #3a1f1c; } .fcband i.unknown { background: #333; }
 .fc-legend { display: flex; align-items: center; gap: 2px; align-self: flex-start; background: var(--black); border: 1px solid var(--seam); border-radius: 8px; padding: 3px 6px; font-size: 10px; font-weight: 700; }
 .fc-legend[hidden] { display: none; }
-.fc-legend .sw2 { min-width: 26px; text-align: center; padding: 1px 2px; color: var(--black); border-radius: 2px; }
-.fc-legend .sw2:first-of-type { color: var(--black); }
+.fc-legend .sw2 { min-width: 26px; text-align: center; padding: 1px 2px; color: var(--white); border-radius: 2px; font-variant-numeric: tabular-nums; }
+.fc-legend .sw2.dk { color: var(--black); }
 .fc-legend .lt { color: var(--ash); padding: 0 3px; }
 .tag { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; background: var(--gold); color: var(--black); border-radius: 4px; padding: 0 5px; vertical-align: 1px; }
 .tag.m { background: var(--white); }

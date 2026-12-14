@@ -63,21 +63,99 @@ test('every frame the meta file lists is there', { skip }, () => {
   for (const [name, l] of Object.entries(meta.layers)) for (const k of l.frames || []) assert.ok(fs.existsSync(path.join(SITE, `map/fc/${name}/${String(k).padStart(2, '0')}.png`)), `${name} frame ${k}`);
 });
 
-test('one moving layer at a time, each named with its model', { skip }, async () => {
+// How much of the map is the forecast's blue wash: the screenshot is read
+// back in the page. The base map is black, grey, white, red and gold, so a
+// pixel clearly bluer than it is red is the wash.
+async function washPixels(page) {
+  const box = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+  const png = (await page.screenshot({ clip: box })).toString('base64');
+  return page.evaluate(async b64 => {
+    const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data; let wash = 0, gold = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 2] > d[i] + 25 && d[i + 2] > 40) wash++; if (d[i] > 200 && d[i + 1] > 150 && d[i + 1] < 215 && d[i + 2] < 90) gold++; }
+    return { wash, gold, all: d.length / 4 };
+  }, png);
+}
+const stats = page => page.evaluate(() => window.nvrForecastStats.get());
+const NUMBER = { 'fc-wind': /^\d+ (kn|mph)$/, 'fc-waves': /^\d+\.\d ft( · \d+ s)?$/, 'fc-current': /^\d+\.\d kn$/ };
+
+test('one forecast layer at a time: wash, marks and numbers, each named with its model', { skip }, async () => {
   const { ctx, page } = await open(390, 844);
+  const before = await washPixels(page);
+  assert.ok(before.wash < before.all * 0.02, 'no wash before a forecast layer is on');
   for (const id of ['fc-wind', 'fc-waves', 'fc-current']) {
-    await layer(page, id); await page.waitForTimeout(1500);
+    await layer(page, id); await page.waitForTimeout(2500);
     const on = await page.$$eval('#layer-list input:checked', e => e.map(x => x.dataset.layer).filter(x => x.startsWith('fc-')));
-    assert.deepEqual(on, [id], 'only this moving layer is on');
+    assert.deepEqual(on, [id], 'only this forecast layer is on');
     assert.equal(await page.$eval('#fcbar', e => e.hidden), false, 'the forecast bar shows');
     assert.match(await page.textContent('#fc-src'), /(NWS|NOAA).*(issued|run)/, 'the bar names the model and its time');
     assert.equal(await page.textContent('#fc-kind'), 'Forecast');
-    const lit = await page.evaluate(() => { const c = document.querySelector('#fc-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
-    assert.ok(lit > 1000, `${id} draws on the map (${lit} pixels)`);
+    const px = await washPixels(page);
+    assert.ok(px.wash > px.all * 0.05, `${id}: the strength wash is drawn (${px.wash} of ${px.all} pixels)`);
+    const st = await stats(page);
+    assert.ok(st.ok && st.marks > 20, `${id}: streaks or arrows are drawn (${st.marks})`);
+    const nums = await page.$$eval('.fcb:not([hidden])', e => e.map(x => x.textContent));
+    assert.ok(nums.length >= 3 && nums.every(t => NUMBER[id].test(t)), `${id}: numbers on the map (${nums.join(', ')})`);
+    // The scale is labelled, and nothing about the forecast is gold.
+    assert.match(await page.textContent('#fc-legend'), /(Wind|Wave height|Current), (kn|mph|ft)/);
+    const chips = await page.$$eval('#fc-legend .sw2', e => e.map(x => getComputedStyle(x).backgroundColor.match(/\d+/g).map(Number)));
+    assert.ok(chips.length === 6 && chips.every(([r, , b]) => b > r), 'the scale is the cool ramp, not gold');
+    // The fishing heat steps aside.
+    assert.equal(await page.$eval('.legend-bar', e => getComputedStyle(e).display), 'none', 'the heat key is hidden while a forecast is on');
   }
   await page.click('#fc-play'); await page.waitForTimeout(1800); await page.click('#fc-play');
   assert.ok(+(await page.$eval('#fc-slider', e => e.value)) > 0, 'Play moves through the hours');
   assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('dragging the map keeps the streaks: nothing is wiped', { skip }, async () => {
+  const { ctx, page } = await open(390, 844, { isMobile: false, hasTouch: false });
+  // This test machine draws with software graphics, slowly enough to set off
+  // the slow-phone fallback (fewer streaks, then still arrows). That is held
+  // off here so the test is only about what a drag does.
+  await page.evaluate(() => window.nvrForecastStats.holdMoving(true));
+  await layer(page, 'fc-wind'); await page.waitForTimeout(2500);
+  const a = await stats(page);
+  await page.mouse.move(195, 420); await page.mouse.down();
+  const during = [];
+  for (let i = 0; i < 12; i++) { await page.mouse.move(195 + i * 6, 420 - i * 8); await page.waitForTimeout(60); during.push((await stats(page)).marks); }
+  const px = await washPixels(page);
+  await page.mouse.up();
+  const b = await stats(page);
+  assert.equal(b.particles, a.particles, 'the same particles after the drag');
+  assert.ok(during.every(m => m > a.marks * 0.5), `streaks are drawn all through the drag (${during.join(', ')})`);
+  assert.ok(b.frames > a.frames + 5, 'the layer kept drawing while the map moved');
+  assert.ok(px.wash > px.all * 0.05, 'the wash is on screen mid-drag');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('changing the hour blends: the picture is never blank', { skip }, async () => {
+  const { ctx, page } = await open(390, 844);
+  await layer(page, 'fc-current'); await page.waitForTimeout(2500);
+  const seen = []; let blended = false;
+  for (const hr of [8, 9, 20, 3]) {
+    await page.$eval('#fc-slider', (e, v) => { e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); }, hr);
+    for (let i = 0; i < 4; i++) { const st = await stats(page); if (st.mix > 0 && st.mix < 1) blended = true; seen.push((await washPixels(page)).wash); await page.waitForTimeout(60); }
+  }
+  const floor = Math.min(...seen);
+  assert.ok(floor > 3000, `the wash stays on screen through every change of hour (fewest wash pixels ${floor})`);
+  assert.ok(blended, 'one hour blends into the next');
+  await ctx.close();
+});
+
+test('one tap back to the Hot Map', { skip }, async () => {
+  const { ctx, page } = await open(390, 844);
+  await layer(page, 'fc-waves'); await page.waitForTimeout(2000);
+  await page.click('#fc-back'); await page.waitForTimeout(600);
+  assert.equal(await page.$eval('#fcbar', e => e.hidden), true, 'the forecast bar is gone');
+  assert.equal(await page.$$eval('#layer-list input:checked', e => e.filter(x => x.dataset.layer.startsWith('fc-')).length), 0, 'the layer is switched off in Layers too');
+  assert.equal(await page.$$eval('.fcb', e => e.length), 0, 'the numbers are gone');
+  assert.notEqual(await page.$eval('.legend-bar', e => getComputedStyle(e).display), 'none', 'the heat key is back');
+  const px = await washPixels(page);
+  assert.ok(px.wash < px.all * 0.02, 'the wash is gone');
   await ctx.close();
 });
 
@@ -131,5 +209,11 @@ test('reduced motion: still arrows, and the reason', { skip }, async () => {
   await layer(page, 'fc-wind'); await page.waitForTimeout(1500);
   assert.equal(await page.$eval('#fc-still', e => e.hidden), false);
   assert.match(await page.textContent('#fc-still'), /reduced motion/);
+  const st = await stats(page);
+  assert.equal(st.still, true, 'nothing moves');
+  assert.ok(st.marks > 10, `still arrows are drawn (${st.marks})`);
+  const f0 = st.frames; await page.waitForTimeout(1200);
+  assert.ok((await stats(page)).frames - f0 <= 2, 'the map is not redrawn over and over');
+  assert.ok((await washPixels(page)).wash > 3000, 'the wash is still shown');
   await ctx.close();
 });

@@ -3,11 +3,15 @@
 // for every spot and buoy with the visitor's own limits.
 //
 // Everything here is read from files the job built from official forecasts
-// (fc/meta.json says which, and when each was issued or run). A value shown
-// is the source's own value for its square of water, in the steps written in
-// meta.json; nothing is smoothed, filled in or estimated. Forecasts are
+// (fc/meta.json says which, and when each was issued or run). Every number
+// shown is the source's own value for its square of water, in the steps
+// written in meta.json; nothing is filled in or estimated. The colour wash
+// and the moving streaks are drawn from the same grid, blended between
+// squares for display only (fcgl.js). Forecasts are
 // always labelled "Forecast" with their source and time; buoy readings are
 // labelled "Measured" with the buoy and time, and are never mixed with them.
+
+import { createFcGl } from './fcgl.js';
 
 const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = d => (d == null ? '' : DIRS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16]);
@@ -19,11 +23,23 @@ export const FC_LAYERS = [
   { id: 'fc-waves', label: 'Wave forecast (moving)' },
   { id: 'fc-current', label: 'Current forecast (moving)' },
 ];
-// One gold scale, dim to bright, for speed or height. Each layer's steps.
-const RAMP = ['rgba(255,255,255,0.45)', '#8a6d1c', '#b8860b', '#ebb92a', '#ffd966', '#fff1b8'];
+// The strength wash: one cool scale, dark to light, drawn at half strength
+// over the black water. It never uses gold: gold is the fishing heat. The
+// six steps were checked for rising lightness and separation under normal
+// vision and the three colour-blind simulations (see the user guide).
+const WASH = [[33, 24, 88], [50, 46, 140], [42, 82, 182], [26, 122, 198], [24, 169, 180], [102, 214, 160]];
+const WASH_ALPHA = 0.5;
+const CHIP = WASH.map(c => `rgb(${c.map(x => Math.round(x * WASH_ALPHA)).join(',')})`);
 const BREAKS = { wind: [5, 10, 15, 20, 25], waves: [1, 2, 3, 4, 6], current: [0.25, 0.5, 0.75, 1, 1.5] };
+// How each layer is drawn: the field the wash shows, the slowest "fastest
+// value" the pace is set from (so calm water looks calm), and what carries
+// direction.
+const DRAW = { wind: { field: 'wspd', floor: 8, mode: 'streaks' }, waves: { field: 'wave', floor: 1, mode: 'arrows' }, current: { field: 'cur', floor: 0.4, mode: 'streaks' } };
+const TITLE = { wind: 'Wind', waves: 'Wave height', current: 'Current' };
+// A few fixed points on open water for the numbers on the map, besides the
+// buoys. A number shows only where the forecast grid has a value.
+const POINTS = [[39.28, -76.25], [39.03, -76.36], [38.75, -76.44], [38.66, -76.27], [38.38, -76.34], [38.17, -76.24], [38.05, -75.97], [37.95, -76.15], [38.23, -76.9], [38.36, -77.0]];
 const UNIT = { wind: 'kn', waves: 'ft', current: 'kn' };
-const bucket = (layer, v) => { const b = BREAKS[layer]; let i = 0; while (i < b.length && v >= b[i]) i++; return i; };
 
 // ---------- the visitor's units and limits (on this phone only) ----------
 export function makeSettings(store) {
@@ -63,7 +79,7 @@ export function createForecast(deps) {
   const settings = makeSettings(store);
   let meta = null, metaP = null, measured = null, measuredP = null, index = null, indexP = null;
   const tiles = {}, frames = {};
-  let active = null, fh = 0, playing = null, raf = null, still = false, particles = [], lastT = 0, slow = 0, frameMs = [];
+  let active = null, fh = 0, playing = null, still = false, stillWhy = null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---------- loading ----------
@@ -111,120 +127,93 @@ export function createForecast(deps) {
     return r * fr.w + c;
   }
 
-  // ---------- the moving layers ----------
-  const canvas = $('#fc-canvas');
-  const ctx2 = canvas.getContext('2d');
-  let view = null; // screen transform, rebuilt when the map moves
-  function buildView() {
-    const map = getMap(); if (!map) return null;
-    const dpr = Math.min(1.5, devicePixelRatio || 1), el = map.getContainer();
-    const W = el.clientWidth, H = el.clientHeight;
-    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
-    canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
-    // No rotation or tilt on this map: x is linear in longitude and y in
-    // Mercator latitude. Two projected points give the transform.
-    const merc = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
-    const a = map.project([-77, 38]), b = map.project([-76, 39]);
-    const ax = (b.x - a.x), bx = a.x - ax * -77;
-    const ay = (b.y - a.y) / (merc(39) - merc(38)), by = a.y - ay * merc(38);
-    view = { W, H, dpr, ax, bx, ay, by, merc, x: lon => ax * lon + bx, y: lat => ay * merc(lat) + by,
-      lon: x => (x - bx) / ax, lat: y => (Math.atan(Math.exp((y - by) / ay)) - Math.PI / 4) * 360 / Math.PI };
-    return view;
+  // ---------- the picture on the map ----------
+  // Drawn by fcgl.js inside the map's own WebGL context. This file loads the
+  // hours, hands them over, and keeps the numbers and the labels.
+  const glw = createFcGl({ getMap, canRun: () => !!active && !deps.panelFull(), onSlow: () => setStill(true, 'This phone is drawing slowly, so the layer shows still arrows.') });
+  let attached = null;
+  function attach() {
+    const map = getMap(); if (!map || attached === map) return !!map;
+    if (!map.getLayer('fc-gl')) map.addLayer(glw.layer, map.getLayer('land4') ? 'land4' : undefined);
+    attached = map; map.on('move', placeBubbles);
+    return true;
   }
-  function vel(fr, name, i) {
-    if (name === 'wind') { const s = fr.wspd[i], d = fr.wdir[i]; if (!(s >= 0) || Number.isNaN(d)) return null; const t = (d + 180) * Math.PI / 180; return [s * Math.sin(t), s * Math.cos(t), s]; }
-    if (name === 'current') { const s = fr.cur[i], d = fr.curdir[i]; if (!(s >= 0) || Number.isNaN(d)) return null; const t = d * Math.PI / 180; return [s * Math.sin(t), s * Math.cos(t), s]; }
-    const hgt = fr.wave[i], d = fr.wvdir[i], p = fr.per[i]; if (!(hgt >= 0)) return null;
-    if (Number.isNaN(d)) return [0, 0, hgt];
-    const t = (d + 180) * Math.PI / 180, sp = Math.max(1.5, p || 2);
-    return [sp * Math.sin(t), sp * Math.cos(t), hgt];
-  }
-  // On-screen speed in pixels a frame for one unit, per layer.
-  const PX = { wind: 0.12, current: 2.2, waves: 0.35 };
-  function spawn(p) {
-    p.x = Math.random() * view.W; p.y = Math.random() * view.H; p.age = Math.floor(Math.random() * 80);
-  }
-  function count() { const n = Math.round(view.W * view.H / (LAYER_OF[active] === 'waves' ? 900 : 380)); return Math.max(LAYER_OF[active] === 'waves' ? 200 : 400, Math.min(slow > 0 ? 700 : 1400, n)); }
-  function step(now) {
-    raf = null;
-    if (!active || document.hidden || deps.panelFull()) return;
-    const name = LAYER_OF[active], fr = cur;
-    if (!fr || fr.name !== name || !view) return schedule();
-    const dt0 = lastT ? now - lastT : 16; lastT = now;
-    frameMs.push(dt0); if (frameMs.length > 90) frameMs.shift();
-    // Holding under 20 frames a second for 3 seconds: fewer particles, then
-    // the still arrows.
-    if (frameMs.length === 90) {
-      const avg = frameMs.reduce((a, b) => a + b, 0) / 90;
-      if (avg > 50) { slow++; frameMs = []; if (slow >= 2) { setStill(true, 'This phone is drawing slowly, so the layer shows still arrows.'); return; } particles.length = Math.min(particles.length, 1200); }
+  // East and north parts of each square's flow, with its strength, for the
+  // streaks and arrows. Wind and wave directions are "from"; currents "toward".
+  function vectors(fr, name) {
+    if (fr.vec) return fr.vec;
+    const g = meta.grid, d = g.step * lay(name).stride, n = fr.w * fr.h;
+    const u = new Float32Array(n), v = new Float32Array(n), m = new Float32Array(n);
+    const mag = fr[DRAW[name].field], dir = name === 'wind' ? fr.wdir : name === 'waves' ? fr.wvdir : fr.curdir, turn = name === 'current' ? 0 : 180;
+    for (let i = 0; i < n; i++) {
+      if (!(mag[i] >= 0) || Number.isNaN(dir[i])) { m[i] = NaN; continue; }
+      const t = (dir[i] + turn) * Math.PI / 180, s = name === 'waves' ? 1 : mag[i];
+      u[i] = s * Math.sin(t); v[i] = s * Math.cos(t); m[i] = mag[i];
     }
-    const g = ctx2, dpr = view.dpr;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.globalCompositeOperation = 'destination-in'; g.fillStyle = name === 'waves' ? 'rgba(0,0,0,0.8)' : 'rgba(0,0,0,0.9)'; g.fillRect(0, 0, view.W, view.H);
-    g.globalCompositeOperation = 'source-over';
-    const n = count();
-    while (particles.length < n) { const p = {}; spawn(p); particles.push(p); }
-    const paths = RAMP.map(() => new Path2D());
-    const k = PX[name];
-    for (const p of particles) {
-      p.age++;
-      const i = sample(fr, name, view.lon(p.x), view.lat(p.y));
-      const v = i == null ? null : vel(fr, name, i);
-      if (!v || p.age > 90) { spawn(p); continue; }
-      const nx = p.x + v[0] * k * 3, ny = p.y - v[1] * k * 3;
-      const path = paths[bucket(name, v[2])];
-      if (name === 'waves') {
-        // A short crest across the direction of travel.
-        const len = Math.hypot(v[0], v[1]) || 1, cx = -v[1] / len * 4, cy = -v[0] / len * 4;
-        path.moveTo(nx - cx, ny + cy); path.lineTo(nx + cx, ny - cy);
-      } else { path.moveTo(p.x, p.y); path.lineTo(nx, ny); }
-      p.x = nx; p.y = ny;
-      if (nx < 0 || ny < 0 || nx > view.W || ny > view.H) spawn(p);
-    }
-    g.lineWidth = name === 'waves' ? 1.6 : 1.2; g.lineCap = 'round';
-    paths.forEach((path, b) => { g.strokeStyle = RAMP[b]; g.stroke(path); });
-    schedule();
-  }
-  const schedule = () => { if (!raf && active && !still) raf = requestAnimationFrame(step); };
-  function clear() { ctx2.setTransform(1, 0, 0, 1, 0, 0); ctx2.clearRect(0, 0, canvas.width, canvas.height); }
-  // The still version: an arrow every 44 px, length and brightness by value.
-  function drawStill() {
-    if (!active || !cur || cur.name !== LAYER_OF[active] || !buildView()) return;
-    clear();
-    const name = LAYER_OF[active], g = ctx2; g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-    for (let y = 22; y < view.H; y += 44) for (let x = 22; x < view.W; x += 44) {
-      const i = sample(cur, name, view.lon(x), view.lat(y)); const v = i == null ? null : vel(cur, name, i);
-      if (!v) continue;
-      const len = Math.hypot(v[0], v[1]); if (!len) { g.fillStyle = RAMP[bucket(name, v[2])]; g.fillRect(x - 2, y - 2, 4, 4); continue; }
-      const ux = v[0] / len, uy = -v[1] / len, L = 9 + Math.min(10, bucket(name, v[2]) * 2);
-      g.strokeStyle = RAMP[bucket(name, v[2])]; g.lineWidth = 2; g.beginPath();
-      g.moveTo(x - ux * L, y - uy * L); g.lineTo(x + ux * L, y + uy * L);
-      g.moveTo(x + ux * L, y + uy * L); g.lineTo(x + ux * L - ux * 5 - uy * 4, y + uy * L - uy * 5 + ux * 4);
-      g.moveTo(x + ux * L, y + uy * L); g.lineTo(x + ux * L - ux * 5 + uy * 4, y + uy * L - uy * 5 - ux * 4);
-      g.stroke();
-    }
+    return (fr.vec = { u, v, m, w: fr.w, h: fr.h, lon0: g.lon0, lat1: g.lat1, d });
   }
   function setStill(on, why = null) {
-    still = on; canvas.dataset.still = on ? '1' : '';
-    const note = $('#fc-still'); if (note) { note.hidden = !why; note.textContent = why || ''; }
-    if (on) { if (raf) cancelAnimationFrame(raf); raf = null; drawStill(); } else { clear(); schedule(); }
+    still = on; stillWhy = on ? why : null;
+    const note = $('#fc-still'); if (note) { note.hidden = !stillWhy; note.textContent = stillWhy || ''; }
+    document.body.dataset.fcStill = on ? '1' : '';
+    glw.setStill(on);
   }
-  let cur = null;
+  let cur = null, showing = 0;
   async function show() {
     if (!active) return;
-    const name = LAYER_OF[active], f = frameFor(name, fh);
+    const name = LAYER_OF[active], f = frameFor(name, fh), mine = ++showing;
     renderBar();
-    if (f == null) { cur = null; clear(); return; }
-    cur = await loadFrame(name, f);
-    if (!active || LAYER_OF[active] !== name) return;
-    buildView();
-    if (still) drawStill(); else { particles = []; clear(); schedule(); }
+    if (f == null) return;            // the hour on screen stays, and the bar says so
+    // The hour on screen stays until the new one has loaded: no blank frame.
+    const fr = await loadFrame(name, f).catch(() => null);
+    if (!fr || mine !== showing || !active || LAYER_OF[active] !== name) return;
+    cur = fr;
+    glw.setFrame(fr, vectors(fr, name));
+    renderBubbles();
     prefetch(name);
   }
   let prefetching = null;
   async function prefetch(name) {
     if (prefetching === name) return; prefetching = name;
     for (const k of lay(name).frames) { if (prefetching !== name) return; await loadFrame(name, k).catch(() => {}); }
+  }
+
+  // ---------- the numbers on the map ----------
+  // At each buoy and a few fixed points: the forecast grid's own value for
+  // that square and the hour shown. Never a buoy's measurement.
+  const bubbleBox = $('#fc-bubbles');
+  let bubbles = [];
+  function bubbleText(name, fr, i) {
+    if (name === 'wind') return Number.isFinite(fr.wspd[i]) ? `${Math.round(settings.speed(fr.wspd[i]))} ${settings.su()}` : null;
+    if (name === 'waves') return Number.isFinite(fr.wave[i]) ? `${fr.wave[i].toFixed(1)} ft${Number.isFinite(fr.per[i]) ? ` · ${Math.round(fr.per[i])} s` : ''}` : null;
+    return Number.isFinite(fr.cur[i]) ? `${fr.cur[i].toFixed(1)} kn` : null;
+  }
+  function renderBubbles() {
+    bubbleBox.replaceChildren(); bubbles = [];
+    if (!active || !cur || cur.name !== LAYER_OF[active]) return;
+    const name = cur.name;
+    const pts = [...Object.values(measured?.stations || {}).filter(b => b.lat != null).map(b => ({ lat: b.lat, lon: b.lon, buoy: true })), ...POINTS.map(([lat, lon]) => ({ lat, lon }))];
+    for (const p of pts) {
+      const i = sample(cur, name, p.lon, p.lat), txt = i == null ? null : bubbleText(name, cur, i);
+      if (!txt) continue;
+      const el = h(`span.fcb${p.buoy ? '.buoy' : ''}`, txt);
+      bubbleBox.append(el); bubbles.push({ ...p, el });
+    }
+    placeBubbles();
+  }
+  // Buoys first; a number that would sit on another is left out.
+  function placeBubbles() {
+    const map = getMap(); if (!map || !bubbles.length) return;
+    const box = map.getContainer().getBoundingClientRect(), W = box.width, shown = [];
+    // Clear of the scale at the top and the notes and time bar at the bottom.
+    const edge = (sel, side, fallback) => { const el = document.querySelector(sel); const r = el && !el.hidden && el.offsetParent ? el.getBoundingClientRect() : null; return r ? r[side] - box.top : fallback; };
+    const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.nav-note', 'top', box.height) - 14, edge('#fcbar', 'top', box.height) - 14);
+    for (const b of bubbles) {
+      const p = map.project([b.lon, b.lat]);
+      const hit = p.x < 30 || p.y < top || p.x > W - 30 || p.y > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26);
+      b.el.hidden = hit; if (hit) continue;
+      shown.push(p); b.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -50%)`;
+    }
   }
 
   // ---------- the play bar ----------
@@ -248,8 +237,8 @@ export function createForecast(deps) {
   function renderLegend(name) {
     const b = BREAKS[name], u = name === 'wind' ? settings.su() : UNIT[name];
     const conv = v => (name === 'wind' ? Math.round(settings.speed(v)) : v);
-    $('#fc-legend').replaceChildren(h('span.lt', name === 'wind' ? 'Wind' : name === 'waves' ? 'Wave height' : 'Current'),
-      ...RAMP.map((c, i) => h('span.sw2', { style: `background:${c}` }, i === 0 ? `<${conv(b[0])}` : i === RAMP.length - 1 ? `${conv(b[b.length - 1])}+` : `${conv(b[i - 1])}`)), h('span.lt', u));
+    $('#fc-legend').replaceChildren(h('span.lt', `${TITLE[name]}, ${u}`),
+      ...CHIP.map((c, i) => h(`span.sw2${i >= 4 ? '.dk' : ''}`, { style: `background:${c}` }, i === 0 ? `<${conv(b[0])}` : i === CHIP.length - 1 ? `${conv(b[b.length - 1])}+` : `${conv(b[i - 1])}`)));
     $('#fc-legend').hidden = false;
   }
   // The hours inside the visitor's limits, for the place open in the panel.
@@ -280,25 +269,37 @@ export function createForecast(deps) {
   $('#fc-slider').addEventListener('input', e => { if (playing) play(); setFh(Number(e.target.value), true); });
   $('#fc-play').addEventListener('click', play);
   $('#fc-info-btn').addEventListener('click', () => { const i = $('#fc-info'); i.hidden = !i.hidden; $('#fc-info-btn').setAttribute('aria-expanded', String(!i.hidden)); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (raf) cancelAnimationFrame(raf); raf = null; if (playing) play(); } else schedule(); });
+  $('#fc-back').addEventListener('click', () => { if (active) deps.layerOff(active); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { glw.stop(); if (playing) play(); } else glw.kick(); });
 
   async function setLayer(id, on) {
     if (on) {
       for (const x of LAYER_IDS) if (x !== id) { const b = document.querySelector(`#layer-list [data-layer="${x}"]`); if (b) b.checked = false; }
-      active = id; cur = null; particles = []; clear();
-      bar.hidden = false; document.body.classList.add('fc-on');
+      const name = LAYER_OF[id];
+      active = id; cur = null; bubbleBox.replaceChildren(); bubbles = [];
+      bar.hidden = false; document.body.classList.add('fc-on'); deps.declutter(true);
       try { await loadMeta(); } catch { $('#fc-src').textContent = 'The forecast could not be loaded. Try again with a signal.'; return; }
-      const l = lay(LAYER_OF[id]);
-      if (!l?.ok) { renderBar(); clear(); $('#fc-src').textContent = l?.why || 'Not available this run.'; return; }
+      if (active !== id) return;
+      const l = lay(name);
+      if (!attach()) return;
+      const b = BREAKS[name], vmax = b[b.length - 1] * 1.3;
+      // Each colour sits at the middle of its step, and blends to the next.
+      const stops = [b[0] / 2, ...b.slice(1).map((x, i) => (x + b[i]) / 2), b[b.length - 1] * 1.15];
+      glw.setLayer({ name, ...DRAW[name], vmax, colors: WASH, stops, alpha: WASH_ALPHA, grid: meta.grid, stride: l?.stride || 1 });
+      if (!l?.ok) { renderBar(); $('#fc-src').textContent = l?.why || 'Not available this run.'; return; }
+      loadMeasured().then(() => { if (active === id) renderBubbles(); });
       if (reduced) setStill(true, 'Still arrows: this phone asks for reduced motion.');
+      else if (!glw.canDrawMarks()) setStill(true, 'This phone cannot draw the moving layer, so it shows the colours and numbers only.');
+      else if (still && stillWhy) setStill(true, stillWhy);
       await show();
     } else if (active === id) {
-      active = null; cur = null; bar.hidden = true; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
-      if (playing) play(); if (raf) cancelAnimationFrame(raf); raf = null; clear();
+      active = null; cur = null; showing++; bar.hidden = true; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
+      bubbleBox.replaceChildren(); bubbles = []; const note = $('#fc-still'); if (note) note.hidden = true;
+      if (playing) play(); glw.stop(); glw.setLayer(null); deps.declutter(false);
     }
   }
-  function moved() { if (!active) return; particles = []; buildView(); clear(); if (still) drawStill(); else schedule(); }
-  function moving() { if (active && !still) { clear(); particles = []; } }
+  function moved() { if (!active) return; glw.moved(); placeBubbles(); }
+  function moving() { }
 
   // ---------- tap anywhere on the water ----------
   async function at(lngLat) {
@@ -438,7 +439,7 @@ export function createForecast(deps) {
         const t = e.target.closest('[data-fcview],[data-fcunit],[data-fclimits],[data-fcsave],[data-fcclear]');
         if (!t) return;
         if (t.dataset.fcview) { views = t.dataset.fcview; store.set('nvr-hot-fcview', views); }
-        else if (t.dataset.fcunit) settings.setUnits(t.dataset.fcunit);
+        else if (t.dataset.fcunit) { settings.setUnits(t.dataset.fcunit); if (active) { renderBar(); renderBubbles(); } }
         else if (t.hasAttribute('data-fclimits')) { const f = box.querySelector('.limform'); f.hidden = !f.hidden; return; }
         else if (t.hasAttribute('data-fcsave')) { const f = box.querySelector('.limform'); const num = n => f.querySelector(`[name=${n}]`).value; settings.setLimits({ wind: settings.fromSpeed(num('wind')), gust: settings.fromSpeed(num('gust')), wave: num('wave') === '' ? null : Number(num('wave')), period: num('period') === '' ? null : Number(num('period')) }); }
         else if (t.hasAttribute('data-fcclear')) settings.setLimits({});
@@ -551,7 +552,9 @@ export function createForecast(deps) {
     return l?.ok ? { big: '48 h', line: `Wind, waves, currents · issued ${fmtTime(l.issued)}` } : { big: '—', line: 'Not available this run', nr: true };
   }
   function clearBand() { bandRows = null; renderBand(); }
-  return { setLayer, moved, moving, tapCard, section, conditionsDetail, conditionsCard, active: () => active, clearBand, settings, loadMeta, pause: () => { if (raf) cancelAnimationFrame(raf); raf = null; }, resume: schedule };
+  // Frame timings, for the tests that measure how smoothly the layer draws.
+  window.nvrForecastStats = { get: () => glw.stats(), reset: () => glw.resetStats(), holdMoving: on => glw.holdMoving(on) };
+  return { setLayer, moved, moving, tapCard, section, conditionsDetail, conditionsCard, active: () => active, clearBand, settings, loadMeta, pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats() };
 }
 
 function miles(la1, lo1, la2, lo2) {

@@ -235,7 +235,6 @@ function initMap() {
     if (region !== 'all') fitRegion(region, false);
   });
   map.on('moveend', onMove);
-  map.on('movestart', () => fc.moving());
   map.on('moveend', () => fc.moved());
   map.on('resize', () => fc.moved());
   map.on('zoomend', zoomClass);
@@ -837,7 +836,11 @@ $('#slider').addEventListener('input', e => setHour(Number(e.target.value)));
 $('#layers-btn').addEventListener('click', () => { const l = $('#layers'); l.hidden = !l.hidden; $('#layers-btn').setAttribute('aria-expanded', String(!l.hidden)); });
 
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
-const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map, onHour: i => { if (R && i !== hour) setHour(i); }, ratingHours: () => R?.hours, panelFull: () => sheet === 'full' && !wide() });
+const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map, onHour: i => { if (R && i !== hour) setHour(i); }, ratingHours: () => R?.hours, panelFull: () => sheet === 'full' && !wide(),
+  // While a forecast layer is on, the fishing heat and the spots step aside.
+  declutter: on => { if (!map?.getLayer) return; for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible'); },
+  layerOff: id => { const b = document.querySelector(`#layer-list [data-layer="${id}"]`); if (b) b.checked = false; setLayer(id, false); } });
+const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow', 'spot', 'spot-sel'];
 
 // The map library (about 270 KB compressed) loads alongside the data and
 // never holds up the lists: Top spots, the table and the report show first.

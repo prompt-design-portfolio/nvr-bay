@@ -1,0 +1,370 @@
+// The Hot Map's forecast picture, drawn inside the map's own WebGL context as
+// a MapLibre custom layer, so it pans and zooms with the map.
+//
+// Three things are drawn, each carrying one meaning:
+//   - a colour wash: strength (wind speed, wave height, current speed). The
+//     forecast grid is a texture; the wash is blended between grid squares
+//     for display only. It never uses gold: gold is the fishing heat.
+//   - near-white streaks: direction and relative speed. The particles live in
+//     geographic coordinates and are never wiped when the map moves.
+//   - sparse arrows: wave direction, and the still picture for phones that
+//     ask for reduced motion or draw slowly.
+// The numbers on the map are not drawn here; they are the grid's own values.
+//
+// The particles are advanced on the processor (a few hundred, with blended
+// sampling) and drawn on the GPU. A fully GPU simulation needs float render
+// targets, which older iPhones do not give reliably; a few hundred particles
+// cost far less than the map's own drawing.
+
+const merX = lon => (lon + 180) / 360;
+const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+
+const WASH_VS = `
+attribute vec2 a_pos; attribute vec2 a_uv;
+uniform mat4 u_m; uniform vec4 u_c; varying vec2 v_uv;
+void main() { v_uv = a_uv; gl_Position = u_c + u_m * vec4(a_pos, 0.0, 0.0); }`;
+const WASH_FS = `
+precision mediump float;
+uniform sampler2D u_a; uniform sampler2D u_b; uniform sampler2D u_lut; uniform float u_mix; uniform float u_alpha;
+varying vec2 v_uv;
+void main() {
+  vec4 a = texture2D(u_a, v_uv); vec4 b = texture2D(u_b, v_uv);
+  float va = a.a > 0.001 ? a.r / a.a : 0.0; float vb = b.a > 0.001 ? b.r / b.a : 0.0;
+  float wa = (1.0 - u_mix) * a.a; float wb = u_mix * b.a; float w = wa + wb;
+  if (w < 0.002) discard;
+  float v = (va * wa + vb * wb) / w;
+  vec4 c = texture2D(u_lut, vec2(clamp(v, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, 0.5));
+  gl_FragColor = c * smoothstep(0.3, 0.6, w) * u_alpha;
+}`;
+const SEG_VS = `
+attribute vec2 a_corner; attribute vec4 a_seg; attribute vec4 a_tw;
+uniform mat4 u_m; uniform vec4 u_c; uniform vec2 u_half;
+varying float v_a; varying float v_side; varying float v_w;
+void main() {
+  vec4 c0 = u_c + u_m * vec4(a_seg.xy, 0.0, 0.0); vec4 c1 = u_c + u_m * vec4(a_seg.zw, 0.0, 0.0);
+  vec2 s0 = c0.xy / c0.w * u_half; vec2 s1 = c1.xy / c1.w * u_half;
+  vec2 d = s1 - s0; float len = length(d);
+  vec2 dir = len > 0.0001 ? d / len : vec2(1.0, 0.0);
+  vec2 n = vec2(-dir.y, dir.x);
+  float t = a_corner.x; float w = mix(a_tw.z, a_tw.w, t) + 1.0;
+  vec2 p = mix(s0, s1, t) + n * a_corner.y * w * 0.5;
+  v_a = mix(a_tw.x, a_tw.y, t); v_side = a_corner.y; v_w = w;
+  gl_Position = vec4(p / u_half, 0.0, 1.0);
+}`;
+const SEG_FS = `
+precision mediump float;
+uniform vec3 u_color; varying float v_a; varying float v_side; varying float v_w;
+void main() {
+  float e = 1.0 - smoothstep(1.0 - 2.0 / v_w, 1.0, abs(v_side));
+  gl_FragColor = vec4(u_color, 1.0) * v_a * e;
+}`;
+
+const TRAIL = 14;          // points kept behind each particle's head
+const TRAIL_MS = 85;       // time between kept points: about 1.2 s of travel
+const STREAK = [0.95, 0.97, 0.98];
+
+// Blended value of a vector frame at a position, or null off the grid or
+// where the source has no value. For display only.
+export function blend(vec, lon, lat) {
+  const fx = (lon - vec.lon0) / vec.d, fy = (vec.lat1 - lat) / vec.d;
+  if (fx < -0.5 || fy < -0.5 || fx > vec.w - 0.5 || fy > vec.h - 0.5) return null;
+  const x0 = Math.max(0, Math.min(vec.w - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(vec.h - 1, Math.floor(fy)));
+  const x1 = Math.min(vec.w - 1, x0 + 1), y1 = Math.min(vec.h - 1, y0 + 1);
+  const tx = Math.max(0, Math.min(1, fx - x0)), ty = Math.max(0, Math.min(1, fy - y0));
+  const near = (ty < 0.5 ? y0 : y1) * vec.w + (tx < 0.5 ? x0 : x1);
+  if (Number.isNaN(vec.m[near])) return null;
+  let u = 0, v = 0, m = 0, wsum = 0;
+  const add = (i, wt) => { if (!Number.isNaN(vec.m[i])) { u += vec.u[i] * wt; v += vec.v[i] * wt; m += vec.m[i] * wt; wsum += wt; } };
+  add(y0 * vec.w + x0, (1 - tx) * (1 - ty)); add(y0 * vec.w + x1, tx * (1 - ty)); add(y1 * vec.w + x0, (1 - tx) * ty); add(y1 * vec.w + x1, tx * ty);
+  if (wsum < 0.01) return null;
+  return [u / wsum, v / wsum, m / wsum];
+}
+
+export function createFcGl({ getMap, canRun, onSlow }) {
+  let gl = null, ok = true, inst = null, vao = null;
+  let washP = null, segP = null, cornerBuf = null, segBuf = null, lutTex = null;
+  let cfg = null;                     // the layer shown: { name, vmax, colors, stops, floor, mode }
+  let mesh = null;                    // wash mesh for cfg's grid
+  const texOf = new Map();            // frame key -> texture
+  let A = null, B = null, mix = 0, mixT0 = 0;   // frames blending from A to B
+  let vec = null;                     // the frame the particles follow
+  let still = false, raf = null, lastT = 0, simT = 0, sinceTrail = 0;
+  let N = 0, px = null, py = null, tx = null, ty = null, age = null, life = null, spd = null;
+  let segData = new Float32Array(0), vref = 1, vrefTo = 1, slow = 0;
+  const frameMs = [], cpuMs = []; let drawn = 0, lastCount = 0, hold = false;
+  const MIX_MS = 420;
+
+  function program(vs, fs) {
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const loc = {}; for (const m of (vs + fs).matchAll(/(uniform|attribute)\s+\w+\s+(\w+)/g)) loc[m[2]] = m[1] === 'uniform' ? gl.getUniformLocation(p, m[2]) : gl.getAttribLocation(p, m[2]);
+    return { p, loc };
+  }
+  function texture(w, h, bytes, filter) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  // The strength of one hour as a texture: value in red, "has a value" in
+  // alpha, both multiplied so blending between squares stays correct at the
+  // edge of the data.
+  function fieldTex(fr) {
+    const key = `${fr.name}/${fr.k}`; let t = texOf.get(key); if (t) return t;
+    const src = fr[cfg.field], n = fr.w * fr.h, bytes = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) { const v = src[i]; if (Number.isNaN(v)) continue; bytes[i * 4] = Math.max(0, Math.min(255, Math.round(v / cfg.vmax * 255))); bytes[i * 4 + 3] = 255; }
+    t = texture(fr.w, fr.h, bytes, gl.LINEAR); texOf.set(key, t); return t;
+  }
+  function buildLut() {
+    const bytes = new Uint8Array(256 * 4), { colors, stops } = cfg;
+    for (let i = 0; i < 256; i++) {
+      const v = i / 255 * cfg.vmax; let k = 0; while (k < stops.length - 1 && v > stops[k + 1]) k++;
+      const a = colors[k], b = colors[Math.min(colors.length - 1, k + 1)];
+      const t = k >= stops.length - 1 ? 1 : Math.max(0, Math.min(1, (v - stops[k]) / (stops[k + 1] - stops[k])));
+      for (let c = 0; c < 3; c++) bytes[i * 4 + c] = Math.round(a[c] + (b[c] - a[c]) * t);
+      bytes[i * 4 + 3] = 255;
+    }
+    if (lutTex) gl.deleteTexture(lutTex);
+    lutTex = texture(256, 1, bytes, gl.LINEAR);
+  }
+  // A strip mesh over the grid, in rows of equal latitude so the picture
+  // sits true on the Mercator map. Positions are relative to the grid's
+  // centre, to keep precision when zoomed far in.
+  function buildMesh(fr) {
+    const g = cfg.grid, d = g.step * cfg.stride, ROWS = 24;
+    const lonA = g.lon0 - d / 2, lonB = g.lon0 + (fr.w - 0.5) * d, latA = g.lat1 + d / 2, latB = g.lat1 - (fr.h - 0.5) * d;
+    const cx = merX((lonA + lonB) / 2), cy = merY((latA + latB) / 2), out = [];
+    for (let r = 0; r <= ROWS; r++) { const t = r / ROWS, y = merY(latA + (latB - latA) * t) - cy; out.push(merX(lonA) - cx, y, 0, t, merX(lonB) - cx, y, 1, t); }
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
+    if (mesh) gl.deleteBuffer(mesh.buf);
+    mesh = { buf, n: (ROWS + 1) * 2, cx, cy, key: `${cfg.name}/${fr.w}x${fr.h}` };
+  }
+
+  const layer = {
+    id: 'fc-gl', type: 'custom', renderingMode: '2d',
+    onAdd(map, context) {
+      gl = context;
+      try {
+        const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+        const ia = gl2 ? null : gl.getExtension('ANGLE_instanced_arrays'), va = gl2 ? null : gl.getExtension('OES_vertex_array_object');
+        if (gl2) inst = { div: (l, n) => gl.vertexAttribDivisor(l, n), draw: (m, f, c, n) => gl.drawArraysInstanced(m, f, c, n), mk: () => gl.createVertexArray(), bind: v => gl.bindVertexArray(v) };
+        else if (ia && va) inst = { div: (l, n) => ia.vertexAttribDivisorANGLE(l, n), draw: (m, f, c, n) => ia.drawArraysInstancedANGLE(m, f, c, n), mk: () => va.createVertexArrayOES(), bind: v => va.bindVertexArrayOES(v) };
+        washP = program(WASH_VS, WASH_FS); segP = program(SEG_VS, SEG_FS);
+        cornerBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 1, -1, 0, 1, 1, 1]), gl.STATIC_DRAW);
+        segBuf = gl.createBuffer();
+        if (inst) vao = { wash: inst.mk(), seg: inst.mk() };
+      } catch (e) { ok = false; console.warn('forecast layer:', e.message); }
+      texOf.clear(); mesh = null; lutTex = null;
+    },
+    onRemove() { gl = null; texOf.clear(); mesh = null; lutTex = null; },
+    render(_gl, args) {
+      if (!ok || !cfg || !B) return;
+      const map = getMap(), M = args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;
+      if (!M || M.length !== 16) return;
+      const now = performance.now();
+      if (lastT && now - lastT < 1000) { frameMs.push(now - lastT); if (frameMs.length > 120) frameMs.shift(); }
+      const dt = lastT ? Math.min(60, now - lastT) : 16; lastT = now; drawn++;
+      if (A !== B) { mix = Math.min(1, (now - mixT0) / MIX_MS); if (mix >= 1) { A = B; mix = 0; } }
+      const at = (x, y) => [M[0] * x + M[4] * y + M[12], M[1] * x + M[5] * y + M[13], M[2] * x + M[6] * y + M[14], M[3] * x + M[7] * y + M[15]];
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
+
+      // ---- the wash ----
+      if (!lutTex) buildLut();
+      if (!mesh || mesh.key !== `${cfg.name}/${B.w}x${B.h}`) buildMesh(B);
+      const ta = fieldTex(A), tb = fieldTex(B);
+      gl.useProgram(washP.p);
+      if (vao) inst.bind(vao.wash);
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+      gl.enableVertexAttribArray(washP.loc.a_pos); gl.vertexAttribPointer(washP.loc.a_pos, 2, gl.FLOAT, false, 16, 0);
+      gl.enableVertexAttribArray(washP.loc.a_uv); gl.vertexAttribPointer(washP.loc.a_uv, 2, gl.FLOAT, false, 16, 8);
+      gl.uniformMatrix4fv(washP.loc.u_m, false, M); gl.uniform4fv(washP.loc.u_c, at(mesh.cx, mesh.cy));
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ta); gl.uniform1i(washP.loc.u_a, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tb); gl.uniform1i(washP.loc.u_b, 1);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lutTex); gl.uniform1i(washP.loc.u_lut, 2);
+      gl.uniform1f(washP.loc.u_mix, mix); gl.uniform1f(washP.loc.u_alpha, cfg.alpha);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, mesh.n);
+      gl.activeTexture(gl.TEXTURE0);
+
+      // ---- streaks or arrows ----
+      if (inst && vec) {
+        const c = map.getCenter(), cx = merX(c.lng), cy = merY(c.lat);
+        const moving = !still && cfg.mode === 'streaks';
+        const count = moving ? streaks(map, dt, cx, cy) : arrows(map, now, cx, cy);
+        lastCount = count;
+        if (count) {
+          gl.useProgram(segP.p); inst.bind(vao.seg);
+          gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+          gl.enableVertexAttribArray(segP.loc.a_corner); gl.vertexAttribPointer(segP.loc.a_corner, 2, gl.FLOAT, false, 0, 0); inst.div(segP.loc.a_corner, 0);
+          gl.bindBuffer(gl.ARRAY_BUFFER, segBuf); gl.bufferData(gl.ARRAY_BUFFER, segData.subarray(0, count * 8), gl.DYNAMIC_DRAW);
+          gl.enableVertexAttribArray(segP.loc.a_seg); gl.vertexAttribPointer(segP.loc.a_seg, 4, gl.FLOAT, false, 32, 0); inst.div(segP.loc.a_seg, 1);
+          gl.enableVertexAttribArray(segP.loc.a_tw); gl.vertexAttribPointer(segP.loc.a_tw, 4, gl.FLOAT, false, 32, 16); inst.div(segP.loc.a_tw, 1);
+          gl.uniformMatrix4fv(segP.loc.u_m, false, M); gl.uniform4fv(segP.loc.u_c, at(cx, cy));
+          gl.uniform2f(segP.loc.u_half, gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 2);
+          gl.uniform3fv(segP.loc.u_color, STREAK);
+          inst.draw(gl.TRIANGLE_STRIP, 0, 4, count);
+        }
+      }
+      if (vao) inst.bind(null);
+      cpuMs.push(performance.now() - now); if (cpuMs.length > 120) cpuMs.shift();
+      watchSpeed();
+    },
+  };
+
+  // The view in the terms the particles need.
+  function viewOf(map) {
+    const el = map.getContainer(), W = el.clientWidth, H = el.clientHeight, b = map.getBounds();
+    const world = 512 * 2 ** map.getZoom(), g = cfg.grid, d = g.step * cfg.stride;
+    const w = Math.max(b.getWest(), g.lon0), e = Math.min(b.getEast(), g.lon0 + (vec.w - 1) * d);
+    const s = Math.max(b.getSouth(), g.lat1 - (vec.h - 1) * d), n = Math.min(b.getNorth(), g.lat1);
+    return { W, H, world, w, e, s, n, bw: b.getWest(), be: b.getEast(), bs: b.getSouth(), bn: b.getNorth(), dpr: Math.min(2, devicePixelRatio || 1) };
+  }
+  // The pace: the fastest value in view crosses the screen in about 5 s.
+  function pace(v) {
+    let top = 0; const { u, m, w, lon0, lat1, d } = vec;
+    for (let i = 0; i < m.length; i++) { const x = m[i]; if (!(x > top)) continue; const lon = lon0 + (i % w) * d, lat = lat1 - Math.floor(i / w) * d; if (lon >= v.w && lon <= v.e && lat >= v.s && lat <= v.n) top = x; }
+    vrefTo = Math.max(cfg.floor, top); void u;
+  }
+  function ensure(n) {
+    if (n === N) return;
+    const keep = Math.min(N, n), cp = (old, len, k = 1) => { const a = new Float64Array(len * k); if (old) a.set(old.subarray(0, keep * k)); return a; };
+    px = cp(px, n); py = cp(py, n); age = cp(age, n); life = cp(life, n); spd = cp(spd, n); tx = cp(tx, n, TRAIL); ty = cp(ty, n, TRAIL);
+    for (let i = keep; i < n; i++) life[i] = 0;
+    N = n;
+  }
+  function spawn(i, v, young) {
+    for (let tries = 0; tries < 6; tries++) {
+      const lon = v.w + Math.random() * (v.e - v.w), lat = v.s + Math.random() * (v.n - v.s);
+      if (!blend(vec, lon, lat)) continue;
+      px[i] = lon; py[i] = lat; life[i] = 4000 + Math.random() * 3000; age[i] = young ? Math.random() * life[i] * 0.6 : 0;
+      const mx = merX(lon), my = merY(lat); for (let k = 0; k < TRAIL; k++) { tx[i * TRAIL + k] = mx; ty[i * TRAIL + k] = my; }
+      return;
+    }
+    life[i] = 0;
+  }
+  function streaks(map, dt, cx, cy) {
+    const v = viewOf(map); if (!(v.e > v.w && v.n > v.s)) return 0;
+    if (!simT) pace(v);
+    vref += (vrefTo - vref) * Math.min(1, dt / 400);
+    const want = Math.max(90, Math.min(slow ? 180 : 420, Math.round(v.W * v.H / 1500)));
+    const first = N === 0; ensure(want);
+    const pxPerUnit = Math.min(160, v.W / 5) / vref;         // screen px a second for one unit
+    const degPerPx = 360 / v.world, sec = dt / 1000;
+    sinceTrail += dt; const push = sinceTrail >= TRAIL_MS; if (push) sinceTrail = 0;
+    simT += dt;
+    if (segData.length < N * TRAIL * 8) segData = new Float32Array(N * TRAIL * 8);
+    const padX = (v.be - v.bw) * 0.05, padY = (v.bn - v.bs) * 0.05; let n = 0;
+    for (let i = 0; i < N; i++) {
+      age[i] += dt;
+      const out = px[i] < v.bw - padX || px[i] > v.be + padX || py[i] < v.bs - padY || py[i] > v.bn + padY;
+      if (!(life[i] > 0) || age[i] > life[i] || out) { spawn(i, v, first); if (!(life[i] > 0)) continue; }
+      const s = blend(vec, px[i], py[i]);
+      if (!s) { life[i] = 0; continue; }
+      spd[i] = s[2];
+      const o = i * TRAIL;
+      if (push) { tx.copyWithin(o + 1, o, o + TRAIL - 1); ty.copyWithin(o + 1, o, o + TRAIL - 1); tx[o] = merX(px[i]); ty[o] = merY(py[i]); }
+      px[i] += s[0] * pxPerUnit * sec * degPerPx;
+      py[i] += s[1] * pxPerUnit * sec * degPerPx * Math.cos(py[i] * Math.PI / 180);
+      // Fade in over half a second and out over the last second; calmer
+      // water draws fainter.
+      const fade = Math.min(1, age[i] / 500) * Math.min(1, (life[i] - age[i]) / 1000) * (0.4 + 0.6 * Math.min(1, s[2] / vref));
+      let ax = merX(px[i]) - cx, ay = merY(py[i]) - cy;
+      for (let k = 0; k < TRAIL; k++) {
+        const bx = tx[o + k] - cx, by = ty[o + k] - cy, t0 = 1 - k / TRAIL, t1 = 1 - (k + 1) / TRAIL, j = n * 8;
+        segData[j] = ax; segData[j + 1] = ay; segData[j + 2] = bx; segData[j + 3] = by;
+        segData[j + 4] = 0.9 * fade * t0 * Math.sqrt(t0); segData[j + 5] = 0.9 * fade * t1 * Math.sqrt(t1);
+        segData[j + 6] = (0.5 + 1.4 * t0) * v.dpr; segData[j + 7] = (0.5 + 1.4 * t1) * v.dpr;
+        ax = bx; ay = by; n++;
+      }
+    }
+    return n;
+  }
+  // Arrows on a lattice fixed to the water, so they do not swim when the map
+  // moves. Moving (waves): each slides a little along its direction, in
+  // step with its neighbours, so fronts appear to travel.
+  function arrows(map, now, cx, cy) {
+    const v = viewOf(map); if (!(v.e > v.w && v.n > v.s)) return 0;
+    const degPerPx = 360 / v.world, base = cfg.grid.step * cfg.stride;
+    const step = base * 2 ** Math.round(Math.log2(Math.max(1e-6, 58 * degPerPx / base)));
+    const stepLat = step * 0.78, move = !still && cfg.mode === 'arrows';
+    const need = (Math.ceil((v.e - v.w) / step) + 2) * (Math.ceil((v.n - v.s) / stepLat) + 2) * 3 * 8;
+    if (segData.length < need) segData = new Float32Array(need);
+    let n = 0; const wpx = 1 / v.world;
+    const seg = (x0, y0, x1, y1, a, w0, w1) => { const j = n * 8; segData[j] = x0; segData[j + 1] = y0; segData[j + 2] = x1; segData[j + 3] = y1; segData[j + 4] = a; segData[j + 5] = a; segData[j + 6] = w0 * v.dpr; segData[j + 7] = w1 * v.dpr; n++; };
+    const g = cfg.grid;
+    for (let lat = g.lat1 - Math.ceil((g.lat1 - v.n) / stepLat) * stepLat; lat >= v.s; lat -= stepLat) {
+      for (let lon = g.lon0 + Math.ceil((v.w - g.lon0) / step) * step; lon <= v.e; lon += step) {
+        const s = blend(vec, lon, lat); if (!s) continue;
+        const len = Math.hypot(s[0], s[1]); if (!(len > 0)) continue;
+        const ux = s[0] / len, uy = -s[1] / len;         // screen direction: north is up
+        const L = 9 + 7 * Math.min(1, s[2] / cfg.vmax * 1.6);
+        let mx = merX(lon) - cx, my = merY(lat) - cy, a = 0.9;
+        if (move) {
+          const along = (merX(lon) * ux + merY(lat) * uy) * v.world;
+          const ph = ((now / 3400 - along / 190) % 1 + 1) % 1;
+          a = 0.3 + 0.65 * Math.sin(Math.PI * ph) ** 2; mx += ux * (ph - 0.5) * 12 * wpx; my += uy * (ph - 0.5) * 12 * wpx;
+        }
+        const tipx = mx + ux * L * wpx, tipy = my + uy * L * wpx;
+        seg(mx - ux * L * wpx, my - uy * L * wpx, tipx, tipy, a, 1.2, 2);
+        const hx = 7 * wpx, c = -0.82, sn = 0.57;
+        seg(tipx, tipy, tipx + (ux * c - uy * sn) * hx, tipy + (uy * c + ux * sn) * hx, a, 2, 1.4);
+        seg(tipx, tipy, tipx + (ux * c + uy * sn) * hx, tipy + (uy * c - ux * sn) * hx, a, 2, 1.4);
+      }
+    }
+    return n;
+  }
+  // Under 20 frames a second for 3 seconds: fewer streaks, then still.
+  function watchSpeed() {
+    if (hold || still || !running() || frameMs.length < 90) return;
+    const recent = frameMs.slice(-90), avg = recent.reduce((a, b) => a + b, 0) / 90;
+    if (avg > 50) { frameMs.length = 0; slow++; if (slow >= 2) onSlow?.(); }
+  }
+
+  const transitioning = () => A && B && A !== B;
+  const running = () => !!(cfg && B && canRun() && !document.hidden && (!still || transitioning()));
+  // The layer asks the map to redraw about 30 times a second: enough for
+  // smooth streaks, and half the work of redrawing on every screen refresh.
+  // While a finger moves the map, the map redraws itself and the layer
+  // draws with it.
+  let lastAsk = 0;
+  function loop(t) {
+    raf = null;
+    const map = getMap();
+    if (!map || !running()) { lastT = 0; return; }
+    if (!(t - lastAsk < 30)) { lastAsk = t; map.triggerRepaint(); }
+    raf = requestAnimationFrame(loop);
+  }
+  const kick = () => { const map = getMap(); if (!map) return; map.triggerRepaint(); if (!raf && running()) raf = requestAnimationFrame(loop); };
+
+  return {
+    layer,
+    supported: () => ok,
+    canDrawMarks: () => ok && !!inst,
+    // Start showing a layer. Old textures are dropped with the old layer.
+    setLayer(c) {
+      if (gl) { for (const t of texOf.values()) gl.deleteTexture(t); if (lutTex) gl.deleteTexture(lutTex); }
+      texOf.clear(); lutTex = null; cfg = c; A = B = null; vec = null; mix = 0; simT = 0; slow = 0; frameMs.length = 0;
+      if (px) for (let i = 0; i < N; i++) life[i] = 0;
+      kick();
+    },
+    // Show an hour. The picture blends from the hour on screen to this one;
+    // nothing is cleared in between.
+    setFrame(fr, v) {
+      if (!cfg || fr.name !== cfg.name) return;
+      if (!B) { A = B = fr; mix = 0; } else if (fr !== B) { if (A !== B && mix > 0.5) A = B; B = fr; mix = 0; mixT0 = performance.now(); }
+      vec = v; simT = 0;
+      kick();
+    },
+    setStill(on) { still = on; frameMs.length = 0; kick(); },
+    moved() { simT = 0; kick(); },
+    kick,
+    stop() { if (raf) cancelAnimationFrame(raf); raf = null; lastT = 0; },
+    stats() { const a = frameMs.slice(); return { frames: drawn, n: a.length, avg: a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, max: a.length ? Math.max(...a) : null, marks: lastCount, particles: N, cpu: cpuMs.length ? cpuMs.reduce((x, y) => x + y, 0) / cpuMs.length : null, still, mix, ok, inst: !!inst }; },
+    // For measuring only: keep animating however slowly this machine draws.
+    holdMoving(on) { hold = on; },
+    resetStats() { frameMs.length = 0; cpuMs.length = 0; drawn = 0; },
+  };
+}

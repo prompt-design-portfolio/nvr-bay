@@ -31,7 +31,7 @@
   <div class="stage" id="stage">
     <div class="mapwrap" id="mapwrap">
       <div id="map" role="application" aria-label="Map of the Maryland Chesapeake Bay and tidal Potomac. The same places and ratings are in the plain list in the Spots tab."></div>
-      <canvas id="fc-canvas" aria-hidden="true"></canvas>
+      <div class="fc-bubbles" id="fc-bubbles" aria-hidden="true"></div>
       <div class="fc-tap" id="fc-tap" role="dialog" aria-label="Forecast at the point you tapped" hidden><button class="fc-tap-x" id="fc-tap-x" type="button" aria-label="Close">×</button><div id="fc-tap-body"></div></div>
       <div class="top-dock">
         <div id="banners" aria-live="polite"></div>
@@ -41,6 +41,7 @@
           <div class="legend-bar" aria-hidden="true"><span>Poor</span><i></i><span>Prime</span></div>
           <button class="layers-btn" id="layers-btn" type="button" aria-expanded="false" aria-controls="layers">Layers</button>
         </div>
+        <button class="fc-back" id="fc-back" type="button" aria-label="Back to the Hot Map: turn the forecast layer off">‹ Hot Map</button>
         <div class="fc-legend" id="fc-legend" hidden aria-hidden="true"></div>
         <div class="pill info" id="fc-still" hidden></div>
         <div class="layers" id="layers" hidden>
@@ -62,7 +63,7 @@
         <button class="info-btn" id="fc-info-btn" type="button" aria-expanded="false" aria-controls="fc-info" aria-label="About the forecast">i</button>
         <div class="fcband" id="fc-band" hidden aria-hidden="true"></div>
         <p class="fcsrc" id="fc-src"></p>
-        <div class="time-info" id="fc-info" hidden><p class="timenote">Official forecasts, 48 hours ahead, one hour at a time: wind from the National Weather Service forecast grid, waves from its nearshore wave model, currents from NOAA's Chesapeake Bay model. Each is labelled with when it was issued or run. Buoys show what they measured, with the time. The heat follows the bar where ratings exist (4 am to 9 pm). Gold marks on the bar are the hours inside your limits for the place open below. Not for navigation.</p></div>
+        <div class="time-info" id="fc-info" hidden><p class="timenote">Official forecasts, 48 hours ahead, one hour at a time: wind from the National Weather Service forecast grid, waves from its nearshore wave model, currents from NOAA's Chesapeake Bay model. Each is labelled with when it was issued or run. The colour shows strength, the white streaks or arrows show direction, and the numbers are the forecast for the hour shown at that point. The colour and the motion are drawn from the forecast grid, blended between its squares; every number is the grid's own value. The fishing heat is hidden while a forecast is on: tap "‹ Hot Map" to bring it back. Buoys show what they measured, with the time. The heat follows the bar where ratings exist (4 am to 9 pm). Gold marks on the bar are the hours inside your limits for the place open below. Not for navigation.</p></div>
       </section>
     </div>
     <aside class="panel" id="panel" data-state="closed" aria-label="Spots, conditions, report and about">
@@ -100,6 +101,7 @@
           <p class="brandline">Never Baits. Never Miss. The map sometimes will: it is public data, sorted our way, and the fish do not read it.</p>
           <h2>How the ratings work</h2>
           <p>Each place is a named spot from NOAA's charts or Maryland DNR: a bridge, an artificial reef, a fishing ground, a charted shoal, a point or a creek mouth. For each species and each hour, a script scores how well the place lines up: its structure and charted depth, the water temperature and salinity at the nearest station that reported this morning, NOAA's tide and current predictions, and the light. Nothing is estimated or filled in: a place without the data it needs is "not rated today".</p>
+          <p>The forecast layers (wind, waves, currents) are official forecasts, not NVR ratings. Their colour wash and moving streaks are drawn from the forecast grid and blended between its squares so the picture is smooth; the numbers on the map and in the tables are the grid's own values for that square of water, never smoothed.</p>
           <p id="rules-version" class="sub"></p>
           <p class="warn"><strong>Not for navigation.</strong> Check the official marine forecast before you go.</p>
           <p id="source-sum" class="sub"></p>
