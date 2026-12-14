@@ -612,9 +612,9 @@ function renderPeek() {
 // this phone's clock, and the latest measured wind and water temperature.
 function summary() {
   const rr = regionReport(inView()), out = [h('span.where', REGION[rr.id])];
-  const adv = (report.alerts || []).filter(a => !a.regions || a.regions.includes(rr.id));
+  // An advisory in force is the gold pill at the top of the map, in the
+  // Weather Service's words; it is not repeated down here.
   if (!report.alerts) out.push(h('span.adv', 'Advisories not read'));
-  for (const a of adv.slice(0, 1)) out.push(h('span.adv', a.event || a.headline));
   const t = tideState(rr), w = firstOk(rr, 'wind'), wt = firstOk(rr, 'water_temperature');
   if (t) out.push(`${t.next.type === 'high' ? 'Rising' : 'Falling'} to ${fmtTime(t.next.at)}`);
   if (w) out.push(`Wind ${RKIND.wind[1](w.r).replace(/, gusts.*/, '')}`);
@@ -762,13 +762,16 @@ function renderAbout() {
 // ---------- the sign-up: a button in the panel, and one gentle prompt ----------
 function joinView() {
   return [h('h3', 'Get the morning report'), h('p', 'NVR Baits makes the Peanut Bunker Paddle Tail in Maryland. Join the waiting list for first word on drops, and the Bay report in your inbox each morning once it starts.'),
-    h('p.sub', 'The sign-up works on nvrbaits.com. In this preview it is switched off.'),
+    h('p.sub', 'The sign-up works on nvrbaits.com. In this preview it is switched off: nothing you type here is saved or sent.'),
     h('form.join', { onsubmit: 'return false' }, h('label', { for: 'join-email' }, 'Email'), h('input', { id: 'join-email', type: 'email', autocomplete: 'email', disabled: true }),
       h('label.tick', h('input', { type: 'checkbox', disabled: true }), ' Email me the morning report and NVR drops'), h('button', { type: 'submit', disabled: true }, 'Join'))];
 }
 const today = mdToday();
 const days = store.get('nvr-hot-days', []);
 if (!days.includes(today)) { days.push(today); store.set('nvr-hot-days', days.slice(-14)); }
+// The sign-up box at the bottom of the map. In this preview it opens the
+// explanation; nothing typed is kept or sent anywhere.
+$('#joinbar').addEventListener('submit', e => { e.preventDefault(); $('#joinbar-email').value = ''; openCtx({ kind: 'join' }); if (sheet === 'closed') setSheet('half'); });
 function renderPrompt() {
   const box = $('#prompt'); box.replaceChildren();
   const shown = store.get('nvr-hot-prompt', null);

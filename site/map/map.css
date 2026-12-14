@@ -124,7 +124,11 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .time-info { flex-basis: 100%; padding: 0 8px 6px 0; } .time-info[hidden] { display: none; }
 .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--ash); }
 .timenote { color: var(--ash); font-size: 12px; margin: 2px 0 0; }
-.nav-note { position: absolute; left: max(8px, env(safe-area-inset-left)); right: 52px; width: fit-content; bottom: 56px; background: rgba(0,0,0,.8); border: 1px solid var(--seam); color: var(--white); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; pointer-events: none; z-index: 2; }
+.nav-note { margin-right: auto; background: rgba(0,0,0,.8); border: 1px solid var(--seam); color: var(--white); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+.joinbar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: 52px; bottom: 56px; z-index: 2; display: flex; align-items: center; gap: 6px; background: var(--black); border: 1px solid var(--gold); border-radius: 18px; padding: 3px 3px 3px 12px; }
+.joinbar label { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.joinbar input { flex: 1; min-width: 0; height: 30px; border-radius: 15px; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font: inherit; font-size: 16px; padding: 0 10px; }
+.joinbar button { flex: none; height: 30px; padding: 0 14px; border-radius: 15px; border: 0; background: var(--gold); color: var(--black); font-weight: 800; font-size: 13px; cursor: pointer; }
 .nav-note span { font-weight: 500; color: var(--ash); }
 .maplibregl-ctrl-bottom-right { bottom: 50px; right: max(0px, env(safe-area-inset-right)); }
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button { width: 34px; height: 34px; }
@@ -211,7 +215,6 @@ body.doc #rules li { margin: 4px 0; }
 .mk.hid { visibility: hidden; }
 .pill.info { background: var(--coal); }
 .timebar { background: var(--black); }
-.nav-note { background: var(--black); }
 /* ---------- forecasts ---------- */
 .fc-bubbles { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
 .fcb { position: absolute; left: 0; top: 0; font: 700 12px 'Hanken Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--white); background: rgba(0,0,0,0.82); border: 1px solid rgba(255,255,255,0.55); border-radius: 10px; padding: 1px 7px; white-space: nowrap; will-change: transform; }
@@ -268,7 +271,7 @@ table.vst td { text-align: left; white-space: normal; }
 .c24 .lg { margin: 4px 0; font-size: 12px; } .c24 .l1, .c24 .l2 { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--gold); vertical-align: middle; } .c24 .l2 { border-top: 2px dashed var(--white); }
 .chart text { font-family: inherit; }
 /* With the taller forecast bar, the note and zoom buttons sit above it. */
-body.fc-on .nav-note { bottom: calc(var(--fcb, 78px) + 8px); }
+body.fc-on .joinbar { bottom: calc(var(--fcb, 78px) + 8px); }
 body.fc-on .maplibregl-ctrl-bottom-right { bottom: calc(var(--fcb, 78px) + 2px); }
 .fc-popup { max-width: min(300px, calc(100vw - 24px)) !important; }
 .fcpop dl { grid-template-columns: auto minmax(0, 1fr); }

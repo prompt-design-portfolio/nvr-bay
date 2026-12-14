@@ -64,6 +64,13 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     assert.ok(sheet.h <= 80, `the sheet starts closed (${Math.round(sheet.h)} px)`);
     assert.equal(await page.$eval('#panel', el => el.dataset.state), 'closed');
     assert.ok(await page.isVisible('.nav-note'), '"Not for navigation" is on the map');
+    // Warnings sit at the top; the bottom of the map is the sign-up box.
+    const note = await box(page, '.nav-note'), join = await box(page, '#joinbar');
+    assert.ok(note.y + note.h < map.y + map.h * 0.4, '"Not for navigation" is at the top of the map');
+    assert.ok(join.y > map.y + map.h * 0.6 && join.x >= 0 && join.x + join.w <= w, 'the sign-up box is at the bottom of the map, on screen');
+    assert.ok(await page.isVisible('#joinbar-email') && await page.isVisible('#joinbar button'), 'it has an email field and a Join button');
+    assert.equal(await page.$$eval('#peek .adv', e => e.filter(x => !/not read/.test(x.textContent)).length), 0, 'an advisory is not repeated in the bottom line');
+    if (await page.$('#banners .pill.adv')) assert.ok((await box(page, '#banners .pill.adv')).y < map.y + map.h * 0.3, 'the advisory stays at the top');
     // The sheet opens to half with the map still visible above it, and a spot tapped there flies the map and closes it.
     await page.click('#sheet-head'); await page.waitForTimeout(400);
     assert.equal(await page.$eval('#panel', el => el.dataset.state), 'half');
@@ -85,7 +92,9 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     const temps = data.regions.flatMap(r => r.stations).map(s => s.readings.water_temperature).filter(r => r?.ok).map(r => `${r.value.toFixed(1)}°F`);
     const t = /Water (\d+\.\d°F)/.exec(peek);
     assert.ok(t && temps.includes(t[1]), `the summary's water temperature is a station's own reading (${peek})`);
-    for (const a of data.alerts || []) if (a.regions.includes('middle')) assert.ok(peek.includes(a.event), 'an advisory for the part in view is in the summary');
+    // An advisory in force is the pill at the top of the map (never hidden), and is not repeated in the bottom line.
+    const top = await page.innerText('#banners');
+    for (const a of data.alerts || []) if (a.regions.includes('middle')) { assert.ok(top.includes(a.event), 'an advisory for the part in view is in the pill at the top'); assert.ok(!peek.includes(a.event), 'and not repeated in the summary'); }
     await page.click('#sheet-head'); await page.waitForTimeout(350);
     for (const tab of ['spots', 'conditions', 'report', 'about']) {
       await page.click(`#tab-${tab}`); await page.waitForTimeout(250);

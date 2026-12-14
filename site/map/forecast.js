@@ -207,7 +207,7 @@ export function createForecast(deps) {
     const box = map.getContainer().getBoundingClientRect(), W = box.width, shown = [];
     // Clear of the scale at the top and the notes and time bar at the bottom.
     const edge = (sel, side, fallback) => { const el = document.querySelector(sel); const r = el && !el.hidden && el.offsetParent ? el.getBoundingClientRect() : null; return r ? r[side] - box.top : fallback; };
-    const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.nav-note', 'top', box.height) - 14, edge('#fcbar', 'top', box.height) - 14);
+    const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.joinbar', 'top', box.height) - 14, edge('#fcbar', 'top', box.height) - 14);
     for (const b of bubbles) {
       const p = map.project([b.lon, b.lat]);
       const hit = p.x < 30 || p.y < top || p.x > W - 30 || p.y > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26);
