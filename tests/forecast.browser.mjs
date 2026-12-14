@@ -50,6 +50,9 @@ const BANNED = /\bsafe\b|\bshould (go|head)\b|\bgo out\b|good to go/i;
 
 async function open(width, height, opts = {}, query = '?waves=0&tour=0') {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, ...opts });
+  // Spot checks need rated spots. Striped bass, the first-visit fish, is not
+  // rated while the owners' season calendar is empty, so open on white perch.
+  await ctx.addInitScript(() => { if (!localStorage.getItem('nvr-hot-species')) localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')); });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   await page.goto(URL_ + query); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
   await page.waitForTimeout(500);
