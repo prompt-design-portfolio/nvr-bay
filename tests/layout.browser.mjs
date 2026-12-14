@@ -178,9 +178,9 @@ for (const [w, h] of [[820, 1180], [1440, 900]]) {
 }
 
 // On the store's password page (owners, 13 Dec 2026) the map is the whole
-// screen on a phone, so its own sign-up box shows and hands the email to the
-// store's Shopify form. On a wide screen the store shows its own strip, so the
-// map's box is hidden. Warnings stay; no draft tag.
+// screen on every screen size, so its own sign-up box shows and hands the
+// email to the store's Shopify form (Corey, 13 Dec 2026: desktop works like
+// the phone). Warnings stay; no draft tag.
 test('store frame on a phone: the sign-up box shows, warnings kept, no draft tag', async () => {
   const { ctx, page } = await open(390, 844, true, '?embed=store');
   assert.ok(await page.$eval('body', b => b.classList.contains('embed')));
@@ -192,10 +192,46 @@ test('store frame on a phone: the sign-up box shows, warnings kept, no draft tag
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
-test('store frame on a wide screen: the store strip does the sign-up, the map box is hidden', async () => {
+test('store frame on a wide screen: the map carries the sign-up, as on a phone', async () => {
   const { ctx, page } = await open(1440, 900, false, '?embed=store');
-  for (const sel of ['#joinbar', '.morning']) assert.ok(!(await page.isVisible(sel)), `${sel} hidden`);
+  assert.ok(await page.isVisible('#joinbar'), 'the map carries the sign-up on a wide screen too');
+  assert.match(await page.innerText('#joinbar'), /Founding 1,000/);
   assert.ok(await page.isVisible('.nav-note'));
+  assert.ok((await box(page, '#map')).h >= 0.6 * 900);
+  await ctx.close();
+});
+
+// Nothing a visitor can tap leads to the map's own host or its repository,
+// and Share sends an nvrbaits.com address (Corey, 13 Dec 2026).
+test('links stay on nvrbaits.com or the official sources; Share sends nvrbaits.com', async () => {
+  const { ctx, page } = await open(390, 844, true, '?embed=store');
+  await page.evaluate(() => { navigator.share = undefined; navigator.canShare = undefined;
+    window.__copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copied.push(t); return Promise.resolve(); } } }); });
+  for (const tab of ['spots', 'conditions', 'report', 'about']) { await page.evaluate(t => document.getElementById('tab-' + t)?.click(), tab); await page.waitForTimeout(200); }
+  const hrefs = await page.$$eval('a[href]', as => as.map(a => a.href));
+  const bad = hrefs.filter(u => /github|prompt-design/i.test(u));
+  assert.deepEqual(bad, [], 'no link to the map host or repository');
+  assert.match(await page.getAttribute('#rules-link', 'href'), /^about\.html\?embed=store#rules-/);
+  assert.equal(await page.getAttribute('#about-link', 'href'), 'about.html?embed=store');
+  await page.evaluate(() => document.getElementById('tab-spots').click());
+  await page.waitForSelector('[data-spot]'); await page.click('[data-spot] >> nth=0'); await page.waitForSelector('[data-share]');
+  await page.evaluate(() => { HTMLAnchorElement.prototype.click = function () {}; });
+  await page.click('[data-share]'); await page.waitForFunction(() => window.__copied.length > 0, null, { timeout: 20000 });
+  const url = await page.evaluate(() => window.__copied[0]);
+  assert.match(url, /^https:\/\/nvrbaits\.com\/#spot=[\w%.-]+&species=[\w-]+$/);
+  await ctx.close();
+});
+test('How it works: every species\' rules in full, links kept inside the store page', async () => {
+  const { ctx, page } = await open(390, 844, true, '');
+  await page.goto(URL_ + 'about.html?embed=store#rules-striped-bass');
+  await page.waitForSelector('#rules-striped-bass', { timeout: 30000 });
+  assert.match(await page.innerText('#rules-striped-bass'), /Striped bass rules/);
+  assert.match(await page.innerText('#rules-striped-bass'), /Source: Maryland DNR/);
+  assert.ok((await page.$$('#rules-full section')).length >= 10, 'a card for each species');
+  assert.equal(await page.getAttribute('#back', 'href'), './?embed=store&tour=0');
+  assert.equal(await page.getAttribute('.foot a', 'target'), '_top');
+  const bad = (await page.$$eval('a[href]', as => as.map(a => a.href))).filter(u => /github|prompt-design/i.test(u));
+  assert.deepEqual(bad, []);
   await ctx.close();
 });
 test('on its own address the sign-up box is about the waiting list', async () => {
@@ -259,14 +295,17 @@ test('the store page says how the sign-up went, inside the map', async () => {
 });
 
 // The first-visit tour (owners, 13 Dec 2026).
-test('first visit: a five-step tour, skippable, shown once, replayed from About', async () => {
+test('first visit: a seven-step tour, skippable, shown once, replayed from About', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   await page.goto(URL_); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.equal(await page.getAttribute('#tour', 'role'), 'dialog');
   assert.match(await page.innerText('#tour'), /wave forecast/i, 'it opens on the waves, so it starts with them');
-  assert.match(await page.innerText('#tour'), /1 of 5/);
-  for (let i = 2; i <= 5; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); assert.match(await page.innerText('#tour'), new RegExp(`${i} of 5`)); }
+  assert.match(await page.innerText('#tour'), /1 of 7/);
+  const seen = [];
+  for (let i = 2; i <= 7; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 7`)); }
+  assert.ok(seen.some(t => /morning report/i.test(t) && /top right/i.test(t) && /tides/i.test(t)), 'a step on the Report, top right, and what it covers');
+  assert.ok(seen.some(t => /^Layers/im.test(t) && /wind, wave and current/i.test(t)), 'a step on the layers');
   assert.match(await page.innerText('#tour'), /founding 1,000/i);
   assert.match(await page.innerText('#tour'), /Made for the Bay/i);
   await page.click('[data-tour-end]'); await page.waitForTimeout(200);
@@ -283,14 +322,14 @@ test('first visit: a five-step tour, skippable, shown once, replayed from About'
   await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
   await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.match(await page.innerText('#tour'), /lines up/i);
-  assert.match(await page.innerText('#tour'), /1 of 4/);
+  assert.match(await page.innerText('#tour'), /1 of 6/);
   assert.doesNotMatch(await page.innerText('#tour'), /wave forecast/i);
   await page.click('[data-tour-end]');
   // Skip on the first step also counts as seen.
   await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
   await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
   await page.click('[data-tour-end]');
-  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '1');
+  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '2');
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });

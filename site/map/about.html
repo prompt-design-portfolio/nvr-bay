@@ -12,7 +12,7 @@
 </head>
 <body class="doc">
 <main class="below">
-  <p><a class="btn-line" href="./">‹ Back to the Hot Map</a></p>
+  <p><a class="btn-line" id="back" href="./">‹ Back to the Hot Map</a></p>
   <h1 class="doc-title"><span class="mark">NVR</span> Hot Map: how it works</h1>
   <section class="card notice">
     <p>NVR's ratings are our own guide to how well today's conditions and structure line up. They are a model, not a measurement and not a promise of fish. Check Maryland's regulations and the marine forecast before you go. Conditions change. Not for navigation.</p>
@@ -25,7 +25,8 @@
     <p>Readings are the station's own number, shown with its station, time and distance. Water readings are held as measured this morning for later hours; tides, currents and light for later hours are predictions, marked as such. A reading that disagrees sharply with a nearby station is shown in the report as reported but not used for ratings. A place with no tide prediction close enough is "not rated today". Nothing is estimated or filled in.</p>
     <p>Striped bass follow Maryland DNR's season rules as NVR enters them. When a part of the Bay is closed to targeting striped bass, or no rule is entered for today, striped bass are not rated there.</p>
   </section>
-  <section class="card"><h2>The rules, by species</h2><ul id="rules"></ul><p class="sub">Version and status of each species' rules. "Base" means set by NVR and not yet reviewed.</p></section>
+  <section class="card" id="rules-top"><h2>The rules, by species</h2><ul id="rules"></ul><p class="sub">Version and status of each species' rules. Tap a species for its rules in full.</p></section>
+  <div id="rules-full"></div>
   <section class="card"><h2>Sources this morning</h2><div id="sources"><p class="sub">Loading…</p></div></section>
   <section class="card">
     <h2>Licences</h2>
@@ -35,7 +36,7 @@
     <p class="sub" id="credits"></p>
   </section>
   <p class="warn"><strong>Not for navigation. Check the official marine forecast before you go.</strong></p>
-  <footer class="foot"><span class="mark">NVR</span> Baits · Maryland · <a href="https://nvrbaits.com">nvrbaits.com</a></footer>
+  <footer class="foot"><span class="mark">NVR</span> Baits · Maryland · <a href="https://nvrbaits.com" target="_top">nvrbaits.com</a></footer>
 </main>
 <script type="module" src="about.js"></script>
 </body>

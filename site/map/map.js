@@ -17,7 +17,7 @@ const EMBED = QS.get('embed') === 'store';
 // the best-rated spots kept as small gold dots; "‹ Hot Map" brings back the
 // full heat. ?waves=0 opens on the Hot Map instead (links and tests).
 const WAVES_FIRST = QS.get('waves') !== '0';
-if (EMBED) document.body.classList.add('embed');
+if (EMBED) { document.body.classList.add('embed'); const al = document.getElementById('about-link'); if (al) al.href = 'about.html?embed=store'; }
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
   if (attrs == null || typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs)) { kids.unshift(attrs); attrs = {}; }
@@ -518,7 +518,7 @@ async function loadSpecies(sp) {
   [R, rules] = await Promise.all([cache.ratings[sp] ||= getJson(`ratings/${sp}.json`).then(normalise), cache.rules[sp] ||= getJson(`rules/${sp}.json`)]);
   if (hour == null || hour >= R.hours.length) hour = R.now_index;
   $('#rules-version').textContent = `${rules.name} rules version ${rules.version} (${rules.status === 'base' ? 'base: set by NVR, not yet reviewed' : rules.status}${rules.reviewed_by?.length ? `, reviewed by ${rules.reviewed_by.join(' and ')}` : ''}).`;
-  $('#rules-link').href = `https://github.com/prompt-design-portfolio/nvr-bay/blob/main/rules/${sp}.yaml`;
+  $('#rules-link').href = `about.html${EMBED ? '?embed=store' : ''}#rules-${sp}`;
   renderSpecies(); renderTime(); refreshMap(); if (report) { renderPanel(); renderBanners(); }
 }
 
@@ -559,9 +559,9 @@ async function share(id) {
   for (const t of ex.hurts.slice(0, 2)) { g.fillStyle = '#ff6b5e'; g.fillText('−', 72, y); g.fillStyle = '#d0d0d0'; y = wrap(t, 116, y, 890, 46) + 8; }
   g.fillStyle = '#a3a3a3'; g.font = '500 28px "Hanken Grotesk"';
   g.fillText('NVR\'s rating: a model, not a measurement. Not for navigation.', 72, 1220);
-  g.fillStyle = '#ebb92a'; g.font = '700 32px "Hanken Grotesk"'; g.fillText(location.host + location.pathname.replace(/index\.html$/, ''), 72, 1275);
+  g.fillStyle = '#ebb92a'; g.font = '700 32px "Hanken Grotesk"'; g.fillText('nvrbaits.com', 72, 1275);
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  const url = `${location.origin}${location.pathname}#spot=${encodeURIComponent(id)}&species=${species}`;
+  const url = `https://nvrbaits.com/#spot=${encodeURIComponent(id)}&species=${species}`;
   const file = new File([blob], `nvr-hot-map-${id}.png`, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: `${p.name}: NVR Hot Map`, text: url }); return; } catch { /* cancelled */ } }
   const a = h('a', { href: URL.createObjectURL(blob), download: file.name }); document.body.append(a); a.click(); a.remove();
@@ -927,7 +927,7 @@ const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('ven
 // A short first-visit tour (owners, 13 Dec 2026): five steps, skippable at
 // any point, shown once per phone and replayed from About. It points at the
 // real controls and ends on one action: join the founding 1,000.
-const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 1;
+const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 2;
 const TOUR = [
   { when: wavesOn, at: ['#fc-legend', '#mapwrap'], title: 'The Bay, moving',
     text: 'The map opens on the wave forecast. Colour is wave height, the white streaks show which way the waves run, and the bubbles give height and period. Tap the water for the forecast at that spot.' },
@@ -937,6 +937,10 @@ const TOUR = [
     text: 'Brighter gold means today\u2019s conditions and charted structure line up better for your fish. Tap a spot or the water to see why, and what is working against it. Layers holds the moving wind, wave and current forecasts.' },
   { at: ['#species-btn'], title: 'Pick your fish',
     text: () => `Switch species here. Each fish has its own ratings and rules. The panel ${wide() ? 'on the left' : 'at the bottom'} holds Spots, Conditions, the written Report and About${wide() ? '.' : ': drag it up for more.'}` },
+  { at: ['.report-btn'], title: 'The morning report',
+    text: () => `Report, ${wide() ? 'top right' : 'top right of the screen'}, opens the written Bay report for the part of the Bay in view first, then the rest: water temperature and its trend, today\u2019s tides with a chart, wind measured and forecast, waves, salinity, water clarity and oxygen where reported, river flow, sunrise, sunset and the moon. Any Weather Service advisory sits at the top in its own words, then the striped bass season and water quality. Every number shows its station and time.` },
+  { at: ['#layers-btn'], title: 'Layers',
+    text: 'Layers, at the top of the map, switches what is drawn over the water: the moving wind, wave and current forecasts (one moves at a time), and each station\u2019s measured water temperature, salinity, wind and waves, NOAA tide and current predictions, and restricted areas. Tap any station on the map for its reading, the time it was taken and a link to the source.' },
   { at: ['#fcbar', '.timebar', '#slider'], title: 'The next 48 hours',
     text: 'Press Play to run the forecast forward, or drag to any hour. Anything forecast is labelled Forecast; measured readings show their station and time.' },
   { at: ['#joinbar'], title: 'Made for the Bay. Made for you.', last: true, sign: 'Never Baits. Never Miss.',

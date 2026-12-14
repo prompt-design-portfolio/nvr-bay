@@ -83,7 +83,6 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .mark { font-weight: 900; color: var(--gold); font-size: 19px; }
 .title { font-weight: 800; font-size: 11px; color: var(--white); }
 /* On the store page, wide screens have the store's own sign-up strip under the map. */
-@media (min-width: 768px) { body.embed .joinbar, body.embed .morning, body.embed #prompt { display: none !important; } }
 .upd { display: none; margin: 0 0 0 auto; color: var(--ash); font-size: 13px; }
 .species { flex: 0 0 auto; margin-left: auto; height: 36px; padding: 0 10px; letter-spacing: 0; border-radius: 18px; border: 1px solid var(--gold); background: var(--coal); color: var(--gold); font-weight: 800; font-size: 11px; max-width: calc(100vw - 210px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .report-btn { flex: none; height: 36px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 18px; border: 1px solid var(--seam); background: var(--black); color: var(--white); text-decoration: none; font-size: 13px; font-weight: 700; cursor: pointer; }
@@ -311,3 +310,7 @@ p.ok { color: var(--gold); font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { #tour-ring { transition: none; } }
 button.btn-line { background: none; border: 0; padding: 0; color: var(--gold); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
 #tour .sign { font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--gold); font-size: 14px; }
+/* How it works: each species' rules in full. */
+.rules-f { list-style: none; padding: 0; margin: 10px 0; }
+.rules-f li { border-top: 1px solid #262626; padding: 10px 0; }
+.rules-f li p { margin: 4px 0 0; overflow-wrap: anywhere; }
