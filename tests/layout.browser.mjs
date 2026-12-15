@@ -172,8 +172,15 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     // The waiting-list button opens the sign-up in the panel; it is about the baits.
     await page.click('.morning'); await page.waitForTimeout(300);
     assert.match(await page.innerText('#ctx'), /Join the founding 1,000/i);
-    assert.match(await page.innerText('#ctx'), /One week\u2019s early access to the launch drop/);
-    assert.match(await page.innerText('#ctx'), /15% off your first order/);
+    // One offer wording everywhere (plan 4d); the secrecy as a perk (4a);
+    // what a peanut bunker is, in words only (4c).
+    const join = await page.innerText('#ctx');
+    assert.match(join, /Founding 1,000: one week early \+ 15% off your first order/i);
+    assert.match(join, /under wraps until launch/);
+    assert.match(join, /the founding 1,000 see it before anyone else/);
+    assert.match(join, /young Atlantic menhaden/);
+    assert.match(join, /The Hot Map is free, whether you join or not/);
+    assert.doesNotMatch(join, /\b\d+(\.\d+)?\s*(-|\u2011)?\s*(inch|in\.|")|colou?rs?\b|\$\d/i, 'no size, colour or price');
     assert.doesNotMatch(await page.innerText('#ctx'), /morning report/i);
     assert.deepEqual(page.errors, []);
     await ctx.close();
@@ -245,7 +252,11 @@ test('How it works: every species\' rules in full, links kept inside the store p
   assert.match(await page.innerText('#rules-striped-bass'), /Source: Maryland DNR/);
   assert.ok((await page.$$('#rules-full section')).length >= 10, 'a card for each species');
   assert.equal(await page.getAttribute('#back', 'href'), './?embed=store&tour=0');
-  assert.equal(await page.getAttribute('.foot a', 'target'), '_top');
+  // Inside the store nvrbaits.com is this same page (red team P20): the
+  // footer goes back to the map's sign-up instead of reloading it.
+  assert.equal(await page.getAttribute('.foot a', 'href'), './?embed=store&tour=0&join=1');
+  assert.equal(await page.getAttribute('.foot a', 'target'), null);
+  assert.equal((await page.innerText('.foot a')).trim(), 'Join the founding 1,000');
   const bad = (await page.$$eval('a[href]', as => as.map(a => a.href))).filter(u => /github|prompt-design/i.test(u));
   assert.deepEqual(bad, []);
   await ctx.close();
@@ -346,10 +357,10 @@ test('restricted areas are off until switched on in Layers', async () => {
 });
 
 // The background (owners, 14 Dec 2026): USGS satellite first, with place
-// names; Map and Chart in Layers; our own chart if USGS does not answer.
+// names; Map and Dark in Layers; the dark background if USGS does not answer.
 // USGS is stood in for here, so the test never depends on its servers.
 const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-test('background: satellite first, Map and Chart in Layers, kept on this phone', async () => {
+test('background: satellite first, Map and Dark in Layers, kept on this phone', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ contentType: 'image/png', body: PNG1 }));
   await ctx.addInitScript(() => localStorage.setItem('nvr-hot-tour', '4'));
@@ -359,7 +370,7 @@ test('background: satellite first, Map and Chart in Layers, kept on this phone',
   assert.equal(await page.evaluate(() => window.nvrLayerVis('base-img')), 'visible', 'satellite on first');
   assert.equal(await page.evaluate(() => window.nvrLayerVis('base-topo')), 'none');
   assert.equal(await page.evaluate(() => window.nvrLayerVis('names-city')), 'visible', 'place names on');
-  assert.deepEqual(await page.$$eval('[data-base]', els => els.map(e => e.parentElement.textContent.trim())), ['Satellite', 'Map', 'Chart']);
+  assert.deepEqual(await page.$$eval('[data-base]', els => els.map(e => e.parentElement.textContent.trim())), ['Satellite', 'Map', 'Dark']);
   await page.$eval('[data-base][value=topo]', e => e.click()); await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => window.nvrLayerVis('base-topo')), 'visible', 'Map shows the USGS topo');
   assert.equal(await page.evaluate(() => window.nvrLayerVis('base-img')), 'none');
@@ -369,7 +380,7 @@ test('background: satellite first, Map and Chart in Layers, kept on this phone',
   assert.equal(await page.$eval('[data-base][value=topo]', e => e.checked), true);
   await ctx.close();
 });
-test('background: if USGS does not answer, our own chart is shown and the visitor is told', async () => {
+test('background: if USGS does not answer, the dark background is shown and the visitor is told', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ status: 503, body: 'down' }));
   await ctx.addInitScript(() => localStorage.setItem('nvr-hot-tour', '4'));
@@ -406,8 +417,9 @@ test('first visit: three tour cards with Skip on each; Show me the map closes it
   assert.match(first, /1 of 3/);
   assert.match(first, /Built for this water\./i);
   assert.match(first, /it’s yours, free/);
-  assert.match(first, /The first 1,000 on the list get in a week early\./);
-  assert.doesNotMatch(first, /15%|24 hours/, 'the 15% and the full terms stay in the sign-up panel');
+  // One offer wording everywhere (Corey, 15 Dec 2026, plan 4d).
+  assert.match(first, /Founding 1,000: one week early \+ 15% off your first order\./);
+  assert.doesNotMatch(first, /24 hours/, 'the full terms stay in the sign-up panel');
   assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Skip', 'Join the list', 'How it works', 'Show me the map']);
   assert.equal(await page.$eval('#tour button.gold', b => b.textContent.trim()), 'Show me the map', 'Show me the map is the gold main button');
   const seen = [first];
@@ -460,7 +472,9 @@ for (const q of ['?from=social', '#from=social', '#species=white-perch&from=soci
   assert.match(t, /isn’t out yet/i);
   assert.match(t, /free map/i);
   assert.match(t, /see the bait first/i);
-  assert.doesNotMatch(t, /\d+ ?(in|inch|")|colou?r|\$|15%/i, 'nothing about the bait’s size, colour or price');
+  assert.doesNotMatch(t, /\d+ ?(in|inch|")\b|colou?r|\$/i, 'nothing about the bait’s size, colour or price');
+  // The one offer wording, as everywhere else (plan 4d).
+  assert.match(t, /Founding 1,000: one week early \+ 15% off your first order\./);
   assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Skip', 'Join the list', 'Show me the map']);
   const r = await box(page, '#tour'); assert.ok(r.x >= 0 && r.x + r.w <= 360, 'the card fits at 360 px');
   await page.click('#tour button.gold'); await page.waitForTimeout(1500);
@@ -619,6 +633,75 @@ test('a return visit puts back the hour, spot, layers, switch, background and po
   const other = await page.evaluate(async () => (await (await fetch('places.json')).json()).spots.find(p => p.type === 'bridge').id);
   await page.goto(URL_ + `?waves=0&tour=0#spot=${other}`); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 }); await page.waitForTimeout(800);
   assert.notEqual(await page.$eval('#ctx h3', e => e.textContent), name, 'the link’s spot, not the saved one');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// Red team P36: a fish outside the months NVR rates it in is "Not rated
+// yet", with the reason, never "out of season": no rules file sets a closed
+// season (Maryland sets none for snakehead).
+test('species outside NVR\'s months: "Not rated yet" with the reason, never "out of season"', async () => {
+  const { ctx, page } = await open(390, 844);
+  const menu = await page.$eval('#species-list', e => e.textContent);
+  assert.doesNotMatch(menu, /out of season/i);
+  assert.match(menu, /Not rated yet: NVR doesn’t rate snakehead in December\./);
+  await page.evaluate(() => document.querySelector('[data-species="snakehead"]').click()); await page.waitForTimeout(1500);
+  const top = await page.$eval('#top', e => e.textContent);
+  assert.match(top, /Not rated yet: NVR doesn’t rate snakehead in December; its rules cover April to October\./);
+  assert.doesNotMatch(await page.$eval('body', e => e.textContent), /out of season/i);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// One offer wording everywhere (plan 4d): the join bar, the Spots prompt,
+// About and the sign-up panel.
+test('one offer wording: join bar, prompt, About and the sign-up panel', async () => {
+  const { ctx, page } = await open(390, 844, true, '?embed=store');
+  assert.match(await page.$eval('#joinbar', e => e.textContent.replace(/\s+/g, ' ')), /Founding 1,000 one week early \+ 15% off/);
+  assert.equal(await page.$eval('#about-offer', e => e.textContent), 'Founding 1,000: one week early + 15% off your first order');
+  assert.match(await page.$eval('#about-bait', e => e.textContent), /young Atlantic menhaden/);
+  // Red team P20: inside the store the footer opens the sign-up, not the same page again.
+  assert.equal(await page.$eval('#foot-link', e => e.tagName), 'BUTTON');
+  await page.evaluate(() => document.getElementById('foot-link').click()); await page.waitForTimeout(400);
+  assert.match(await page.$eval('#ctx', e => e.textContent), /Founding 1,000: one week early \+ 15% off your first order/);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+  // On the map's own address the footer stays a plain link to nvrbaits.com.
+  const own = await open(390, 844);
+  assert.equal(await own.page.$eval('#foot-link', e => e.href), 'https://nvrbaits.com/');
+  await own.ctx.close();
+});
+
+// Red team P31: the dot colours are keyed, Poor to Prime, in the top key and in Layers.
+test('the dot key: five dots Poor to Prime, and the Layers key says dot colour is the rating', async () => {
+  const { ctx, page } = await open(390, 844);
+  assert.deepEqual(await page.$$eval('.legend-bar i.d', e => e.map(x => x.className.replace('d ', ''))), ['poor', 'fair', 'good', 'very_good', 'prime']);
+  assert.match(await page.$eval('#layers .key', e => e.textContent), /Dot colour is the rating: Prime Very good Good Fair Poor Not rated/);
+  await ctx.close();
+});
+
+// Red team P18: landmark names from the NOAA chart positions in places.json,
+// and a place search that flies there and opens a spot.
+test('landmarks and place search: Bay Bridge, Sandy Point, Thomas Point, Love Point', async () => {
+  const { ctx, page } = await open(390, 844);
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('names-landmark')), 'visible');
+  await page.evaluate(() => document.getElementById('tab-spots').click());
+  if (await page.$eval('#panel', e => e.dataset.state) === 'closed') await page.evaluate(() => document.querySelector('#sheet-head').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })));
+  await page.waitForTimeout(300);
+  await page.fill('#find-q', 'bay bridge'); await page.waitForTimeout(300);
+  const rows = await page.$$eval('#find-list button', b => b.map(x => x.textContent));
+  assert.equal(rows.length, 1); assert.match(rows[0], /^Bay Bridge · William P Lane Jr Memorial Bridge/);
+  await page.click('#find-list button'); await page.waitForTimeout(2500);
+  assert.match(await page.$eval('#ctx h3', e => e.textContent), /William P Lane Jr Memorial Bridge/);
+  const v = await page.evaluate(() => window.nvrView());
+  assert.ok(Math.abs(v.lat - 38.99348) < 0.01 && Math.abs(v.lng + 76.37476) < 0.01, `flew to the bridge (${v.lat}, ${v.lng})`);
+  // A place name opens the nearest spot; names that repeat say where they are.
+  await page.evaluate(() => document.querySelector('[data-back]')?.click()); await page.waitForTimeout(300);
+  await page.fill('#find-q', 'kent island'); await page.waitForTimeout(600);
+  const kent = await page.$$eval('#find-list button', b => b.map(x => x.textContent));
+  assert.match(kent[0], /^Kent Island · Place name \(USGS\) · Middle Bay/);
+  await page.fill('#find-q', 'zzzz'); await page.waitForTimeout(400);
+  assert.match(await page.$eval('#find-note', e => e.textContent), /No place by that name/);
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });

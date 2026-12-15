@@ -38,20 +38,20 @@
         <div id="note"></div>
         <div class="pill info" id="zoomhint" hidden><span class="tx">Zoom in to see tide and current times</span></div>
         <div class="tools">
-          <button class="heat-btn" id="heat-btn" type="button" aria-pressed="true"><span class="hl" id="heat-label">Hot Map: on</span><span class="legend-bar" aria-hidden="true"><span>Poor</span><i></i><span>Prime</span></span></button>
+          <button class="heat-btn" id="heat-btn" type="button" aria-pressed="true"><span class="hl" id="heat-label">Hot Map: on</span><span class="legend-bar" title="Dot colour: the rating, darkest Poor to brightest Prime" aria-hidden="true"><span>Poor</span><i class="d poor"></i><i class="d fair"></i><i class="d good"></i><i class="d very_good"></i><i class="d prime"></i><span>Prime</span></span></button>
           <button class="layers-btn" id="layers-btn" type="button" aria-expanded="false" aria-controls="layers">Layers</button>
         </div>
         <div class="keys">
-          <div class="fc-legend" id="fc-legend" hidden aria-hidden="true"></div>
+          <div class="fc-legend" id="fc-legend" hidden></div>
           <div class="nav-note" role="note"><strong>Not for navigation</strong></div>
         </div>
         <div class="pill info still" id="fc-still" hidden></div>
         <div class="layers" id="layers" hidden>
           <div id="layer-list"></div>
-          <div class="key"><h2>Key</h2><p><span class="sw prime"></span>Prime <span class="sw very_good"></span>Very good <span class="sw good"></span>Good <span class="sw fair"></span>Fair <span class="sw poor"></span>Poor</p><p class="sub">Brighter gold means conditions and structure line up better for the chosen fish. A rating is NVR's model, not a measurement. Grey stations are not reporting. Red dashed areas are restricted, security or military areas on NOAA's chart; nothing inside them is rated.</p></div>
+          <div class="key"><h2>Key</h2><p class="dotkey"><span>Dot colour is the rating:</span> <span><span class="sw prime"></span>Prime</span> <span><span class="sw very_good"></span>Very good</span> <span><span class="sw good"></span>Good</span> <span><span class="sw fair"></span>Fair</span> <span><span class="sw poor"></span>Poor</span> <span><span class="sw none"></span>Not rated</span></p><p class="sub">The brighter the dot or glow, the better conditions and structure line up for the chosen fish; the darkest are Poor. A white ring marks one of My spots. A rating is NVR's model, not a measurement. Grey stations are not reporting. Red dashed areas are restricted, security or military areas on NOAA's chart; nothing inside them is rated.</p></div>
         </div>
       </div>
-      <form class="joinbar" id="joinbar" aria-label="Join the NVR Baits waiting list"><label for="joinbar-email"><b>Founding 1,000</b> 15% off</label><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email"><button type="submit">Join</button></form>
+      <form class="joinbar" id="joinbar" aria-label="Join the NVR Baits waiting list"><label for="joinbar-email"><b>Founding 1,000</b> <span class="offer-tx">one week early + 15% off</span></label><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email"><button type="submit">Join</button></form>
       <section class="timebar" id="timebar" aria-label="Time shown on the map">
         <div class="thead">
           <button class="play" id="fc-play" type="button" aria-pressed="false" hidden>Play</button>
@@ -87,6 +87,7 @@
       <div class="sheet-body" id="sheet-body">
         <div id="ctx" hidden></div>
         <section role="tabpanel" id="pane-spots" aria-labelledby="tab-spots" hidden>
+          <form class="find" id="find" role="search" aria-label="Find a place" onsubmit="return false"><label class="vh" for="find-q">Find a place</label><input id="find-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Find a place: Thomas Point, Bay Bridge…" aria-controls="find-list" aria-describedby="find-note"><ul class="find-list" id="find-list" hidden></ul><p class="sub" id="find-note" role="status"></p></form>
           <div id="prompt"></div>
           <div class="sortrow" role="group" aria-label="Order of the lists"><button type="button" data-sort="best" aria-pressed="true">Best first</button><button type="button" data-sort="near" aria-pressed="false">Near me</button><span class="sub" id="sort-note" role="status"></span></div>
           <section id="mine-box" hidden><h2>My spots</h2><ol class="spots" id="mine"></ol></section>
@@ -118,8 +119,9 @@
           <p id="source-sum" class="sub"></p>
           <p><a class="btn-line" id="about-link" href="about.html">How ratings work in full, sources and licences</a></p>
           <p><a class="btn-line" id="rules-link" href="about.html#rules">This species' rules</a></p>
-          <p class="sub">NVR Baits makes the Peanut Bunker Paddle Tail in Maryland.</p>
-          <p class="foot"><span class="mark">NVR</span> Baits · Maryland · <a href="https://nvrbaits.com" target="_top">nvrbaits.com</a></p>
+          <p class="sub" id="about-bait">NVR Baits makes the Peanut Bunker Paddle Tail in Maryland.</p>
+          <p><button type="button" class="btn-line" id="about-offer" data-join>Founding 1,000: one week early + 15% off your first order</button></p>
+          <p class="foot" id="foot"><span class="mark">NVR</span> Baits · Maryland · <a id="foot-link" href="https://nvrbaits.com" target="_top">nvrbaits.com</a></p>
         </section>
       </div>
     </aside>

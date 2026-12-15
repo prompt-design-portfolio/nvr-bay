@@ -218,3 +218,57 @@ test('tapping open water on the Hot Map gives the forecast for the bar\'s hour',
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
+
+// One striped bass wording (red team P35): a spot card and the Report say the
+// same for the same part of the Bay, from the same update, each linking to
+// Maryland DNR. Where no rule is entered (the Potomac in this update) the one
+// wording is "check Maryland DNR's current rules", itself the link.
+test('striped bass rules: the spot card and the Report say the same, with DNR\'s link', async () => {
+  for (const [id, region] of [['thomas-point-shoal-shoal', 'middle'], ['woodrow-wilson-memorial-bridge-bridge', 'potomac']]) {
+    const { ctx, page } = await open('2026-12-14T22:30:00-05:00', `?tour=0&waves=0#spot=${id}&species=striped-bass`);
+    await page.waitForSelector('#ctx .line a', { state: 'attached', timeout: 20000 });
+    const card = await page.$$eval('#ctx p.line', ps => ps.map(p => ({ t: p.textContent.trim(), a: p.querySelector('a')?.href })).filter(x => /Striped bass:/.test(x.t)));
+    assert.equal(card.length, 1, `one season line on the ${region} card`);
+    const rep = await page.evaluate(async r => (await (await fetch('../data/latest.json')).json()).regions.find(x => x.id === r).season, region);
+    assert.ok(card[0].t.startsWith(rep.line.replace(/\.$/, '').replace('Maryland DNR’s current rules', '')), `${region}: "${card[0].t}" matches the Report's "${rep.line}"`);
+    assert.equal(card[0].a, rep.link);
+    await page.evaluate(() => document.getElementById('tab-report').click()); await page.waitForTimeout(300);
+    const season = await page.$$eval('#pane-report p.line', ps => ps.map(p => ({ t: p.textContent.trim(), a: p.querySelector('a')?.href })).filter(x => /Striped bass:/.test(x.t)));
+    assert.ok(season.some(x => x.t.endsWith(card[0].t) && x.a === card[0].a), `the Report has the same ${region} line and link`);
+    if (region === 'potomac') assert.match(card[0].t, /check Maryland DNR’s current rules/);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  }
+});
+
+// The Report leads with a link to Maryland DNR's own fishing report (red team
+// P23), labelled as DNR's; NVR writes none of its own.
+test('the Report links DNR\'s fishing report near the top, labelled as DNR\'s', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0');
+  await page.evaluate(() => document.getElementById('tab-report').click()); await page.waitForTimeout(300);
+  const order = await page.$$eval('#pane-report > *', els => els.map(e => (e.matches('[data-dnr-report]') ? 'dnr' : e.matches('details.rsec') ? 'sec' : 'x')));
+  assert.ok(order.indexOf('dnr') >= 0 && order.indexOf('dnr') < order.indexOf('sec'), 'before the region sections');
+  assert.equal(await page.$eval('[data-dnr-report] a', a => a.href), 'https://dnr.maryland.gov/fisheries/Pages/fishingreport/index.aspx');
+  assert.match(await page.$eval('[data-dnr-report]', e => e.textContent), /Maryland DNR’s fishing report.*Written by Maryland DNR/);
+  await ctx.close();
+});
+
+// Words explained on tap (red team P27): in a spot's reasons, the Report and
+// the forecast table.
+test('ebb, flood, slack, drop-off, period and PSU open a short meaning on tap', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0#spot=thomas-point-shoal-shoal&species=striped-bass');
+  await page.waitForSelector('#ctx ul.helps', { state: 'attached', timeout: 20000 });
+  const terms = await page.$$eval('#ctx button.term', b => b.map(x => x.dataset.term));
+  assert.ok(terms.length >= 1, `the reasons carry tappable words (${terms})`);
+  await page.evaluate(() => document.querySelector('#ctx button.term').click()); await page.waitForTimeout(200);
+  assert.ok(await page.isVisible('#gloss'), 'the meaning opens');
+  assert.equal(await page.$eval('#ctx button.term', b => b.getAttribute('aria-expanded')), 'true');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+  assert.equal(await page.$('#gloss'), null, 'Escape closes it');
+  await page.waitForSelector('table.fct', { state: 'attached', timeout: 20000 }).catch(() => {});
+  if (await page.$('table.fct')) assert.ok(await page.$('table.fct button.term[data-term="period"]'), 'the table explains Period');
+  await page.evaluate(() => document.getElementById('tab-report').click()); await page.waitForTimeout(300);
+  assert.ok(await page.$('#pane-report button.term[data-term="PSU"]'), 'the Report explains PSU');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});

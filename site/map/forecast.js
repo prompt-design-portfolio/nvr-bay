@@ -14,6 +14,7 @@
 // labelled "Measured" with the buoy and time, and are never mixed with them.
 
 import { createFcGl } from './fcgl.js';
+import { withTerms, termButton } from '../glossary.js';
 
 const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = d => (d == null ? '' : DIRS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16]);
@@ -25,12 +26,16 @@ export const FC_LAYERS = [
   { id: 'fc-waves', label: 'Wave forecast (moving)' },
   { id: 'fc-current', label: 'Current forecast (moving)' },
 ];
-// The strength wash: one cool scale, dark to light, drawn at half strength
-// over the black water. It never uses gold: gold is the fishing heat. The
-// six steps were checked for rising lightness and separation under normal
-// vision and the three colour-blind simulations (see the user guide).
-const WASH = [[33, 24, 88], [50, 46, 140], [42, 82, 182], [26, 122, 198], [24, 169, 180], [102, 214, 160]];
-const WASH_ALPHA = 0.5;
+// The strength wash: one cool scale, navy to pale blue, drawn at 65%
+// strength over the water. It never uses gold: gold is the fishing heat.
+// Red team P33: the old steps <1, 1 and 2 ft looked the same navy under
+// deuteranopia (neighbouring steps only 4.7 apart in CIEDE2000). These six
+// were chosen so lightness rises at every step and every pair of
+// neighbouring steps is at least 8.4 apart in CIEDE2000, over black water
+// and both charted-depth navies, with normal vision and with deuteranopia,
+// protanopia and tritanopia simulated (Machado 2009, severity 1).
+const WASH = [[28, 22, 74], [48, 75, 137], [63, 122, 182], [97, 166, 214], [152, 206, 234], [223, 242, 248]];
+const WASH_ALPHA = 0.65;
 const CHIP = WASH.map(c => `rgb(${c.map(x => Math.round(x * WASH_ALPHA)).join(',')})`);
 const BREAKS = { wind: [5, 10, 15, 20, 25], waves: [1, 2, 3, 4, 6], current: [0.25, 0.5, 0.75, 1, 1.5] };
 // How each layer is drawn: the field the wash shows, the slowest "fastest
@@ -271,7 +276,9 @@ export function createForecast(deps) {
   function renderLegend(name) {
     const b = BREAKS[name], u = name === 'wind' ? settings.su() : UNIT[name];
     const conv = v => (name === 'wind' ? Math.round(settings.speed(v)) : v);
-    $('#fc-legend').replaceChildren(h('span.lt', `${TITLE[name]}, ${u}`),
+    // The wave bubbles read "1.2 ft · 5 s": under the title, say what the
+    // seconds are (red team P27).
+    $('#fc-legend').replaceChildren(h('span.lt', h('span.l1', `${TITLE[name]}, ${u}`), name === 'waves' ? h('span.per', 's = ', termButton(h, 'period')) : null),
       ...CHIP.map((c, i) => h(`span.sw2${i >= 4 ? '.dk' : ''}`, { style: `background:${c}` }, i === 0 ? `<${conv(b[0])}` : i === CHIP.length - 1 ? `${conv(b[b.length - 1])}+` : `${conv(b[i - 1])}`)));
     $('#fc-legend').hidden = false;
   }
@@ -366,11 +373,11 @@ export function createForecast(deps) {
     const rows = [];
     const { wind: w, waves: v, current: c, water: tw } = d;
     rows.push(['Wind', w.wspd != null ? `${compass(w.wdir)} ${sp(w.wspd)}${w.gust != null ? `, gusts ${sp(w.gust)}` : ''}` : w.why, w.src || '']);
-    rows.push(['Waves', v.wave != null ? `${v.wave.toFixed(1)} ft${v.per != null ? `, ${v.per.toFixed(1)} s` : ''}${v.wvdir != null ? ` from ${compass(v.wvdir)}` : ''}` : v.why, v.src || '']);
+    rows.push(['Waves', v.wave != null ? `${v.wave.toFixed(1)} ft${v.per != null ? `, period ${v.per.toFixed(1)} s` : ''}${v.wvdir != null ? ` from ${compass(v.wvdir)}` : ''}` : v.why, v.src || '']);
     rows.push(['Current', c.cur != null ? `${c.cur.toFixed(2)} kn toward ${compass(c.curdir)}` : c.why, c.src || '']);
     rows.push(['Water', tw.water != null ? `${tw.water.toFixed(1)}°F${tw.salt != null ? `, salinity ${tw.salt.toFixed(1)} PSU` : ''}` : tw.why, tw.src || '']);
     const box = h('div.fcpop', h('p.fch', h('span.tag', 'Forecast'), ` ${fmtDay(d.at)} ${fmtTime(d.at)}`),
-      h('dl', ...rows.flatMap(([a, b, s2]) => [h('dt', a), h('dd', b, s2 ? h('span.sub', s2) : null)])));
+      h('dl', ...rows.flatMap(([a, b, s2]) => [h('dt', a), h('dd', ...withTerms(h, b), s2 ? h('span.sub', s2) : null)])));
     await loadMeasured();
     const near = isNow ? nearestBuoy(lngLat.lat, lngLat.lng) : null;
     if (near) {
@@ -419,7 +426,15 @@ export function createForecast(deps) {
     const t = Date.parse(iso);
     return d.rows.find(r => Date.parse(r.at) === t) || null;
   }
-  const shade = (v, max) => (v == null ? '' : `background: rgba(235,185,42,${Math.min(0.85, 0.08 + 0.77 * Math.min(1, v / max)).toFixed(2)}); color: ${v / max > 0.55 ? '#000' : '#fff'}`);
+  // One hue, darker to brighter gold as the value rises; the number in the
+  // cell carries the value. The text is black or white, whichever reads
+  // better on that shade over the black panel (red team P33).
+  const lum = c => { const l = c.map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+  const shade = (v, max) => {
+    if (v == null) return '';
+    const a = Math.min(0.85, 0.08 + 0.77 * Math.min(1, v / max)), y = lum([235, 185, 42].map(c => c * a));
+    return `background: rgba(235,185,42,${a.toFixed(2)}); color: ${(y + 0.05) / 0.05 > 1.05 / (y + 0.05) ? '#000' : '#fff'}`;
+  };
   function cell(v, txt, max) { return h('td', { style: max ? shade(v, max) : null }, v == null ? '—' : txt); }
   let views = store.get('nvr-hot-fcview', 'hours');
   function section(pid, { buoy = null } = {}) {
@@ -436,7 +451,7 @@ export function createForecast(deps) {
         const tabs = h('div.fcviews', { role: 'group', 'aria-label': 'Forecast view' }, ...[['hours', 'Hourly'], ['days', 'Daily'], ['week', '7 days']].map(([id, t]) => h('button', { type: 'button', 'data-fcview': id, 'aria-pressed': String(views === id) }, t)));
         const now = Date.now() - 3600000;
         let table;
-        const head = (...c) => h('thead', h('tr', ...c.map(x => h('th', x))));
+        const head = (...c) => h('thead', h('tr', ...c.map(x => h('th', ...withTerms(h, x)))));
         const su = settings.su();
         const limCell = r => { const c = checkLimits(r, lim, settings); return c ? h(`td.lim.${c.state}`, c.text) : null; };
         if (views === 'days') {

@@ -110,7 +110,12 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .heat-btn[aria-pressed="false"] { border-color: var(--seam); color: var(--ash); }
 .heat-btn[aria-pressed="false"] .legend-bar { opacity: .35; }
 .legend-bar { display: flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; color: var(--ash); }
-.legend-bar i { display: block; width: 40px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--w-poor), var(--w-fair), var(--w-good), var(--w-very_good), var(--w-prime)); }
+/* The dot key (red team P31): one dot per word, the same colours as the map's dots. */
+.legend-bar i.d { display: block; width: 8px; height: 8px; border-radius: 50%; border: 1px solid #000; box-sizing: content-box; }
+.legend-bar i.d.poor { background: var(--w-poor); border-color: #6a6a6a; } .legend-bar i.d.fair { background: var(--w-fair); } .legend-bar i.d.good { background: var(--w-good); } .legend-bar i.d.very_good { background: var(--w-very_good); } .legend-bar i.d.prime { background: var(--w-prime); box-shadow: 0 0 4px var(--gold); }
+.legend-bar { gap: 3px; }
+.dotkey > span { white-space: nowrap; margin-right: 4px; }
+.sw.none { background: #000; border: 1px solid #6a6a6a; box-sizing: border-box; }
 .keys { align-items: flex-start; }
 .keys .nav-note { margin-left: auto; margin-right: 0; }
 .layers-btn { min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--seam); background: rgba(0,0,0,.85); font-weight: 700; font-size: 13px; cursor: pointer; }
@@ -146,7 +151,8 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .timenote { color: var(--ash); font-size: 12px; margin: 2px 0 0; }
 .nav-note { margin-right: auto; background: rgba(0,0,0,.8); border: 1px solid var(--seam); color: var(--white); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
 .joinbar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: 52px; bottom: 56px; z-index: 2; display: flex; align-items: center; gap: 6px; background: var(--black); border: 1px solid var(--gold); border-radius: 18px; padding: 3px 3px 3px 12px; }
-.joinbar label { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.joinbar label { font-size: 12px; font-weight: 700; white-space: nowrap; display: flex; flex-direction: column; line-height: 1.15; }
+.joinbar label .offer-tx { font-size: 11px; font-weight: 600; }
 .joinbar input { flex: 1; min-width: 0; height: 30px; border-radius: 15px; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font: inherit; font-size: 16px; padding: 0 10px; }
 .joinbar button { flex: none; height: 30px; padding: 0 14px; border-radius: 15px; border: 0; background: var(--gold); color: var(--black); font-weight: 800; font-size: 13px; cursor: pointer; }
 .nav-note span { font-weight: 500; color: var(--ash); }
@@ -347,3 +353,23 @@ button.btn-line { background: none; border: 0; padding: 0; color: var(--gold); f
 .layers fieldset.base legend { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; padding: 4px 0 0; }
 .layers fieldset.base label { min-height: 40px; }
 .layers .base-note { font-size: 13px; margin: 4px 0; }
+
+/* Words explained on tap (red team P27): the word stays in the sentence,
+   dotted-underlined; its meaning opens in a small box beside it. */
+button.term { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+button.term:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#gloss { position: fixed; z-index: 60; background: #161618; color: #fff; border: 1px solid var(--gold); border-radius: 10px; padding: 10px 40px 10px 12px; font-size: 14px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+#gloss strong { display: block; color: var(--gold); margin-bottom: 2px; }
+#gloss p { margin: 0; }
+#gloss .gx { position: absolute; top: 2px; right: 2px; width: 36px; height: 36px; border: 0; background: none; color: #fff; font-size: 20px; cursor: pointer; }
+.fc-legend .lt { display: flex; flex-direction: column; line-height: 1.2; } .fc-legend .lt > span { white-space: nowrap; }
+/* Find a place (red team P18). */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.find { position: relative; margin: 2px 0 8px; }
+.find input { width: 100%; box-sizing: border-box; height: 40px; border-radius: 20px; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font: inherit; font-size: 16px; padding: 0 14px; }
+.find input:focus { border-color: var(--gold); outline: none; }
+.find-list { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--seam); border-radius: 12px; overflow: hidden; }
+.find-list button { display: block; width: 100%; text-align: left; min-height: 44px; padding: 8px 12px; background: var(--coal); color: var(--white); border: 0; border-top: 1px solid var(--seam); font: inherit; font-size: 15px; cursor: pointer; }
+.find-list li:first-child button { border-top: 0; }
+.find-list .nm { font-weight: 700; }
+.find .sub:empty { display: none; }

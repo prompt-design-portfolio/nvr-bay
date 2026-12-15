@@ -35,3 +35,12 @@ details summary { min-height: 44px; display: flex; align-items: center; cursor: 
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 20px; border-radius: 14px; background: var(--gold); color: var(--black); font-weight: 700; text-decoration: none; width: 100%; }
 .warn { color: var(--gold); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; } th, td { text-align: left; padding: 6px 4px; border-top: 1px solid var(--line); }
+
+/* Words explained on tap (red team P27): the word stays in the sentence,
+   dotted-underlined; its meaning opens in a small box beside it. */
+button.term { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+button.term:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#gloss { position: fixed; z-index: 60; background: #161618; color: #fff; border: 1px solid var(--gold); border-radius: 10px; padding: 10px 40px 10px 12px; font-size: 14px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+#gloss strong { display: block; color: var(--gold); margin-bottom: 2px; }
+#gloss p { margin: 0; }
+#gloss .gx { position: absolute; top: 2px; right: 2px; width: 36px; height: 36px; border: 0; background: none; color: #fff; font-size: 20px; cursor: pointer; }

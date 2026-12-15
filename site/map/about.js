@@ -8,6 +8,10 @@ const local = (href, text) => { const e = h('a', text); e.href = href; return e;
 const get = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
 const EMBED = new URLSearchParams(location.search).get('embed') === 'store';
 if (EMBED) $('#back').href = './?embed=store&tour=0';
+// Inside the store page, nvrbaits.com is this same page: the footer link
+// would only reload the map (red team P20). There it goes back to the map
+// with the sign-up open instead, and never to the shop.
+if (EMBED) { const f = $('#foot-link'); f.href = './?embed=store&tour=0&join=1'; f.removeAttribute('target'); f.textContent = 'Join the founding 1,000'; }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const REGION = { upper: 'Upper Bay', middle: 'Middle Bay', lower: 'Lower Bay', potomac: 'Tidal Potomac' };
@@ -46,7 +50,8 @@ function rulesCard(r) {
     r.not_rated_without?.length ? h('p', `Needed to be rated: ${r.not_rated_without.map(k => NEED[k] || words(k)).join(', ')}. Without any one, a place is not rated today.`) : null,
     r.words ? h('p', `Scale: ${WORDN.map(([k, n]) => `${n} from ${r.words[k]}`).join(', ')}; below ${r.words.fair} is Poor.${gs ? ` By the day\u2019s spread: Prime at most the top ${gs.prime}% of the day\u2019s rated place-hours, Very good the next ${gs.very_good}%, Good the next ${gs.good}%, Fair the next ${gs.fair}%, the rest Poor; a place takes the lower of the two words.` : ''}`) : null,
     gs ? basis(gs) : null,
-    r.in_season ? h('p', `In season: ${months(r.in_season.months)}${r.in_season.peak_months?.length ? `; best ${months(r.in_season.peak_months)}` : ''}.`) : null,
+    // NVR's months, not a legal season (red team P36): outside them the map says "Not rated yet".
+    r.in_season ? h('p', `Months NVR rates it: ${months(r.in_season.months)}${r.in_season.peak_months?.length ? `; best ${months(r.in_season.peak_months)}` : ''}.${r.in_season.months.length < 12 ? ' Outside them the map says “Not rated yet”; this is NVR’s setting, not a closed season.' : ''}`) : null,
     r.in_season ? basis(r.in_season) : null,
     r.regions ? h('p', `Rated in: ${r.regions.map(x => REGION[x] || x).join(', ')}.`) : null,
     r.page_link ? h('p', a(r.page_link.link, r.page_link.text)) : null,

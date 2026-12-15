@@ -4,10 +4,11 @@
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
 import { scoreAt, explain, grade, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, readingFor, contextFrom } from './score.js';
-import { regionCards, seasonParts, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
+import { regionCards, seasonParts, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
 import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, updateLine, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
 import { compareBy } from './order.js';
+import { withTerms, initGlossary } from '../glossary.js';
 import { WATER_FILL } from './water.js';
 
 const TZ = 'America/New_York';
@@ -27,6 +28,11 @@ const WAVES_FIRST = QS.get('waves') !== '0';
 const HASH = new URLSearchParams(location.hash.slice(1));
 const FROM_SOCIAL = QS.get('from') === 'social' || HASH.get('from') === 'social';
 if (EMBED) { document.body.classList.add('embed'); const al = document.getElementById('about-link'); if (al) al.href = 'about.html?embed=store'; }
+// Inside the store page nvrbaits.com is this same page, so the footer link
+// would only reload the map (red team P20). There it becomes the sign-up
+// button instead; it never points at the shop. On the map's own address it
+// stays a plain link to nvrbaits.com.
+if (EMBED) { const fl = document.getElementById('foot-link'); if (fl) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-line'; b.setAttribute('data-join', ''); b.id = 'foot-link'; b.textContent = 'Join the founding 1,000'; fl.replaceWith(b); } }
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
   if (attrs == null || typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs)) { kids.unshift(attrs); attrs = {}; }
@@ -109,14 +115,30 @@ const wordOf = (s, i = hour) => (s == null ? null : grade(s, rules, cutAt(i)));
 const gradeNum = (s, i = hour) => { const w = wordOf(s, i); return w ? PILLS[w] : 0; };
 // Five pills for Prime, four Very good, three Good, two Fair, one Poor.
 function meter(s, i = hour) { const w = wordOf(s, i), n = w ? PILLS[w] : 0; return h('span.meter', { 'aria-hidden': 'true', 'data-pills': String(n) }, ...[1, 2, 3, 4, 5].map(k => h(`i${k <= n ? '.on' : ''}`))); }
-const wordTag = (s, i = hour) => { const w = wordOf(s, i); return h(`span.word.${w || 'none'}`, w ? WORD_LABEL[w] : 'Not rated'); };
+const wordTag = (s, i = hour) => { const w = wordOf(s, i); return h(`span.word.${w || 'none'}`, w ? WORD_LABEL[w] : notYetAt(i) ? NOT_YET : 'Not rated'); };
+
+// Months a species is rated in are NVR's own setting (its judgement, or
+// when DNR says the fish are in the Bay), not a legal season: no rules file
+// sets a closed season (red team P36: Maryland sets none for snakehead).
+// So outside those months the page says "Not rated yet" and why, never
+// "out of season". Striped bass follow DNR's season calendar instead.
+const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const fishName = n => { const s = String(n || '').replace(/\s*\(.*\)$/, ''); return /^(Spanish|Atlantic)\b/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1); };
+const monthSpan = ms => { const m = [...ms].sort((a, b) => a - b); return m.every((x, k) => !k || x === m[k - 1] + 1) && m.length > 1 ? `${MONTH[m[0] - 1]} to ${MONTH[m[m.length - 1] - 1]}` : m.map(x => MONTH[x - 1]).join(', '); };
+function notYetWhy(name, day, months) {
+  const m = Number(String(day).slice(5, 7));
+  return `NVR doesn\u2019t rate ${fishName(name)} in ${MONTH[m - 1]}${months?.length ? `; its rules cover ${monthSpan(months)}` : ''}.`;
+}
+const NOT_YET = 'Not rated yet';
+const notYetAt = i => i != null && R.gate[dayAt(i)] && !R.gate[dayAt(i)].in_season;
+const notYetText = i => `${NOT_YET}: ${notYetWhy(rules.name, dayAt(i), rules.in_season?.months)}`;
 
 // Why a place has no rating at this hour, in plain words.
 function gateReason(p, i) {
   const day = dayAt(i);
   const g = R.gate[day];
   if (!g) return null;
-  if (!g.in_season) return `${rules.name} is out of season in our rules this month.`;
+  if (!g.in_season) return notYetText(i);
   const rg = g.regions[p.region];
   if (rg && rg.status !== 'open' && rg.status !== 'catch-and-release') return rg.line;
   return null;
@@ -176,6 +198,12 @@ function predGeo(kind) {
   return { type: 'FeatureCollection', features: [...seen.entries()].map(([key, st]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [st.lon ?? 0, st.lat ?? 0] }, properties: { key } })).filter(f => f.geometry.coordinates[0]) };
 }
 
+// Landmarks people steer by that USGS GNIS names give no label for (red
+// team P18). Each label sits at the NOAA chart position of the matching
+// place in places.json, never at a position of our own. The Chesapeake Bay
+// Bridge is the William P. Lane Jr. Memorial Bridge on NOAA's chart.
+const LANDMARKS = [['william-p-lane-jr-memorial-bridge-bridge', 'Bay Bridge', ['Chesapeake Bay Bridge']], ['sandy-point-point-4', 'Sandy Point'], ['thomas-point-point-3', 'Thomas Point'], ['love-point-point', 'Love Point']];
+const landmarksGeo = () => ({ type: 'FeatureCollection', features: LANDMARKS.map(([id, name]) => { const p = placeById(id); return p && { type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { name } }; }).filter(Boolean) });
 const NAME_TIERS = [['city', 6.5, 12.5, 'Open Sans Bold'], ['river', 9, 11.5, 'Open Sans Italic'], ['water', 8, 12, 'Open Sans Italic'], ['town', 9.5, 11.5, 'Open Sans Regular'], ['island', 11, 11, 'Open Sans Italic'], ['cdp', 11.5, 11, 'Open Sans Regular']];
 const LAYERS = [
   { id: 'water_temperature', label: 'Water temperature', on: false },
@@ -252,7 +280,7 @@ function initMap() {
   map.on('sourcedata', e => { if ((e.sourceId === 'usgsImg' || e.sourceId === 'usgsTopo') && e.tile) imgOk = true; });
   map.on('error', e => {
     if (!['usgsImg', 'usgsTopo'].includes(e.sourceId) || imgOk || baseFailed) return;
-    if (++imgErr >= 4) { baseFailed = true; applyBase('chart'); const n = $('#base-note'); if (n) { n.hidden = false; n.textContent = 'The USGS background is not answering, so our own chart is shown.'; } }
+    if (++imgErr >= 4) { baseFailed = true; applyBase('chart'); const n = $('#base-note'); if (n) { n.hidden = false; n.textContent = 'The USGS background is not answering, so the plain dark background is shown.'; } }
   });
   map.on('load', () => {
     applyBase(base);
@@ -261,6 +289,7 @@ function initMap() {
     map.addSource('stations', { type: 'geojson', data: stationsGeo() });
     map.addSource('tidest', { type: 'geojson', data: predGeo('tide') });
     map.addSource('curst', { type: 'geojson', data: predGeo('current') });
+    map.addSource('landmarks', { type: 'geojson', data: landmarksGeo() });
     const zoneOpacity = (hi, lo) => ['interpolate', ['linear'], ['zoom'], 7, hi, 11, lo];
     // Zones glow from far out; the glow fades as the named places appear.
     const zoneStrength = ['interpolate', ['linear'], ['get', 'g'], 2, 0, 3, 0.25, 5, 1];
@@ -293,6 +322,10 @@ function initMap() {
     map.addLayer({ id: 'spot-fc', type: 'circle', source: 'spots', maxzoom: 10.5, layout: { visibility: 'none' }, filter: ['all', ['==', ['get', 'rated'], 1], ['any', ['==', ['get', 'top'], 1], ['==', ['get', 'mine'], 1]]], paint: {
       'circle-color': COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 10, 5.5, 14, 8], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
     map.addLayer({ id: 'spot-sel', type: 'circle', source: 'spots', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 14, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+    // The landmark names, beside their place so they do not cover its dot.
+    map.addLayer({ id: 'names-landmark', type: 'symbol', source: 'landmarks', minzoom: 8,
+      layout: { 'text-field': ['get', 'name'], 'text-font': ['Open Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 8, 11, 12, 13], 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.7, 'text-padding': 2 },
+      paint: { 'text-color': '#fff', 'text-halo-color': 'rgba(0,0,0,.9)', 'text-halo-width': 1.6 } });
     // Condition layers: each station at its true position. Grey when not reporting.
     for (const k of ['water_temperature', 'salinity', 'wind', 'waves']) map.addLayer({ id: `st-${k}`, type: 'circle', source: 'stations', layout: { visibility: 'none' }, filter: ['>=', ['get', k], 0], paint: {
       'circle-radius': 8, 'circle-color': ['case', ['==', ['get', k], 1], '#fff', '#555'], 'circle-stroke-color': '#000', 'circle-stroke-width': 2 } });
@@ -472,7 +505,7 @@ function stationView(id, key) {
     box.push(h('h3', t.name), h('p.sub', 'NOAA tide predictions'), h('ul', ...t.events.filter(e => Date.parse(e.at) >= Date.now() - 3 * 3600000).slice(0, 6).map(e => h('li', `${e.type === 'high' ? 'High' : 'Low'} ${fmtDay(e.at)} ${fmtTime(e.at)}, ${e.ft.toFixed(1)} ft`))), h('p', link(`https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=${key}`, 'NOAA station page')));
   } else if (key && R.cur[key]) {
     const c = R.cur[key];
-    box.push(h('h3', c.name), h('p.sub', 'NOAA current predictions'), h('ul', ...c.events.filter(e => Date.parse(e.at) >= Date.now() - 3 * 3600000).slice(0, 6).map(e => h('li', `${e.type === 'slack' ? 'Slack' : `Max ${e.type}`} ${fmtDay(e.at)} ${fmtTime(e.at)}${e.type === 'slack' ? '' : `, ${e.kn.toFixed(1)} kn`}`))), h('p', link(`https://tidesandcurrents.noaa.gov/noaacurrents/predictions?id=${key.split(':')[0]}`, 'NOAA station page')));
+    box.push(h('h3', c.name), h('p.sub', 'NOAA current predictions'), h('ul', ...c.events.filter(e => Date.parse(e.at) >= Date.now() - 3 * 3600000).slice(0, 6).map(e => h('li', ...withTerms(h, `${e.type === 'slack' ? 'Slack' : `Max ${e.type}`} ${fmtDay(e.at)} ${fmtTime(e.at)}${e.type === 'slack' ? '' : `, ${e.kn.toFixed(1)} kn`}`)))), h('p', link(`https://tidesandcurrents.noaa.gov/noaacurrents/predictions?id=${key.split(':')[0]}`, 'NOAA station page')));
   } else {
     let s = null; for (const g of report.regions) for (const x of g.stations) if (x.id === id) s = x;
     if (!s) return [h('p.sub', 'This station is not in today\'s report.')];
@@ -485,7 +518,7 @@ function stationView(id, key) {
 const RKIND = { water_temperature: ['Water', r => `${r.value.toFixed(1)}°F`], salinity: ['Salinity', r => `${r.value} PSU`], wind: ['Wind', r => `${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn${r.gust != null ? `, gusts ${r.gust.toFixed(1)}` : ''}`], waves: ['Waves', r => `${r.value.toFixed(1)} ft`], air_pressure: ['Pressure', r => `${r.value.toFixed(1)} mb`], water_level: ['Water level', r => `${r.value.toFixed(2)} ft above MLLW`], oxygen: ['Dissolved oxygen', r => `${r.value.toFixed(1)} mg/L`], turbidity: ['Turbidity', r => `${r.value} FTU`] };
 function stationLine(s, k, withName = false) {
   const r = s.readings[k];
-  return h('div.row', h('span.k', withName ? link(s.link, s.name) : RKIND[k][0]), h('span.v', r.ok ? [RKIND[k][1](r), h('span.sub', ' · ', whenEl(r.at)),
+  return h('div.row', h('span.k', withName ? link(s.link, s.name) : RKIND[k][0]), h('span.v', r.ok ? [...withTerms(h, RKIND[k][1](r)), h('span.sub', ' · ', whenEl(r.at)),
     r.ok && r.week_ago ? h('div.sub', `${r.value - r.week_ago.value >= 0 ? 'up' : 'down'} ${Math.abs(r.value - r.week_ago.value).toFixed(1)} on a week ago`) : null,
     r.disagrees ? h('div.diff', r.disagrees) : null]
     : h('span.nr', r.last_good ? `not reporting since ${fmtDate(r.last_good)} ${fmtTime(r.last_good)}` : 'not reporting')));
@@ -632,7 +665,7 @@ function renderLists() {
   const g = R.gate[dayAt(hour)];
   if (!ranked.length) {
     const lines = [...new Set(Object.values(g?.regions || {}).filter(x => x.line && x.status !== 'not_rated').map(x => x.line))];
-    top.append(h('li.sub', !g?.in_season ? `${rules.name} is out of season in our rules this month.` : lines.length ? lines.join(' ') : region === 'all' ? 'Nothing rated today.' : `Nothing rated today in the ${REGION[region]}.`),
+    top.append(h('li.sub', !g?.in_season ? notYetText(hour) : lines.length ? lines.join(' ') : region === 'all' ? 'Nothing rated today.' : `Nothing rated today in the ${REGION[region]}.`),
       rules.page_link ? h('li', link(rules.page_link.link, rules.page_link.text)) : null,
       h('li.sub', 'Try another species: ', h('button.back', { type: 'button', 'data-open-species': '' }, 'choose species')));
   } else for (const s of ranked.slice(0, 10)) top.append(spotRow(s.id, hour, windowText(bestOf(s))));
@@ -668,20 +701,21 @@ function renderCtx() {
     box.append(h('p', noRatingText()), nx != null ? h('p', h('button.back', { type: 'button', 'data-goto': String(nx) }, `Show ${fmtDay(TL[nx])} ${fmtTime(TL[nx])}`)) : null);
   } else if (s == null) {
     const why = gateReason(p, i);
-    box.append(h('p', why || `Not rated today: ${rs.nr || 'not enough data close enough'}.`));
+    const rg = R.gate[dayAt(i)]?.regions[p.region];
+    // The striped bass season wording, the same as the Report's, with DNR's link.
+    if (why && rg?.link && why === rg.line) box.append(seasonLine(rg.line, rg.link));
+    else box.append(h('p', why || `Not rated today: ${rs.nr || 'not enough data close enough'}.`));
     if (!why && lacksTemperature(rs.nr)) box.append(h('p.sub', TEMP_NOTE));
-    const day = dayAt(i);
-    const rg = R.gate[day]?.regions[p.region];
-    if (rg?.link) box.append(h('p', link(rg.link, 'Maryland DNR striped bass rules')));
+    if (!why && rg?.link && rg.line) box.append(seasonLine(rg.line, rg.link));
   } else {
     const ex = explainAt(p, rs, i);
     if (ex.note) box.append(h('p', h('strong', ex.note)));
-    if (ex.helps.length) box.append(h('h2', 'Working for it'), h('ul.helps', ...ex.helps.map(x => h('li', ...withAges(h, x)))));
+    if (ex.helps.length) box.append(h('h2', 'Working for it'), h('ul.helps', ...ex.helps.map(x => h('li', ...withTerms(h, withAges(h, x))))));
     // Warnings and the place's own wind and waves for this hour. They are
     // not part of the rating (no approved rule for them), and say so.
     const warn = warningsFor(p.id, i).map(a => `${a.event} in force${a.until ? ` until ${fmtDay(a.until)} ${fmtTime(a.until)}` : ''} (National Weather Service, ${zoneLine(p.id)}; not part of the rating)`);
     const hurts = [...ex.hurts, ...warn];
-    const againstHead = h('h2', 'Working against it'), againstList = h('ul.hurts', ...hurts.map(x => h('li', ...withAges(h, x)))), windLine = h('p.sub.wind', { hidden: true });
+    const againstHead = h('h2', 'Working against it'), againstList = h('ul.hurts', ...hurts.map(x => h('li', ...withTerms(h, withAges(h, x))))), windLine = h('p.sub.wind', { hidden: true });
     if (!hurts.length) { againstHead.hidden = true; againstList.hidden = true; }
     box.append(againstHead, againstList, windLine);
     fc.rowAt(p.id, R.hours[i]).then(r => {
@@ -692,7 +726,9 @@ function renderCtx() {
       else { windLine.textContent = `Wind and waves: ${text}.`; windLine.hidden = false; }
     }).catch(() => {});
     const day = dayAt(i);
-    if (R.gate[day]?.regions[p.region]?.status === 'catch-and-release') box.append(h('p', h('strong', 'Catch and release only. '), link(R.gate[day].regions[p.region].link, 'Maryland DNR')));
+    // The striped bass season wording, the same as the Report's (red team P35).
+    const rg = R.gate[day]?.regions[p.region];
+    if (rg?.line && rg.link) box.append(seasonLine(rg.line, rg.link));
   }
   if (rs && i != null) {
     box.append(h('p', h('strong', windowText(bestOf(rs, i), true))));
@@ -721,6 +757,52 @@ function select(id, { fly = true } = {}) {
   $('#sheet-body').scrollTop = 0;
 }
 function openCtx(c) { ctx = c; selected = c.kind === 'spot' ? c.id : null; renderPanel(); refreshMap(); $('#sheet-body').scrollTop = 0; }
+
+// ---------- find a place (red team P18) ----------
+// Search the named spots (places.json, with the landmark names above) and
+// the place names on the map (USGS GNIS, labels.json). A spot opens; a place
+// name flies there and opens the nearest spot within 5 miles, if any.
+let gnis = null;
+const norm = t => String(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const ALIAS = new Map(LANDMARKS.flatMap(([id, name, more = []]) => [name, ...more].map(n => [norm(n), id])));
+const loadGnis = () => gnis || (gnis = fetch('labels.json').then(r => r.json()).then(j => j.features.map(f => ({ name: f.properties.name, kind: f.properties.kind, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }))).catch(() => []));
+const miles = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 2 * 3958.8 * Math.asin(Math.sqrt(x)); };
+async function findPlaces(q) {
+  const n = norm(q); if (n.length < 2) return [];
+  const score = name => { const m = norm(name); return m === n ? 0 : m.startsWith(n) ? 1 : m.split(' ').some(w => w.startsWith(n)) ? 2 : m.includes(n) ? 3 : -1; };
+  const out = [];
+  for (const [k, id] of ALIAS) if (k.includes(n) && placeById(id) && !out.some(o => o.spot === id)) out.push({ k: k.startsWith(n) ? 0 : 1, spot: id, name: LANDMARKS.find(l => l[0] === id)[1], sub: placeById(id).name });
+  for (const p of places.spots) { const k = score(p.name); if (k >= 0 && !out.some(o => o.spot === p.id)) out.push({ k: k + 0.5, spot: p.id, name: p.name, sub: `${TYPE[p.type]} · ${REGION[p.region]}` }); }
+  // A place name says which part of the Bay it is in (names repeat: there
+  // is a Kent Island in Delaware too), and those away from the rated water
+  // come last.
+  for (const g of await loadGnis()) {
+    const k = score(g.name); if (k < 0) continue;
+    const near = nearestSpot(g);
+    out.push({ k: k + (near ? 0.7 : 1.9), ll: [g.lon, g.lat], name: g.name, sub: near ? `Place name (USGS) · ${REGION[near.p.region]}` : 'Place name (USGS) · away from the rated water' });
+  }
+  return out.sort((a, b) => a.k - b.k || a.name.localeCompare(b.name)).slice(0, 8);
+}
+const nearestSpot = at => places.spots.map(p => ({ p, d: miles(at, p) })).filter(x => x.d <= 5).sort((a, b) => a.d - b.d)[0] || null;
+let findSeq = 0;
+$('#find-q').addEventListener('input', async e => {
+  const seq = ++findSeq, q = e.target.value, list = $('#find-list');
+  const res = await findPlaces(q);
+  if (seq !== findSeq) return;
+  list.replaceChildren(...res.map(r => h('li', h('button', { type: 'button', ...(r.spot ? { 'data-find-spot': r.spot } : { 'data-find-ll': r.ll.join(','), 'data-find-name': r.name }) }, h('span.nm', r.name), h('span.sub', ` · ${r.sub}`)))));
+  list.hidden = !res.length;
+  $('#find-note').textContent = norm(q).length >= 2 && !res.length ? 'No place by that name on the map.' : '';
+});
+$('#find-list').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('#find-list').hidden = true; $('#find-q').value = '';
+  if (b.dataset.findSpot) { select(b.dataset.findSpot); setSheet('half'); return; }
+  const [lon, lat] = b.dataset.findLl.split(',').map(Number), at = { lat, lon };
+  const near = nearestSpot(at);
+  if (near) { select(near.p.id, { fly: false }); setSheet('half'); $('#find-note').textContent = `Nearest spot to ${b.dataset.findName}: ${near.p.name}, ${near.d.toFixed(1)} mi.`; }
+  else $('#find-note').textContent = `No named spot within 5 miles of ${b.dataset.findName}.`;
+  map?.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 11.5), speed: 1.6 });
+});
 
 // ---------- every place, as a list (screen readers, keyboards) ----------
 function renderTable() {
@@ -823,7 +905,7 @@ function renderSpecies() {
   const s = index.species.find(x => x.species === species);
   $('#species-btn').textContent = s ? s.name.replace(/ \(.*\)/, '') : 'Species';
   $('#species-list').replaceChildren(...index.species.map(x => h('button', { type: 'button', 'data-species': x.species, 'aria-pressed': String(x.species === species) },
-    h('span', h('span.nm', x.name), h('div.st', !x.in_season ? 'Out of season in our rules' : x.rated ? `${x.rated} places rated today${x.top_word ? `, best ${WORD_LABEL[x.top_word]}` : ''}` : Object.values(x.regions).includes('unknown') ? 'Not rated: check Maryland DNR rules' : 'Not rated today')),
+    h('span', h('span.nm', x.name), h('div.st', !x.in_season ? `${NOT_YET}: ${notYetWhy(x.name, index.day)}` : x.rated ? `${x.rated} places rated today${x.top_word ? `, best ${WORD_LABEL[x.top_word]}` : ''}` : Object.values(x.regions).includes('unknown') ? 'Not rated: check Maryland DNR rules' : 'Not rated today')),
     x.top_word ? h(`span.word.${x.top_word}`, WORD_LABEL[x.top_word]) : null)));
 }
 async function loadSpecies(sp) {
@@ -924,7 +1006,7 @@ function renderBanners() {
   if (nx ? Date.now() - Date.parse(nx) > 90 * 60000 : R.day !== mdToday()) b.append(pill('info', `The ${report.run?.next?.label || 'latest'} update has not come in yet. Showing the ${runName(report.run) || fmtDate(R.generated_at)} update.`));
   const mixed = partsNote(); if (mixed) b.append(pill('info', mixed));
   if (stale) b.append(pill('info', `No signal: showing the copy saved on this phone (${stale}).`));
-  const why = firstNote ? (firstNote.in_season ? 'Striped bass are not rated today: the map follows Maryland DNR\'s season rules, and today\'s are not entered yet.' : 'Striped bass are out of season in our rules.') : null;
+  const why = firstNote ? (firstNote.in_season ? 'Striped bass are not rated today: the map follows Maryland DNR\'s season rules, and today\'s are not entered yet.' : `Striped bass: ${NOT_YET.toLowerCase()}. ${notYetWhy(firstNote.name, index.day)}`) : null;
   const sn = $('#species-note'); sn.hidden = !why; sn.textContent = why || '';
   const n = $('#note'); n.replaceChildren();
   const key = `nvr-hot-note-${mdToday()}`;
@@ -1098,7 +1180,7 @@ const READ = { wind: 'wind', water: 'water_temperature', waves: 'waves', salinit
 const FCARD = {
   wind: v => (v.wind.wspd != null ? { big: `${compass(v.wind.wdir)} ${sp(v.wind.wspd)}`, line: `${v.wind.gust != null ? `Gusts ${sp(v.wind.gust)} · ` : ''}${v.wind.src}` } : null),
   water: v => (v.water.water != null ? { big: `${v.water.water.toFixed(1)}°F`, line: v.water.src } : null),
-  waves: v => (v.waves.wave != null ? { big: `${v.waves.wave.toFixed(1)} ft`, line: `${v.waves.per != null ? `${v.waves.per.toFixed(0)} s · ` : ''}${v.waves.src}` } : null),
+  waves: v => (v.waves.wave != null ? { big: `${v.waves.wave.toFixed(1)} ft`, line: `${v.waves.per != null ? `period ${v.waves.per.toFixed(0)} s · ` : ''}${v.waves.src}` } : null),
   salinity: v => (v.water.salt != null ? { big: `${v.water.salt.toFixed(1)} PSU`, line: v.water.src } : null),
 };
 function cardData(id, rr) {
@@ -1178,6 +1260,7 @@ function renderReport() {
   const mixed = partsNote();
   pane.replaceChildren(...[h('p.sub', reportWhen(report)), mixed ? h('p.sub', mixed) : null].filter(Boolean),
     ...alertCards(report),
+    ...[dnrReportCard(report)].filter(Boolean),
     ...regs.map((r, n) => h('details.rsec', { open: n === 0, 'data-region-sec': r.id }, h('summary', r.name, n === 0 && region === 'all' ? h('span.sub', ' · in view') : null), ...regionCards(r, report))),
     h('details.rsec', h('summary', 'Striped bass season'), h('div.card', ...seasonParts(report))),
     h('details.rsec', h('summary', 'Water quality'), h('div.card', ...waterParts(report))),
@@ -1197,6 +1280,13 @@ function renderAbout() {
 // Anywhere else (this preview address) it explains and saves nothing.
 const STORE_ORIGINS = ['https://nvrbaits.com', 'https://www.nvrbaits.com'];
 const CONSENT = 'By joining you agree to emails from NVR Baits about the launch and drops. Unsubscribe any time.';
+// One offer wording everywhere: the join bar, the tour and landing cards, the
+// Spots prompt, this panel and About (Corey, 15 Dec 2026, plan 4d).
+const OFFER = 'one week early + 15% off your first order';
+// What a peanut bunker is and what the bait is for, in words only: never its
+// size, colour or look, which stay under wraps until launch (plan 4a, 4c).
+const BUNKER = 'A peanut bunker is a young Atlantic menhaden, the small baitfish the Bay\u2019s rockfish feed on. Our first bait, the Peanut Bunker Paddle Tail, is a soft plastic swimbait made to look and swim like one, for Chesapeake striped bass. Designed in Maryland.';
+{ const ab = document.getElementById('about-bait'), ao = document.getElementById('about-offer'); if (ab) ab.textContent = BUNKER; if (ao) ao.textContent = `Founding 1,000: ${OFFER}`; }
 // Shopify's spam check (hCaptcha) guards the store's sign-up. Its notice is shown here, beside
 // the form people actually use, in place of the badge Shopify would otherwise pin over the map.
 const HCAP = () => h('p.sub.hcap', 'This site is protected by hCaptcha and its ',
@@ -1217,9 +1307,15 @@ addEventListener('message', e => {
   clearTimeout(ackTimer); joinState = 'sent'; document.body.dataset.join = 'sent'; if (ctx?.kind === 'join') renderCtx();
 });
 function joinView() {
+  // Value from the map first: it is free whether or not you join. Joining
+  // is for the bait, and only what exists today is offered.
   const head = [h('h3', 'Join the founding 1,000'),
-    h('p', 'NVR Baits is a Maryland lure brand. Our first bait is the Peanut Bunker Paddle Tail swimbait, designed in Maryland for Chesapeake water. Never Baits. Never Miss.'),
-    h('div.offer', h('strong', 'Founding 1,000'), h('ul', h('li', 'One week’s early access to the launch drop'), h('li', '15% off your first order')),
+    h('p', 'The Hot Map is free, whether you join or not. The list is for our first bait.'),
+    h('p', BUNKER),
+    h('div.offer', h('strong', `Founding 1,000: ${OFFER}`), h('ul',
+      h('li', 'See it first: the design stays under wraps until launch, and the founding 1,000 see it before anyone else.'),
+      h('li', 'One week early: the launch drop opens to you a week before everyone else.'),
+      h('li', '15% off your first order.')),
       h('p.sub', 'For the first 1,000 people on the list. We email your code and early-access link before launch. One per person.'))];
   if (joined) return [...head, h('p.ok', { role: 'status' }, 'You\u2019re on the NVR Baits list.'), h('p.sub', 'If you\u2019re one of the first 1,000, your code and early-access link come by email before launch.')];
   if (!EMBED) return [...head, h('p.sub', 'The sign-up works on nvrbaits.com. On this preview address it is switched off: nothing you type here is saved or sent.'),
@@ -1265,7 +1361,7 @@ function renderPrompt() {
   if (!shown) store.set('nvr-hot-prompt', { day: today });
   const x = h('button.x', { type: 'button', 'aria-label': 'No thanks' }, '×');
   x.addEventListener('click', () => { store.set('nvr-hot-prompt', { day: today, done: true }); box.replaceChildren(); });
-  box.append(h('div.prompt', h('span', h('strong', 'Founding 1,000: '), 'a week’s early access to the launch drop and 15% off your first order.'), h('button', { type: 'button', 'data-join': '' }, 'Join'), x));
+  box.append(h('div.prompt', h('span', h('strong', 'Founding 1,000: '), `${OFFER}.`), h('button', { type: 'button', 'data-join': '' }, 'Join'), x));
 }
 
 (function sheetGestures() {
@@ -1291,6 +1387,9 @@ function renderPrompt() {
   if ('ResizeObserver' in window) new ResizeObserver(() => map?.resize()).observe($('#mapwrap'));
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
+
+// Words like ebb, flood, drop-off, period and PSU open a short meaning on tap (red team P27).
+initGlossary(h);
 
 // ---------- start ----------
 document.addEventListener('click', e => {
@@ -1336,8 +1435,12 @@ const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => ma
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []) });
 // The background: satellite (the default), the USGS topo map, or our own
-// chart. Saved on this phone. If USGS does not answer, the chart is shown.
-const BASE_KEY = 'nvr-hot-base', BASES = [['sat', 'Satellite'], ['topo', 'Map'], ['chart', 'Chart']];
+// dark background drawn from NOAA's charted water and depths. It is called
+// "Dark", not "Chart": it is not a nautical chart (no soundings, buoys or
+// channels; red team P22). Its saved key stays 'chart' so a choice already
+// kept on a phone still works. Saved on this phone. If USGS does not answer,
+// the dark background is shown.
+const BASE_KEY = 'nvr-hot-base', BASES = [['sat', 'Satellite'], ['topo', 'Map'], ['chart', 'Dark']];
 let base = ['sat', 'topo', 'chart'].includes(store.get(BASE_KEY)) ? store.get(BASE_KEY) : 'sat', baseFailed = false;
 function applyBase(b) {
   base = b; if (!map?.getLayer) return;
@@ -1385,9 +1488,9 @@ const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 5;
 const TOUR = [
   { at: ['#joinbar'], title: 'Built for this water.', ask: true,
     text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free.',
-    more: 'Our first drop is coming. The first 1,000 on the list get in a week early.' },
+    more: `Our first bait is coming, and its design stays under wraps until launch. Founding 1,000: ${OFFER}.` },
   { at: ['#heat-btn', '#mapwrap'], title: 'Gold is where it lines up',
-    text: () => `Gold glow and dots are where conditions and structure line up best for your fish at the hour shown; brighter is better.${wavesOn() ? ' The blue-green wash is the wave forecast: lighter means higher waves.' : ''} Tap a dot to see why it rates as it does, or tap the water for the forecast there.` },
+    text: () => `Gold glow and dots are where conditions and structure line up best for your fish at the hour shown; brighter is better.${wavesOn() ? ' The blue wash is the wave forecast: paler means higher waves.' : ''} Tap a dot to see why it rates as it does, or tap the water for the forecast there.` },
   { at: ['#timebar', '#slider'], title: 'The time bar and the Report', last: true,
     text: 'The bar at the bottom sets the hour for everything: Now is the latest measured, later hours are forecasts. Report, top right, is the written Bay report.' },
 ];
@@ -1396,7 +1499,7 @@ const TOUR = [
 const SOCIAL_KEY = 'nvr-hot-social';
 const SOCIAL = { at: ['#mapwrap'], title: 'The bait isn\u2019t out yet.', social: true,
   text: 'While we finish our first bait, we built this free map of the Bay for the people who fish it.',
-  more: 'Join the list to see the bait first.' };
+  more: `Join the list to see the bait first. Founding 1,000: ${OFFER}.` };
 let tourAt = -1, tourBack = null, steps = TOUR;
 function wavesOn() { return document.body.classList.contains('fc-on') && !!document.querySelector('#layer-list input[data-layer="fc-waves"]:checked'); }
 const visible = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
@@ -1519,10 +1622,10 @@ async function start() {
   renderBanners();
   renderJoinbar();
   // Back from the store's sign-up: say how it went, in the sign-up panel.
-  if (EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1')) openJoin('');
+  if (EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1' || QS.get('join') === '1')) openJoin('');
   const spot = hash.get('spot') && placeById(hash.get('spot')) ? hash.get('spot') : null;
   // The spot open last time, unless a link or the sign-up says otherwise.
-  const back = !spot && !(EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1')) && saved.spot && placeById(saved.spot) ? saved.spot : null;
+  const back = !spot && !(EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1' || QS.get('join') === '1')) && saved.spot && placeById(saved.spot) ? saved.spot : null;
   viewTracked = true;
   if (spot) select(spot, { fly: false }); else if (back) select(back, { fly: false });
   document.body.dataset.ready = '1';

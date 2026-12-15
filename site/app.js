@@ -3,6 +3,7 @@
 // except drawing the charts, formatting times in Maryland time, and how long
 // ago each reading was measured.
 import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName } from './when.js';
+import { withTerms, initGlossary } from './glossary.js';
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
   // The second argument is attributes only when it is a plain object.
@@ -29,7 +30,7 @@ function value(kind, r) {
   if (kind === 'wind') return [`${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn${r.gust != null ? `, gusts ${r.gust.toFixed(1)}` : ''}`, ...at, r.converted ? ' (converted from m/s)' : ''];
   if (kind === 'water_temperature') return [`${r.value.toFixed(1)}°F`, ...at, r.converted ? ' (converted from °C)' : ''];
   if (kind === 'air_pressure') return [`${r.value.toFixed(1)} mb`, ...at];
-  if (kind === 'salinity') return [`${r.value} PSU`, ...at];
+  if (kind === 'salinity') return [...withTerms(h, `${r.value} PSU`), ...at];
   if (kind === 'water_level') return [`${r.value.toFixed(2)} ft above MLLW`, ...at];
   if (kind === 'waves') return [`${r.value.toFixed(1)} ft`, ...at, r.converted ? ' (converted from metres)' : ''];
   if (kind === 'oxygen') return [`${r.value.toFixed(1)} mg/L`, ...at];
@@ -50,7 +51,7 @@ function measuredLine(r, kind) {
   const at = [', ', measuredEl(h, v.at)];
   if (kind === 'wind') return [`Wind ${v.dir ? v.dir + ' ' : ''}${f1(v.speed)} kn${v.gust != null ? `, gusts ${f1(v.gust)} kn` : ''} at ${s.name}`, ...at, v.converted ? ' (converted from NDBC\'s metric units)' : ''];
   if (kind === 'waves') return [`Waves ${f1(v.value)} ft at ${s.name}`, ...at, v.converted ? ' (converted from metres)' : ''];
-  if (kind === 'salinity') return [`Salinity ${f1(v.value)} PSU at ${s.name}`, ...at];
+  if (kind === 'salinity') return [...withTerms(h, `Salinity ${f1(v.value)} PSU at ${s.name}`), ...at];
   if (kind === 'oxygen') return [`Dissolved oxygen ${f1(v.value)} mg/L at ${s.name}`, ...at];
   if (kind === 'turbidity') return [`Turbidity ${f1(v.value)} FTU at ${s.name}`, ...at];
   return [fallback];
@@ -182,19 +183,42 @@ export function regionCards(r, rep = report) {
 }
 
 function renderSeason() { $('#season').replaceChildren(...seasonParts()); }
+// The one striped bass wording (src/season.mjs seasonFor), with its link to
+// Maryland DNR. The Report and the Hot Map's spot cards both use this, from
+// the same update's calendar, so they always say the same (red team P35).
+// When no rule is entered the wording itself is the link to DNR's rules.
+const DNR_RULES = 'Maryland DNR\u2019s current rules';
+export function seasonLine(line, href, prefix = '') {
+  if (!line) return null;
+  if (!href) return h('p.line', prefix, line);
+  const k = line.indexOf(DNR_RULES);
+  if (k >= 0) return h('p.line', prefix, line.slice(0, k), link(href, DNR_RULES), line.slice(k + DNR_RULES.length));
+  return h('p.line', prefix, line, ' ', link(href, 'Maryland DNR'));
+}
 export function seasonParts(rep = report) {
   report = rep;
   const s = { list: [], append(...x) { this.list.push(...x); } };
-  const lines = [...new Set(report.regions.map(r => r.season.line))];
+  const lines = [...new Set(report.regions.map(r => `${r.season.line}\n${r.season.link || ''}`))];
   s.append(h('h2', 'Striped bass'));
-  if (lines.length === 1) s.append(h('p.line', lines[0]));
-  else for (const r of report.regions) s.append(h('p.line', `${r.name}: ${r.season.line}`));
+  if (lines.length === 1) s.append(seasonLine(report.regions[0].season.line, report.regions[0].season.link));
+  else for (const r of report.regions) s.append(seasonLine(r.season.line, r.season.link, `${r.name}: `));
   const L = report.links;
   const month = Number(report.day.slice(5, 7));
   s.append(h('p.sub', 'From Maryland DNR: ', link(L.dnr_regulations, 'current rules'), ' · ', link(L.dnr_catch_and_release, 'catch and release'),
     month >= 5 && month <= 9 ? [' · ', link(L.dnr_advisory, 'striped bass advisory'), ' · ', link(L.dnr_habitat, 'habitat conditions')] : null,
     ' · ', link(L.dnr_fishing_report, 'DNR fishing report'), ' · ', link(L.dnr_click_before_you_cast, 'Click Before You Cast')));
   return s.list;
+}
+
+// Maryland DNR's own fishing report, near the top of the Report (red team
+// P23). It is DNR's report, labelled as theirs; NVR writes no fishing report
+// of its own and never retells one.
+export function dnrReportCard(rep = report) {
+  const href = rep?.links?.dnr_fishing_report;
+  if (!href) return null;
+  return h('section.card.dnr', { 'data-dnr-report': '' }, h('h2', 'Fishing report'),
+    h('p', h('a.btn-line', { href, target: '_blank', rel: 'noopener' }, 'Maryland DNR\u2019s fishing report \u203a')),
+    h('p.sub', 'Written by Maryland DNR, on their site. NVR does not write fishing reports: this Report is measurements, predictions and forecasts.'));
 }
 
 // Water quality from Maryland DNR: links only. Eyes on the Bay's data-use
@@ -233,8 +257,10 @@ async function load() {
 if (document.body.dataset.reportManual == null) load();
 export function showReport(r) {
   report = r;
+  initGlossary(h);
   $('#when').textContent = reportWhen();
   $('#credits').textContent = report.credits;
   if (!report.regions.some(x => x.id === regionId)) regionId = report.regions[0].id;
   renderAlerts(); renderRegions(); renderRegion(); renderSeason(); renderWater();
+  const d = $('#dnr'), card = dnrReportCard(report); if (d && card) d.replaceWith(card);
 }
