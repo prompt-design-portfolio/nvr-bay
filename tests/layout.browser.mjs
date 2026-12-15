@@ -102,8 +102,14 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     const t = /Water (\d+\.\d°F)/.exec(peek);
     assert.ok(t && temps.includes(t[1]), `the summary's water temperature is a station's own reading (${peek})`);
     // An advisory in force is the pill at the top of the map (never hidden), and is not repeated in the bottom line.
-    const top = await page.innerText('#banners');
-    for (const a of data.alerts || []) if (a.regions.includes('middle')) { assert.ok(top.includes(a.event), 'an advisory for the part in view is in the pill at the top'); assert.ok(!peek.includes(a.event), 'and not repeated in the summary'); }
+    // Warnings load folded in one pill (red team P7); Show lists them.
+    const live = (data.alerts || []).filter(a => a.regions.includes('middle') && Date.parse(a.until || a.ends || a.expires) > Date.now());
+    if (live.length) {
+      assert.match(await page.innerText('#banners .pill.adv.mini'), /weather warnings? in force/, 'one pill at the top');
+      await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
+      const top = await page.innerText('#banners');
+      for (const a of live) { assert.ok(top.includes(a.event), 'an advisory for the part in view is listed under the pill'); assert.ok(!peek.includes(a.event), 'and not repeated in the summary'); }
+    }
     await page.click('#sheet-head'); await page.waitForTimeout(350);
     for (const tab of ['spots', 'conditions', 'report', 'about']) {
       await page.click(`#tab-${tab}`); await page.waitForTimeout(250);
@@ -304,25 +310,29 @@ test('the store page says how the sign-up went, inside the map', async () => {
   }
 });
 
-// Weather warnings fold into one chip once seen (owners, 14 Dec 2026); it stays at the top.
-test('weather warnings fold into one chip at the top, and open again', async () => {
+// Weather warnings load folded into one pill at the top on every visit (red
+// team P7); one tap shows them, Less folds them again.
+test('weather warnings load folded in one pill at the top; Show and Less', async () => {
   const { ctx, page } = await open(390, 844);
-  const n = await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length);
-  if (!n || await page.$('#banners .pill.adv .more')) { await ctx.close(); return; } // no warnings in today's data
-  await page.click('#banners .pill.adv .x'); await page.waitForTimeout(200);
-  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), 0, 'the full bars are folded');
+  if (!await page.$('#banners .pill.adv.mini')) { assert.equal(await page.$$eval('#banners .pill.adv', e => e.filter(x => !x.querySelector('.more')).length), 0, 'no warning bar without the pill'); await ctx.close(); return; } // no warnings in force in today's data
+  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), 0, 'nothing but the one pill on arrival');
+  const report = await page.evaluate(async () => (await (await fetch('../data/latest.json')).json()).alerts || []);
+  const live = report.filter(a => Date.parse(a.until || a.ends || a.expires) > Date.now());
   const chip = await page.innerText('#banners .pill.adv.mini');
-  assert.match(chip, new RegExp(`${n} weather warning`), 'the chip says how many are in force');
+  const n = Number(/(\d+) weather warning/.exec(chip)?.[1]);
+  assert.ok(n >= 1 && n <= live.length, `the pill counts warnings still in force (${chip}; ${live.length} in force before repeats are merged)`);
+  assert.match(chip, /in force[\s\S]*Show/);
   const map = await box(page, '#map'), c = await box(page, '#banners .pill.adv.mini');
-  assert.ok(c.y < map.y + map.h * 0.3 && c.h <= 34, 'a small chip, still at the top');
-  await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(500);
-  assert.ok(await page.$('#banners .pill.adv.mini'), 'stays folded on this phone');
-  await page.evaluate(() => localStorage.setItem('nvr-hot-adv-folded', JSON.stringify('nvr-hot-adv-an older warning')));
-  await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(500);
-  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), n, 'a new or changed warning opens them again');
-  await page.click('#banners .pill.adv .x'); await page.waitForTimeout(200);
+  assert.ok(c.y < map.y + map.h * 0.3 && c.h <= 34, 'a small pill at the top');
   await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
-  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), n, 'Show opens them');
+  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), n, 'one tap shows them all');
+  assert.equal(await page.getAttribute('#banners .pill.adv.mini button', 'aria-expanded'), 'true');
+  assert.match(await page.innerText('#banners .pill.adv.mini button'), /Less/);
+  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
+  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), 0, 'Less folds them');
+  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
+  await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(500);
+  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), 0, 'folded again on the next visit');
   await ctx.close();
 });
 
@@ -384,59 +394,79 @@ test('first visit: striped bass is the fish shown', async () => {
   await ctx.close();
 });
 
-// The first-visit tour (owners, 13 Dec 2026).
-test('first visit: the waiting-list ask first, then an eight-step tour, shown once, replayed from About', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+// The first-visit tour (Corey, 15 Dec 2026; red team P4): three short cards,
+// Skip on every one, "Show me the map" closes it at once, shown once per
+// device (seen or skipped), replayed from About.
+const fresh = async (w = 390, h = 844) => { const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message)); return { ctx, page }; };
+test('first visit: three tour cards with Skip on each; Show me the map closes it; not shown again', async () => {
+  const { ctx, page } = await fresh();
   await page.goto(URL_); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.equal(await page.getAttribute('#tour', 'role'), 'dialog');
-  // The very first card is the waiting-list ask, with exactly two buttons.
   const first = await page.innerText('#tour');
-  assert.match(first, /1 of 8/);
+  assert.match(first, /1 of 3/);
   assert.match(first, /Built for this water\./i);
-  assert.match(first, /it\u2019s yours, free/);
+  assert.match(first, /it’s yours, free/);
   assert.match(first, /The first 1,000 on the list get in a week early\./);
   assert.doesNotMatch(first, /15%|24 hours/, 'the 15% and the full terms stay in the sign-up panel');
-  assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Show me the map', 'Join the list']);
+  assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Skip', 'Join the list', 'How it works', 'Show me the map']);
   assert.equal(await page.$eval('#tour button.gold', b => b.textContent.trim()), 'Show me the map', 'Show me the map is the gold main button');
-  assert.doesNotMatch(first, /\bnull\b/, 'no stray null on the first step');
-  const seen = [];
-  for (let i = 2; i <= 8; i++) { await page.click('[data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 8`)); assert.doesNotMatch(t, /\bnull\b/, 'no stray null in a tour step');
-    assert.equal(await page.$('#tour [data-tour-join]'), null, `no second waiting-list ask (step ${i})`);
-    assert.doesNotMatch(t, /15% off|founding 1,000/i, `the offer is not repeated (step ${i})`); }
-  assert.match(seen[0], /wave forecast/i, 'the tutorial starts on the waves');
-  assert.ok(seen.some(t => /morning report/i.test(t) && /top right/i.test(t) && /tides/i.test(t)), 'a step on the Report, top right, and what it covers');
-  assert.ok(seen.some(t => /^Layers/im.test(t) && /wind, wave and current/i.test(t)), 'a step on the layers');
-  assert.match(await page.innerText('#tour'), /That\u2019s the map\./i);
-  assert.match(await page.innerText('#tour'), /Check it before you go\. We\u2019ll keep it sharp\./);
-  assert.match(await page.innerText('#tour'), /NVR Baits \u00b7 Never Miss/i);
-  assert.equal(await page.$eval('#tour-ring', r => r.hidden), true, 'the last card does not point at the waiting-list bar');
-  assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Start exploring']);
-  await page.click('[data-tour-end]'); await page.waitForTimeout(200);
-  assert.equal(await page.$('#tour'), null, 'Start exploring closes it');
+  const seen = [first];
+  for (let i = 2; i <= 3; i++) { await page.click('#tour [data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 3`)); assert.doesNotMatch(t, /\bnull\b/);
+    assert.equal(await page.$eval('#tour .tskip', b => b.textContent.trim()), 'Skip', `Skip on card ${i}`);
+    assert.equal(await page.$('#tour [data-tour-join]'), null, `no second waiting-list ask (card ${i})`);
+    assert.doesNotMatch(t, /15% off|founding 1,000/i, `the offer is not repeated (card ${i})`); }
+  assert.match(seen[1], /gold/i); assert.match(seen[1], /dot/i); assert.match(seen[1], /wave forecast/i, 'the second card says what the gold and the wave colour mean'); assert.match(seen[1], /tap/i);
+  assert.match(seen[2], /bar/i); assert.match(seen[2], /Report/);
+  for (const t of seen) assert.ok(t.split(/\s+/).length < 75, `each card is short (${t.split(/\s+/).length} words)`);
+  await page.click('#tour button.gold'); await page.waitForTimeout(200);
+  assert.equal(await page.$('#tour'), null, 'Done closes it');
   await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(2500);
-  assert.equal(await page.$('#tour'), null, 'not shown again on this phone');
-  await page.evaluate(() => { document.getElementById('tab-about').click(); });
-  await page.waitForTimeout(300);
+  assert.equal(await page.$('#tour'), null, 'not shown again on this device');
+  await page.evaluate(() => { document.getElementById('tab-about').click(); }); await page.waitForTimeout(300);
   await page.evaluate(() => document.querySelector('[data-tour]').click());
   assert.ok(await page.$('#tour'), 'Show me around replays it');
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
   assert.equal(await page.$('#tour'), null, 'Esc closes it');
-  // Join the waiting list on the first card closes the tour and opens the sign-up.
-  await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
+  // "Show me the map" on the first card closes the tour at once.
+  await page.evaluate(() => localStorage.clear());
   await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
-  await page.click('#tour [data-tour-join]'); await page.waitForTimeout(300);
-  assert.equal(await page.$('#tour'), null, 'Join closes the tour');
-  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '4', 'and counts as seen');
-  // Without the waves on, the tutorial starts on the gold heat instead.
-  await page.evaluate(() => localStorage.removeItem('nvr-hot-tour'));
-  await page.goto(URL_ + '?waves=0'); await page.waitForSelector('#tour', { timeout: 60000 });
-  assert.match(await page.innerText('#tour'), /1 of 7/);
-  assert.match(await page.innerText('#tour'), /Built for this water/i);
-  await page.click('[data-tour-next]'); await page.waitForTimeout(150);
-  assert.match(await page.innerText('#tour'), /lines up/i);
-  assert.doesNotMatch(await page.innerText('#tour'), /wave forecast/i);
-  await page.click('[data-tour-end]');
+  await page.click('#tour button.gold'); await page.waitForTimeout(200);
+  assert.equal(await page.$('#tour'), null, 'Show me the map closes it');
+  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '5', 'and counts as seen');
+  // Skip on the first card, and Join the list (which opens the sign-up), close it too.
+  for (const sel of ['#tour .tskip', '#tour [data-tour-join]']) {
+    await page.evaluate(() => localStorage.clear());
+    await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
+    await page.click(sel); await page.waitForTimeout(300);
+    assert.equal(await page.$('#tour'), null, `${sel} closes it`);
+  }
+  assert.ok(await page.isVisible('#ctx form.join, #ctx h3'), 'Join opens the sign-up');
+  // Leaving in the middle counts as seen: no tour on the next visit.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
+  await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(2500);
+  assert.equal(await page.$('#tour'), null, 'once seen, not again');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// Visitors from a social link (plan 4f): one landing card instead of the
+// tour, once per device, from ?from=social on the map's own address or the
+// hash the store's page passes on.
+for (const q of ['?from=social', '#from=social', '#species=white-perch&from=social']) test(`from a social link (${q}): one landing card, never the tour as well`, async () => {
+  const { ctx, page } = await fresh(360, 740);
+  await page.goto(URL_ + q); await page.waitForSelector('#tour', { timeout: 60000 });
+  const t = await page.innerText('#tour');
+  assert.match(t, /isn’t out yet/i);
+  assert.match(t, /free map/i);
+  assert.match(t, /see the bait first/i);
+  assert.doesNotMatch(t, /\d+ ?(in|inch|")|colou?r|\$|15%/i, 'nothing about the bait’s size, colour or price');
+  assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Skip', 'Join the list', 'Show me the map']);
+  const r = await box(page, '#tour'); assert.ok(r.x >= 0 && r.x + r.w <= 360, 'the card fits at 360 px');
+  await page.click('#tour button.gold'); await page.waitForTimeout(1500);
+  assert.equal(await page.$('#tour'), null, 'Show me the map closes it, and the tour does not follow');
+  await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(3000);
+  assert.equal(await page.$('#tour'), null, 'once seen, not again, and no tour either');
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
@@ -487,5 +517,108 @@ for (const geo of [true, false]) test(`ratings: pills by word, lists by score; N
     assert.equal(await page.getAttribute('[data-sort="best"]', 'aria-pressed'), 'true', 'keeps the normal order');
   }
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// The opening state (Corey, 15 Dec 2026; red team P6): the wave forecast and
+// the Hot Map (gold heat, zone glow, spot dots) on together, both keys small
+// and at the top, and "Hot Map" a plain on/off switch for the heat.
+const HEAT = ['heat', 'zone-glow', 'zone-fill', 'spot', 'spot-fc'];
+for (const [w, h] of [[360, 740], [390, 844], [412, 915], [390, 580], [1440, 900]]) test(`${w} x ${h}: opens with the waves and the Hot Map together, both keys compact`, async () => {
+  const phone = w < 1000;
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: phone, hasTouch: phone });
+  await ctx.addInitScript(() => { if (!localStorage.getItem('nvr-hot-species')) localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')); });
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(URL_ + '?tour=0'); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
+  const fc = fs.existsSync(path.join(SITE, 'map/fc/meta.json'));
+  if (fc) await page.waitForFunction(() => document.body.classList.contains('fc-on') && !document.querySelector('#fc-legend').hidden, null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+  for (const id of HEAT) assert.equal(await page.evaluate(id => window.nvrLayerVis(id), id), 'visible', `${id} is on`);
+  assert.equal(await page.getAttribute('#heat-btn', 'aria-pressed'), 'true');
+  assert.match(await page.innerText('#heat-btn'), /Hot Map: on/);
+  assert.ok(await page.isVisible('.legend-bar'), 'the Poor to Prime key shows');
+  if (fc) {
+    assert.ok(await page.$eval('#layer-list input[data-layer="fc-waves"]', e => e.checked), 'Waves is ticked under Layers');
+    assert.ok(await page.isVisible('#fc-legend'), 'the wave-height key shows');
+  }
+  // Both keys, the switch, Layers and "Not for navigation" fit the width and
+  // stay in the top part of the map, clear of its middle.
+  const map = await box(page, '#map');
+  for (const sel of ['#heat-btn', '#layers-btn', '.nav-note', ...(fc ? ['#fc-legend'] : [])]) {
+    const r = await box(page, sel);
+    assert.ok(r.x >= 0 && r.x + r.w <= w + 0.5, `${sel} fits the width (${Math.round(r.x)}–${Math.round(r.x + r.w)} of ${w})`);
+    assert.ok(r.y + r.h <= map.y + map.h * 0.35, `${sel} stays at the top (bottom at ${Math.round(r.y + r.h - map.y)} of ${Math.round(map.h)} px)`);
+    assert.ok(r.h <= 40, `${sel} is compact (${Math.round(r.h)} px)`);
+  }
+  const k1 = await box(page, '#heat-btn'), k2 = await box(page, '#layers-btn');
+  assert.ok(k1.x + k1.w <= k2.x, 'the switch and Layers do not overlap');
+  // The switch turns the heat and dots off and on; the waves stay.
+  await page.click('#heat-btn'); await page.waitForTimeout(200);
+  assert.equal(await page.getAttribute('#heat-btn', 'aria-pressed'), 'false');
+  assert.match(await page.innerText('#heat-btn'), /Hot Map: off/);
+  for (const id of HEAT) assert.equal(await page.evaluate(id => window.nvrLayerVis(id), id), 'none', `${id} is off`);
+  if (fc) assert.ok(await page.$eval('#layer-list input[data-layer="fc-waves"]', e => e.checked), 'the waves stay on');
+  await page.click('#heat-btn'); await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('heat')), 'visible');
+  if (w === 360) await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', `opening-${w}x${h}.png`) }).catch(() => {});
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// A double tap zooms on every view and never opens anything (red team P41);
+// a single tap on the water opens the forecast for the bar's hour.
+for (const q of ['?tour=0', '?tour=0&waves=0']) test(`double tap zooms and opens nothing (${q})`, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+  await ctx.route('https://basemap.nationalmap.gov/**', r => r.abort());
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(URL_ + q); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 }); await page.waitForTimeout(2500);
+  // Open water west of the Bay's mouth with nothing on it: the forecast card.
+  const pt = await page.evaluate(() => { const r = document.getElementById('map').getBoundingClientRect(); return { x: r.x + r.width * 0.7, y: r.y + r.height * 0.42 }; });
+  const z0 = (await page.evaluate(() => window.nvrView())).zoom;
+  await page.touchscreen.tap(pt.x, pt.y); await page.waitForTimeout(90); await page.touchscreen.tap(pt.x, pt.y);
+  await page.waitForTimeout(1200);
+  const z1 = (await page.evaluate(() => window.nvrView())).zoom;
+  assert.ok(z1 > z0 + 0.5, `the map zoomed in (${z0.toFixed(2)} to ${z1.toFixed(2)})`);
+  assert.equal(await page.$eval('#fc-tap', e => e.hidden), true, 'no forecast card');
+  assert.equal(await page.$('.maplibregl-popup'), null, 'no popup');
+  assert.equal(await page.$eval('#panel', e => e.dataset.state), 'closed', 'no spot opened');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// Return visits (red team P12): the hour chosen (while it is ahead), the open
+// spot, the layers, the Hot Map switch, the background, and the map's
+// position and zoom come back; a shared spot link still opens as sent.
+test('a return visit puts back the hour, spot, layers, switch, background and position', async () => {
+  const { ctx, page } = await open(390, 844, true, '?tour=0');
+  await page.evaluate(() => { const l = [...document.querySelectorAll('#layer-list input')]; l.find(e => e.dataset.layer === 'wind').click(); l.find(e => e.value === 'topo').click(); });
+  await page.click('#heat-btn');
+  await page.click('#t-next'); await page.click('#t-next'); await page.click('#t-next');
+  const label = await page.innerText('#time-label');
+  await page.click('#sheet-head'); await page.waitForTimeout(350);
+  await page.evaluate(() => document.getElementById('tab-spots').click()); await page.waitForTimeout(300);
+  await page.evaluate(() => document.querySelector('#list-body table:last-of-type tbody button[data-spot]').click()); await page.waitForTimeout(2500);
+  const name = await page.$eval('#ctx h3', e => e.textContent);
+  const v0 = await page.evaluate(() => window.nvrView());
+  await page.reload(); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 }); await page.waitForTimeout(1500);
+  assert.equal(await page.innerText('#time-label'), label, 'the hour chosen');
+  assert.equal(await page.$eval('#ctx h3', e => e.textContent), name, 'the spot that was open');
+  assert.ok(await page.$eval('#layer-list input[data-layer="wind"]', e => e.checked), 'the wind layer');
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('base-topo')), 'visible', 'the background');
+  assert.equal(await page.getAttribute('#heat-btn', 'aria-pressed'), 'false', 'the Hot Map switch');
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('heat')), 'none');
+  const v1 = await page.evaluate(() => window.nvrView());
+  assert.ok(Math.abs(v1.zoom - v0.zoom) < 0.05 && Math.abs(v1.lng - v0.lng) < 0.001 && Math.abs(v1.lat - v0.lat) < 0.001, `the position and zoom (${JSON.stringify(v0)} / ${JSON.stringify(v1)})`);
+  // An hour that has passed is not put back: the bar opens as usual.
+  const usual = await page.evaluate(() => { const v = JSON.parse(localStorage.getItem('nvr-hot-view')); v.t = Math.floor(Date.now() / 3600000) * 3600000 - 3600000; localStorage.setItem('nvr-hot-view', JSON.stringify(v)); return true; });
+  assert.ok(usual);
+  await page.reload(); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 }); await page.waitForTimeout(800);
+  const opened = await page.innerText('#time-label');
+  assert.notEqual(opened, label, 'a past hour is not restored');
+  // A shared spot link opens on its own spot, not the saved one.
+  const other = await page.evaluate(async () => (await (await fetch('places.json')).json()).spots.find(p => p.type === 'bridge').id);
+  await page.goto(URL_ + `?waves=0&tour=0#spot=${other}`); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 }); await page.waitForTimeout(800);
+  assert.notEqual(await page.$eval('#ctx h3', e => e.textContent), name, 'the link’s spot, not the saved one');
+  assert.deepEqual(page.errors, []);
   await ctx.close();
 });

@@ -118,6 +118,22 @@ page says which part is from which update. `npm run test:evening` checks
 all of this on the 14 Dec evening update kept in
 `tests/fixtures/evening-2026-12-14`, with the browser's clock held.
 
+**The first 30 seconds** (Corey, 15 Dec 2026; red team P4, P6, P7, P12,
+P16, P41). The map opens with the wave forecast and the Hot Map (gold heat,
+zone glow and the top spots as dots) on together; the wave colour is drawn
+under the gold, and the forecast's numbers keep off the dots. Two small keys
+sit at the top: "Hot Map: on" (a switch for the heat, with the Poor to Prime
+key) and the wave-height key. Tap a dot for the spot, the water for the
+forecast at the bar's hour; a double tap only zooms. Warnings open folded in
+one pill ("2 weather warnings in force · Show"). The first-visit tour is
+three cards with Skip on each, shown once per device; a visitor from a social
+link (`?from=social`, or `#from=social` / `#species=...&from=social` through
+nvrbaits.com) gets one landing card instead. The page remembers, on the
+device (`nvr-hot-view`), the hour chosen while it is still ahead, the open
+spot, the layers, the Hot Map switch and the map's position and zoom; a
+shared `#spot=` link still opens as sent. `?waves=0` opens without the waves
+(tests and links).
+
 **Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
 4x, files compressed as GitHub Pages serves them): on 4G, Top spots 1.6 s
 and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit

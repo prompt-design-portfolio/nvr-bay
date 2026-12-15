@@ -137,7 +137,15 @@ export function createForecast(deps) {
   // ---------- the picture on the map ----------
   // Drawn by fcgl.js inside the map's own WebGL context. This file loads the
   // hours, hands them over, and keeps the numbers and the labels.
-  const glw = createFcGl({ getMap, canRun: () => !!active && !deps.panelFull(), onSlow: () => setStill(true, 'This phone is drawing slowly, so the layer shows still arrows.') });
+  // Why the layer shows still arrows, in words that fit any device (red team
+  // P16: a desktop was told its "phone" was slow). Each note is small and
+  // closable; once closed it stays closed on this device.
+  const STILL = {
+    slow: 'Showing still arrows to keep the map smooth.',
+    reduced: 'Still arrows, as this device asks for reduced motion.',
+    nomarks: 'The moving layer cannot be drawn here, so it shows the colours and numbers only.',
+  };
+  const glw = createFcGl({ getMap, canRun: () => !!active && !deps.panelFull(), onSlow: () => setStill(true, 'slow') });
   let attached = null;
   function attach() {
     const map = getMap(); if (!map || attached === map) return !!map;
@@ -161,9 +169,19 @@ export function createForecast(deps) {
   }
   function setStill(on, why = null) {
     still = on; stillWhy = on ? why : null;
-    const note = $('#fc-still'); if (note) { note.hidden = !stillWhy; note.textContent = stillWhy || ''; }
+    renderStill();
     document.body.dataset.fcStill = on ? '1' : '';
     glw.setStill(on);
+  }
+  function renderStill() {
+    const note = $('#fc-still'); if (!note) return;
+    const closed = store.get('nvr-hot-still-closed', []);
+    const show = !!active && !!stillWhy && !(Array.isArray(closed) && closed.includes(stillWhy));
+    note.hidden = !show; note.replaceChildren();
+    if (!show) return;
+    const x = h('button.x', { type: 'button', 'aria-label': 'Close this note' }, '\u00d7');
+    x.addEventListener('click', () => { const c = store.get('nvr-hot-still-closed', []); store.set('nvr-hot-still-closed', [...new Set([...(Array.isArray(c) ? c : []), stillWhy])]); renderStill(); });
+    note.append(h('span.tx', STILL[stillWhy]), x);
   }
   let cur = null, showing = 0;
   async function show() {
@@ -217,9 +235,12 @@ export function createForecast(deps) {
     // Clear of the scale at the top and the notes and time bar at the bottom.
     const edge = (sel, side, fallback) => { const el = document.querySelector(sel); const r = el && !el.hidden && el.offsetParent ? el.getBoundingClientRect() : null; return r ? r[side] - box.top : fallback; };
     const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.joinbar', 'top', box.height) - 14, edge('#timebar', 'top', box.height) - 14);
+    // A number never sits on one of the Hot Map's gold dots (plan 3a).
+    const dots = deps.dotPoints?.() || [];
     for (const b of bubbles) {
       const p = map.project([b.lon, b.lat]);
-      const hit = p.x < 30 || p.y < top || p.x > W - 30 || p.y > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26);
+      const hit = p.x < 30 || p.y < top || p.x > W - 30 || p.y > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26)
+        || dots.some(q => Math.abs(q.x - p.x) < 44 && Math.abs(q.y - p.y) < 16);
       b.el.hidden = hit; if (hit) continue;
       shown.push(p); b.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -50%)`;
     }
@@ -270,7 +291,6 @@ export function createForecast(deps) {
   }
   // The page's time bar moved.
   function setTime(t) { barMs = t; if (active) show(); else renderBar(); }
-  $('#fc-back').addEventListener('click', () => { if (active) deps.layerOff(active); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) glw.stop(); else glw.kick(); });
 
   async function setLayer(id, on) {
@@ -278,7 +298,9 @@ export function createForecast(deps) {
       for (const x of LAYER_IDS) if (x !== id) { const b = document.querySelector(`#layer-list [data-layer="${x}"]`); if (b) b.checked = false; }
       const name = LAYER_OF[id];
       active = id; cur = null; bubbleBox.replaceChildren(); bubbles = [];
-      document.body.classList.add('fc-on'); deps.declutter(true); deps.barChanged?.();
+      // The Hot Map's heat and dots stay on over the forecast (plan 3a): the
+      // wash is drawn under them, and its own key sits beside theirs.
+      document.body.classList.add('fc-on'); deps.barChanged?.();
       try { await loadMeta(); } catch { $('#fc-src').textContent = 'The forecast could not be loaded. Try again with a signal.'; return false; }
       if (active !== id) return null;
       const l = lay(name);
@@ -290,15 +312,15 @@ export function createForecast(deps) {
       glw.setLayer(glCfg);
       if (!l?.ok) { renderBar(); return false; }
       loadMeasured().then(() => { if (active === id) renderBubbles(); });
-      if (reduced) setStill(true, 'Still arrows: this phone asks for reduced motion.');
-      else if (!glw.canDrawMarks()) setStill(true, 'This phone cannot draw the moving layer, so it shows the colours and numbers only.');
+      if (reduced) setStill(true, 'reduced');
+      else if (!glw.canDrawMarks()) setStill(true, 'nomarks');
       else if (still && stillWhy) setStill(true, stillWhy);
       await show();
       return true;
     } else if (active === id) {
       active = null; cur = null; glCfg = null; showing++; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
-      bubbleBox.replaceChildren(); bubbles = []; const note = $('#fc-still'); if (note) note.hidden = true;
-      glw.stop(); glw.setLayer(null); deps.declutter(false); renderBar(); deps.barChanged?.();
+      bubbleBox.replaceChildren(); bubbles = []; renderStill();
+      glw.stop(); glw.setLayer(null); renderBar(); deps.barChanged?.();
     }
   }
   function moved() { if (!active) return; glw.moved(); placeBubbles(); }

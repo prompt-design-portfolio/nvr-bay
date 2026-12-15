@@ -127,10 +127,13 @@ test('the time bar: one hour per step with thumb-sized buttons, day marks, keybo
 
 test('warnings: only those in force, each with its area; one that ends drops off while the page is open', async () => {
   const { ctx, page } = await open('2026-12-15T17:52:00-05:00');
-  const pills = await page.$$eval('#banners .pill.adv', e => e.map(x => x.innerText));
+  // They load folded in one pill (red team P7); Show lists them.
+  assert.match(await text(page, '#banners .pill.adv.mini'), /^4 weather warnings in force Show$/, 'four advisories to 6 pm, in one pill');
+  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
+  const pills = await page.$$eval('#banners .pill.adv:not(.mini)', e => e.map(x => x.innerText));
   assert.equal(pills.length, 4, 'four advisories to 6 pm');
   for (const p of pills) assert.match(p, /Small Craft Advisory until Tue 6 pm · (Upper|Middle|Lower) Bay|Tidal Potomac/);
-  await page.click('#banners .pill.adv button'); await page.waitForTimeout(200);
+  await page.click('#banners .pill.adv:not(.mini) button'); await page.waitForTimeout(200);
   assert.match(await text(page, '#banners .pill.adv .full'), /Area: .*(Chesapeake Bay|Tidal Potomac)/, 'Details gives the Weather Service\'s own area');
   await page.click('#sheet-head'); await page.waitForTimeout(300);
   await page.evaluate(() => document.getElementById('tab-report').click()); await page.waitForTimeout(400);
@@ -198,7 +201,12 @@ test('a spot open on Tue 6 am: reasons and sources give each reading\'s time and
 test('tapping open water on the Hot Map gives the forecast for the bar\'s hour', async () => {
   const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0');
   const m = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
-  await page.mouse.click(m.x + m.w * 0.62, m.y + m.h * 0.45); await page.waitForTimeout(1500);
+  // A dot within a finger's width opens its spot instead, so try a few
+  // points of open water until one has no dot near it.
+  for (const [fx, fy] of [[0.62, 0.45], [0.55, 0.3], [0.75, 0.25], [0.68, 0.36], [0.45, 0.22]]) {
+    await page.mouse.click(m.x + m.w * fx, m.y + m.h * fy); await page.waitForTimeout(1500);
+    if (!(await page.$eval('#fc-tap', e => e.hidden))) break;
+  }
   const card = await text(page, '#fc-tap');
   assert.match(card, /Forecast Tue 6 am/i, card);
   assert.doesNotMatch(card, /Measured/i, 'no measurement for an hour ahead');

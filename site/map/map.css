@@ -92,7 +92,8 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 /* Over the map: banners, the note, the legend bar and Layers at the top. */
 .top-dock { position: absolute; top: 8px; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); z-index: 3; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
 .top-dock > * { pointer-events: auto; }
-#banners, #note { display: flex; flex-direction: column; gap: 6px; }
+#banners, #note, .adv-list { display: flex; flex-direction: column; gap: 6px; }
+.adv-list[hidden] { display: none; }
 #banners:empty, #note:empty { display: none; }
 .pill { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 6px 4px 12px; border-radius: 16px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
 .pill .tx { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -102,9 +103,16 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .pill.info { background: rgba(14,14,14,.92); color: var(--white); border: 1px solid var(--seam); } .pill.info button { background: var(--seam); color: var(--white); }
 .pill .x { width: 28px; padding: 0; font-size: 16px; line-height: 1; justify-content: center; }
 .pill.adv.mini { align-self: flex-start; min-height: 28px; padding: 2px 4px 2px 10px; font-size: 12px; font-weight: 800; }
-.tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none; } .tools > * { pointer-events: auto; }
-.legend-bar { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--ash); background: rgba(0,0,0,.75); border-radius: 10px; padding: 3px 8px; }
-.legend-bar i { display: block; width: 64px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--w-poor), var(--w-fair), var(--w-good), var(--w-very_good), var(--w-prime)); }
+.tools, .keys { display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none; } .tools > *, .keys > * { pointer-events: auto; }
+/* The Hot Map's on/off switch carries its own key (red team P6): the gold
+   heat and dots stay on over a forecast layer until the visitor turns them off. */
+.heat-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px 0 12px; border-radius: 18px; border: 1px solid var(--gold); background: rgba(0,0,0,.85); color: var(--white); font: 700 12px 'Hanken Grotesk', system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.heat-btn[aria-pressed="false"] { border-color: var(--seam); color: var(--ash); }
+.heat-btn[aria-pressed="false"] .legend-bar { opacity: .35; }
+.legend-bar { display: flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; color: var(--ash); }
+.legend-bar i { display: block; width: 40px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--w-poor), var(--w-fair), var(--w-good), var(--w-very_good), var(--w-prime)); }
+.keys { align-items: flex-start; }
+.keys .nav-note { margin-left: auto; margin-right: 0; }
 .layers-btn { min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--seam); background: rgba(0,0,0,.85); font-weight: 700; font-size: 13px; cursor: pointer; }
 .layers { align-self: flex-end; background: var(--coal); border: 1px solid var(--seam); border-radius: 12px; padding: 6px 12px; width: min(280px, 100%); max-height: 60vh; overflow-y: auto; }
 .layers[hidden] { display: none; }
@@ -232,11 +240,10 @@ body.doc #rules li { margin: 4px 0; }
 .fcb { position: absolute; left: 0; top: 0; font: 700 12px 'Hanken Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--white); background: rgba(0,0,0,0.82); border: 1px solid rgba(255,255,255,0.55); border-radius: 10px; padding: 1px 7px; white-space: nowrap; will-change: transform; }
 .fcb.buoy { border-color: var(--white); box-shadow: 0 0 0 2px rgba(0,0,0,0.6); }
 .fcb[hidden] { display: none; }
-.fc-back { font: 700 12px 'Hanken Grotesk', system-ui, sans-serif; color: var(--white); background: var(--black); border: 1px solid var(--white); border-radius: 14px; padding: 0 10px; min-height: 32px; cursor: pointer; }
 body.fc-on .maplibregl-marker .mk { opacity: 0.35; }
-.fc-back { display: none; align-self: flex-start; pointer-events: auto; }
-body.fc-on .fc-back { display: inline-flex; align-items: center; }
-body.fc-on .legend-bar { display: none; }
+/* The still-arrows note: small, closable, kept closed once closed (P16). */
+.pill.still { align-self: flex-start; min-height: 28px; font-size: 12px; font-weight: 500; padding: 2px 4px 2px 10px; max-width: 100%; }
+.pill.still .tx { white-space: normal; }
 .play[hidden] { display: none; }
 .play { flex: none; min-width: 56px; height: 32px; border-radius: 16px; border: 0; background: var(--gold); color: var(--black); font-weight: 800; font-size: 13px; cursor: pointer; }
 .play[aria-pressed="true"] { background: var(--white); }
@@ -245,9 +252,9 @@ body.fc-on .legend-bar { display: none; }
 .fcband { position: absolute; left: 8px; right: 8px; bottom: 13px; display: flex; gap: 1px; height: 3px; }
 .fcband[hidden] { display: none; }
 .fcband i { flex: 1; background: var(--seam); } .fcband i.in { background: var(--gold); } .fcband i.over { background: #3a1f1c; } .fcband i.unknown { background: #333; }
-.fc-legend { display: flex; align-items: center; gap: 2px; align-self: flex-start; background: var(--black); border: 1px solid var(--seam); border-radius: 8px; padding: 3px 6px; font-size: 10px; font-weight: 700; }
+.fc-legend { display: flex; align-items: center; gap: 1px; align-self: flex-start; min-width: 0; background: var(--black); border: 1px solid var(--seam); border-radius: 8px; padding: 3px 5px; font-size: 10px; font-weight: 700; }
 .fc-legend[hidden] { display: none; }
-.fc-legend .sw2 { min-width: 26px; text-align: center; padding: 1px 2px; color: var(--white); border-radius: 2px; font-variant-numeric: tabular-nums; }
+.fc-legend .sw2 { min-width: 22px; text-align: center; padding: 1px 2px; color: var(--white); border-radius: 2px; font-variant-numeric: tabular-nums; }
 .fc-legend .sw2.dk { color: var(--black); }
 .fc-legend .lt { color: var(--ash); padding: 0 3px; }
 .tag { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; background: var(--gold); color: var(--black); border-radius: 4px; padding: 0 5px; vertical-align: 1px; }
@@ -297,7 +304,7 @@ table.vst td { text-align: left; white-space: normal; }
 .fc-tap { position: absolute; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); top: 108px; z-index: 4; max-height: calc(100% - 220px); overflow-y: auto; background: var(--black); border: 1px solid var(--seam); border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
 .fc-tap[hidden] { display: none; }
 .fc-tap-x { position: absolute; top: 4px; right: 4px; width: 40px; height: 40px; border: 0; background: none; color: var(--white); font-size: 22px; cursor: pointer; }
-.tapring { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--gold); box-shadow: 0 0 0 2px var(--black), 0 0 12px var(--gold); }
+.tapring { pointer-events: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--gold); box-shadow: 0 0 0 2px var(--black), 0 0 12px var(--gold); }
 
 /* The NVR Baits waiting list */
 .joinbar label b { color: var(--gold); font-weight: 800; }
@@ -321,6 +328,8 @@ p.ok { color: var(--gold); font-weight: 800; }
 #tour h3 { margin: 2px 0 6px; font-size: 16px; color: var(--gold); }
 #tour p { margin: 0 0 10px; font-size: 15px; }
 #tour .count { font-size: 12px; color: var(--ash); margin: 0; }
+#tour .thd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#tour button.tskip { min-height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; color: var(--ash); }
 #tour .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 #tour button { min-height: 44px; border-radius: 22px; padding: 0 16px; border: 1px solid var(--seam); background: transparent; color: var(--white); font: 600 15px 'Hanken Grotesk', system-ui, sans-serif; cursor: pointer; }
 #tour button.gold { background: var(--gold); color: var(--black); border-color: var(--gold); }

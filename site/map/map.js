@@ -15,10 +15,17 @@ const TZ = 'America/New_York';
 // sign-up hands the email to the store's own form.
 const QS = new URLSearchParams(location.search);
 const EMBED = QS.get('embed') === 'store';
-// Every visit opens on the moving wave forecast (owners, 13 Dec 2026), with
-// the best-rated spots kept as small gold dots; "‹ Hot Map" brings back the
-// full heat. ?waves=0 opens on the Hot Map instead (links and tests).
+// The map opens with the wave forecast and the Hot Map (gold heat, zone glow
+// and spot dots) on together, on first and return visits (Corey, 15 Dec 2026,
+// replacing the 13 Dec "waves first, heat hidden"). A visitor who turns
+// either off is remembered (below). ?waves=0 opens without the waves (links
+// and tests).
 const WAVES_FIRST = QS.get('waves') !== '0';
+// The hash forms the store's page passes on (#spot=..., #species=...), and
+// visitors from a social link: ?from=social on the map's own address, or
+// #from=social / #species=...&from=social through nvrbaits.com.
+const HASH = new URLSearchParams(location.hash.slice(1));
+const FROM_SOCIAL = QS.get('from') === 'social' || HASH.get('from') === 'social';
 if (EMBED) { document.body.classList.add('embed'); const al = document.getElementById('about-link'); if (al) al.href = 'about.html?embed=store'; }
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -51,6 +58,18 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
+// What the visitor was looking at, kept on this device between visits (red
+// team P12): the hour they chose (only while it is still ahead), the open
+// spot, the layers and the Hot Map switch, and the map's position and zoom.
+// The background has its own key (nvr-hot-base). `saved` is how it was when
+// the page opened; saveView() keeps it up to date while the page is open.
+const VIEW_KEY = 'nvr-hot-view';
+const saved = (v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}))(store.get(VIEW_KEY, {}));
+const saveView = part => store.set(VIEW_KEY, { ...store.get(VIEW_KEY, {}), ...part });
+let viewTracked = false; // set once the saved view has been put back
+// A shared spot link opens on that spot, as it was sent: the saved spot,
+// hour and map position wait for the next ordinary visit.
+const LINK_SPOT = !!HASH.get('spot');
 
 let places, index, report, rules, R, map, hour = null, selected = null, species = store.get('nvr-hot-species', 'striped-bass');
 // The panel: which tab is open (remembered on this phone), the part of the
@@ -168,14 +187,22 @@ const LAYERS = [
   { id: 'restricted', label: 'Restricted areas', on: false }, // off until switched on (owners, 14 Dec 2026)
   ...FC_LAYERS.map(l => ({ ...l, on: WAVES_FIRST && l.id === 'fc-waves', fc: true })),
 ];
+// The layers the visitor last chose, if any; ?waves=0 still keeps the
+// moving layers off.
+if (Array.isArray(saved.layers)) for (const l of LAYERS) l.on = saved.layers.includes(l.id) && !(l.fc && !WAVES_FIRST);
+const userLayer = (id, on) => { const r = setLayer(id, on); saveView({ layers: LAYERS.filter(l => l.on).map(l => l.id) }); return r; };
+// The Hot Map switch: the gold heat, zone glow and spot dots, on or off.
+let heatOn = saved.heat !== false;
 
 function initMap() {
   const protocol = new pmtiles.Protocol();
   maplibregl.addProtocol('pmtiles', protocol.tile);
   const tiles = new URL('bay.pmtiles', location.href).href;
+  // Back where the visitor left it, unless a shared spot link says otherwise.
+  const at = !LINK_SPOT && Array.isArray(saved.center) && saved.center.length === 2 && saved.center.every(Number.isFinite) && Number.isFinite(saved.zoom) ? saved : null;
   map = new maplibregl.Map({
     container: 'map', attributionControl: false,
-    bounds: [[-77.35, 37.9], [-75.85, 39.62]], fitBoundsOptions: { padding: 10 },
+    ...(at ? { center: at.center, zoom: at.zoom } : { bounds: [[-77.35, 37.9], [-75.85, 39.62]], fitBoundsOptions: { padding: 10 } }),
     maxBounds: [[-78.2, 37.4], [-75.0, 40.1]], minZoom: 6.5, maxZoom: 15.5, dragRotate: false, pitchWithRotate: false, touchPitch: false,
     style: {
       version: 8,
@@ -260,9 +287,10 @@ function initMap() {
       'circle-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], 1, 0], 10.5, 1],
       'circle-stroke-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], 1, 0], 10.5, 1] } });
     void minZ;
-    // While a forecast layer is on, the heat steps aside but the day's top
-    // spots (and the visitor's saved ones) stay as small gold dots, tappable.
-    map.addLayer({ id: 'spot-fc', type: 'circle', source: 'spots', layout: { visibility: 'none' }, filter: ['all', ['==', ['get', 'rated'], 1], ['any', ['==', ['get', 'top'], 1], ['==', ['get', 'mine'], 1]]], paint: {
+    // The day's top spots for the hour shown (and the visitor's saved ones) as
+    // gold dots from far out, where the named places are not drawn yet. Part
+    // of the Hot Map, on with the heat, over any forecast layer.
+    map.addLayer({ id: 'spot-fc', type: 'circle', source: 'spots', maxzoom: 10.5, layout: { visibility: 'none' }, filter: ['all', ['==', ['get', 'rated'], 1], ['any', ['==', ['get', 'top'], 1], ['==', ['get', 'mine'], 1]]], paint: {
       'circle-color': COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 10, 5.5, 14, 8], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
     map.addLayer({ id: 'spot-sel', type: 'circle', source: 'spots', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 14, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
     // Condition layers: each station at its true position. Grey when not reporting.
@@ -275,10 +303,19 @@ function initMap() {
       // No wave forecast this run: open on the Hot Map rather than an empty layer.
       if (l.fc && l.on) Promise.resolve(done).then(ok => { if (ok === false && l.on) { const b = document.querySelector(`#layer-list [data-layer="${l.id}"]`); if (b) b.checked = false; setLayer(l.id, false); } });
     }
+    applyHeat();
     renderMarkers();
+    // A dot is small for a finger: anything within 12 px counts, the nearest wins.
+    const dotAt = pt => {
+      const r = 12, layers = ['spot', 'spot-fc'].filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+      if (!layers.length) return null;
+      const near = d => { const q = map.project(d.geometry.coordinates); return (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2; };
+      return map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers })
+        .filter(x => x.layer.id === 'spot-fc' || map.getZoom() >= 10.5 || x.properties.big)
+        .sort((a, b) => near(a) - near(b))[0] || null;
+    };
     const tap = e => {
-      const f = map.queryRenderedFeatures(e.point, { layers: ['spot', 'spot-fc'].filter(id => map.getLayoutProperty(id, 'visibility') !== 'none') })
-        .filter(x => x.layer.id === 'spot-fc' || map.getZoom() >= 10.5 || x.properties.big)[0];
+      const f = dotAt(e.point);
       if (f) { select(f.properties.id, { fly: false }); return setSheet('half'); }
       const st = map.queryRenderedFeatures(e.point, { layers: LAYERS.filter(l => l.on && l.id !== 'restricted').map(l => `st-${l.id}`).filter(id => map.getLayer(id)) })[0];
       if (st) { openCtx({ kind: 'station', id: st.properties.id ?? null, key: st.properties.key ?? null }); return setSheet('half'); }
@@ -293,10 +330,25 @@ function initMap() {
       const pop = new maplibregl.Popup({ maxWidth: '300px', className: 'fc-popup' }).setLngLat(e.lngLat).setDOMContent(h('p.sub', 'Loading the forecast…')).addTo(map);
       fc.tapCard(e.lngLat, barAt(), ti === 0).then(node => pop.setDOMContent(node));
     };
-    map.on('click', tap);
+    // A double tap zooms on every view (red team P41): a single tap waits
+    // until a second one is ruled out, and a double tap never opens anything.
+    let tapWait = null, tapFirst = null;
+    map.on('click', e => {
+      if (tapWait && Math.hypot(e.point.x - tapFirst.x, e.point.y - tapFirst.y) < 40) { clearTimeout(tapWait); tapWait = null; return; }
+      clearTimeout(tapWait); tapFirst = e.point;
+      tapWait = setTimeout(() => { tapWait = null; tap(e); }, 320);
+    });
+    // On a touch screen the second tap of a double tap may not reach 'click'
+    // (the map takes it for its zoom), so a second touch, or the zoom
+    // starting, also cancels the waiting tap.
+    const cancelTap = () => { clearTimeout(tapWait); tapWait = null; };
+    map.on('dblclick', cancelTap); map.on('zoomstart', cancelTap);
+    map.getCanvasContainer().addEventListener('touchstart', e => { if (tapWait && e.touches.length >= 1) cancelTap(); }, { passive: true });
     for (const id of ['spot', 'zone-fill']) { map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; }); }
     document.body.dataset.mapReady = '1';
-    if (region !== 'all') fitRegion(region, false);
+    if (region !== 'all' && !at) fitRegion(region, false);
+    // From here on, where the visitor moves the map is kept for next time.
+    map.once('idle', () => { map.on('moveend', () => { const c = map.getCenter(); saveView({ center: [+c.lng.toFixed(5), +c.lat.toFixed(5)], zoom: +map.getZoom().toFixed(2) }); }); });
   });
   map.on('moveend', onMove);
   map.on('moveend', () => fc.moved());
@@ -743,7 +795,8 @@ function renderBar() {
 }
 function setTi(i, { fromUser = true } = {}) {
   i = Math.max(0, Math.min(TL.length - 1, i));
-  if (fromUser) morning = null;
+  // The hour the visitor picks is kept for next time (only while it is ahead).
+  if (fromUser) { morning = null; saveView({ t: i > 0 ? TL[i] : null }); }
   ti = i; hour = hourFor(TL[ti]);
   renderBar(); refreshMap(); fc.setTime(barAt());
   if (LAYERS.some(l => l.on && l.id !== 'restricted' && !l.fc)) renderMarkers();
@@ -836,35 +889,34 @@ function pill(kind, text, ...extra) { return h(`div.pill.${kind}`, h('span.tx', 
 // Warnings in force right now: one that has ended is dropped (checked on
 // load and every five minutes), repeats are shown once, and each names the
 // area it covers in the Weather Service's own words (red team P2).
-const alertKey = a => `${a.event}|${a.until}|${alertArea(a)}`;
+// The warnings open folded into one pill on every visit (red team P7), one
+// tap shows them all, and Less folds them again. The count is of warnings
+// still in force (alertsInForce), re-checked every five minutes.
+let advOpen = false, advFocus = false;
 function renderBanners() {
   const b = $('#banners'); b.replaceChildren();
   const alerts = alertsInForce(report.alerts);
   if (!alerts) b.append(pill('adv', 'The Weather Service advisories could not be read at this update.', h('a.more', { href: 'https://www.weather.gov/lwx/', target: '_blank', rel: 'noopener' }, 'Check')));
   else if (alerts.length) {
-    // Once seen, the warnings fold into one small gold chip that stays at the
-    // top (owners, 14 Dec 2026); a new or changed warning opens them again,
-    // one that ends does not.
-    const keys = alerts.map(alertKey), folded = store.get('nvr-hot-adv-folded', '');
     const n = alerts.length, word = n === 1 ? 'weather warning' : 'weather warnings';
-    if (Array.isArray(folded) && keys.every(k => folded.includes(k))) {
-      const show = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Show');
-      show.addEventListener('click', () => { store.set('nvr-hot-adv-folded', ''); renderBanners(); });
-      const chip = pill('adv.mini', `${n} ${word} in force`, show); chip.setAttribute('role', 'status');
-      b.append(chip);
-    } else for (const a of alerts) {
+    const btn = h('button', { type: 'button', 'aria-expanded': String(advOpen), 'aria-controls': 'adv-list' }, advOpen ? 'Less' : 'Show');
+    btn.addEventListener('click', () => { advOpen = !advOpen; advFocus = true; renderBanners(); });
+    const chip = pill('adv.mini', `${n} ${word} in force`, btn); chip.setAttribute('role', 'status');
+    b.append(chip);
+    const list = h('div', { id: 'adv-list', class: 'adv-list', hidden: !advOpen });
+    if (advOpen) for (const a of alerts) {
       const full = h('div.full', h('strong', `${a.event} ${alertUntil(a)}`), h('div', `Area: ${alertArea(a)}`), h('div', a.headline, ' ', link(a.link, 'Read it on weather.gov')));
       full.hidden = true;
-      const btn = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Details');
-      const x = h('button.x', { type: 'button', 'aria-label': `Fold the ${word} into one line` }, '\u00d7');
-      x.addEventListener('click', () => { store.set('nvr-hot-adv-folded', keys); renderBanners(); });
+      const more = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Details');
       // The pill names the parts of the Bay; Details gives the Weather
       // Service's own area text in full.
       const parts = (a.regions || []).map(r => REGION[r]).filter(Boolean).join(', ');
-      const el = pill('adv', `${a.event} ${alertUntil(a)}${parts ? ` · ${parts}` : `: ${alertArea(a)}`}`, btn, x, full); el.setAttribute('role', 'alert');
-      btn.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; btn.textContent = open ? 'Less' : 'Details'; btn.setAttribute('aria-expanded', String(open)); });
-      b.append(el);
+      const el = pill('adv', `${a.event} ${alertUntil(a)}${parts ? ` · ${parts}` : `: ${alertArea(a)}`}`, more, full);
+      more.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; more.textContent = open ? 'Less' : 'Details'; more.setAttribute('aria-expanded', String(open)); });
+      list.append(el);
     }
+    b.append(list);
+    if (advFocus) { advFocus = false; btn.focus({ preventScroll: true }); }
   }
   // An update that is well overdue, or parts of the page from different
   // updates (plan 1b): say which part is from which update.
@@ -1009,6 +1061,8 @@ function renderChips() {
 // ---------- the panel: tabs, or something open in context ----------
 function renderPanel() {
   if (!ctx || ctx.kind === 'join') fc.clearBand();
+  // The open spot is kept for next time; nothing open, nothing kept.
+  if (viewTracked) saveView({ spot: ctx?.kind === 'spot' ? ctx.id : null });
   for (const b of document.querySelectorAll('.sheet-tabs [data-tab]')) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on && !ctx)); b.tabIndex = on ? 0 : -1; }
   for (const t of TABS) $(`#pane-${t}`).hidden = !!ctx || t !== tab;
   $('#ctx').hidden = !ctx;
@@ -1256,7 +1310,7 @@ document.addEventListener('click', e => {
   else if (t.hasAttribute('data-close')) $('#species-sheet').hidden = true;
   else if (t.dataset.tab) { setTab(t.dataset.tab); if (t.hasAttribute('data-open') && sheet === 'closed') setSheet('half'); }
   else if (t.dataset.region) { region = t.dataset.region; store.set('nvr-hot-region', region); ctx = null; selected = null; showAll = false; lastView = null; renderPanel(); refreshMap(); fitRegion(region); }
-  else if (t.dataset.card) { cond = cond === t.dataset.card ? null : t.dataset.card; const l = CARDS.find(c => c.id === cond)?.layer; if (l) { setLayer(l, true); const box = $(`#layer-list [data-layer="${l}"]`); if (box) box.checked = true; } renderConditions(); }
+  else if (t.dataset.card) { cond = cond === t.dataset.card ? null : t.dataset.card; const l = CARDS.find(c => c.id === cond)?.layer; if (l) { userLayer(l, true); const box = $(`#layer-list [data-layer="${l}"]`); if (box) box.checked = true; } renderConditions(); }
   else if (t.hasAttribute('data-join')) { store.set('nvr-hot-prompt', { day: today, done: true }); openJoin(''); }
   else if (t.hasAttribute('data-showall')) { showAll = true; renderTable(); }
   else if (t.dataset.sort) {
@@ -1279,11 +1333,8 @@ $('#layers-btn').addEventListener('click', () => { const l = $('#layers'); l.hid
 
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
 const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map, when: t => measured(t), whenEl, timeline: () => TL, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
-  // While a forecast layer is on, the fishing heat and the spots step aside.
-  declutter: on => { if (!map?.getLayer) return; for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
-    if (map.getLayer('spot-fc')) map.setLayoutProperty('spot-fc', 'visibility', on ? 'visible' : 'none'); },
-  layerOff: id => { const b = document.querySelector(`#layer-list [data-layer="${id}"]`); if (b) b.checked = false; setLayer(id, false); } });
-// The selection ring (spot-sel) is not one of them: it stays on over a forecast.
+  // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
+  dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []) });
 // The background: satellite (the default), the USGS topo map, or our own
 // chart. Saved on this phone. If USGS does not answer, the chart is shown.
 const BASE_KEY = 'nvr-hot-base', BASES = [['sat', 'Satellite'], ['topo', 'Map'], ['chart', 'Chart']];
@@ -1303,7 +1354,22 @@ function applyBase(b) {
 }
 function setBase(b) { store.set(BASE_KEY, b); applyBase(b); }
 
-const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow', 'spot'];
+// The Hot Map: the gold heat, the zones' glow and the spot dots. One switch
+// (#heat-btn) turns them on or off together, whatever forecast layer is on
+// (plan 3a); the choice is kept on this device. The selection ring
+// (spot-sel) is not one of them: an open spot stays marked.
+const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow', 'spot', 'spot-fc'];
+function applyHeat() {
+  const b = $('#heat-btn');
+  b.setAttribute('aria-pressed', String(heatOn));
+  $('#heat-label').textContent = `Hot Map: ${heatOn ? 'on' : 'off'}`;
+  b.title = heatOn ? 'Turn the gold heat and spot dots off' : 'Show the gold heat and spot dots';
+  document.body.classList.toggle('heat-off', !heatOn);
+  if (!map?.getLayer) return;
+  for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', heatOn ? 'visible' : 'none');
+  fc.moved();
+}
+$('#heat-btn').addEventListener('click', () => { heatOn = !heatOn; saveView({ heat: heatOn }); applyHeat(); });
 
 // The map library (about 270 KB compressed) loads alongside the data and
 // never holds up the lists: Top spots, the table and the report show first.
@@ -1311,33 +1377,26 @@ const loadScript = src => new Promise((ok, fail) => { const el = document.create
 const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('vendor/pmtiles.js')]);
 
 
-// A short first-visit tour (owners, 13 Dec 2026): eight steps (seven without the waves), skippable at
-// any point, shown once per phone and replayed from About. It points at the
-// real controls. The waiting-list ask is the very first card, with Join the
-// waiting list and Start the tutorial (owners, 14 Dec 2026); it is asked
-// once, and the tour ends on the brand's thank-you.
-const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 4;
+// A short first-visit tour: three cards, Skip on every one, shown once per
+// device (seen or skipped) and replayed from About (Corey, 15 Dec 2026,
+// red team P4). "Show me the map" on the first card closes it at once; the
+// waiting-list ask stays on that first card (owners, 14 Dec 2026).
+const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 5;
 const TOUR = [
   { at: ['#joinbar'], title: 'Built for this water.', ask: true,
-    text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free. If it earns a place in your mornings, we hope our baits earn a place in your tackle box.',
+    text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free.',
     more: 'Our first drop is coming. The first 1,000 on the list get in a week early.' },
-  { when: wavesOn, at: ['#fc-legend', '#mapwrap'], title: 'The Bay, moving',
-    text: 'The map opens on the wave forecast. Colour is wave height, the white streaks show which way the waves run, and the bubbles give height and period. Tap the water for the forecast at that spot.' },
-  { when: () => !wavesOn(), at: ['.legend-bar', '#mapwrap'], title: 'The gold is where it lines up',
-    text: 'Brighter gold means today\u2019s conditions and charted structure line up better for your fish. Tap a spot or the water to see why, and what is working against it. Layers holds the moving wind, wave and current forecasts.' },
-  { when: wavesOn, at: ['#fc-back', '#mapwrap'], title: 'Gold dots are spots',
-    text: 'Each gold dot is one of today’s top-rated spots for your fish. Tap one to see why it rates as it does, and what is working against it. ‹ Hot Map shows the full gold heat.' },
-  { at: ['#species-btn'], title: 'Pick your fish',
-    text: () => `Switch species here. Each fish has its own ratings and rules. The panel ${wide() ? 'on the left' : 'at the bottom'} holds Spots, Conditions, the written Report and About${wide() ? '.' : ': drag it up for more.'}` },
-  { at: ['.report-btn'], title: 'The morning report',
-    text: () => `Report, ${wide() ? 'top right' : 'top right of the screen'}, opens the written Bay report for the part of the Bay in view first, then the rest: water temperature and its trend, today\u2019s tides with a chart, wind measured and forecast, waves, salinity, water clarity and oxygen where reported, river flow, sunrise, sunset and the moon. Any Weather Service advisory sits at the top in its own words, then the striped bass season and water quality. Every measured reading shows its station and time.` },
-  { at: ['#layers-btn'], title: 'Layers',
-    text: 'Layers, at the top of the map, switches what is drawn over the water: the moving wind, wave and current forecasts (one moves at a time), and each station\u2019s measured water temperature, salinity, wind and waves, NOAA tide and current predictions, and restricted areas. Tap any station on the map for its reading, the time it was taken and a link to the source.' },
-  { at: ['#timebar', '#slider'], title: 'The time bar',
-    text: 'One bar sets the hour for everything on the map: drag it, or step an hour at a time with − and +. Now shows what was last measured, with when. Later hours show forecasts, labelled Forecast. With a forecast layer on, Play runs it forward.' },
-  { at: ['#mapwrap'], title: 'That\u2019s the map.', last: true, sign: 'NVR Baits \u00b7 Never Miss',
-    text: 'Check it before you go. We\u2019ll keep it sharp.' },
+  { at: ['#heat-btn', '#mapwrap'], title: 'Gold is where it lines up',
+    text: () => `Gold glow and dots are where conditions and structure line up best for your fish at the hour shown; brighter is better.${wavesOn() ? ' The blue-green wash is the wave forecast: lighter means higher waves.' : ''} Tap a dot to see why it rates as it does, or tap the water for the forecast there.` },
+  { at: ['#timebar', '#slider'], title: 'The time bar and the Report', last: true,
+    text: 'The bar at the bottom sets the hour for everything: Now is the latest measured, later hours are forecasts. Report, top right, is the written Bay report.' },
 ];
+// Visitors from a social link get one landing card instead of the tour
+// (plan 4f), once per device. Words only: nothing about how the bait looks.
+const SOCIAL_KEY = 'nvr-hot-social';
+const SOCIAL = { at: ['#mapwrap'], title: 'The bait isn\u2019t out yet.', social: true,
+  text: 'While we finish our first bait, we built this free map of the Bay for the people who fish it.',
+  more: 'Join the list to see the bait first.' };
 let tourAt = -1, tourBack = null, steps = TOUR;
 function wavesOn() { return document.body.classList.contains('fc-on') && !!document.querySelector('#layer-list input[data-layer="fc-waves"]:checked'); }
 const visible = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
@@ -1357,18 +1416,24 @@ function tourShow(i) {
   const step = steps[i], ring = $('#tour-ring'), el = tourTarget(step);
   if (el && el.id !== 'mapwrap') { const r = el.getBoundingClientRect(); Object.assign(ring.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' }); ring.hidden = false; }
   else ring.hidden = true;
+  // Skip on every card (top right); the card's own buttons below it.
+  const skip = h('button.tskip', { type: 'button', 'data-tour-end': '' }, 'Skip');
   const next = step.ask
-    ? [h('button.gold', { type: 'button', 'data-tour-next': '' }, 'Show me the map'), h('button', { type: 'button', 'data-tour-join': '' }, 'Join the list')]
+    ? [h('button', { type: 'button', 'data-tour-join': '' }, 'Join the list'), h('button', { type: 'button', 'data-tour-next': '' }, 'How it works'), h('button.gold', { type: 'button', 'data-tour-end': '' }, 'Show me the map')]
+    : step.social
+    ? [h('button', { type: 'button', 'data-tour-join': '' }, 'Join the list'), h('button.gold', { type: 'button', 'data-tour-end': '' }, 'Show me the map')]
     : step.last
-    ? [h('button.gold', { type: 'button', 'data-tour-end': '' }, 'Start exploring')]
-    : [h('button', { type: 'button', 'data-tour-end': '' }, 'Skip'), h('button.gold', { type: 'button', 'data-tour-next': '' }, 'Next')];
-  box.replaceChildren(h('p.count', `${i + 1} of ${steps.length}`), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), ...(step.more ? [h('p', step.more)] : []), ...(step.sign ? [h('p.sign', step.sign)] : []), h('div.row', ...next));
+    ? [h('button.gold', { type: 'button', 'data-tour-end': '' }, 'Done')]
+    : [h('button.gold', { type: 'button', 'data-tour-next': '' }, 'Next')];
+  box.replaceChildren(h('div.thd', h('p.count', steps.length > 1 ? `${i + 1} of ${steps.length}` : 'Welcome'), skip), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), ...(step.more ? [h('p', step.more)] : []), ...(step.sign ? [h('p.sign', step.sign)] : []), h('div.row', ...next));
   // Keep the card clear of the thing it points at.
   const r = el && el.id !== 'mapwrap' ? el.getBoundingClientRect() : null;
   box.classList.toggle('top', !!r && r.top + r.height / 2 > innerHeight / 2);
   box.querySelector('button.gold').focus({ preventScroll: true });
 }
-function tourStart() { if (!$('#tour')) tourBack = document.activeElement; steps = TOUR.filter(t => !t.when || t.when()); tourShow(0); }
+// Counted as seen as soon as it shows: a visitor who leaves mid-tour is not
+// shown it again.
+function tourStart(list = TOUR) { if (!$('#tour')) tourBack = document.activeElement; steps = list.filter(t => !t.when || t.when()); store.set(TOUR_KEY, TOUR_EDITION); tourShow(0); }
 function tourEnd(join) {
   store.set(TOUR_KEY, TOUR_EDITION); tourAt = -1;
   $('#tour')?.remove(); $('#tour-ring')?.remove();
@@ -1387,9 +1452,17 @@ addEventListener('resize', () => { if (tourAt >= 0) tourShow(tourAt); });
 window.nvrHour = () => hour;
 // For the tests: which map layers are showing.
 window.nvrLayerVis = id => map?.getLayer(id) ? map.getLayoutProperty(id, 'visibility') ?? 'visible' : null;
+// For the tests: the map's zoom and centre.
+window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
 function maybeTour() {
-  if (store.get(TOUR_KEY, 0) >= TOUR_EDITION || QS.get('tour') === '0') return;
-  if (QS.get('joined') || QS.get('joinerr') || new URLSearchParams(location.hash.slice(1)).get('spot')) return;
+  if (QS.get('tour') === '0') return;
+  // From a social link: the landing card, once, and never the tour as well.
+  if (FROM_SOCIAL && !joined && !store.get(SOCIAL_KEY, false)) {
+    store.set(SOCIAL_KEY, true); store.set(TOUR_KEY, TOUR_EDITION);
+    return setTimeout(() => { if (tourAt < 0 && !$('#tour')) tourStart([SOCIAL]); }, 600);
+  }
+  if (store.get(TOUR_KEY, 0) >= TOUR_EDITION) return;
+  if (QS.get('joined') || QS.get('joinerr') || HASH.get('spot')) return;
   // Wait until the opening layer has settled (the waves are on, or they could
   // not be loaded and the box was unticked), so the tour talks about what is
   // actually on screen. Give up waiting after 10 seconds.
@@ -1421,28 +1494,37 @@ async function start() {
   }
   // On a day striped bass are not rated, say so on the map and offer the other fish.
   { const sb = index.species.find(s => s.species === 'striped-bass'); if (sb && !sb.rated) firstNote = sb; }
-  const hash = new URLSearchParams(location.hash.slice(1));
+  const hash = HASH;
   if (hash.get('species') && index.species.some(s => s.species === hash.get('species'))) species = hash.get('species');
+  applyHeat();
   $('#layer-list').replaceChildren(
     h('fieldset.base', h('legend', 'Background'), ...BASES.map(([v, label]) => h('label', h('input', { type: 'radio', name: 'base', value: v, 'data-base': '', checked: v === base }), label))),
     h('p.base-note', { id: 'base-note', hidden: '' }),
     ...LAYERS.map(l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.label)));
   $('#layers').addEventListener('change', e => {
-    if (e.target.dataset.layer) setLayer(e.target.dataset.layer, e.target.checked);
+    if (e.target.dataset.layer) userLayer(e.target.dataset.layer, e.target.checked);
     if (e.target.name === 'base') setBase(e.target.value);
   });
   await loadSpecies(species);
   // The forecast's hours join the bar once its index file is in; the bar
   // then opens on the hour plan 1h asks for.
   await fc.loadMeta().catch(() => null);
-  buildTimeline(); openingHour(); renderBar(); fc.setTime(barAt()); refreshMap(); renderPanel();
+  buildTimeline(); openingHour();
+  // The hour the visitor chose last time, if it is still ahead and still on
+  // the bar; otherwise the opening hour above (now, or tomorrow morning after
+  // the evening update). A shared spot link opens as sent.
+  if (!LINK_SPOT && Number.isFinite(saved.t) && saved.t > hourStart() && TL.includes(saved.t)) { ti = TL.indexOf(saved.t); morning = null; hour = hourFor(TL[ti]); }
+  renderBar(); fc.setTime(barAt()); refreshMap(); renderPanel();
   resumeNear();
   renderBanners();
   renderJoinbar();
   // Back from the store's sign-up: say how it went, in the sign-up panel.
   if (EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1')) openJoin('');
   const spot = hash.get('spot') && placeById(hash.get('spot')) ? hash.get('spot') : null;
-  if (spot) select(spot, { fly: false });
+  // The spot open last time, unless a link or the sign-up says otherwise.
+  const back = !spot && !(EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1')) && saved.spot && placeById(saved.spot) ? saved.spot : null;
+  viewTracked = true;
+  if (spot) select(spot, { fly: false }); else if (back) select(back, { fly: false });
   document.body.dataset.ready = '1';
   mapLib.then(() => { initMap(); if (spot) map.once('load', () => select(spot)); map.once('load', maybeTour); })
     .catch(() => $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the plain list in the Spots tab still work.')));
