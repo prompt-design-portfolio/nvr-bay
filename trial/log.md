@@ -65,3 +65,29 @@ shows the water levels.
 - **Pattern so far:** two mornings running, GitHub has not started the
   scheduled morning runs at all. The report needs a hand start, or a
   different trigger, until this is understood.
+
+## 15 Dec 2026 (daily check, 7:17 am)
+
+- **Report:** built by a scheduled run at 7:11 am Maryland time (12:11 UTC),
+  so no hand start was needed today. That is about two to three and a half
+  hours after the morning times it was due (3:35, 4:35 and 5:05 am; 08:35,
+  09:35 and 10:05 UTC). GitHub started no run at all between 2:31 am and
+  7:11 am.
+- **Every Bay report run since midnight Maryland time (actual starts, all
+  scheduled, all succeeded):** 12:32 am, 1:57 am, 2:31 am (05:32, 06:57 and
+  07:31 UTC) and 7:11 am (12:11 UTC). The three night runs came before
+  4:30 am, so they updated only the forecast, as designed. GitHub does not
+  say which schedule line each run belongs to, so they cannot be matched to
+  the cron times with certainty.
+- **Compared with NOAA:** 36 NOAA tides-and-currents values (water
+  temperature, wind, pressure, salinity, water level), all the same as the
+  source. No mismatches.
+- **Not compared by the tool:** the NOAA buoy (NDBC) values; links listed for
+  a check by eye.
+- **Not reporting:** Patapsco, Susquehanna and Upper Potomac buoys (all
+  readings; out for winter); Thomas Point Light water temperature; Lewisetta
+  salinity; dissolved oxygen and turbidity at the Annapolis, Gooses Reef and
+  Potomac river-mouth buoys. Cambridge water level is back.
+- **Pattern so far:** three mornings running, no run started in the 3:35 to
+  5:05 am window. Today a late scheduled run caught it at 7:11 am; on 14 Dec
+  none came and a hand start was needed.
