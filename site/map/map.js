@@ -4,8 +4,8 @@
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
 import { scoreAt, explain, grade, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, readingFor, contextFrom } from './score.js';
-import { regionCards, seasonParts, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
-import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, updateLine, runName } from '../when.js';
+import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
+import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
@@ -134,13 +134,21 @@ const NOT_YET = 'Not rated yet';
 const notYetAt = i => i != null && R.gate[dayAt(i)] && !R.gate[dayAt(i)].in_season;
 const notYetText = i => `${NOT_YET}: ${notYetWhy(rules.name, dayAt(i), rules.in_season?.months)}`;
 
+// The striped bass line for a day and part of the Bay, from the one source
+// the Report reads too (the ratings index's `season`, red team P35); the
+// species' own gate where the index has none.
+function seasonGate(d, region) {
+  const g = R?.gate[d]?.regions[region];
+  if (!g?.link) return g;
+  return seasonByDay(report, index)?.[d]?.[region] || g;
+}
 // Why a place has no rating at this hour, in plain words.
 function gateReason(p, i) {
   const day = dayAt(i);
   const g = R.gate[day];
   if (!g) return null;
   if (!g.in_season) return notYetText(i);
-  const rg = g.regions[p.region];
+  const rg = seasonGate(day, p.region);
   if (rg && rg.status !== 'open' && rg.status !== 'catch-and-release') return rg.line;
   return null;
 }
@@ -419,6 +427,7 @@ function initMap() {
   map.on('resize', () => fc.moved());
   map.on('zoomend', zoomClass);
   map.on('moveend', () => requestAnimationFrame(declutter));
+  map.on('moveend', () => placeTapCard());
 }
 function refreshMap() {
   if (!map?.getSource('spots')) return;
@@ -431,16 +440,54 @@ function refreshMap() {
   map.setFilter('spot-sel', ['==', ['get', 'id'], selected || '']);
 }
 let tapMark = null, tapAt = null;
-function closeTapCard() { $('#fc-tap').hidden = true; tapMark?.remove(); tapMark = null; tapAt = null; }
+// On a short map (a short phone with the sheet raised) there is no room for
+// the card and the ring between the top controls and the time bar: the sheet
+// drops to its one line while the card is open, as it does for Layers, and
+// comes back when the card is closed.
+let sheetBeforeTap = null;
+function closeTapCard() {
+  $('#fc-tap').hidden = true; tapMark?.remove(); tapMark = null; tapAt = null; fc.moved();
+  if (sheetBeforeTap) { if (sheet === 'closed') setSheet(sheetBeforeTap); sheetBeforeTap = null; }
+}
 // The card follows the time bar while it is open.
 async function showTapCard(lngLat) {
   const box = $('#fc-tap'), body = $('#fc-tap-body');
-  tapMark?.remove(); tapAt = lngLat;
+  tapMark?.remove(); tapAt = lngLat; tapPanned = false;
   tapMark = new maplibregl.Marker({ element: h('div.tapring', { 'aria-hidden': 'true' }) }).setLngLat(lngLat).addTo(map);
+  if (!wide() && sheet !== 'closed') {
+    const tools = $('.top-dock .tools').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
+    if (tb.top - tools.bottom < 200) { sheetBeforeTap = sheet; setSheet('closed'); }
+  }
   body.replaceChildren(h('p.sub', 'Loading the forecast…')); box.hidden = false;
+  placeTapCard(); fc.moved();
   const t = barAt(), node = await fc.tapCard(lngLat, t, ti === 0);
   if (tapAt === lngLat && barAt() === t) body.replaceChildren(node);
+  placeTapCard();
+}
+// The phone's tap card sits in the free map between the top controls (the
+// warnings, the Hot Map switch and Layers) and the sign-up bar, or the time
+// bar when the sign-up bar is not shown, so it covers none of them. It goes
+// above or below the tapped ring, on the side with more room, so the ring
+// stays in sight; a longer card scrolls inside itself with "More" at its
+// bottom edge. When neither side has room for the card, the map moves the
+// ring once towards the edge of the free area.
+let tapPanned = false;
+function placeTapCard() {
+  const el = $('#fc-tap'); if (el.hidden) return;
+  const wrap = $('#mapwrap').getBoundingClientRect(), tools = $('.top-dock .tools').getBoundingClientRect();
+  const jb = $('#joinbar'), jbOn = jb.offsetParent !== null && !jb.hidden;
+  const T = tools.bottom + 6, F = (jbOn ? jb.getBoundingClientRect().top : $('#timebar').getBoundingClientRect().top) - 6;
+  const y = tapAt && map ? $('#map').getBoundingClientRect().top + map.project(tapAt).y : null;
+  const above = y == null ? F - T : Math.min(y - 18, F) - T, below = y == null ? -1 : F - Math.max(y + 18, T);
+  const under = below > above, room = Math.max(above, below);
+  el.style.maxHeight = `${Math.max(72, Math.floor(room))}px`;
+  if (under) { el.style.top = 'auto'; el.style.bottom = `${Math.round(wrap.bottom - F)}px`; }
+  else { el.style.bottom = 'auto'; el.style.top = `${Math.round(T - wrap.top)}px`; }
   tapCue();
+  if (y == null || tapPanned || map.isMoving() || room >= Math.min(el.scrollHeight, 220)) return;
+  tapPanned = true;
+  map.panBy([0, y - (under ? T + 24 : F - 24)], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250 });
+  map.once('moveend', () => requestAnimationFrame(placeTapCard));
 }
 const tapCue = () => { const el = $('#fc-tap'); el.classList.toggle('more', !el.hidden && el.scrollHeight - el.scrollTop - el.clientHeight > 6); };
 $('#fc-tap').addEventListener('scroll', tapCue, { passive: true });
@@ -472,7 +519,7 @@ function renderMarkers() {
   for (const m of markers) m.remove(); markers = [];
   if (!map || !report) return;
   const on = LAYERS.filter(l => l.on && l.id !== 'restricted');
-  const add = (lon, lat, el, k) => markers.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -8 - 22 * k] }).setLngLat([lon, lat]).addTo(map));
+  const add = (lon, lat, el, k) => { el.dataset.oy = String(-8 - 22 * k); markers.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -8 - 22 * k] }).setLngLat([lon, lat]).addTo(map)); };
   // One label per station, with every switched-on reading it has. On the
   // current hour: the station's latest measurement, with its time and age.
   // On an hour ahead: the forecast grid's value at the station for that
@@ -517,11 +564,22 @@ function renderMarkers() {
 // one already shown waits until you zoom in.
 function declutter() {
   const rank = m => { const el = m.getElement(); return el.classList.contains('pred') ? (el.dataset.pred.includes(':') ? 3 : 2) : el.classList.contains('off') ? 1 : 0; };
-  const kept = [];
+  const kept = [], box = map?.getContainer().getBoundingClientRect();
   for (const m of [...markers].sort((a, b) => rank(a) - rank(b))) {
     const el = m.getElement(); el.classList.remove('hid');
     if (!el.offsetParent) continue;
-    const r = el.getBoundingClientRect();
+    // A label near the edge of the map slides sideways to stay whole on
+    // screen (its time was cut off at 360 px); one whose station is off the
+    // map is not shown.
+    const oy = Number(el.dataset.oy || 0);
+    if (m.getOffset().x) m.setOffset([0, oy]);
+    let r = el.getBoundingClientRect();
+    if (box) {
+      const x = box.left + map.project(m.getLngLat()).x;
+      if (x < box.left || x > box.right) { el.classList.add('hid'); continue; }
+      const dx = r.left < box.left + 4 ? box.left + 4 - r.left : r.right > box.right - 4 ? box.right - 4 - r.right : 0;
+      if (dx) { m.setOffset([Math.round(dx), oy]); r = el.getBoundingClientRect(); }
+    }
     if (kept.some(k => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2)) el.classList.add('hid');
     else kept.push(r);
   }
@@ -744,7 +802,7 @@ function renderCtx() {
     box.append(h('p', noRatingText()), nx != null ? h('p', h('button.back', { type: 'button', 'data-goto': String(nx) }, `Show ${fmtDay(TL[nx])} ${fmtTime(TL[nx])}`)) : null);
   } else if (s == null) {
     const why = gateReason(p, i);
-    const rg = R.gate[dayAt(i)]?.regions[p.region];
+    const rg = seasonGate(dayAt(i), p.region);
     // The striped bass season wording, the same as the Report's, with DNR's link.
     if (why && rg?.link && why === rg.line) box.append(seasonLine(rg.line, rg.link));
     else box.append(h('p', ...withAges(h, why || `Not rated today: ${notRatedText(p, rs) || 'not enough data close enough'}.`)));
@@ -770,7 +828,7 @@ function renderCtx() {
     }).catch(() => {});
     const day = dayAt(i);
     // The striped bass season wording, the same as the Report's (red team P35).
-    const rg = R.gate[day]?.regions[p.region];
+    const rg = seasonGate(day, p.region);
     if (rg?.line && rg.link) box.append(seasonLine(rg.line, rg.link));
   }
   if (rs && i != null) {
@@ -1122,13 +1180,13 @@ function renderBanners() {
 function updText() {
   const line = updateLine(report);
   if (!line) return { text: '', late: false };
-  if (!report.run?.next?.at && R && R.day !== mdToday()) return { text: `${line}. A newer update has not come in yet`, late: true };
-  return { text: line, late: /has not come in yet/.test(line) };
+  if (!report.run?.next?.at && R && R.day !== mdToday()) return { text: `${line}. Newer update not in yet`, late: true };
+  return { text: line, late: LATE.test(line) };
 }
 function renderUpd() {
   const u = updText();
   // In parts that each stay whole, so a narrow bar breaks the line between them.
-  for (const el of [$('#upd'), $('#t-upd')]) { if (el.textContent !== u.text) el.replaceChildren(...u.text.split(/(?<=[,.]) /).flatMap((x, n) => [n ? ' ' : '', h('span.nw', x)])); el.classList.toggle('late', u.late); }
+  for (const el of [$('#upd'), $('#t-upd')]) { if (el.textContent !== u.text) el.replaceChildren(...u.text.split(/(?<=[,.]) | (?=not in yet$)/).flatMap((x, n) => [n ? ' ' : '', h('span.nw', x)])); el.classList.toggle('late', u.late); }
 }
 // The report, the ratings and the forecast each carry the update they came
 // from. When they differ, say which is which rather than mix them silently.
@@ -1443,7 +1501,7 @@ function renderReport() {
     ...alertCards(report),
     ...[dnrReportCard(report)].filter(Boolean),
     ...regs.map((r, n) => h('details.rsec', { open: n === 0, 'data-region-sec': r.id }, h('summary', r.name, n === 0 && region === 'all' ? h('span.sub', ' · in view') : null), ...regionCards(r, report))),
-    h('details.rsec', h('summary', 'Striped bass season'), h('div.card', ...seasonParts(report))),
+    h('details.rsec', h('summary', 'Striped bass season'), h('div.card', ...seasonParts(report, seasonByDay(report, index)))),
     h('details.rsec', h('summary', 'Water quality'), h('div.card', ...waterParts(report))),
     h('p.warn', h('strong', report.footer)), h('p.sub', report.credits));
 }
@@ -1571,7 +1629,7 @@ function renderPrompt() {
   // aside until there is room again (red team P16, P28).
   const short = () => $('#mapwrap').classList.toggle('short', !wide() && $('#mapwrap').clientHeight < 340);
   short();
-  if ('ResizeObserver' in window) new ResizeObserver(() => { short(); map?.resize(); }).observe($('#mapwrap'));
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 
@@ -1659,8 +1717,9 @@ function showLayers(on) {
 }
 $('#layers-btn').addEventListener('click', () => showLayers(!layersOpen()));
 addEventListener('resize', placeLayers);
+addEventListener('resize', () => placeTapCard());
 // The time bar's height (it is slimmer on a short map) is kept in --tb for what sits above it.
-new ResizeObserver(() => { document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`); placeLayers(); renderTicks(); if (!$('#fc-tap').hidden) tapCue(); }).observe($('#timebar'));
+new ResizeObserver(() => { document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`); placeLayers(); renderTicks(); placeTapCard(); }).observe($('#timebar'));
 // A tap anywhere outside the open panel closes it, and does nothing else:
 // it does not also open a spot or the forecast for that point.
 let layersClosedAt = 0;
@@ -1676,21 +1735,27 @@ const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => ma
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
   // Where the landmark, city and town names are on screen, so the numbers
   // never cover them (red team P16, P18): a name wins over a number.
-  labelBoxes });
+  labelBoxes,
+  // The ring of a tapped point, so no number covers it.
+  ringPoint: () => (tapAt && map ? map.project(tapAt) : null) });
 // The screen boxes of the names drawn on the map, from each name's place,
 // length and size. MapLibre does not say where it put a label, so the box is
 // a little generous: a landmark may sit on either side of its point.
 function labelBoxes() {
   if (!map?.getLayer) return [];
-  const ids = ['names-landmark', 'names-city', 'names-town', 'names-cdp'].filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+  // Every name layer drawn: landmarks, cities, towns and small places, and
+  // the waters, rivers and islands (a wave number sat on "Herring Bay").
+  const ids = ['names-landmark', ...NAME_TIERS.map(t => `names-${t[0]}`)].filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
   if (!ids.length) return [];
-  const z = map.getZoom(), seen = new Set(), out = [];
+  const z = map.getZoom(), seen = new Set(), out = [], SIZE = Object.fromEntries(NAME_TIERS.map(t => [`names-${t[0]}`, t[2]]));
   for (const f of map.queryRenderedFeatures({ layers: ids })) {
     const name = String(f.properties.name || ''), key = `${f.layer.id}/${name}`;
     if (!name || seen.has(key)) continue; seen.add(key);
     const p = map.project(f.geometry.coordinates), lm = f.layer.id === 'names-landmark';
-    const size = lm ? (z <= 8 ? 11 : z >= 12 ? 13 : 11 + (z - 8) / 2) : f.layer.id === 'names-city' ? 12.5 : 11.5;
-    const w = Math.min(name.length * size * 0.62, lm ? 999 : 8 * size) + 4, hh = size * 0.8 + 3;
+    const size = lm ? (z <= 8 ? 11 : z >= 12 ? 13 : 11 + (z - 8) / 2) : SIZE[f.layer.id] || 12;
+    // Names longer than 8 ems wrap onto more lines (text-max-width 8).
+    const full = name.length * size * 0.62, lines = lm ? 1 : Math.max(1, Math.ceil(full / (8 * size)));
+    const w = Math.min(full, lm ? 999 : 8 * size) + 4, hh = lines * size * 0.6 + size * 0.2 + 3;
     if (lm) out.push({ x0: p.x - w - size * 0.7, x1: p.x + w + size * 0.7, y0: p.y - hh - size, y1: p.y + hh + size });
     else out.push({ x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y - hh, y1: p.y + hh });
   }

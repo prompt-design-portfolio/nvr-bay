@@ -2,7 +2,7 @@
 // each number with its station, time and link. Nothing is worked out here
 // except drawing the charts, formatting times in Maryland time, and how long
 // ago each reading was measured.
-import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName, ymd } from './when.js';
+import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName, ymd, weekday } from './when.js';
 import { withTerms, initGlossary } from './glossary.js';
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -19,6 +19,8 @@ const TIME_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric',
 const time = iso => TIME_F.format(new Date(iso)).toLowerCase();
 const DAY_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
 const day = iso => DAY_F.format(new Date(iso));
+// An issue time, with its day when it is not today in Maryland.
+const issued = iso => `${ymd(iso) === ymd(Date.now()) ? '' : `${weekday(iso)} `}${time(iso)}`;
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 const KIND = { water_temperature: 'Water temperature', wind: 'Wind', air_pressure: 'Pressure', salinity: 'Salinity', water_level: 'Water level', waves: 'Waves', oxygen: 'Dissolved oxygen', turbidity: 'Turbidity' };
 
@@ -152,7 +154,7 @@ export function regionCards(r, rep = report) {
       : h('p.line.nr', r.lines.water),
     r.lines.week ? h('p.line', r.lines.week[0].toUpperCase() + r.lines.week.slice(1), r.lines.month ? `; ${r.lines.month}.` : '.') : null,
     tideNow(td), h('p.line', od && /^Tides? at [^:]+:/.test(r.lines.tide || '') ? r.lines.tide.replace(/^(Tides? at [^:]+):/, `$1, ${od}:`) : [onDay, r.lines.tide]), levelLine(td) ? h('p.sub', levelLine(td)) : null,
-    r.lines.forecast_wind ? h('p.line', r.lines.forecast_wind, h('span.sub', ` (National Weather Service${r.forecast?.updated ? `, issued ${time(r.forecast.updated)}` : ''})`)) : null,
+    r.lines.forecast_wind ? h('p.line', r.lines.forecast_wind, h('span.sub', ` (National Weather Service${r.forecast?.updated ? `, issued ${issued(r.forecast.updated)}` : ''})`)) : null,
     h('p.line', 'Measured: ', measuredLine(r, 'wind')),
     ...['waves', 'salinity', 'oxygen', 'turbidity'].map(k => (measuredLine(r, k)?.[0] ? h('p.line', measuredLine(r, k)) : null)),
     r.river ? h('p.line', riverLine(r.river)) : null,
@@ -188,7 +190,8 @@ export function regionCards(r, rep = report) {
   return box.list;
 }
 
-function renderSeason() { $('#season').replaceChildren(...seasonParts()); }
+let mapIndex = null;
+function renderSeason() { $('#season').replaceChildren(...seasonParts(report, seasonByDay(report, mapIndex))); }
 // The one striped bass wording (src/season.mjs seasonFor), with its link to
 // Maryland DNR. The Report and the Hot Map's spot cards both use this, from
 // the same update's calendar, so they always say the same (red team P35).
@@ -205,13 +208,33 @@ export function seasonLine(line, href, prefix = '') {
   if (k >= 0) return h('p.line', prefix, line.slice(0, k), link(href, DNR_RULES), line.slice(k + DNR_RULES.length));
   return h('p.line', prefix, line, ' ', link(href, 'Maryland DNR'));
 }
-export function seasonParts(rep = report) {
+// The update's striped bass lines by day, from the Hot Map's ratings index
+// (`season`, written with the ratings from the same calendar), when the index
+// is from the same update as the report; otherwise null and the report's own
+// lines (its day only) are used. The spot cards read the same lines.
+export function seasonByDay(rep, index) {
+  const s = index?.season;
+  if (!s || !rep) return null;
+  const same = rep.run?.id ? index.run?.id === rep.run.id : index.day === rep.day;
+  return same ? s : null;
+}
+const DAYNAME = d => DAYNAME_F.format(new Date(`${d}T12:00:00Z`)).replace(',', '');
+export function seasonParts(rep = report, byDay = null) {
   report = rep;
   const s = { list: [], append(...x) { this.list.push(...x); } };
-  const lines = [...new Set(report.regions.map(r => `${r.season.line.replace(OLD_UNKNOWN, `check ${DNR_RULES}`)}\n${r.season.link || ''}`))];
+  const fix = l => l.replace(OLD_UNKNOWN, `check ${DNR_RULES}`);
+  // One row per part of the Bay for each day; the same rows on every day
+  // are shown once, without a day.
+  const days = byDay ? Object.keys(byDay).filter(d => d >= report.day).sort() : [report.day];
+  const per = days.map(d => ({ d, rows: report.regions.map(r => { const g = byDay ? byDay[d]?.[r.id] : r.season; return g?.line ? { name: r.name, line: fix(g.line), link: g.link || '' } : null; }).filter(Boolean) })).filter(x => x.rows.length);
+  const key = rows => rows.map(r => `${r.name}\n${r.line}\n${r.link}`).join('|');
+  const same = per.every(x => key(x.rows) === key(per[0].rows));
   s.append(h('h2', 'Striped bass'));
-  if (lines.length === 1) s.append(seasonLine(report.regions[0].season.line, report.regions[0].season.link));
-  else for (const r of report.regions) s.append(seasonLine(r.season.line, r.season.link, `${r.name}: `));
+  for (const { d, rows } of same ? per.slice(0, 1) : per) {
+    const pre = same ? '' : `${DAYNAME(d)}: `;
+    if (new Set(rows.map(r => `${r.line}\n${r.link}`)).size === 1) s.append(seasonLine(rows[0].line, rows[0].link, pre));
+    else for (const r of rows) s.append(seasonLine(r.line, r.link, `${pre}${r.name}: `));
+  }
   const L = report.links;
   const month = Number(report.day.slice(5, 7));
   s.append(h('p.sub', 'From Maryland DNR: ', link(L.dnr_regulations, 'current rules'), ' · ', link(L.dnr_catch_and_release, 'catch and release'),
@@ -252,6 +275,8 @@ async function load() {
   try {
     const res = await fetch(document.body.dataset.report || 'data/latest.json', { cache: 'no-store' });
     report = await res.json();
+    // The striped bass lines by day, the same the Hot Map's spot cards show.
+    if (!document.body.dataset.report) mapIndex = await fetch('map/ratings/index.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
   } catch {
     $('#when').textContent = 'The report could not be loaded. Try again in a moment.';
     return;

@@ -14,6 +14,7 @@
 // labelled "Measured" with the buoy and time, and are never mixed with them.
 
 import { createFcGl } from './fcgl.js';
+import { isWater } from './watermask.js';
 import { withTerms, termButton } from '../glossary.js';
 
 const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -46,6 +47,9 @@ const TITLE = { wind: 'Wind', waves: 'Wave height', current: 'Current' };
 // A few fixed points on open water for the numbers on the map, besides the
 // buoys. A number shows only where the forecast grid has a value.
 const POINTS = [[39.28, -76.25], [39.03, -76.36], [38.75, -76.44], [38.66, -76.27], [38.38, -76.34], [38.17, -76.24], [38.05, -75.97], [37.95, -76.15], [38.23, -76.9], [38.36, -77.0]];
+// Other squares a fixed point's number may be read from (degrees north,
+// east), nearest first, when its own place is taken by a name or a dot.
+const CAND = [[0, 0], [0.06, 0], [-0.06, 0], [0, 0.07], [0, -0.07], [0.06, 0.07], [-0.06, -0.07], [0.06, -0.07], [-0.06, 0.07]];
 const UNIT = { wind: 'kn', waves: 'ft', current: 'kn' };
 
 // ---------- the visitor's units and limits (on this phone only) ----------
@@ -227,11 +231,17 @@ export function createForecast(deps) {
     if (!active || !cur || cur.name !== LAYER_OF[active]) return;
     const name = cur.name;
     const pts = [...Object.values(measured?.stations || {}).filter(b => b.lat != null).map(b => ({ lat: b.lat, lon: b.lon, buoy: true })), ...POINTS.map(([lat, lon]) => ({ lat, lon }))];
+    // A fixed point whose number would cover a name, a dot or another number
+    // may show the grid's own value for a square a few miles off instead,
+    // drawn at that square (CAND); a buoy's number stays at the buoy.
     for (const p of pts) {
-      const i = sample(cur, name, p.lon, p.lat), txt = i == null ? null : bubbleText(name, cur, i);
-      if (!txt) continue;
-      const el = h(`span.fcb${p.buoy ? '.buoy' : ''}`, txt);
-      bubbleBox.append(el); bubbles.push({ ...p, el });
+      const cands = (p.buoy ? [[0, 0]] : CAND).map(([dy, dx]) => {
+        const c = { lat: p.lat + dy, lon: p.lon + dx, off: !!(dy || dx) }, i = sample(cur, name, c.lon, c.lat), txt = i == null ? null : bubbleText(name, cur, i);
+        return txt ? { ...c, txt } : null;
+      }).filter(Boolean);
+      if (!cands.length) continue;
+      const el = h(`span.fcb${p.buoy ? '.buoy' : ''}`, cands[0].txt);
+      bubbleBox.append(el); bubbles.push({ ...p, cands, el });
     }
     placeBubbles(); placeLater();
   }
@@ -248,14 +258,25 @@ export function createForecast(deps) {
     const dots = deps.dotPoints?.() || [];
     // Nor on a landmark, city or town name: the name wins (red team P16, P18).
     const names = deps.labelBoxes?.() || [];
+    // Nor on the ring of a tapped point while its forecast card is open.
+    const ring = deps.ringPoint?.() || null;
     for (const b of bubbles) {
-      const p = map.project([b.lon, b.lat]);
-      const hw = (b.el.offsetWidth || 74) / 2 + 2, hh = (b.el.offsetHeight || 22) / 2 + 1;
-      const hit = p.x < 30 || p.y < top || p.x > W - 30 || p.y > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26)
-        || dots.some(q => Math.abs(q.x - p.x) < 44 && Math.abs(q.y - p.y) < 16)
-        || names.some(r => p.x + hw > r.x0 && p.x - hw < r.x1 && p.y + hh > r.y0 && p.y - hh < r.y1);
-      b.el.hidden = hit; if (hit) continue;
-      shown.push(p); b.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -50%)`;
+      let at = null;
+      b.el.hidden = false;
+      for (const c of b.cands) {
+        // A square off the point is used only where the map shows water.
+        if (c.off && !isWater(c.lon, c.lat)) continue;
+        if (b.el.textContent !== c.txt) b.el.textContent = c.txt;
+        const p = map.project([c.lon, c.lat]);
+        const hw = (b.el.offsetWidth || 74) / 2 + 2, hh = (b.el.offsetHeight || 22) / 2 + 1;
+        const hit = p.x - hw < 4 || p.y - hh < top || p.x + hw > W - 4 || p.y + hh > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26)
+          || dots.some(q => Math.abs(q.x - p.x) < 44 && Math.abs(q.y - p.y) < 16)
+          || (ring && Math.abs(ring.x - p.x) < hw + 16 && Math.abs(ring.y - p.y) < hh + 16)
+          || names.some(r => p.x + hw > r.x0 && p.x - hw < r.x1 && p.y + hh > r.y0 && p.y - hh < r.y1);
+        if (!hit) { at = p; break; }
+      }
+      b.el.hidden = !at; if (!at) continue;
+      shown.push(at); b.el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -50%)`;
     }
   }
 

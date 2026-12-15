@@ -10,7 +10,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { slotFor, mdAt, archivedRuns, isArchived } from '../src/runs.mjs';
-import { runDay, rebuildMap, calendarOf } from '../src/run.mjs';
+import { runDay, rebuildMap, calendarOf, seasonLines } from '../src/run.mjs';
 import { build } from '../src/report.mjs';
 import { coopsLatest, nwsAlerts, nwsForecast } from '../src/parse.mjs';
 import { plan } from '../src/sources.mjs';
@@ -275,22 +275,22 @@ test('the buoys\' file is built from the update\'s own answers and carries its i
   assert.ok(Object.keys(m.stations).length > 0);
 });
 
-// Red team P35: a report kept before reports held their calendar gives its
-// own day's striped bass status to the rebuilt ratings, so a spot card says
-// what its Report says; its later days take the calendar file as it is now.
-test('an older report with no calendar of its own: its own day keeps its own status', () => {
+// Red team P35: a report kept before reports held their calendar takes the
+// calendar file as it is, for every day, its own included; the index the page
+// reads carries the ratings' own striped bass lines, the one source for the
+// spot cards and the Report.
+test('an older report with no calendar of its own: the calendar file, one source of lines for the page', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nvr-cal-'));
   fs.mkdirSync(path.join(root, 'season'));
-  fs.writeFileSync(path.join(root, 'season/striped-bass.json'), JSON.stringify({ checked_at: 'x', periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'catch-and-release', regions: ['upper', 'middle', 'lower'] }] }));
+  const file = { checked_at: 'x', periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'catch-and-release', regions: ['upper', 'middle', 'lower'] }] };
+  fs.writeFileSync(path.join(root, 'season/striped-bass.json'), JSON.stringify(file));
   const report = { day: '2026-12-14', season: {}, regions: [
-    { id: 'upper', season: { status: 'unknown', line: 'Striped bass: check Maryland DNR for current rules.' } },
-    { id: 'middle', season: { status: 'open', line: 'x', link: 'https://dnr.maryland.gov/x' } }] };
-  const cal = calendarOf(report, root);
-  const at = (d, r) => cal.periods.filter(p => p.from <= d && d <= p.to && (!p.regions || p.regions.includes(r))).map(p => p.status);
-  assert.deepEqual(at('2026-12-14', 'upper'), [], 'no rule on its day: "check Maryland DNR", as its Report said');
-  assert.deepEqual(at('2026-12-14', 'middle'), ['open']);
-  assert.deepEqual(at('2026-12-13', 'upper'), ['catch-and-release']);
-  assert.deepEqual(at('2026-12-15', 'middle'), ['catch-and-release']);
+    { id: 'upper', season: { status: 'unknown', line: 'Striped bass: check Maryland DNR for current rules.' } }] };
+  assert.deepEqual(calendarOf(report, root), file, 'its own day too: rated as the calendar says');
   const kept = { periods: [] };
   assert.equal(calendarOf({ ...report, season: { calendar: kept } }, root), kept, 'a report\'s own calendar is always used');
+  const gate = { '2026-12-14': { regions: { upper: { status: 'catch-and-release', line: 'Striped bass: catch and release only.', link: 'https://dnr.maryland.gov/x' }, potomac: { status: 'not_rated', line: 'x is not rated here.' } } } };
+  assert.deepEqual(seasonLines({ 'striped-bass': { gate } }, [{ species: 'striped-bass', season_calendar: 'striped-bass' }]),
+    { '2026-12-14': { upper: { status: 'catch-and-release', line: 'Striped bass: catch and release only.', link: 'https://dnr.maryland.gov/x' } } });
+  assert.equal(seasonLines({ spot: { gate } }, [{ species: 'spot' }]), null);
 });

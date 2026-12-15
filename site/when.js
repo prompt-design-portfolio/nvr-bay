@@ -97,7 +97,10 @@ export function runName(run) {
 }
 
 // "Updated 7:45 pm, next update 4:30 am", from the report's own run. When
-// the next update is well overdue, say so rather than promise it.
+// the next update is well overdue, say so rather than promise it, naming the
+// first update that is missing (the one after the report's own) and its day
+// when that is not today: "Updated Mon 7:45 pm. Tue 4:30 am update not in
+// yet". Short, so it fits the time bar of a phone.
 export function updateLine(report, now = Date.now()) {
   const at = report?.generated_at;
   if (!at) return '';
@@ -105,6 +108,8 @@ export function updateLine(report, now = Date.now()) {
   const next = report.run?.next;
   if (!next?.at) return `Updated ${day}${clock(at)}`;
   const late = now - Date.parse(next.at) > 90 * 60000;
-  return late ? `Updated ${day}${clock(at)}. The ${next.label} update has not come in yet`
+  const nday = ymd(next.at) === ymd(now) ? '' : `${weekday(next.at)} `;
+  return late ? `Updated ${day}${clock(at)}. ${nday}${next.label} update not in yet`
     : `Updated ${day}${clock(at)}, next update ${next.label}`;
 }
+export const LATE = /update not in yet$/;

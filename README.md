@@ -123,7 +123,10 @@ hour), the bar and the Spots list open on the next 6 am; in the day they
 open on now, also when the 4:30 am or 12:30 pm update has not come in.
 "Updated 7:45 pm, next update 4:30 am" is in the header on a wide screen
 and on the time bar on a phone; an overdue update is said on that same line,
-in gold. When the report is not today's, its tide times and sunrise and
+in gold and short enough for the bar, naming the first update that is
+missing and its day when it is not today ("Updated Mon 7:45 pm. Tue 4:30 am
+update not in yet"). A forecast's issue time also names its day when it is
+not today. When the report is not today's, its tide times and sunrise and
 sunset name their day. Warnings that have ended drop off on load and every
 five minutes, from the pill, the Report, the flags in the lists and an open
 spot's "Working against it" together. An hour ahead, a Conditions card's
@@ -160,8 +163,14 @@ colour or look) and that the design stays under wraps until launch. Inside
 the store the footer opens the sign-up instead of reloading the page. A fish
 outside the months NVR rates it in reads "Not rated yet" with the reason;
 those months are NVR's setting, not a closed season. Spot cards and the
-Report show the same striped bass line from the same update, linked to
-Maryland DNR, and the Report links DNR's own fishing report near the top.
+Report show the same striped bass line for the same day, from one source:
+the ratings index (`season` in `ratings/index.json`, built from the same
+calendar as the ratings), linked to Maryland DNR. A report kept before
+reports held their own calendar (before 15 Dec 2026, like the committed
+`site/data/latest.json`) is rated as the season calendar file says, its own
+day included, and its Report shows that same calendar's line; where the
+lines differ between days, the Report names each day. A day or part of the
+Bay the calendar does not cover says "check Maryland DNR's current rules", and the Report links DNR's own fishing report near the top.
 The lists are in order of score for the hour shown, then by distance (from
 the visitor if they share their position, otherwise from the centre of the
 map, and they say so); the name only breaks a tie at the same distance. A
@@ -192,8 +201,17 @@ what is drawn. It stays above the time bar, scrolls inside itself with
 tap outside it. The tap that closes it does nothing else. The "zoom in"
 hint sits just above the time bar, so nothing above the panel moves, and
 stands aside while Layers or the fish menu is open. The forecast card for a
-tapped point runs from the top of the map down to the time bar, never
-behind the sign-up bar, and a longer one scrolls with the same "More" cue.
+tapped point sits in the free map between the top controls (warnings,
+Hot Map switch, Layers) and the sign-up bar or time bar, above or below the
+tapped ring, whichever side has more room, so it covers none of them nor
+the ring; a longer one scrolls with the same "More" cue. On a short map
+(sheet raised) the sheet drops to its one line while the card is open and
+comes back when it is closed. The wave numbers keep off every place name
+on the map, waters, rivers and islands included; a fixed point whose own
+place is taken may show the grid's value for a water square a few miles
+off, drawn at that square. Station labels near the edge of the map slide
+in to stay whole on screen. On a short phone the spot card's head is more
+compact, so the first "Working for it" reason shows on first open.
 The gold heat and glow are drawn by `site/map/hotgl.js`, and the forecast streaks and arrows by `fcgl.js`. Both
 are clipped to the same water outline (`water.png`, read through
 `watermask.js`), so no gold, arrow or streak spills onto land. The navy water

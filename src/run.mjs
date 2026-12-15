@@ -24,7 +24,6 @@ import { build } from './report.mjs';
 import { caption, fingerprint } from './caption.mjs';
 import { cardSvg, renderPng } from './card.mjs';
 import { loadRules, predictionPlan, buildRatings, summary } from './hotmap.mjs';
-import { STATUSES } from './season.mjs';
 import { slotFor, dayDir, runDir, isArchived, archivedRuns, latestRun, readGz, mdMinutes } from './runs.mjs';
 import { measured } from './buoys.mjs';
 
@@ -61,19 +60,15 @@ function peaksOf(ratings) {
 // The season calendar an update used. Kept in its report, so the ratings
 // rebuilt later (a rules change, a page publish) use the same calendar as
 // the report's striped bass line, never a newer one. A report kept before
-// the calendar was stored in it gives its own day's status for each part of
-// the Bay (its striped bass line), so the spot cards say what its Report
-// says (red team P35); its later days take the calendar file as it is now.
+// the calendar was stored in it (before 15 Dec 2026) takes the calendar file
+// as it is now, for every day, its own included; the page then shows the
+// striped bass line from the ratings' own calendar (index.json `season`), on
+// the spot cards and in the Report alike, so the two always say the same
+// for the same day (red team P35). No rule is ever filled in: a day or part
+// of the Bay the file does not cover stays "check Maryland DNR".
 export function calendarOf(report, root) {
   if (report.season?.calendar) return report.season.calendar;
-  const now = readJson(path.join(root, 'season', 'striped-bass.json'));
-  const day = report.day, prev = d => new Date(Date.parse(`${d}T12:00:00Z`) - 86400000).toISOString().slice(0, 10), next = d => new Date(Date.parse(`${d}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
-  if (!day || !report.regions?.some(r => r.season)) return now;
-  // The calendar file's periods with the report's own day cut out of them.
-  const periods = (now?.periods || []).flatMap(p => (p.from <= day && day <= p.to
-    ? [p.from < day ? { ...p, to: prev(day) } : null, p.to > day ? { ...p, from: next(day) } : null].filter(Boolean) : [p]));
-  for (const r of report.regions) if (STATUSES.includes(r.season?.status)) periods.push({ from: day, to: day, status: r.season.status, regions: [r.id], ...(r.season.link ? { source: r.season.link } : {}) });
-  return { ...now, periods };
+  return readJson(path.join(root, 'season', 'striped-bass.json'));
 }
 
 // The page's ratings for the latest archived update, rebuilt from its report,
@@ -206,7 +201,18 @@ export function writeMapData(root, ratings, rulesList) {
   fs.writeFileSync(path.join(map, 'ratings', 'index.json'), JSON.stringify({
     format: 'nvr-hot-map-index/1', day: first?.day, generated_at: first?.generated_at, run: first?.run || null,
     species: rulesList.map(r => summary(ratings[r.species], r)),
+    season: seasonLines(ratings, rulesList),
   }));
+}
+
+// The striped bass line for each day and part of the Bay, exactly as the
+// ratings' gate has it (the same calendar, the same update): the page shows
+// this one source on the spot cards and in the Report (red team P35).
+export function seasonLines(ratings, rulesList) {
+  const r = rulesList.find(x => x.season_calendar && ratings[x.species]);
+  if (!r) return null;
+  return Object.fromEntries(Object.entries(ratings[r.species].gate || {}).map(([d, g]) => [d,
+    Object.fromEntries(Object.entries(g.regions).filter(([, v]) => v.line && v.link).map(([k, v]) => [k, { status: v.status, line: v.line, link: v.link }]))]));
 }
 
 // The buoys' last 24 hours for the forecast tables and graphs, from the same
