@@ -125,7 +125,13 @@ open on now, also when the 4:30 am or 12:30 pm update has not come in.
 and on the time bar on a phone; an overdue update is said on that same line,
 in gold and short enough for the bar, naming the first update that is
 missing and its day when it is not today ("Updated Mon 7:45 pm. Tue 4:30 am
-update not in yet"). A forecast's issue time also names its day when it is
+update not in yet"). A report from before updates named the next one is
+checked against the schedule itself (4:30 am, 12:30 pm, 7:45 pm): 90 minutes
+after the first update due after it, the line reads "Updated 7:18 am. Newer
+update not in yet". On the time bar the line breaks between its parts; when
+even one part does not fit beside a long time label ("Wed 6 am Forecast"
+with Play on a 360 px phone), it moves to a row of its own under the label,
+and (i) keeps the top right corner. A forecast's issue time also names its day when it is
 not today. When the report is not today's, its tide times and sunrise and
 sunset name their day. Warnings that have ended drop off on load and every
 five minutes, from the pill, the Report, the flags in the lists and an open
@@ -204,13 +210,18 @@ stands aside while Layers or the fish menu is open. The forecast card for a
 tapped point sits in the free map between the top controls (warnings,
 Hot Map switch, Layers) and the sign-up bar or time bar, above or below the
 tapped ring, whichever side has more room, so it covers none of them nor
-the ring; a longer one scrolls with the same "More" cue. On a short map
+the ring; where it would reach the locate and zoom buttons it stops short
+of them, narrower, beside them; a longer one scrolls with the same "More" cue. On a short map
 (sheet raised) the sheet drops to its one line while the card is open and
 comes back when it is closed. The wave numbers keep off every place name
 on the map, waters, rivers and islands included; a fixed point whose own
 place is taken may show the grid's value for a water square a few miles
 off, drawn at that square. Station labels near the edge of the map slide
-in to stay whole on screen. On a short phone the spot card's head is more
+in to stay whole on screen, and slide clear of the controls drawn over the
+map (warnings, Hot Map switch, Layers, keys, sign-up bar, locate and zoom
+buttons, time bar, tap card, sheet); one that cannot, while still standing
+over its station, is not shown until there is room. A wave number never
+covers a station label shown, so every label's time and age reads whole. On a short phone the spot card's head is more
 compact, so the first "Working for it" reason shows on first open.
 The gold heat and glow are drawn by `site/map/hotgl.js`, and the forecast streaks and arrows by `fcgl.js`. Both
 are clipped to the same water outline (`water.png`, read through

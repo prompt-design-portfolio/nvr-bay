@@ -301,8 +301,7 @@ test('the strip on a phone: the reading time and age are on screen, never cut of
     // The update line is on the main map screen of a phone (plan 1e).
     assert.ok(await page.isVisible('#t-upd'), `${width}: the update line shows on the time bar`);
     assert.equal(await text(page, '#t-upd'), 'Updated 10:20 pm, next update 4:30 am');
-    const u = await page.$eval('#t-upd', e => { const r = e.getBoundingClientRect(), b = document.getElementById('time-info-btn').getBoundingClientRect(); return { r: r.right, b: b.left, sw: e.scrollWidth, cw: e.clientWidth }; });
-    assert.ok(u.r <= u.b + 1 && u.sw <= u.cw + 1, `${width}: the update line is not cut off (${JSON.stringify(u)})`);
+    await updFits(page, `${width}x${height}`);
     assert.deepEqual(page.errors, []);
     await ctx.close();
   }
@@ -311,19 +310,27 @@ test('the strip on a phone: the reading time and age are on screen, never cut of
 // Plan 1h, by the clock (red team P10): a morning visit whose 4:30 am update
 // did not come in opens on now, not on the next morning, and the update line
 // says the update is late; the store's embed shows the same line.
-// Every part of the update line inside the bar, left of the (i) button and
-// on screen (the late line ran under the button and off a 360 px screen).
+// Every part of the update line inside the bar and on screen, clear of the
+// (i) button and the time label (the late line ran under the button and off
+// a 360 px screen; with the default waves layer the label is "Wed 6 am
+// Forecast", the longest it gets, and the line moves to its own row).
 async function updFits(page, label) {
   const g = await page.$eval('#t-upd', e => {
-    const b = document.getElementById('time-info-btn').getBoundingClientRect(), r = e.getBoundingClientRect();
-    return { b: b.left, r: r.right, l: r.left, sw: e.scrollWidth, cw: e.clientWidth, vw: innerWidth, parts: [...e.querySelectorAll('.nw')].map(s => { const q = s.getBoundingClientRect(); return { t: s.textContent, l: q.left, r: q.right }; }) };
+    const box = x => { const q = x.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; };
+    const bar = box(document.getElementById('timebar'));
+    return { i: box(document.getElementById('time-info-btn')), lab: box(document.querySelector('.tlabel')), bar, sw: e.scrollWidth, cw: e.clientWidth, vw: innerWidth, parts: [...e.querySelectorAll('.nw')].map(s => ({ t: s.textContent, ...box(s) })) };
   });
+  const hit = (a, b) => a.l < b.r - 1 && a.r > b.l + 1 && a.t < b.b - 1 && a.b > b.t + 1;
   assert.ok(g.sw <= g.cw + 1, `${label}: the update line does not overflow (${g.sw}/${g.cw})`);
-  for (const p of g.parts) assert.ok(p.l >= g.l - 1 && p.r <= g.r + 1 && p.r <= g.b + 1 && p.r <= g.vw, `${label}: "${p.t}" is inside the bar, left of (i) (${Math.round(p.l)}–${Math.round(p.r)}, bar ${Math.round(g.r)}, (i) ${Math.round(g.b)})`);
+  for (const p of g.parts) {
+    assert.ok(p.l >= g.bar.l && p.r <= g.bar.r && p.r <= g.vw && p.t >= g.bar.t && p.b <= g.bar.b, `${label}: "${p.t}" is inside the bar (${Math.round(p.l)}–${Math.round(p.r)}, bar ${Math.round(g.bar.l)}–${Math.round(g.bar.r)})`);
+    assert.ok(!hit(p, g.i), `${label}: "${p.t}" is clear of (i) (${Math.round(p.l)}–${Math.round(p.r)}, (i) ${Math.round(g.i.l)})`);
+    assert.ok(!hit(p, g.lab), `${label}: "${p.t}" is clear of the time label`);
+  }
 }
 
 test('a missed update: a 9 am visit opens on now and says the 4:30 am update is late', async () => {
-  for (const q of ['?tour=0&waves=0', '?embed=store&tour=0&waves=0']) {
+  for (const q of ['?tour=0', '?embed=store&tour=0']) {
     const { ctx, page } = await open('2026-12-15T09:00:00-05:00', q);
     assert.equal(await text(page, '#time-label'), 'Tue 9 am');
     assert.equal(await text(page, '#time-kind'), 'Now');
@@ -341,19 +348,38 @@ test('a missed update: a 9 am visit opens on now and says the 4:30 am update is 
   { const { ctx, page } = await open('2026-12-14T20:10:00-05:00'); assert.equal(await text(page, '#time-label'), 'Tue 6 am'); await ctx.close(); }
 });
 
+// In the default view (waves on), so the time label is as long as it gets.
 test('a late update line fits the time bar at every phone size and names the day of the missing update', async () => {
   for (const [at, want] of [['2026-12-15T21:30:00-05:00', 'Updated Mon 10:20 pm. 4:30 am update not in yet'], ['2026-12-16T09:00:00-05:00', 'Updated Mon 10:20 pm. Tue 4:30 am update not in yet']]) {
     for (const [width, height] of [[360, 740], [390, 844], [412, 915], [390, 580]]) {
-      for (const q of ['?tour=0&waves=0', '?embed=store&tour=0&waves=0']) {
+      for (const q of ['?tour=0', '?embed=store&tour=0']) {
         const { ctx, page } = await open(at, q, { width, height });
         assert.ok(await page.isVisible('#t-upd'), `${width}x${height}: the line shows`);
         assert.equal(await text(page, '#t-upd'), want);
+        if (at.startsWith('2026-12-15T21')) assert.equal(await text(page, '.tlabel'), 'Wed 6 am Forecast', 'the long label, waves on');
         await updFits(page, `${at} ${width}x${height} ${q}`);
         assert.deepEqual(page.errors, []);
         await ctx.close();
       }
     }
   }
+});
+
+// A report from before updates named the next one (the committed site data,
+// made at 7:18 am): once the 12:30 pm update is 90 minutes overdue the line
+// says a newer one is not in yet, as it does for new reports.
+test('an old-format report says a newer update is not in yet once one is overdue', async () => {
+  serve.site = true;
+  try {
+    for (const [at, want] of [['2026-12-14T12:10:00-05:00', 'Updated 7:18 am'], ['2026-12-14T20:45:00-05:00', 'Updated 7:18 am. Newer update not in yet']]) {
+      const { ctx, page } = await open(at, '?tour=0', { width: 360, height: 740 });
+      assert.equal(await text(page, '#t-upd'), want);
+      assert.equal(await page.$eval('#t-upd', e => e.classList.contains('late')), want.endsWith('not in yet'));
+      await updFits(page, `site data ${at}`);
+      assert.deepEqual(page.errors, []);
+      await ctx.close();
+    }
+  } finally { serve.site = false; }
 });
 
 // Plan 1c: a warning that ends leaves the grade flags and "Working against
@@ -538,19 +564,41 @@ for (const [w, hgt] of [[390, 844], [1440, 900]]) test(`${w} x ${hgt}: the wave 
   await ctx.close();
 });
 
-// Station labels near the edge of a 360 px map slide in to stay whole on
-// screen, with their time and age (red team P1: the age was cut off).
-test('360 px: station labels with three layers on stay whole on screen', async () => {
-  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0', { width: 360, height: 740 });
-  await toNow(page);
-  await page.evaluate(() => { for (const id of ['wind', 'water_temperature', 'waves']) { const b = document.querySelector(`#layer-list input[data-layer="${id}"]`); if (b && !b.checked) b.click(); } });
-  await page.waitForTimeout(1500); await page.evaluate(() => document.body.click()); await page.waitForTimeout(800);
-  const mk = await page.$$eval('button.mk', els => { const m = document.getElementById('map').getBoundingClientRect(); return els.filter(e => getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0).map(e => { const r = e.getBoundingClientRect(); return { t: e.textContent, l: r.left, r: r.right, ml: m.left, mr: m.right }; }); });
-  assert.ok(mk.length >= 5, `labels shown (${mk.length})`);
-  for (const x of mk) assert.ok(x.l >= x.ml - 1 && x.r <= x.mr + 1, `"${x.t}" is on screen (${Math.round(x.l)}–${Math.round(x.r)})`);
-  assert.deepEqual(page.errors, []);
-  await ctx.close();
-});
+// Station labels near the edge of a phone's map slide in to stay whole on
+// screen, with their time and age (red team P1: the age was cut off), and
+// never sit under a control drawn over the map (the locate and zoom buttons,
+// the sign-up bar and the time bar covered their age) nor under a wave
+// number: each label shown is the topmost thing all along its length.
+for (const [width, height] of [[360, 740], [390, 844], [390, 580]]) {
+  test(`${width} x ${height}: station labels with three layers on are whole, on screen and uncovered`, async () => {
+    const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width, height });
+    await toNow(page);
+    await page.evaluate(() => { for (const id of ['wind', 'water_temperature', 'waves']) { const b = document.querySelector(`#layer-list input[data-layer="${id}"]`); if (b && !b.checked) b.click(); } });
+    await page.waitForTimeout(1500); await page.evaluate(() => document.body.click()); await page.waitForTimeout(800);
+    let total = 0;
+    for (const v of [null, [[-76.45, 38.95], 10], [[-76.6, 39.2], 9]]) {
+      if (v) { await page.evaluate(([c, z]) => window.nvrFly(c, z), v); await page.waitForTimeout(2000); }
+      const mk = await page.$$eval('button.mk', els => {
+        const m = document.getElementById('map').getBoundingClientRect();
+        return els.filter(e => getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0).map(e => {
+          const r = e.getBoundingClientRect(), cov = [];
+          for (let i = 0; i <= 10; i++) { const t = document.elementFromPoint(r.left + 2 + (r.width - 4) * i / 10, r.top + r.height / 2); if (!t || !(t === e || e.contains(t))) cov.push(t ? t.id || t.className || t.tagName : 'off screen'); }
+          for (const b of document.querySelectorAll('#fc-bubbles > .fcb')) { if (b.hidden) continue; const q = b.getBoundingClientRect(); if (q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top) cov.push(`wave number ${b.textContent}`); }
+          return { t: e.textContent, l: r.left, r: r.right, ml: m.left, mr: m.right, cov: [...new Set(cov)] };
+        });
+      });
+      total += mk.length;
+      for (const x of mk) {
+        assert.ok(x.l >= x.ml - 1 && x.r <= x.mr + 1, `"${x.t}" is on screen (${Math.round(x.l)}–${Math.round(x.r)})`);
+        assert.deepEqual(x.cov, [], `${width}x${height} ${JSON.stringify(v)}: "${x.t}" is not covered`);
+        if (x.t !== '—') assert.match(x.t, AGE, `"${x.t}" gives its time and age`);
+      }
+    }
+    assert.ok(total >= 6, `labels shown (${total})`);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  });
+}
 
 test('360 px: each expanded warning shows its whole area, wrapping to a second line', async () => {
   const { ctx, page } = await open('2026-12-14T20:30:00-05:00', '?tour=0', { width: 360, height: 740 });
@@ -605,24 +653,32 @@ for (const [w, hgt] of [[390, 580], [360, 740], [390, 844]]) test(`${w} x ${hgt}
 
 // The tap forecast card on a phone sits in the free map between the top
 // controls and the sign-up bar (or the time bar): it covers none of the
-// warnings pill, the Hot Map switch, Layers, the sign-up bar or the time bar,
-// nor the ring it was opened for; a longer card scrolls inside itself.
+// warnings pill, the Hot Map switch, Layers, the sign-up bar, the time bar
+// or the locate and zoom buttons, nor the ring it was opened for; a longer card scrolls inside itself.
 for (const [w, hgt] of [[360, 740], [390, 844], [390, 580]]) for (const half of [false, true]) {
   test(`${w} x ${hgt}${half ? ', sheet half open' : ''}: the tap forecast card covers no control and not its ring`, async () => {
     const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: w, height: hgt });
     if (half) { await page.click('#sheet-head'); await page.waitForTimeout(600); }
     await page.evaluate(() => window.nvrFly([-76.42, 38.75])); await page.waitForTimeout(800);
+    // Then, with the sheet closed, a tap high in the free map, so the card
+    // goes low, where it used to cover the locate and zoom buttons.
+    for (const fy of half ? [0.55] : [0.55, 'free 0.3']) {
     const m = await rect(page, '#map');
-    await page.touchscreen.tap(m.x + m.w / 2 + 20, m.y + m.h * 0.55); await page.waitForTimeout(1800);
+    if (fy === 0.55) await page.touchscreen.tap(m.x + m.w / 2 + 20, m.y + m.h * fy);
+    else {
+      const top = Math.max(m.y, (await rect(page, '.tools')).b), jOn = await page.$eval('#joinbar', e => e.offsetParent !== null && !e.hidden), bot = Math.min(m.y + m.h, (await rect(page, jOn ? '#joinbar' : '#timebar')).y);
+      await page.touchscreen.tap(m.x + m.w / 2 + 20, top + (bot - top) * 0.3);
+    }
+    await page.waitForTimeout(1800);
     assert.equal(await page.$eval('#fc-tap', e => e.hidden), false, 'the card is open');
     assert.match(await text(page, '#fc-tap'), /Forecast Tue 6 am/i);
     const g = await page.evaluate(() => {
       const r = sel => { const e = document.querySelector(sel); if (!e || e.offsetParent === null) return null; const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; };
       const bubbles = [...document.querySelectorAll('.fcb')].filter(e => !e.hidden).map(e => { const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; });
-      return { card: r('#fc-tap'), ring: r('.tapring'), warn: r('#banners .pill'), heat: r('#heat-btn'), layers: r('#layers-btn'), join: r('#joinbar'), tb: r('#timebar'), vh: innerHeight, bubbles };
+      return { card: r('#fc-tap'), ring: r('.tapring'), warn: r('#banners .pill'), heat: r('#heat-btn'), layers: r('#layers-btn'), join: r('#joinbar'), tb: r('#timebar'), zoom: r('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group'), vh: innerHeight, bubbles };
     });
     const hit = (a, b) => a && b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
-    for (const k of ['warn', 'heat', 'layers', 'join', 'tb', 'ring']) assert.ok(!hit(g.card, g[k]), `${w}x${hgt}${half ? ' half' : ''}: the card (${Math.round(g.card.t)}–${Math.round(g.card.b)}) does not cover ${k} (${g[k] && `${Math.round(g[k].t)}–${Math.round(g[k].b)}`})`);
+    for (const k of ['warn', 'heat', 'layers', 'join', 'tb', 'ring', 'zoom']) assert.ok(!hit(g.card, g[k]), `${w}x${hgt}${half ? ' half' : ''}: the card (${Math.round(g.card.t)}–${Math.round(g.card.b)}) does not cover ${k} (${g[k] && `${Math.round(g[k].t)}–${Math.round(g[k].b)}`})`);
     assert.ok(g.ring && g.ring.b <= (g.join || g.tb).t + 1 && g.ring.t >= g.layers.b - 1, 'the ring is in the free map');
     assert.ok(!g.bubbles.some(b => hit(b, g.ring)), 'no wave number covers the ring');
     assert.ok(g.card.b - g.card.t >= 60, 'the card shows at least its first row');
@@ -631,6 +687,7 @@ for (const [w, hgt] of [[360, 740], [390, 844], [390, 580]]) for (const half of 
     assert.equal(sc.more, sc.over);
     await page.click('#fc-tap-x'); await page.waitForTimeout(500);
     if (half) assert.equal(await page.$eval('#panel', e => e.dataset.state), 'half', 'the sheet is back as it was');
+    }
     assert.deepEqual(page.errors, []);
     await ctx.close();
   });

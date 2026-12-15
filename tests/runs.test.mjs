@@ -294,3 +294,20 @@ test('an older report with no calendar of its own: the calendar file, one source
     { '2026-12-14': { upper: { status: 'catch-and-release', line: 'Striped bass: catch and release only.', link: 'https://dnr.maryland.gov/x' } } });
   assert.equal(seasonLines({ spot: { gate } }, [{ species: 'spot' }]), null);
 });
+
+// The page's own copy of the schedule (site/when.js) agrees with this one,
+// and a report with no next update named says a newer one is missing once
+// the first scheduled update after it is 90 minutes overdue.
+test('the page knows the schedule: old reports say a newer update is not in yet', async () => {
+  const { nextUpdateAfter, updateLine, UPDATE_TIMES } = await import('../site/when.js');
+  const { SLOTS } = await import('../src/runs.mjs');
+  assert.deepEqual(UPDATE_TIMES, SLOTS.map(s => s.min));
+  for (const t of ['2026-12-14T07:18:06-05:00', '2026-12-14T12:30:00-05:00', '2026-12-14T20:00:00-05:00', '2026-03-07T23:00:00-05:00', '2026-07-01T13:00:00-04:00', '2026-10-31T21:30:00-04:00']) {
+    assert.equal(new Date(nextUpdateAfter(t)).toISOString(), new Date(slotFor(new Date(Date.parse(t) + 1000)).next.at).toISOString(), t);
+  }
+  const old = { generated_at: '2026-12-14T07:18:06-05:00' };
+  assert.equal(updateLine(old, Date.parse('2026-12-14T12:10:00-05:00')), 'Updated 7:18 am');
+  assert.equal(updateLine(old, Date.parse('2026-12-14T13:59:00-05:00')), 'Updated 7:18 am');
+  assert.equal(updateLine(old, Date.parse('2026-12-14T20:45:00-05:00')), 'Updated 7:18 am. Newer update not in yet');
+  assert.equal(updateLine(old, Date.parse('2026-12-15T09:00:00-05:00')), 'Updated Mon 7:18 am. Newer update not in yet');
+});

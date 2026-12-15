@@ -256,7 +256,8 @@ export function createForecast(deps) {
     const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14, edge('.tools', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.joinbar', 'top', box.height) - 14, edge('#timebar', 'top', box.height) - 14);
     // A number never sits on one of the Hot Map's gold dots (plan 3a).
     const dots = deps.dotPoints?.() || [];
-    // Nor on a landmark, city or town name: the name wins (red team P16, P18).
+    // Nor on a landmark, city or town name, or a station's label with its
+    // reading time: the name or label wins (red team P16, P18).
     const names = deps.labelBoxes?.() || [];
     // Nor on the ring of a tapped point while its forecast card is open.
     const ring = deps.ringPoint?.() || null;
@@ -675,7 +676,7 @@ export function createForecast(deps) {
   function clearBand() { bandRows = null; renderBand(); }
   // Frame timings, for the tests that measure how smoothly the layer draws.
   window.nvrForecastStats = { get: () => glw.stats(), reset: () => glw.resetStats(), holdMoving: on => glw.holdMoving(on) };
-  return { setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, active: () => active, clearBand, settings, loadMeta, setTime,
+  return { setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, active: () => active, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
     // For the page's time bar: does the shown layer have a frame for hour t;
     // the forecast's run id and when it was made; the last hour it covers.
     hasFrame: t => !!active && exactFrame(LAYER_OF[active], t) != null, meta: () => meta, lastHour,

@@ -101,15 +101,45 @@ export function runName(run) {
 // first update that is missing (the one after the report's own) and its day
 // when that is not today: "Updated Mon 7:45 pm. Tue 4:30 am update not in
 // yet". Short, so it fits the time bar of a phone.
+//
+// A report from before updates carried their times (no next update named)
+// is checked against the schedule itself: once the first scheduled update
+// after it should have come in, plus the same 90 minutes, the line says
+// "Updated 7:18 am. Newer update not in yet" rather than read as current.
 export function updateLine(report, now = Date.now()) {
   const at = report?.generated_at;
   if (!at) return '';
   const day = ymd(at) === ymd(now) ? '' : `${weekday(at)} `;
   const next = report.run?.next;
-  if (!next?.at) return `Updated ${day}${clock(at)}`;
-  const late = now - Date.parse(next.at) > 90 * 60000;
+  if (!next?.at) return now - nextUpdateAfter(at) > LATE_AFTER ? `Updated ${day}${clock(at)}. Newer update not in yet` : `Updated ${day}${clock(at)}`;
+  const late = now - Date.parse(next.at) > LATE_AFTER;
   const nday = ymd(next.at) === ymd(now) ? '' : `${weekday(next.at)} `;
   return late ? `Updated ${day}${clock(at)}. ${nday}${next.label} update not in yet`
     : `Updated ${day}${clock(at)}, next update ${next.label}`;
 }
 export const LATE = /update not in yet$/;
+const LATE_AFTER = 90 * 60000;
+
+// The update times, minutes after Maryland midnight: 4:30 am, 12:30 pm and
+// 7:45 pm (src/runs.mjs SLOTS; owners, 15 Dec 2026).
+export const UPDATE_TIMES = [4 * 60 + 30, 12 * 60 + 30, 19 * 60 + 45];
+const WALL = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+// The Maryland wall clock at t, as if it were UTC (for working out offsets).
+function wall(t) {
+  const p = Object.fromEntries(WALL.formatToParts(new Date(t)).map(x => [x.type, Number(x.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute);
+}
+// The moment the Maryland clock reads `min` minutes past midnight on `day`
+// ("2026-12-14"), right on the days the clocks change.
+function mdAt(day, min) {
+  const want = Date.parse(`${day}T00:00:00Z`) + min * 60000;
+  let t = want + 5 * 3600000;
+  for (let i = 0; i < 2; i++) t += want - wall(t);
+  return t;
+}
+// The first scheduled update after time t.
+export function nextUpdateAfter(t) {
+  const at = ms(t), day = ymd(at), next = new Date(Date.parse(`${day}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  for (const d of [day, next]) for (const m of UPDATE_TIMES) { const u = mdAt(d, m); if (u > at) return u; }
+  return NaN;
+}

@@ -155,12 +155,17 @@ body:has(#layers:not([hidden])) #zoomhint, body:has(#species-sheet:not([hidden])
 .timebar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); bottom: 8px; z-index: 3; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-areas: "head head head" "prev track next" "note note note"; align-items: center; column-gap: 6px; padding: 2px 4px 4px; background: rgba(0,0,0,.85); border: 1px solid var(--seam); border-radius: 18px; }
 /* One bar for everything shown (red team P13, P15): Play with a forecast
    layer, the hour, steps of one hour with thumb-sized buttons, day marks. */
-.thead { grid-area: head; display: flex; align-items: center; gap: 8px; min-height: 32px; padding-left: 8px; }
+.thead { grid-area: head; position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 0; min-height: 32px; padding-left: 8px; padding-right: 40px; }
+.thead .info-btn { position: absolute; right: 0; top: 0; }
 .tlabel { font-size: 13px; font-weight: 700; white-space: nowrap; margin-right: auto; }
 .kind { color: var(--ash); font-weight: 600; } .kind.ahead { color: var(--gold); }
 /* Phones: when the data was updated and when the next update is due, on the
-   time bar (the header has no room); a late update says so here too. */
-.tupd { min-width: 0; font-size: 11px; line-height: 1.2; color: var(--ash); text-align: right; }
+   time bar (the header has no room); a late update says so here too. It
+   takes the room left of (i) and breaks between its parts; when even its
+   longest part does not fit beside a long time label ("Wed 6 am Forecast"
+   with Play at 360 px), the whole line moves to a row of its own under the
+   label, so no part runs under (i), which keeps the top right corner. */
+.tupd { flex: 1 1 0; min-width: auto; font-size: 11px; line-height: 1.2; color: var(--ash); text-align: right; }
 .tupd:empty { display: none; } .tupd .nw { white-space: nowrap; } .tupd.late, .upd.late { color: var(--gold); }
 .step { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0; }
 .step:disabled { opacity: .35; cursor: default; }

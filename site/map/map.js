@@ -481,8 +481,19 @@ function placeTapCard() {
   const above = y == null ? F - T : Math.min(y - 18, F) - T, below = y == null ? -1 : F - Math.max(y + 18, T);
   const under = below > above, room = Math.max(above, below);
   el.style.maxHeight = `${Math.max(72, Math.floor(room))}px`;
+  el.style.right = '';
   if (under) { el.style.top = 'auto'; el.style.bottom = `${Math.round(wrap.bottom - F)}px`; }
   else { el.style.bottom = 'auto'; el.style.top = `${Math.round(T - wrap.top)}px`; }
+  // The locate and zoom buttons stay uncovered: a card that would reach
+  // them stops short of them, narrower, beside them.
+  const zb = document.querySelector('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group');
+  const z = zb?.offsetParent ? zb.getBoundingClientRect() : null;
+  if (z?.width) {
+    const c = el.getBoundingClientRect();
+    if (c.top < z.bottom && c.bottom > z.top && c.right > z.left) {
+      el.style.right = `${Math.round(wrap.right - z.left + 6)}px`;
+    }
+  }
   tapCue();
   if (y == null || tapPanned || map.isMoving() || room >= Math.min(el.scrollHeight, 220)) return;
   tapPanned = true;
@@ -562,9 +573,29 @@ function renderMarkers() {
 // Labels never sit on top of each other: in order (readings that are in,
 // then not reporting, then tide, then current), a label that would overlap
 // one already shown waits until you zoom in.
+//
+// Nor do they sit under the controls drawn over the map (the warnings, the
+// Hot Map switch and Layers, the keys, the sign-up bar, the locate and zoom
+// buttons, the time bar, the forecast card, the sheet), which covered their
+// time and age on phones: a label slides sideways clear of them, as long as
+// it still stands over its station; if it cannot, it is not shown.
+const NO_GO = ['#banners', '#note', '.top-dock .tools > *', '.keys > *', '#fc-still', '#layers', '#zoomhint', '#fc-tap', '#joinbar', '#timebar', '.maplibregl-ctrl-group', '#panel'];
+function noGoRects() {
+  const out = [];
+  for (const el of document.querySelectorAll(NO_GO.join(','))) {
+    if (el.hidden || !el.offsetParent || getComputedStyle(el).visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) out.push(r);
+  }
+  return out;
+}
+const hits = (a, b, pad = 2) => a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
 function declutter() {
   const rank = m => { const el = m.getElement(); return el.classList.contains('pred') ? (el.dataset.pred.includes(':') ? 3 : 2) : el.classList.contains('off') ? 1 : 0; };
   const kept = [], box = map?.getContainer().getBoundingClientRect();
+  const nogo = box ? noGoRects() : [];
+  // The part of the map on screen.
+  const top = box ? Math.max(box.top, 0) : 0, bottom = box ? Math.min(box.bottom, innerHeight) : 0;
   for (const m of [...markers].sort((a, b) => rank(a) - rank(b))) {
     const el = m.getElement(); el.classList.remove('hid');
     if (!el.offsetParent) continue;
@@ -576,14 +607,42 @@ function declutter() {
     let r = el.getBoundingClientRect();
     if (box) {
       const x = box.left + map.project(m.getLngLat()).x;
-      if (x < box.left || x > box.right) { el.classList.add('hid'); continue; }
-      const dx = r.left < box.left + 4 ? box.left + 4 - r.left : r.right > box.right - 4 ? box.right - 4 - r.right : 0;
+      if (x < box.left || x > box.right || r.top < top + 2 || r.bottom > bottom - 2) { el.classList.add('hid'); continue; }
+      const L = box.left + 4, Rt = box.right - 4;
+      const fits = (l, rr) => l >= L && rr <= Rt && x >= l + 6 && x <= rr - 6;
+      const at = dx => ({ left: r.left + dx, right: r.right + dx, top: r.top, bottom: r.bottom });
+      let dx = r.left < L ? L - r.left : r.right > Rt ? Rt - r.right : 0;
+      // Clear of the controls: the smallest slide that leaves the label
+      // whole, on screen, over its station and under no control.
+      if (nogo.some(n => hits(at(dx), n, 0))) {
+        const tries = [];
+        for (const n of nogo) {
+          if (n.top >= r.bottom || n.bottom <= r.top) continue;
+          tries.push(n.left - 4 - r.right, n.right + 4 - r.left);
+        }
+        const ok = tries.filter(d => { const q = at(d); return fits(q.left, q.right) && !nogo.some(n => hits(q, n, 0)); }).sort((a, b) => Math.abs(a) - Math.abs(b));
+        if (!ok.length) { el.classList.add('hid'); continue; }
+        dx = ok[0];
+      }
       if (dx) { m.setOffset([Math.round(dx), oy]); r = el.getBoundingClientRect(); }
     }
-    if (kept.some(k => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2)) el.classList.add('hid');
+    if (kept.some(k => hits(r, k))) el.classList.add('hid');
     else kept.push(r);
   }
+  // The forecast's numbers keep off the labels now shown.
+  fc.placeNumbers();
 }
+// The station labels shown, in the map's own coordinates (for the forecast's numbers).
+function markBoxes() {
+  if (!map) return [];
+  const m = map.getContainer().getBoundingClientRect();
+  return markers.map(x => x.getElement()).filter(el => el.offsetParent && !el.classList.contains('hid') && getComputedStyle(el).display !== 'none').map(el => {
+    const r = el.getBoundingClientRect();
+    return { x0: r.left - m.left - 2, x1: r.right - m.left + 2, y0: r.top - m.top - 2, y1: r.bottom - m.top + 2 };
+  });
+}
+// Controls that grow, shrink, open or close move what labels must avoid.
+if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => requestAnimationFrame(declutter)); for (const s of ['#timebar', '#joinbar', '.top-dock', '#panel', '#fc-tap']) ro.observe($(s)); }
 function zoomClass() {
   if (!map) return;
   const low = map.getZoom() < 9.5;
@@ -1175,12 +1234,11 @@ function renderBanners() {
 // "Updated 7:45 pm, next update 4:30 am": in the header on a wide screen, on
 // the time bar on a phone (plan 1e). An update that is well overdue is said
 // on the same line, in gold, rather than in a banner of its own; so is a
-// report from before updates had times (no next update named) once the day
-// has moved on.
+// report from before updates had times (no next update named) once the
+// schedule's next update after it is overdue (when.js updateLine).
 function updText() {
   const line = updateLine(report);
   if (!line) return { text: '', late: false };
-  if (!report.run?.next?.at && R && R.day !== mdToday()) return { text: `${line}. Newer update not in yet`, late: true };
   return { text: line, late: LATE.test(line) };
 }
 function renderUpd() {
@@ -1734,8 +1792,9 @@ const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => ma
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
   // Where the landmark, city and town names are on screen, so the numbers
-  // never cover them (red team P16, P18): a name wins over a number.
-  labelBoxes,
+  // never cover them (red team P16, P18): a name wins over a number. So does
+  // a station's label: a number never covers its time and age.
+  labelBoxes: () => [...labelBoxes(), ...markBoxes()],
   // The ring of a tapped point, so no number covers it.
   ringPoint: () => (tapAt && map ? map.project(tapAt) : null) });
 // The screen boxes of the names drawn on the map, from each name's place,
