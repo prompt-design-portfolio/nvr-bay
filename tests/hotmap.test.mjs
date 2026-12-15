@@ -278,10 +278,10 @@ test('lists: by score, then distance when known, then name; Near me puts the nea
   assert.deepEqual([...noPos].sort(compareBy('best')).map(x => x.name), ['Mid', 'Abe', 'Ann', 'Zed', 'Bob'], 'name only as the last tie-break');
 });
 
-test('the wind and warning settings are labelled as NVR\'s, waiting for the owners, and every place\'s zone is a real one', async () => {
+test('the wind and warning settings are labelled as NVR\'s and approved by both owners, and every place\'s zone is a real one', async () => {
   const fs = await import('node:fs'), YAML = (await import('yaml')).default;
   const c = YAML.parse(fs.readFileSync(path.join(ROOT, 'rules/shared/conditions.yaml'), 'utf8'));
-  assert.equal(c.strong_wind.basis, 'judgement'); assert.equal(c.status, 'proposed');
+  assert.equal(c.strong_wind.basis, 'judgement'); assert.equal(c.status, 'approved'); assert.deepEqual(c.reviewed_by, ['Corey', 'James']);
   assert.ok(c.strong_wind.wind_kn > 0 && c.strong_wind.gust_kn > 0);
   const mz = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/marine-zones.json'), 'utf8'));
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/stations.json'), 'utf8'));
@@ -289,5 +289,5 @@ test('the wind and warning settings are labelled as NVR\'s, waiting for the owne
   const spots = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/places.json'), 'utf8')).spots.map(s => s.id));
   for (const [id, z] of Object.entries(mz.place)) { assert.ok(spots.has(id), id); assert.ok(ids.has(z), z); }
   for (const [id, mi] of Object.entries(mz.near)) assert.ok(mz.place[id] && mi <= 5, id);
-  for (const r of RULES) { assert.equal(r.status, 'proposed', r.species); assert.equal(r.version, '0.4', r.species); }
+  for (const r of RULES) { assert.equal(r.status, 'approved', r.species); assert.deepEqual(r.reviewed_by, ['Corey', 'James'], r.species); assert.equal(r.version, '0.4', r.species); }
 });

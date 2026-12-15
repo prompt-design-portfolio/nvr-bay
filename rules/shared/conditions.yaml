@@ -1,5 +1,6 @@
-# NVR Hot Map: wind and warnings beside a rating. Proposed 15 Dec 2026,
-# waiting for both owners' approval.
+# NVR Hot Map: wind and warnings beside a rating. Approved by Corey and
+# James, 15 Dec 2026. The strong-wind numbers are still an NVR setting
+# for the owners to confirm.
 #
 # These do NOT change any rating: no approved rule says how wind or a
 # warning should change a score. They decide only the short flag shown
@@ -8,7 +9,8 @@
 # hourly forecast from the National Weather Service grid, for the hour shown.
 format: nvr-hot-map-conditions/1
 version: '0.1'
-status: proposed
+status: approved
+reviewed_by: [Corey, James]
 updated: '2026-12-15'
 strong_wind:
   # "Strong wind" when the forecast wind reaches wind_kn or the gusts reach

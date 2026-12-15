@@ -1,5 +1,5 @@
-# NVR Hot Map rules: Summer flounder. Version 0.4 (proposed 15 Dec 2026, waiting for both owners'
-# approval; version 0.3 was approved by NVR on 13 Dec 2026).
+# NVR Hot Map rules: Summer flounder. Version 0.4 (approved by Corey and James, 15 Dec 2026;
+# version 0.3 was approved by NVR on 13 Dec 2026).
 # How to read this file: docs in rules/README.md. "basis: source" rests on a
 # published agency page that was opened and read on the date given.
 # "basis: judgement" is NVR's own base setting, labelled as such on the map.
@@ -7,8 +7,8 @@
 species: summer-flounder
 name: Summer flounder
 version: '0.4'
-status: proposed
-reviewed_by: []
+status: approved
+reviewed_by: [Corey, James]
 updated: '2026-12-15'
 in_season:
   months: [6, 7, 8, 9]

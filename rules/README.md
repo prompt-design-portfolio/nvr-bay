@@ -5,13 +5,14 @@ species from today's conditions and the place's charted structure. A script
 (`src/hotmap.mjs`, scoring in `site/map/score.js`) reads these files every
 morning. No AI is involved.
 
-**Status today: version 0.4, proposed on 15 December 2026, waiting for both
-owners' approval.** Version 0.3 was approved by NVR on 13 December 2026.
+**Status today: version 0.4, approved by Corey and James on 15 December
+2026.** Version 0.3 was approved by NVR on 13 December 2026.
 0.4 changes two things after the 14 December red team found almost every
 spot rated Prime: every factor a species uses is now required
 (`not_rated_without`), and the words are set by the day's spread
-(`grade_spread`), never above the fixed scale in `words`. The page shows the
-status as "proposed, waiting for both owners' approval" until both approve.
+(`grade_spread`), never above the fixed scale in `words`. The wind and warning flag
+settings (`shared/conditions.yaml`) were approved the same day; the
+strong-wind numbers stay an NVR setting for the owners to confirm.
 
 ## Where each number comes from
 
