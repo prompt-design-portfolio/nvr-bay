@@ -16,6 +16,8 @@
 // targets, which older iPhones do not give reliably; a few hundred particles
 // cost far less than the map's own drawing.
 
+import { WATER } from './water.js';
+
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
 
@@ -39,11 +41,10 @@ void main() {
   if (w < 0.002) discard;
   float v = (va * wa + vb * wb) / w;
   vec4 c = texture2D(u_lut, vec2(clamp(v, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, 0.5));
-  gl_FragColor = c * smoothstep(0.3, 0.6, w) * u_alpha * smoothstep(0.2, 0.8, wm);
+  // Fade out towards the edges of the forecast grid, so the colour ends softly, not in a straight line.
+  float edge = smoothstep(0.0, 0.06, v_uv.x) * smoothstep(0.0, 0.06, 1.0 - v_uv.x) * smoothstep(0.0, 0.06, v_uv.y) * smoothstep(0.0, 0.06, 1.0 - v_uv.y);
+  gl_FragColor = c * smoothstep(0.3, 0.6, w) * u_alpha * smoothstep(0.2, 0.8, wm) * edge;
 }`;
-// Where the Bay is water, in plain longitude and latitude (site/map/water.png,
-// built from the chart tiles by tools/build-water-mask.mjs; keep these equal).
-export const WATER = { src: 'water.png', lon0: -77.45, lon1: -75.55, lat0: 37.8, lat1: 39.72 };
 let waterImg = null;
 function waterImage() {
   if (waterImg) return waterImg;

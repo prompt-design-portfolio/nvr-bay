@@ -6,6 +6,7 @@
 import { scoreAt, explain, word, WORD_LABEL, bestWindow, readingFor, contextFrom } from './score.js';
 import { regionCards, seasonParts, waterParts, chart } from '../app.js';
 import { createForecast, FC_LAYERS } from './forecast.js';
+import { WATER_FILL } from './water.js';
 
 const TZ = 'America/New_York';
 // On nvrbaits.com the map runs inside the store's page with ?embed=store: the
@@ -170,6 +171,9 @@ function initMap() {
         // choice, and our own chart if USGS does not answer.
         usgsImg: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'], attribution: 'Imagery: USGS The National Map (USDA NAIP)' },
         usgsTopo: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'], attribution: 'Map: USGS The National Map' },
+        // Water outside the fine charts in one navy, and a land colour where the
+        // satellite picture is black over land (tools/build-water-mask.mjs).
+        waterfill: { type: 'image', url: new URL(WATER_FILL.src, location.href).href, coordinates: WATER_FILL.coordinates },
         names: { type: 'geojson', data: new URL('labels.json', location.href).href, attribution: 'Place names: USGS GNIS' },
       },
       glyphs: new URL('glyphs/', location.href).href + '{fontstack}/{range}.pbf',
@@ -179,6 +183,7 @@ function initMap() {
         // lighter where it is shallow (under 6 ft and under 16 ft charted).
         { id: 'land', type: 'background', paint: { 'background-color': '#2b2e31' } },
         { id: 'base-img', type: 'raster', source: 'usgsImg', layout: { visibility: base === 'sat' ? 'visible' : 'none' }, paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.92, 'raster-fade-duration': 150 } },
+        { id: 'base-fill', type: 'raster', source: 'waterfill', layout: { visibility: base === 'topo' ? 'none' : 'visible' }, paint: { 'raster-fade-duration': 0 } },
         { id: 'base-topo', type: 'raster', source: 'usgsTopo', layout: { visibility: base === 'topo' ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 150 } },
         { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
         { id: 'deep5', type: 'fill', source: 'bay', 'source-layer': 'depth5', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
@@ -963,15 +968,13 @@ let base = ['sat', 'topo', 'chart'].includes(store.get(BASE_KEY)) ? store.get(BA
 function applyBase(b) {
   base = b; if (!map?.getLayer) return;
   const vis = (ids, on) => { for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
-  vis(['base-img'], b === 'sat'); vis(['base-topo'], b === 'topo');
+  vis(['base-img'], b === 'sat'); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
   vis(['land4', 'land5'], b === 'chart');
-  vis(['deep4', 'deep5', 'contour', 'shore4', 'shore5'], b !== 'topo');
+  // Over the satellite, NOAA's coarse chart (band 4) is left out: it runs over
+  // land that only the fine chart's land covers. The navy fill covers that water.
+  vis(['deep4'], b === 'chart');
+  vis(['deep5', 'contour', 'shore4', 'shore5'], b !== 'topo');
   vis(NAME_TIERS.map(t => `names-${t[0]}`), b !== 'topo');
-  // Over the satellite, the water is tinted by depth so the heat reads and gaps in the imagery do not show.
-  // NOAA's coarse chart (band 4) runs over land the fine chart (band 5) draws;
-  // over the satellite there is no land drawn on top, so it fades out as you zoom in.
-  map.setPaintProperty('deep4', 'fill-opacity', b === 'sat' ? ['interpolate', ['linear'], ['zoom'], 8, 0.72, 9.5, 0] : 1);
-  map.setPaintProperty('deep5', 'fill-opacity', b === 'sat' ? 0.72 : 1);
   for (const id of ['shore4', 'shore5']) map.setPaintProperty(id, 'line-opacity', b === 'sat' ? 0.35 : 0.6);
   for (const el of document.querySelectorAll('[data-base]')) el.checked = el.value === b;
 }
