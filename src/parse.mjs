@@ -24,7 +24,11 @@ export function coopsLatest(raw, product) {
   const { data, error } = json(raw);
   if (error) return { error };
   if (data.error) return { error: `NOAA: ${data.error.message || 'no data'}` };
-  const row = data.data?.[0];
+  // "date=latest" normally answers one row, but on 14 Dec 2026 NOAA sent
+  // Cambridge's last three days (720 rows, oldest first) for it. The latest
+  // reading is the row with the newest time, wherever it sits.
+  const rows = data.data || [];
+  const row = rows.reduce((a, r) => (!a || (r?.t && r.t > a.t) ? r : a), null);
   if (!row) return { error: 'no reading' };
   const at = fromCoops(row.t);
   if (product === 'wind') {
@@ -132,14 +136,30 @@ export function nwsForecast(raw) {
   return { updated: new Date(p.updated), periods: p.periods.slice(0, 3).map(x => ({ name: x.name, text: x.detailedForecast })) };
 }
 
-// Active alerts, in the Weather Service's own words.
+// Active alerts, in the Weather Service's own words, with the area words the
+// Weather Service itself gives (areaDesc) and its zone ids. `ends` is when
+// the event ends; `expires` is only when this issue of the message expires
+// (on 14 Dec 2026 a Small Craft Advisory expired 5:30 am but ended 6 pm), so
+// an alert is over at `ends`, or at `expires` when the Weather Service gives
+// no end. Exact repeats (same event, same end, same area) are one alert.
 export function nwsAlerts(raw) {
   const { data, error } = json(raw);
   if (error) return { error };
   if (!Array.isArray(data.features)) return { error: 'answer was not readable' };
-  return { alerts: data.features.map(f => f.properties).map(p => ({
-    id: p.id, event: p.event, headline: p.headline || p.event, severity: p.severity,
-    zones: (p.affectedZones || []).map(z => z.split('/').pop()),
-    ends: p.ends || p.expires || null, sent: p.sent,
-  })) };
+  const out = [];
+  for (const p of data.features.map(f => f.properties)) {
+    const a = {
+      id: p.id, event: p.event, headline: p.headline || p.event, severity: p.severity,
+      area: p.areaDesc || null,
+      zones: (p.affectedZones || []).map(z => z.split('/').pop()),
+      ends: p.ends || null, expires: p.expires || null, until: p.ends || p.expires || null, sent: p.sent,
+    };
+    const same = out.find(o => o.event === a.event && o.until === a.until && o.area === a.area);
+    if (same) { same.ids.push(a.id); for (const z of a.zones) if (!same.zones.includes(z)) same.zones.push(z); continue; }
+    out.push({ ...a, ids: [a.id] });
+  }
+  return { alerts: out };
 }
+
+// Whether an alert is over at `now` (its end, or its expiry when it has no end).
+export const alertOver = (a, now) => a.until != null && new Date(a.until) <= now;

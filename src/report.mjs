@@ -88,8 +88,10 @@ export function build({ raw, config, calendar, now, previous = null }) {
   // Alerts first: they go at the top.
   const al = P.nwsAlerts(raw['nws:alerts']);
   mark('National Weather Service', !al.error, al.error && `alerts: ${al.error}`);
-  const alerts = al.error ? null : al.alerts.map(a => ({
-    event: a.event, headline: a.headline, severity: a.severity, ends: a.ends,
+  // An alert already over when the update runs is not shown as in force.
+  const alerts = al.error ? null : al.alerts.filter(a => !P.alertOver(a, now)).map(a => ({
+    event: a.event, headline: a.headline, severity: a.severity,
+    area: a.area, zones: a.zones, ends: a.ends, expires: a.expires, until: a.until, sent: a.sent,
     regions: config.regions.filter(r => r.zones.some(z => a.zones.includes(z))).map(r => r.id),
     link: zonePage(config.regions.find(r => r.zones.some(z => a.zones.includes(z)))?.zones.find(z => a.zones.includes(z)) || config.regions[0].forecast_zone),
   }));

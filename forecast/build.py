@@ -347,6 +347,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=os.path.join(ROOT, 'site', 'map', 'fc'))
     ap.add_argument('--now')
+    ap.add_argument('--run', help="the update's id, e.g. 2026-12-14T19:45, from src/run.mjs")
     ap.add_argument('--places', default=os.path.join(ROOT, 'site', 'map', 'places.json'))
     ap.add_argument('--stations', default=os.path.join(ROOT, 'config', 'stations.json'))
     a = ap.parse_args()
@@ -422,7 +423,7 @@ def main():
     places = json.load(open(a.places))
     stations = json.load(open(a.stations))
     tsize = pack.write_tables(a.out, base, table_t, W, layers, places, stations, GRID, NY, NX, TILE)
-    meta = pack.meta(now, base, frame_t, table_t, layers, GRID, NY, NX, TILE, sizes, tsize, notes)
+    meta = pack.meta(now, base, frame_t, table_t, layers, GRID, NY, NX, TILE, sizes, tsize, notes, run=a.run)
     with open(os.path.join(a.out, 'meta.json'), 'w') as f:
         json.dump(meta, f, separators=(',', ':'))
     log('frames KB', {k: round(v / 1024) for k, v in sizes.items()}, 'tables KB', round(tsize / 1024))

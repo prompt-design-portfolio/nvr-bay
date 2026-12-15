@@ -33,6 +33,12 @@ class Packing(unittest.TestCase):
         b = pack.to_byte('wdir', np.array([0, 359, 360, 181.2]))
         self.assertEqual(list(pack.from_byte('wdir', b)), [0, 0, 0, 182])
 
+    def test_meta_names_the_update_it_was_built_for(self):
+        now = dt.datetime(2026, 12, 15, 0, 50, tzinfo=UTC)
+        m = pack.meta(now, now, [now], [now], {}, {}, 1, 1, 1, {}, 0, [], run='2026-12-14T19:45')
+        self.assertEqual(m['run'], '2026-12-14T19:45')
+        self.assertIsNone(pack.meta(now, now, [now], [now], {}, {}, 1, 1, 1, {}, 0, [])['run'])
+
     def test_the_page_shows_what_the_table_holds(self):
         v = 12.26
         self.assertEqual(pack.same_steps('wspd', v), 12.5)

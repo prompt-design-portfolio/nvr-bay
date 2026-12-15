@@ -1,6 +1,15 @@
 # Publishes the page again when an owner changes something on it from NVR HQ
-# (a batch page published, the striped bass calendar, the Hot Map rules or its forecast program). The daily Bay report job publishes it every
-# morning as well; its own saves do not start this one.
+# (a batch page published, the striped bass calendar, the Hot Map rules or
+# its forecast program). The Bay report job publishes each of its three
+# updates a day as well; its own saves do not start this one.
+#
+# It never fetches new data and never builds a fresh forecast: a forecast
+# newer than the report would mix two updates on the page. The ratings are
+# rebuilt from the latest archived update (its report, its answers and the
+# season calendar it used) with the current rules; the forecast already live
+# is kept byte for byte (it names the update it was built for) and the
+# buoys' last day comes from the latest update's own answers. A change to
+# the season calendar or to the forecast program shows from the next update.
 name: Publish page
 on:
   push:
@@ -28,34 +37,20 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       # The Hot Map's ratings are not kept in the repository; they are
-      # rebuilt from the archive with the current rules and season calendar.
+      # rebuilt from the latest archived update with the current rules.
       - run: node src/run.mjs --rebuild-map
-      # The forecasts for the Hot Map's moving layers and tables (official
-      # NOAA and Weather Service grids, decoded and packed by a script, no AI).
-      # If the build fails, the page keeps the forecast already live, labelled
-      # with its own issue time. A failed check is reported, never hidden.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: forecast/requirements.txt
       - run: pip install -r forecast/requirements.txt
-      - run: python3 -m unittest discover -s forecast -p 'test_*.py'
-      - id: forecast
-        name: Build the forecast
-        continue-on-error: true
-        run: python3 forecast/build.py --out site/map/fc
-      - name: Keep the live forecast if this run could not build one
-        if: steps.forecast.outcome == 'failure'
+      - name: Keep the live forecast
         continue-on-error: true
         run: rm -rf site/map/fc && python3 forecast/keep_live.py site/map/fc
-      - name: The buoys' last 24 hours
+      - name: The buoys' last 24 hours, from the latest update
         continue-on-error: true
-        run: node src/buoys.mjs site/map/fc
-      - name: Check the forecast against the official sources
-        if: steps.forecast.outcome == 'success'
-        continue-on-error: true
-        run: python3 forecast/check.py site/map/fc
+        run: node src/buoys.mjs --out site/map/fc
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

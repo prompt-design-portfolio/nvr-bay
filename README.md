@@ -1,15 +1,35 @@
 # NVR Chesapeake Bay report
 
-A daily report of tides, water temperature, wind and advisories for the
-Maryland Chesapeake Bay and the tidal Potomac, published by NVR Baits.
+A report of tides, water temperature, wind and advisories for the
+Maryland Chesapeake Bay and the tidal Potomac, updated three times a day,
+published by NVR Baits.
 
 **Not for navigation. Check the official marine forecast before you go.**
 
 ## How it works
 
 - A small program (`src/`), with **no AI in it**, fetches the official data
-  every morning: NOAA tides and currents, NOAA buoys (NDBC), the National
-  Weather Service marine forecast and advisories, and USGS river flow.
+  three times a day, at **4:30 am, 12:30 pm and 7:45 pm Maryland time**: NOAA
+  tides and currents (the latest water level and the day's predictions),
+  NOAA buoys (NDBC), the National Weather Service marine zone forecast and
+  advisories, and USGS river flow.
+- Each of these **updates** rebuilds everything from that one set of
+  answers, in this order: the report (`site/data/latest.json`: readings,
+  warnings, zone forecast, water level against the prediction) and the Hot
+  Map's ratings; then the forecast grids (`forecast/build.py`) and the buoys'
+  last 24 hours (`src/buoys.mjs`, from the same NDBC answers as the report);
+  then one commit and one publish. Every file carries the update's id, for
+  example `2026-12-14T19:45` (Maryland day and update time): `run` in
+  `latest.json`, in every ratings file and `ratings/index.json`, in
+  `fc/meta.json` and `fc/measured.json`, with the next update's time
+  ("next update 4:30 am").
+- The schedule (`.github/workflows/bay-report.yml`) is in UTC and GitHub can
+  start runs late, so each update fires at its winter and summer UTC time and
+  again 30 minutes later. `src/runs.mjs` decides from Maryland time which
+  update is due (the latest that has started today, or last night's 7:45 pm
+  before 4:30 am) and does nothing if it is already in the archive. 4:30 am is
+  the earliest because the Weather Service's morning marine forecast comes out
+  around 3:30 to 4 am.
 - It checks every value: fresh, in a believable range, not flagged by its
   source, and in agreement with a nearby source where one exists. A value that
   fails is shown as "not reporting", never estimated, averaged from other
@@ -17,18 +37,31 @@ Maryland Chesapeake Bay and the tidal Potomac, published by NVR Baits.
 - Every sentence comes from fixed templates (`src/words.mjs`). No fishing
   predictions, nothing about where fish are, and never a word saying
   conditions are safe.
-- Advisories go at the top, in the Weather Service's own words.
-- The striped bass line comes only from `season/striped-bass.json`, kept by
-  the NVR owners from Maryland DNR's published rules, with DNR's link. With no
-  entry for a day it says "check Maryland DNR for current rules".
-- Every day's raw answers, report, card and caption are kept in `archive/`
-  and are never overwritten.
-- Nothing on the card goes out of date during the morning: it shows the
-  day's predicted highs and lows, the Weather Service's wind forecast in its
-  own words, and the water temperature with its station and time. The page
-  works out "rising" or "falling" on the reader's own phone.
-- It runs from 4:30 am Maryland time (the schedule fires at 4:35 and retries
-  later; a day already in the archive is never redone).
+- Advisories go at the top, in the Weather Service's own words, each with the
+  Weather Service's own area words (`area`), its zones, when the event ends
+  (`ends`) and when the message expires (`expires`). One that has already
+  ended (or expired, when it has no end) is not shown as in force; exact
+  repeats are shown once.
+- The marine forecast is whatever api.weather.gov serves for each zone at the
+  time of the update, labelled with its own issue time.
+- The striped bass line comes only from `season/striped-bass.json` (read from
+  Maryland DNR's page each update, plus the owners' entries), with DNR's
+  link. With no entry for a day it says "check Maryland DNR's current rules".
+  The update keeps the calendar it used in its report, and the Hot Map's
+  ratings use the same one, so the Report and the spot cards always say the
+  same thing for a region.
+- **The archive keeps every update and never overwrites anything**:
+  `archive/YYYY/MM/DD/` holds the day's first update exactly as the
+  once-a-day report always did (raw answers, report, caption, card), and
+  `archive/YYYY/MM/DD/runs/HHMM/` holds every update (`run.json`; the later
+  ones also their own raw answers and report). The day's card and caption,
+  which the social agent posts, and `site/data/card.png` come only from the
+  day's first update; later updates never change them, and their
+  `latest.json` names the same card.
+- Nothing on the card goes out of date during the day: it shows the day's
+  predicted highs and lows, the Weather Service's wind forecast in its own
+  words, and the water temperature with its station and time. The page works
+  out "rising" or "falling" on the reader's own phone.
 - Maryland DNR's Eyes on the Bay is linked, not copied: its data-use policy
   does not allow passing its numbers on without DNR's written permission.
 - `config/stations.json` `page_address` is the address printed on the card
@@ -48,7 +81,7 @@ measurement and never a promise of fish, and the page says so.
   restricted, security or military areas on NOAA's chart are left out.
 - Rules: `rules/`, one file per species, with the source of every number or
   a note that it is NVR's judgement. See `rules/README.md`.
-- Ratings: `src/hotmap.mjs`, run with the daily report. The ratings files
+- Ratings: `src/hotmap.mjs`, run with each update of the report. The ratings files
   name the station a reading comes from and how far away it is; the page
   takes the value from the day's report, so the two cannot disagree (tested).
 - The page is a draft preview at `/map/`, hidden from search, until both
@@ -58,7 +91,7 @@ measurement and never a promise of fish, and the page says so.
 fills everything under a slim header; the rest floats over it or sits in a
 bottom sheet (closed, half, full). Tablet and desktop: a side panel.
 `npm run test:layout` checks it in a real browser (needs Playwright; not
-part of the morning job) and fails if the map drops below 60% of the screen
+part of the scheduled job) and fails if the map drops below 60% of the screen
 at 390 x 844 or 412 x 915.
 
 The panel at the bottom (beside the map on a tablet or computer) has four
@@ -78,12 +111,31 @@ about 940 KB including map tiles and fonts.
 
     npm ci
     npm test                       # tests on real recorded answers
-    node src/run.mjs               # today's report
+    node src/run.mjs               # the update that is due (does nothing if archived)
+    node src/runs.mjs --due        # which update is due, and whether it is archived
+    node src/run.mjs --rebuild-map # the page's ratings from the latest archived update
+    node src/buoys.mjs             # fc/measured.json from the latest archived update
     node src/run.mjs --record dir  # only fetch and save the answers
+
+A complete local snapshot from recorded answers, as of a given moment,
+without touching the archive (writes `site/data/latest.json`,
+`site/map/ratings/`, `site/map/rules/` and `site/map/fc/measured.json`):
+
+    node src/run.mjs --replay dir/raw.json --now 2026-12-15T03:20:00Z --no-archive
+    git checkout -- site/data      # afterwards: site/data is the job's to write
+
+Without `--no-archive` a replay is archived as the update due at `--now`, so
+only do that in a copy of the folder.
 
 Behind a proxy, run Node with `NODE_USE_ENV_PROXY=1`.
 
-The scheduled job is `.github/workflows/bay-report.yml`.
+The scheduled job is `.github/workflows/bay-report.yml`. `pages.yml`
+publishes the page when an owner changes it; it never fetches data or builds
+a fresh forecast (that would be newer than the report). It rebuilds the
+ratings from the latest update with the current rules and keeps the live
+forecast as it is (`forecast/keep_live.py`, which keeps the update id it
+found). If an update's forecast build fails, the live forecast is kept the
+same way, so its `run` names the earlier update it was built for.
 
 ## Sources and credit
 

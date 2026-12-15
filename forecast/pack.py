@@ -201,7 +201,7 @@ def write_tables(out, base, table_t, W, layers, places, stations, grid, ny, nx, 
     return total
 
 
-def meta(now, base, frame_t, table_t, layers, grid, ny, nx, tile, sizes, tsize, notes):
+def meta(now, base, frame_t, table_t, layers, grid, ny, nx, tile, sizes, tsize, notes, run=None):
     clean = {}
     for name, lay in layers.items():
         l = {k: v for k, v in lay.items() if k != 'map'}
@@ -212,6 +212,9 @@ def meta(now, base, frame_t, table_t, layers, grid, ny, nx, tile, sizes, tsize, 
     return {
         'format': 'nvr-hot-forecast/1',
         'made': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
+        # The update this forecast was built for (src/runs.mjs), so the page
+        # can tell when it is not from the same update as the report.
+        'run': run,
         'base': base.strftime('%Y-%m-%dT%H:%M:%SZ'),
         'frames': len(frame_t),
         'table_hours': [round((t - base).total_seconds() / 3600) for t in table_t],

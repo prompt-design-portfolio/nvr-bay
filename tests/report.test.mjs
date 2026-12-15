@@ -140,10 +140,10 @@ test('an out-of-range value is not shown', () => {
 
 test('a day the calendar does not cover: "check Maryland DNR" and a flag for the owners', () => {
   const r = make();
-  for (const g of r.regions) assert.equal(g.season.line, 'Striped bass: check Maryland DNR for current rules.');
+  for (const g of r.regions) assert.equal(g.season.line, 'Striped bass: check Maryland DNR\u2019s current rules.');
   assert.deepEqual(r.season.flags, ['The season calendar has no entry covering 2026-12-12.']);
   assert.equal(r.season.calendar_stale, true, 'never checked yet');
-  assert.match(caption(r), /Striped bass: check Maryland DNR for current rules\./);
+  assert.match(caption(r), /Striped bass: check Maryland DNR\u2019s current rules\./);
 });
 
 test('entries that disagree are treated as not covered', () => {

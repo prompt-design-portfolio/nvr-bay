@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 // The buoys' latest readings and their last 24 hours, for the Hot Map's
-// forecast tables ("forecast against measured") and 24-hour graphs. Runs
-// with each forecast (4 times a day), so the readings are newer than the
-// morning report's. Each reading is checked with the report's own rules
-// (fresh, in range, not flagged) and converted the same way, so the same
-// NDBC row always gives the same number on the page. No AI, nothing
-// estimated.
+// forecast tables ("forecast against measured") and 24-hour graphs. Built
+// from the same NDBC answers as the report of the same update (the raw
+// answers in the archive), so every panel on the page shows one snapshot
+// and the file carries that update's id. Each reading is checked with the
+// report's own rules (fresh, in range, not flagged) and converted the same
+// way, so the same NDBC row always gives the same number on the page. No AI,
+// nothing estimated, nothing fetched here.
 //
-//   node src/buoys.mjs [--out site/map/fc]
+//   node src/buoys.mjs [--out site/map/fc]     from the latest archived update
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchAll } from './sources.mjs';
+import { latestRun, readGz, slotFor } from './runs.mjs';
 import { stationReadings, judge } from './report.mjs';
 import { ndbcRows } from './parse.mjs';
 
@@ -26,7 +27,7 @@ export function buoyStations(config) {
   return out;
 }
 
-export function measured(config, raw, now) {
+export function measured(config, raw, now, run = null) {
   const stations = {};
   for (const s of buoyStations(config)) {
     const got = stationReadings(s, raw);
@@ -55,18 +56,20 @@ export function measured(config, raw, now) {
     }));
     stations[s.id] = { id: s.id, name: s.name, lat: s.lat, lon: s.lon, link: `https://www.ndbc.noaa.gov/station_page.php?station=${s.id.toLowerCase()}`, readings, extra, series, error: rows.error || null };
   }
-  return { format: 'nvr-hot-measured/1', made: now.toISOString(), source: 'NOAA National Data Buoy Center', stations };
+  return { format: 'nvr-hot-measured/1', made: now.toISOString(), run: run || null, source: 'NOAA National Data Buoy Center', stations };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const i = process.argv.indexOf('--out');
   const out = i > 0 ? process.argv[i + 1] : path.join(ROOT, 'site', 'map', 'fc');
   const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'stations.json'), 'utf8'));
-  const reqs = buoyStations(config).map(s => ({ key: `ndbc:${s.id}`, url: `https://www.ndbc.noaa.gov/data/realtime2/${s.id}.txt` }));
-  const raw = await fetchAll(reqs);
-  const m = measured(config, raw, new Date());
+  const run = latestRun(ROOT);
+  if (!run) { console.error('measured: no update in the archive.'); process.exit(1); }
+  const report = JSON.parse(fs.readFileSync(run.report, 'utf8'));
+  const raw = readGz(run.raw);
+  const m = measured(config, raw, new Date(report.generated_at), report.run || slotFor(new Date(report.generated_at)));
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'measured.json'), JSON.stringify(m));
   const live = Object.values(m.stations).filter(s => s.readings.wind?.ok).length;
-  console.log(`measured: ${Object.keys(m.stations).length} buoys, ${live} with wind now`);
+  console.log(`measured: update ${m.run.id}, ${Object.keys(m.stations).length} buoys, ${live} with wind at the time of the update`);
 }

@@ -1,6 +1,10 @@
-"""If this run could not build the forecast, copy the one already on the
-live page, so the map keeps the last good forecast (labelled with its own
-issue and run times) instead of losing it. Reads the live page only."""
+"""If this update could not build the forecast, or the page is published
+between updates, copy the one already on the live page, so the map keeps
+the last good forecast (labelled with its own issue and run times) instead
+of losing it or building a newer one than the report. Reads the live page
+only. Every file is copied byte for byte, so meta.json keeps the id of the
+update it was built for ("run"), and the page can say it is from an earlier
+update."""
 import json
 import os
 import sys
@@ -34,7 +38,7 @@ def main(out):
         get('measured.json')
     except requests.HTTPError:
         pass
-    print(f"kept the live forecast made {meta['made']}")
+    print(f"kept the live forecast made {meta['made']}, built for update {meta.get('run') or 'unknown (made before updates had ids)'}")
 
 
 if __name__ == '__main__':

@@ -9,10 +9,15 @@ export const LINES = {
   open: 'Striped bass: open season under Maryland DNR rules.',
   'catch-and-release': 'Striped bass: catch and release only.',
   'no-targeting': 'Striped bass: no targeting allowed.',
-  unknown: 'Striped bass: check Maryland DNR for current rules.',
+  // No entry for the day, or entries that disagree: no rule is guessed.
+  unknown: 'Striped bass: check Maryland DNR\u2019s current rules.',
 };
 
-// One region on one Maryland day.
+// One region on one Maryland day. The report's striped bass line and the
+// Hot Map's gate both come from this, with the same calendar in the same
+// update (src/run.mjs keeps the calendar in the report), so a spot card and
+// the Report can never say different things: `line` is the one wording per
+// region, `link` the DNR page it points to.
 export function seasonFor(calendar, day, regionId, links) {
   const periods = (calendar?.periods || []).filter(p =>
     STATUSES.includes(p.status) && p.from <= day && day <= p.to &&
