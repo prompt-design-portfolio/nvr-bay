@@ -5,7 +5,7 @@
 // estimates or fills in a value.
 import { scoreAt, explain, grade, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, readingFor, contextFrom } from './score.js';
 import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
-import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, updateLine, LATE, runName } from '../when.js';
+import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warningsPill, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
@@ -427,6 +427,13 @@ function initMap() {
   map.on('resize', () => fc.moved());
   map.on('zoomend', zoomClass);
   map.on('moveend', () => requestAnimationFrame(declutter));
+  // A drag pan does not always end in 'moveend' (with inertia cut short the
+  // map can come to rest without one), which left labels under controls or
+  // off screen after about one pan in twenty. So the labels are also sorted
+  // out once the map has been still for a moment, and when it goes idle.
+  let settleT = null;
+  map.on('move', () => { clearTimeout(settleT); settleT = setTimeout(() => requestAnimationFrame(declutter), 160); });
+  map.on('idle', () => requestAnimationFrame(declutter));
   map.on('moveend', () => placeTapCard());
 }
 function refreshMap() {
@@ -455,8 +462,7 @@ async function showTapCard(lngLat) {
   tapMark?.remove(); tapAt = lngLat; tapPanned = false;
   tapMark = new maplibregl.Marker({ element: h('div.tapring', { 'aria-hidden': 'true' }) }).setLngLat(lngLat).addTo(map);
   if (!wide() && sheet !== 'closed') {
-    const tools = $('.top-dock .tools').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
-    if (tb.top - tools.bottom < 200) { sheetBeforeTap = sheet; setSheet('closed'); }
+    if ($('#timebar').getBoundingClientRect().top - controlsBottom() < 200) { sheetBeforeTap = sheet; setSheet('closed'); }
   }
   body.replaceChildren(h('p.sub', 'Loading the forecast…')); box.hidden = false;
   placeTapCard(); fc.moved();
@@ -465,18 +471,27 @@ async function showTapCard(lngLat) {
   placeTapCard();
 }
 // The phone's tap card sits in the free map between the top controls (the
-// warnings, the Hot Map switch and Layers) and the sign-up bar, or the time
+// warnings, the Hot Map switch and Layers, and the keys row under them with
+// "Not for navigation") and the sign-up bar, or the time
 // bar when the sign-up bar is not shown, so it covers none of them. It goes
 // above or below the tapped ring, on the side with more room, so the ring
 // stays in sight; a longer card scrolls inside itself with "More" at its
 // bottom edge. When neither side has room for the card, the map moves the
 // ring once towards the edge of the free area.
 let tapPanned = false;
+// The foot of the top controls: the Hot Map switch and Layers, and the keys
+// row under them (the wave key and "Not for navigation", which must stay in
+// sight at all times, so the card never goes over it).
+function controlsBottom() {
+  let b = $('.top-dock .tools').getBoundingClientRect().bottom;
+  for (const k of document.querySelectorAll('.keys > *')) if (!k.hidden && k.offsetParent) b = Math.max(b, k.getBoundingClientRect().bottom);
+  return b;
+}
 function placeTapCard() {
   const el = $('#fc-tap'); if (el.hidden) return;
-  const wrap = $('#mapwrap').getBoundingClientRect(), tools = $('.top-dock .tools').getBoundingClientRect();
+  const wrap = $('#mapwrap').getBoundingClientRect();
   const jb = $('#joinbar'), jbOn = jb.offsetParent !== null && !jb.hidden;
-  const T = tools.bottom + 6, F = (jbOn ? jb.getBoundingClientRect().top : $('#timebar').getBoundingClientRect().top) - 6;
+  const T = controlsBottom() + 6, F = (jbOn ? jb.getBoundingClientRect().top : $('#timebar').getBoundingClientRect().top) - 6;
   const y = tapAt && map ? $('#map').getBoundingClientRect().top + map.project(tapAt).y : null;
   const above = y == null ? F - T : Math.min(y - 18, F) - T, below = y == null ? -1 : F - Math.max(y + 18, T);
   const under = below > above, room = Math.max(above, below);
@@ -642,6 +657,8 @@ function markBoxes() {
   });
 }
 // Controls that grow, shrink, open or close move what labels must avoid.
+// And once the sheet or a control has finished sliding.
+for (const s of ['#mapwrap', '#panel', '#timebar', '.top-dock']) $(s).addEventListener('transitionend', () => requestAnimationFrame(declutter));
 if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => requestAnimationFrame(declutter)); for (const s of ['#timebar', '#joinbar', '.top-dock', '#panel', '#fc-tap']) ro.observe($(s)); }
 function zoomClass() {
   if (!map) return;
@@ -1184,36 +1201,57 @@ async function share(id) {
 // Service's full words; never hidden while one is in force), small pills
 // for a late or saved copy, and one dismissible note on striped bass.
 function pill(kind, text, ...extra) { return h(`div.pill.${kind}`, h('span.tx', text), ...extra); }
+// The open list: at most about a third of the map's height, pill included,
+// never less than one line; "More" at its foot while lines are below.
+function capAdv() {
+  const list = $('#adv-list'); if (!list || list.hidden) return;
+  const chip = $('#banners .pill.adv.mini'), mh = $('#map').clientHeight;
+  list.style.maxHeight = `${Math.max(44, Math.floor(mh / 3 - (chip ? chip.offsetHeight + 6 : 0)))}px`;
+  advCue();
+}
+function advCue() { const l = $('#adv-list'); if (l) l.classList.toggle('more', !l.hidden && l.scrollHeight - l.scrollTop - l.clientHeight > 6); }
 // Warnings in force right now: one that has ended is dropped (checked on
 // load and every five minutes), repeats are shown once, and each names the
 // area it covers in the Weather Service's own words (red team P2).
 // The warnings open folded into one pill on every visit (red team P7), one
-// tap shows them all, and Less folds them again. The count is of warnings
-// still in force (alertsInForce), re-checked every five minutes.
+// tap shows them, and Less folds them again. Warnings with the same event and
+// end time are one line naming every part of the Bay they cover, with one
+// Details listing each Weather Service area and link (when.js alertGroups).
+// The pill names the kind ("Small Craft Advisory in force"), or the most
+// serious kind and how many others ("Gale Warning + 1 more in force"). Open,
+// the list takes at most about a third of the map and scrolls inside itself,
+// with "More" at its foot; Less stays on the pill above it (Corey, 15 Dec
+// 2026: many warnings filled the screen). Re-checked every five minutes.
 let advOpen = false, advFocus = false;
 function renderBanners() {
   const b = $('#banners'); b.replaceChildren();
   const alerts = alertsInForce(report.alerts);
   if (!alerts) b.append(pill('adv', 'The Weather Service advisories could not be read at this update.', h('a.more', { href: 'https://www.weather.gov/lwx/', target: '_blank', rel: 'noopener' }, 'Check')));
   else if (alerts.length) {
-    const n = alerts.length, word = n === 1 ? 'weather warning' : 'weather warnings';
+    const groups = alertGroups(alerts);
     const btn = h('button', { type: 'button', 'aria-expanded': String(advOpen), 'aria-controls': 'adv-list' }, advOpen ? 'Less' : 'Show');
     btn.addEventListener('click', () => { advOpen = !advOpen; advFocus = true; renderBanners(); fc.moved(); });
-    const chip = pill('adv.mini', `${n} ${word} in force`, btn); chip.setAttribute('role', 'status');
+    const chip = pill('adv.mini', warningsPill(groups), btn); chip.setAttribute('role', 'status');
+    chip.title = `Weather warnings in force: ${[...new Set(groups.map(g => g.event))].join(', ')}`;
     b.append(chip);
+    // The longer wording only when it fits on the one line.
+    const tx = chip.querySelector('.tx');
+    if (tx.scrollWidth > tx.clientWidth + 1) tx.textContent = warningsPill(groups, false);
     const list = h('div', { id: 'adv-list', class: 'adv-list', hidden: !advOpen });
-    if (advOpen) for (const a of alerts) {
-      const full = h('div.full', h('strong', `${a.event} ${alertUntil(a)}`), h('div', `Area: ${alertArea(a)}`), h('div', a.headline, ' ', link(a.link, 'Read it on weather.gov')));
+    if (advOpen) for (const g of groups) {
+      const heads = [...new Set(g.alerts.map(a => a.headline).filter(Boolean))];
+      const full = h('div.full', h('strong', `${g.event} ${alertUntil(g)}`),
+        ...g.alerts.map(a => h('div.area', `Area: ${alertArea(a)}. `, link(a.link, 'Read it on weather.gov'))),
+        ...heads.map(t => h('div.area', t)));
       full.hidden = true;
       const more = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Details');
-      // The pill names the parts of the Bay; Details gives the Weather
-      // Service's own area text in full.
-      const parts = (a.regions || []).map(r => REGION[r]).filter(Boolean).join(', ');
-      const el = pill('adv', `${a.event} ${alertUntil(a)}${parts ? ` · ${parts}` : `: ${alertArea(a)}`}`, more, full);
-      more.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; more.textContent = open ? 'Less' : 'Details'; more.setAttribute('aria-expanded', String(open)); });
+      const el = pill('adv', `${g.event} ${alertUntil(g)} · ${groupArea(g)}`, more, full);
+      more.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; more.textContent = open ? 'Less' : 'Details'; more.setAttribute('aria-expanded', String(open)); advCue(); });
       list.append(el);
     }
+    list.addEventListener('scroll', advCue, { passive: true });
     b.append(list);
+    if (advOpen) capAdv();
     if (advFocus) { advFocus = false; btn.focus({ preventScroll: true }); }
   }
   // Parts of the page from different updates (plan 1b): say which part is
@@ -1687,7 +1725,7 @@ function renderPrompt() {
   // aside until there is room again (red team P16, P28).
   const short = () => $('#mapwrap').classList.toggle('short', !wide() && $('#mapwrap').clientHeight < 340);
   short();
-  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); capAdv(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 

@@ -314,3 +314,29 @@ test('warnings in force: an ended one is dropped, and a reissue for the same are
   assert.equal(one.until, '2026-12-15T21:00:00-05:00');
   assert.equal(one.headline, 'reissue', 'with the latest issue\'s own words');
 });
+
+// Corey, 15 Dec 2026: many warnings filled the screen. The same event with
+// the same end is one line naming every part of the Bay, in Bay order; the
+// pill names the kind, or the most serious kind and how many others.
+test('warnings grouped: one line per event and end, parts of the Bay in order, a short pill', async () => {
+  const { alertGroups, bayParts, groupArea, warningsPill } = await import('../site/when.js');
+  const sca = (regions, area) => ({ event: 'Small Craft Advisory', severity: 'Minor', area, regions, until: '2026-12-15T18:00:00-05:00', link: `https://x/${area}` });
+  const four = [sca(['lower'], 'A'), sca(['middle', 'potomac'], 'B'), sca(['upper', 'potomac'], 'C'), sca(['potomac'], 'D')];
+  const g = alertGroups(four);
+  assert.equal(g.length, 1);
+  assert.equal(groupArea(g[0]), 'Upper, Middle and Lower Bay, Tidal Potomac');
+  assert.deepEqual(g[0].alerts.map(a => a.area), ['A', 'B', 'C', 'D'], 'every Weather Service area kept for Details');
+  assert.equal(warningsPill(g), 'Small Craft Advisory in force');
+  assert.equal(bayParts(['lower']), 'Lower Bay');
+  assert.equal(bayParts(['potomac', 'middle']), 'Middle Bay, Tidal Potomac');
+  assert.equal(bayParts(['lower', 'upper']), 'Upper and Lower Bay');
+  // A later end is its own line; a gale comes first.
+  const gale = { event: 'Gale Warning', severity: 'Moderate', area: 'E', regions: ['upper'], until: '2026-12-15T12:00:00-05:00' };
+  const mixed = alertGroups([...four, { ...sca(['middle'], 'F'), until: '2026-12-16T06:00:00-05:00' }, gale]);
+  assert.deepEqual(mixed.map(x => `${x.event} ${x.until}`), ['Gale Warning 2026-12-15T12:00:00-05:00', 'Small Craft Advisory 2026-12-15T18:00:00-05:00', 'Small Craft Advisory 2026-12-16T06:00:00-05:00']);
+  assert.equal(warningsPill(mixed), 'Gale Warning + 1 more in force');
+  assert.equal(warningsPill(mixed, false), 'Gale Warning + 1 more');
+  // No parts of the Bay given: the Weather Service's own area, or how many.
+  assert.equal(groupArea(alertGroups([{ event: 'X', area: 'Eastern Bay', until: null }])[0]), 'Eastern Bay');
+  assert.equal(groupArea(alertGroups([{ event: 'X', area: 'P', until: null }, { event: 'X', area: 'Q', until: null }])[0]), '2 areas, see Details');
+});

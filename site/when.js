@@ -86,6 +86,51 @@ const REGION_NAME = { upper: 'Upper Bay', middle: 'Middle Bay', lower: 'Lower Ba
 export const alertArea = a => a.area || (a.regions || []).map(r => REGION_NAME[r] || r).join(', ') || 'area not given';
 export const alertUntil = a => (a.until ? `until ${weekday(a.until)} ${clock(a.until)}` : 'end time not given');
 
+// The map's warnings pill and list, kept short when many are in force
+// (Corey, 15 Dec 2026: "they just fill up the screen"): warnings with the
+// same event and the same end time are one line naming every part of the
+// Bay they cover, in the order Upper, Middle, Lower Bay, Tidal Potomac.
+// Each warning in the group keeps its own Weather Service area and link.
+// Takes warnings already through alertsInForce. The most serious kind comes
+// first: a Warning before a Watch before an Advisory, then by the Weather
+// Service's own severity, then the earliest end.
+const PART_ORDER = ['upper', 'middle', 'lower', 'potomac'];
+const SEVERITY = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
+export const alertRank = a => (/Warning/i.test(a.event) ? 30 : /Watch/i.test(a.event) ? 20 : /Advisory/i.test(a.event) ? 10 : 0) + (SEVERITY[a.severity] || 0);
+export function alertGroups(alerts) {
+  const out = new Map();
+  for (const a of alerts || []) {
+    const key = `${a.event}|${a.until ? Date.parse(a.until) : ''}`;
+    if (!out.has(key)) out.set(key, { event: a.event, until: a.until || null, rank: 0, regions: [], alerts: [] });
+    const g = out.get(key);
+    g.alerts.push(a); g.rank = Math.max(g.rank, alertRank(a));
+    for (const r of a.regions || []) if (!g.regions.includes(r)) g.regions.push(r);
+  }
+  const first = g => Math.min(...g.regions.map(r => (PART_ORDER.includes(r) ? PART_ORDER.indexOf(r) : 9)), 9);
+  for (const g of out.values()) g.regions.sort((a, b) => PART_ORDER.indexOf(a) - PART_ORDER.indexOf(b));
+  return [...out.values()].sort((a, b) => b.rank - a.rank || (a.until ? Date.parse(a.until) : Infinity) - (b.until ? Date.parse(b.until) : Infinity) || first(a) - first(b));
+}
+// "Upper, Middle and Lower Bay, Tidal Potomac"; "Lower Bay"; "Middle Bay, Tidal Potomac".
+export function bayParts(regions) {
+  const bay = PART_ORDER.slice(0, 3).filter(r => regions.includes(r)).map(r => REGION_NAME[r].replace(' Bay', ''));
+  const out = [];
+  if (bay.length) out.push(`${bay.length > 1 ? `${bay.slice(0, -1).join(', ')} and ${bay.at(-1)}` : bay[0]} Bay`);
+  if (regions.includes('potomac')) out.push(REGION_NAME.potomac);
+  return out.join(', ');
+}
+// Where one line of the list applies: the parts of the Bay, else the Weather
+// Service's own area when there is one warning, else how many areas.
+export const groupArea = g => bayParts(g.regions) || (g.alerts.length === 1 ? alertArea(g.alerts[0]) : `${g.alerts.length} areas, see Details`);
+// The folded pill: the kind of warning when there is one kind, else the most
+// serious and how many other kinds. `long` adds "in force" to the second
+// form; the page uses the short form only when the long one does not fit.
+export function warningsPill(groups, long = true) {
+  const kinds = [...new Set(groups.map(g => g.event))];
+  if (!kinds.length) return '';
+  if (kinds.length === 1) return `${kinds[0]} in force`;
+  return `${kinds[0]} + ${kinds.length - 1} more${long ? ' in force' : ''}`;
+}
+
 // Which update a file came from. Updates are named by their Maryland start
 // time, e.g. "2026-12-14T19:45": "Mon 7:45 pm".
 export function runName(run) {

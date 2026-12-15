@@ -105,6 +105,12 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .pill.adv.mini { align-self: flex-start; min-height: 28px; padding: 2px 4px 2px 10px; font-size: 12px; font-weight: 800; }
 /* The expanded warnings name their area in full: the text wraps to a second line rather than cutting the area off (360 px, "· Lowe"). */
 .adv-list .pill { border-radius: 12px; } .adv-list .pill .tx { white-space: normal; overflow: visible; line-height: 1.25; padding: 2px 0; }
+/* Open, the list scrolls inside itself, at most about a third of the map
+   (max-height set by the page: capAdv), with "More" at its foot while lines
+   are below. No background of its own (see the note on P32 below). */
+.adv-list { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 1px; }
+.adv-list.more::after { content: 'More \25BE'; position: sticky; bottom: 0; flex: none; align-self: center; margin-top: -30px; min-height: 24px; padding: 0 12px; display: flex; align-items: center; border-radius: 12px; background: linear-gradient(var(--black), var(--black)); color: var(--gold); font-size: 12px; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,.6); pointer-events: none; }
+.pill.adv .full .area { margin-top: 2px; }
 .tools, .keys { display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none; } .tools > *, .keys > * { pointer-events: auto; }
 /* The Hot Map's on/off switch carries its own key (red team P6): the gold
    heat and dots stay on over a forecast layer until the visitor turns them off. */
@@ -435,7 +441,8 @@ button.term:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px;
 /* With a spot open, the sheet's own title says its name and word, so the
    one-line summary above it steps aside and the grip alone stays (P28). */
 @media (max-width: 767px) { .panel.has-ctx:not([data-state="closed"]) .sheet-head { min-height: 22px; padding: 8px 14px 6px; } .panel.has-ctx:not([data-state="closed"]) .peek { display: none; } }
-.mapwrap.short :is(.joinbar, .keys, #fc-still, #zoomhint, .maplibregl-ctrl-bottom-right) { display: none; }
+/* "Not for navigation" stays in sight even on a short map; the wave key does not. */
+.mapwrap.short :is(.joinbar, .keys .fc-legend, #fc-still, #zoomhint, .maplibregl-ctrl-bottom-right) { display: none; }
 .mapwrap.short .timebar { grid-template-areas: "prev head next" "prev track next"; row-gap: 0; padding: 2px 4px; }
 .mapwrap.short .thead { min-height: 24px; }
 .mapwrap.short .thead .info-btn { width: 24px; height: 24px; }

@@ -105,7 +105,7 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     // Warnings load folded in one pill (red team P7); Show lists them.
     const live = (data.alerts || []).filter(a => a.regions.includes('middle') && Date.parse(a.until || a.ends || a.expires) > Date.now());
     if (live.length) {
-      assert.match(await page.innerText('#banners .pill.adv.mini'), /weather warnings? in force/, 'one pill at the top');
+      assert.match(await page.innerText('#banners .pill.adv.mini'), / in force|\+ \d+ more/, 'one pill at the top');
       await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
       const top = await page.innerText('#banners');
       for (const a of live) { assert.ok(top.includes(a.event), 'an advisory for the part in view is listed under the pill'); assert.ok(!peek.includes(a.event), 'and not repeated in the summary'); }
@@ -335,9 +335,12 @@ test('weather warnings load folded in one pill at the top; Show and Less', async
   const report = await page.evaluate(async () => (await (await fetch('../data/latest.json')).json()).alerts || []);
   const live = report.filter(a => Date.parse(a.until || a.ends || a.expires) > Date.now());
   const chip = await page.innerText('#banners .pill.adv.mini');
-  const n = Number(/(\d+) weather warning/.exec(chip)?.[1]);
-  assert.ok(n >= 1 && n <= live.length, `the pill counts warnings still in force (${chip}; ${live.length} in force before repeats are merged)`);
-  assert.match(chip, /in force[\s\S]*Show/);
+  // One line per event and end time; the pill names the kind, or the most
+  // serious kind and how many other kinds (Corey, 15 Dec 2026).
+  const groups = new Set(live.map(a => `${a.event}|${Date.parse(a.until || a.ends || a.expires)}`)), kinds = [...new Set(live.map(a => a.event))];
+  const n = groups.size;
+  assert.ok(kinds.some(k => chip.startsWith(k)), `the pill names a kind in force (${chip})`);
+  assert.match(chip, kinds.length === 1 ? /^[\w ]+ in force\s*Show$/ : new RegExp(`\\+ ${kinds.length - 1} more( in force)?\\s*Show$`));
   const map = await box(page, '#map'), c = await box(page, '#banners .pill.adv.mini');
   assert.ok(c.y < map.y + map.h * 0.3 && c.h <= 34, 'a small pill at the top');
   await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);

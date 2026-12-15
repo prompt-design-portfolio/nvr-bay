@@ -152,7 +152,19 @@ Expanded, each warning names its whole area, on a second line if needed. Two sma
 sit at the top: "Hot Map: on" (a switch for the heat, with the Poor to Prime
 key) and the wave-height key. Tap a dot for the spot, the water for the
 forecast at the bar's hour; a double tap only zooms. Warnings open folded in
-one pill ("2 weather warnings in force · Show"). The first-visit tour is
+one pill line that names the kind ("Small Craft Advisory in force · Show"),
+or the most serious kind and how many other kinds ("Gale Warning + 1 more in
+force", shortened to "Gale Warning + 1 more" when that does not fit one
+line); nothing else stacks under it on load (a late update is said on the
+time bar line). Opened, warnings with the same event and the same end time
+are one line naming every part of the Bay they cover, in the order Upper,
+Middle, Lower Bay, Tidal Potomac ("Small Craft Advisory until Tue 6 pm ·
+Upper, Middle and Lower Bay, Tidal Potomac"), with one Details listing each
+Weather Service area and its link (`when.js` `alertGroups`). The open list
+takes at most about a third of the map, scrolls inside itself with "More"
+at its foot while lines are below, and Less stays on the pill above it. The
+Report and the flag beside a spot's grade still name each warning for that
+spot's own zone. The first-visit tour is
 three cards with Skip on each, shown once per device; a visitor from a social
 link (`?from=social`, or `#from=social` / `#species=...&from=social` through
 nvrbaits.com) gets one landing card instead. The page remembers, on the
@@ -208,7 +220,9 @@ tap outside it. The tap that closes it does nothing else. The "zoom in"
 hint sits just above the time bar, so nothing above the panel moves, and
 stands aside while Layers or the fish menu is open. The forecast card for a
 tapped point sits in the free map between the top controls (warnings,
-Hot Map switch, Layers) and the sign-up bar or time bar, above or below the
+Hot Map switch, Layers, and the keys row under them with the wave key and
+"Not for navigation", which stays in sight at all times, also on a short
+map) and the sign-up bar or time bar, above or below the
 tapped ring, whichever side has more room, so it covers none of them nor
 the ring; where it would reach the locate and zoom buttons it stops short
 of them, narrower, beside them; a longer one scrolls with the same "More" cue. On a short map
@@ -220,7 +234,10 @@ off, drawn at that square. Station labels near the edge of the map slide
 in to stay whole on screen, and slide clear of the controls drawn over the
 map (warnings, Hot Map switch, Layers, keys, sign-up bar, locate and zoom
 buttons, time bar, tap card, sheet); one that cannot, while still standing
-over its station, is not shown until there is room. A wave number never
+over its station, is not shown until there is room. The labels are sorted
+out when the map stops moving, again once it has been still for a moment
+and when it goes idle (a drag pan does not always end in a 'moveend'), and
+after the sheet or a control finishes sliding. A wave number never
 covers a station label shown, so every label's time and age reads whole. On a short phone the spot card's head is more
 compact, so the first "Working for it" reason shows on first open.
 The gold heat and glow are drawn by `site/map/hotgl.js`, and the forecast streaks and arrows by `fcgl.js`. Both

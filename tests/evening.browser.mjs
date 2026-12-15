@@ -133,13 +133,16 @@ test('the time bar: one hour per step with thumb-sized buttons, day marks, keybo
 test('warnings: only those in force, each with its area; one that ends drops off while the page is open', async () => {
   const { ctx, page } = await open('2026-12-15T17:52:00-05:00');
   // They load folded in one pill (red team P7); Show lists them.
-  assert.match(await text(page, '#banners .pill.adv.mini'), /^4 weather warnings in force Show$/, 'four advisories to 6 pm, in one pill');
+  // Four advisories to 6 pm, all one kind: the pill names it.
+  assert.match(await text(page, '#banners .pill.adv.mini'), /^Small Craft Advisory in force Show$/, 'four advisories to 6 pm, in one pill');
   await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
-  const pills = await page.$$eval('#banners .pill.adv:not(.mini)', e => e.map(x => x.innerText));
-  assert.equal(pills.length, 4, 'four advisories to 6 pm');
-  for (const p of pills) assert.match(p, /Small Craft Advisory until Tue 6 pm · (Upper|Middle|Lower) Bay|Tidal Potomac/);
+  const pills = await page.$$eval('#banners .pill.adv:not(.mini) .tx', e => e.map(x => x.innerText));
+  // The same event and end: one line naming every part of the Bay, in Bay order.
+  assert.deepEqual(pills, ['Small Craft Advisory until Tue 6 pm · Upper, Middle and Lower Bay, Tidal Potomac']);
   await page.click('#banners .pill.adv:not(.mini) button'); await page.waitForTimeout(200);
-  assert.match(await text(page, '#banners .pill.adv .full'), /Area: .*(Chesapeake Bay|Tidal Potomac)/, 'Details gives the Weather Service\'s own area');
+  const areas = await page.$$eval('#banners .pill.adv .full .area', e => e.filter(x => x.querySelector('a')).map(x => ({ t: x.textContent, a: x.querySelector('a').href })));
+  assert.equal(areas.length, 4, 'Details gives each Weather Service area with its link');
+  for (const x of areas) { assert.match(x.t, /^Area: .*(Chesapeake Bay|Tidal Potomac)/); assert.match(x.a, /^https:\/\/forecast\.weather\.gov\//); }
   await page.click('#sheet-head'); await page.waitForTimeout(300);
   await page.evaluate(() => document.getElementById('tab-report').click()); await page.waitForTimeout(400);
   assert.equal(await page.$$eval('#pane-report .alert', e => e.length), 4);
@@ -394,13 +397,13 @@ test('an ended warning leaves the flags and the open spot with the pill; a reiss
   try {
     const { ctx, page } = await open('2026-12-14T20:30:00-05:00', '?tour=0&waves=0#spot=thomas-point-shoal-shoal&species=striped-bass', { width: 1440, height: 900 });
     await toNow(page);
-    assert.match(await text(page, '#banners .pill.adv.mini'), /^5 weather warnings in force/, 'four advisories (the reissue counted once) and the gale');
+    assert.match(await text(page, '#banners .pill.adv.mini'), /^Gale Warning \+ 1 more in force/, 'the gale first, and the advisories');
     await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
-    assert.ok((await page.$$eval('#banners .pill.adv:not(.mini) .tx', e => e.map(x => x.textContent))).includes(`Small Craft Advisory until Tue 9 pm · Lower Bay`), 'the reissue\'s later end is kept');
+    assert.deepEqual(await page.$$eval('#banners .pill.adv:not(.mini) .tx', e => e.map(x => x.textContent)), ['Gale Warning until Mon 8:40 pm · Upper, Middle and Lower Bay, Tidal Potomac', 'Small Craft Advisory until Tue 6 pm · Upper and Middle Bay, Tidal Potomac', 'Small Craft Advisory until Tue 9 pm · Lower Bay'], 'the reissue counts once, with its later end kept');
     assert.equal(await text(page, '#ctx .head .flag'), 'Gale Warning');
     assert.match(await text(page, '#ctx ul.hurts'), /Gale Warning in force until Mon 8:40 pm/);
     await page.clock.fastForward('16:00'); await page.waitForTimeout(800);
-    assert.match(await text(page, '#banners .pill.adv.mini'), /^4 weather warnings in force/);
+    assert.match(await text(page, '#banners .pill.adv.mini'), /^Small Craft Advisory in force/);
     assert.equal(await text(page, '#ctx .head .flag'), 'Small Craft Advisory', 'the spot\'s flag follows the pill');
     assert.doesNotMatch(await text(page, '#ctx'), /Gale/);
     await page.click('[data-back]'); await page.waitForTimeout(400);
@@ -675,10 +678,12 @@ for (const [w, hgt] of [[360, 740], [390, 844], [390, 580]]) for (const half of 
     const g = await page.evaluate(() => {
       const r = sel => { const e = document.querySelector(sel); if (!e || e.offsetParent === null) return null; const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; };
       const bubbles = [...document.querySelectorAll('.fcb')].filter(e => !e.hidden).map(e => { const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; });
-      return { card: r('#fc-tap'), ring: r('.tapring'), warn: r('#banners .pill'), heat: r('#heat-btn'), layers: r('#layers-btn'), join: r('#joinbar'), tb: r('#timebar'), zoom: r('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group'), vh: innerHeight, bubbles };
+      return { card: r('#fc-tap'), ring: r('.tapring'), warn: r('#banners .pill'), heat: r('#heat-btn'), layers: r('#layers-btn'), join: r('#joinbar'), tb: r('#timebar'), zoom: r('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group'), nav: r('.nav-note'), key: r('#fc-legend'), vh: innerHeight, bubbles };
     });
     const hit = (a, b) => a && b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
-    for (const k of ['warn', 'heat', 'layers', 'join', 'tb', 'ring', 'zoom']) assert.ok(!hit(g.card, g[k]), `${w}x${hgt}${half ? ' half' : ''}: the card (${Math.round(g.card.t)}–${Math.round(g.card.b)}) does not cover ${k} (${g[k] && `${Math.round(g[k].t)}–${Math.round(g[k].b)}`})`);
+    // "Not for navigation" stays in sight at all times; the wave key too.
+    assert.ok(g.nav, '"Not for navigation" is shown');
+    for (const k of ['warn', 'heat', 'layers', 'join', 'tb', 'ring', 'zoom', 'nav', 'key']) assert.ok(!hit(g.card, g[k]), `${w}x${hgt}${half ? ' half' : ''}: the card (${Math.round(g.card.t)}–${Math.round(g.card.b)}) does not cover ${k} (${g[k] && `${Math.round(g[k].t)}–${Math.round(g[k].b)}`})`);
     assert.ok(g.ring && g.ring.b <= (g.join || g.tb).t + 1 && g.ring.t >= g.layers.b - 1, 'the ring is in the free map');
     assert.ok(!g.bubbles.some(b => hit(b, g.ring)), 'no wave number covers the ring');
     assert.ok(g.card.b - g.card.t >= 60, 'the card shows at least its first row');
@@ -741,3 +746,114 @@ for (const [w, hgt] of [[360, 740], [390, 580], [1440, 900]]) test(`${w} x ${hgt
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
+
+// Corey, 15 Dec 2026: "when there are a lot [of weather warnings] they just
+// fill up the screen first thing". With 1, 4 and 8 warnings in force, first
+// visit and return: on load one pill line and nothing else stacked under it;
+// open, the list takes at most about a third of the map, scrolls inside
+// itself with "More" at its foot, and Less stays in sight.
+function withWarnings(n) {
+  const rep = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, 'latest.json.gz'))));
+  const a0 = rep.alerts[0];
+  const extra = [
+    { event: 'Gale Warning', area: 'Chesapeake Bay from Pooles Island to Sandy Point MD', regions: ['upper'], until: '2026-12-15T12:00:00-05:00' },
+    { event: 'Gale Warning', area: 'Chesapeake Bay from Drum Point MD to Smith Point VA', regions: ['lower'], until: '2026-12-15T12:00:00-05:00' },
+    { event: 'Special Marine Warning', area: 'Patapsco River including Baltimore Harbor', regions: ['upper'], until: '2026-12-14T23:45:00-05:00' },
+    { event: 'Dense Fog Advisory', area: 'Tidal Potomac from Cobb Island MD to Smith Point VA', regions: ['potomac'], until: '2026-12-15T10:00:00-05:00' },
+  ];
+  const list = n === 1 ? [a0] : [...rep.alerts];
+  for (let i = 0; list.length < n; i++) list.push({ ...a0, ...extra[i], ends: extra[i].until, zones: [`ANZ54${i}`], headline: `${extra[i].event} (test)`, link: `https://forecast.weather.gov/shmrn.php?mz=anz54${i}` });
+  rep.alerts = list.slice(0, n);
+  return rep;
+}
+const PILL = { 1: /^Small Craft Advisory in force$/, 4: /^Small Craft Advisory in force$/, 8: /^Special Marine Warning \+ 3 more( in force)?$/ };
+for (const n of [1, 4, 8]) for (const [w, hgt, q] of [[360, 740, ''], [390, 844, ''], [412, 915, ''], [390, 580, ''], [1440, 900, ''], [360, 740, '?embed=store']]) {
+  test(`${n} warning${n > 1 ? 's' : ''}, ${w} x ${hgt}${q ? ' in the store' : ''}: one pill line on load, first visit and return; open, a third of the map at most`, async () => {
+    serve.latest = withWarnings(n);
+    try {
+      const { ctx, page } = await open('2026-12-14T22:30:00-05:00', q, { width: w, height: hgt });
+      const calm = async when => {
+        const g = await page.evaluate(() => {
+          const tx = document.querySelector('#banners .pill.adv.mini .tx'), note = document.getElementById('note').getBoundingClientRect();
+          return { kids: [...document.getElementById('banners').children].filter(e => !e.hidden).map(e => e.className), text: tx?.textContent, cut: tx && tx.scrollWidth > tx.clientWidth + 1, h: Math.round(tx?.closest('.pill').getBoundingClientRect().height), note: Math.round(note.height) };
+        });
+        assert.deepEqual(g.kids, ['pill adv mini'], `${when}: only the one pill (${g.kids.join(', ')})`);
+        assert.match(g.text, PILL[n], `${when}: ${g.text}`);
+        assert.ok(!g.cut && g.h <= 34, `${when}: one whole line (${g.h} px)`);
+        assert.ok(g.note <= 34, `${when}: any note under it is one small line (${g.note} px)`);
+      };
+      const skip = page.getByRole('button', { name: /^skip/i }).first();
+      if (await skip.count() && await skip.isVisible()) await skip.click();
+      await page.waitForTimeout(500);
+      await calm('first visit');
+      await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(1200);
+      await calm('return visit');
+      await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(400);
+      const o = await page.evaluate(() => {
+        const r = e => e.getBoundingClientRect(), m = r(document.getElementById('map')), b = r(document.getElementById('banners')), list = document.getElementById('adv-list');
+        const less = document.querySelector('#banners .pill.adv.mini button'), lr = r(less), top = document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2);
+        return { mh: m.height, used: b.bottom - b.top, less: less.textContent, lessShown: top === less || less.contains(top), lines: list.querySelectorAll('.pill').length, over: list.scrollHeight > list.clientHeight + 6, more: list.classList.contains('more') };
+      });
+      assert.equal(o.less, 'Less'); assert.ok(o.lessShown, 'Less is in sight');
+      assert.ok(o.used <= o.mh / 3 + 2, `the open warnings take ${Math.round(o.used)} of ${Math.round(o.mh)} px`);
+      assert.equal(o.lines, n === 8 ? 4 : 1, 'one line per event and end time');
+      assert.equal(o.more, o.over, '"More" shows exactly when lines are below');
+      if (o.over) {
+        await page.$eval('#adv-list', e => { e.scrollTop = e.scrollHeight; }); await page.waitForTimeout(200);
+        assert.equal(await page.$eval('#adv-list', e => e.classList.contains('more')), false, 'no "More" at the end');
+      }
+      assert.deepEqual(page.errors, []);
+      await ctx.close();
+    } finally { serve.latest = null; }
+  });
+}
+
+// Red team recheck 4: station labels were left under controls or off screen
+// after about one drag pan in twenty. Real drags (mouse, and touch on a
+// phone), 32 of them: after each, every label shown is whole, on screen and
+// uncovered.
+async function touchDrag(page, x, y, dx, dy) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 8, y: y + dy * i / 8 }] }); await page.waitForTimeout(16); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+for (const [w, hgt, q, touch] of [[360, 740, '?embed=store&tour=0', true], [390, 580, '?tour=0', false]]) {
+  test(`${w} x ${hgt}: after 16 ${touch ? 'touch' : 'mouse'} drag pans, no station label is covered or off screen`, async () => {
+    const { ctx, page } = await open('2026-12-14T22:30:00-05:00', q, { width: w, height: hgt });
+    await page.evaluate(() => { for (const id of ['wind', 'water_temperature', 'waves']) { const b = document.querySelector(`#layer-list input[data-layer="${id}"]`); if (b && !b.checked) b.click(); } });
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => { const l = document.getElementById('layers'); if (l && !l.hidden) document.getElementById('layers-btn')?.click(); });
+    await toNow(page);
+    const bad = []; let moved = 0;
+    for (let n = 0; n < 16; n++) {
+      const v0 = JSON.stringify(await page.evaluate(() => window.nvrView()));
+      const dx = [70, -50, 20, -100, 60, -60, 90][n % 7], dy = [-80, 60, 180, -100, 120, -150, 40][n % 7];
+      // A drag starts on open map, never on a control or a label.
+      const c = await page.$eval('#map', e => {
+        const r = e.getBoundingClientRect();
+        for (const fy of [0.45, 0.4, 0.5, 0.35, 0.55, 0.3, 0.6]) for (const fx of [0.5, 0.35, 0.65]) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas')) return { x, y }; }
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      if (touch) await touchDrag(page, c.x, c.y, dx, dy);
+      else { await page.mouse.move(c.x, c.y); await page.mouse.down(); await page.mouse.move(c.x + dx, c.y + dy, { steps: 8 }); await page.mouse.up(); }
+      await page.waitForTimeout(1500);
+      if (JSON.stringify(await page.evaluate(() => window.nvrView())) !== v0) moved++;
+      bad.push(...(await page.evaluate(() => {
+        const out = [], m = document.getElementById('map').getBoundingClientRect();
+        for (const e of document.querySelectorAll('button.mk')) {
+          if (e.offsetParent === null || e.classList.contains('hid') || getComputedStyle(e).visibility === 'hidden') continue;
+          const q = e.getBoundingClientRect();
+          if (q.left < m.left - 1 || q.right > m.right + 1 || q.top < m.top - 1 || q.bottom > m.bottom + 1) { out.push(`${e.textContent} off screen`); continue; }
+          for (let i = 0; i <= 12; i++) { const t = document.elementFromPoint(q.left + 2 + (q.width - 4) * i / 12, q.top + q.height / 2); if (!t || !(t === e || e.contains(t))) { out.push(`${e.textContent} under ${t ? t.id || t.className : 'nothing'}`); break; } }
+        }
+        return out;
+      })).map(x => `pan ${n}: ${x}`));
+    }
+    assert.ok(moved >= 12, `the drags moved the map (${moved} of 16)`);
+    assert.deepEqual(bad, []);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  });
+}
