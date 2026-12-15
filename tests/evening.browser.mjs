@@ -451,3 +451,161 @@ test('an older report with no calendar of its own: the card and the Report say t
     await ctx.close();
   } finally { serve.site = false; }
 });
+
+// ---------- map layout, second round (checkers, 15 Dec 2026) ----------
+const rect = (page, sel) => page.$eval(sel, e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; });
+// Gold-ish pixels in the middle of the map, counted in the page from a screenshot.
+async function goldCount(page) {
+  await page.waitForTimeout(500);
+  const b64 = (await page.screenshot()).toString('base64');
+  return page.evaluate(async b64 => {
+    const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    const m = document.getElementById('map').getBoundingClientRect(), tb = document.getElementById('timebar').getBoundingClientRect();
+    const d = x.getImageData(Math.round(m.x), Math.round(m.y + 150), Math.round(m.width), Math.round(tb.top - m.y - 160)).data; let n = 0;
+    for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2]; if (r > b + 50 && g > b + 15 && r > 110 && r - g < 110 && g <= r) n++; }
+    return n;
+  }, b64);
+}
+
+for (const [w, hgt] of [[390, 844], [1440, 900]]) test(`${w} x ${hgt}: the gold heat shows over the wave colour, with both on`, async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: w, height: hgt });
+  assert.ok(await page.$eval('#layer-list input[data-layer="fc-waves"]', e => e.checked), 'the waves are on');
+  assert.equal(await page.$eval('#heat-btn', e => e.getAttribute('aria-pressed')), 'true', 'the Hot Map is on');
+  const on = await goldCount(page);
+  await page.evaluate(() => window.nvrHeatOnly(false));
+  const off = await goldCount(page);
+  // Off, only the dots are gold; on, the heat adds a clear gold glow.
+  assert.ok(on >= 2 * off && on - off >= 1500, `gold pixels with the heat on ${on}, off ${off}`);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+for (const [w, hgt] of [[390, 844], [1440, 900]]) test(`${w} x ${hgt}: the wave numbers never cover a landmark or town name`, async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: w, height: hgt });
+  await page.waitForTimeout(1500);
+  const r = await page.evaluate(() => {
+    const m = document.getElementById('map').getBoundingClientRect();
+    const bub = [...document.querySelectorAll('#fc-bubbles > *')].filter(e => !e.hidden).map(e => { const r = e.getBoundingClientRect(); return { x0: r.left - m.left, x1: r.right - m.left, y0: r.top - m.top, y1: r.bottom - m.top, t: e.textContent }; });
+    const names = window.nvrLabelBoxes();
+    const hits = bub.filter(b => names.some(n => b.x1 > n.x0 && b.x0 < n.x1 && b.y1 > n.y0 && b.y0 < n.y1)).map(b => b.t);
+    return { bubbles: bub.length, names: names.length, hits };
+  });
+  assert.ok(r.bubbles >= 3 && r.names >= 3, `numbers and names are shown (${r.bubbles}, ${r.names})`);
+  assert.deepEqual(r.hits, [], 'no number on a name');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('360 px: each expanded warning shows its whole area, wrapping to a second line', async () => {
+  const { ctx, page } = await open('2026-12-14T20:30:00-05:00', '?tour=0', { width: 360, height: 740 });
+  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(300);
+  const pills = await page.$$eval('#adv-list .pill', els => els.map(p => { const t = p.querySelector('.tx'), b = p.querySelector('button').getBoundingClientRect(), r = t.getBoundingClientRect(); return { text: t.textContent, cut: t.scrollWidth > t.clientWidth + 1, right: r.right, btn: b.left, lines: Math.round(r.height / 16) }; }));
+  assert.ok(pills.length >= 1, 'warnings listed');
+  for (const p of pills) {
+    assert.equal(p.cut, false, `not cut off: ${p.text}`);
+    assert.ok(p.right <= p.btn + 1, `the text stops before Details: ${p.text}`);
+  }
+  assert.ok(pills.some(p => p.lines >= 2), 'a long one wraps');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+for (const [w, hgt] of [[390, 580], [360, 740]]) test(`${w} x ${hgt}: Layers shows "More" when rows are below, and the zoom hint stands aside`, async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: w, height: hgt });
+  await page.click('#layers-btn'); await page.waitForTimeout(300);
+  await page.click('#layer-list input[data-layer="tide"]'); await page.waitForTimeout(500);
+  assert.equal(await page.$eval('#layers', e => e.classList.contains('more')), true, 'a cue at the bottom edge');
+  const hint = await page.$eval('#zoomhint', e => !e.hidden && getComputedStyle(e).display !== 'none');
+  assert.equal(hint, false, 'the zoom hint is not drawn over the open panel');
+  await page.$eval('#layers', e => { e.scrollTop = e.scrollHeight; }); await page.waitForTimeout(200);
+  assert.equal(await page.$eval('#layers', e => e.classList.contains('more')), false, 'no cue at the end');
+  // Every row has its own name.
+  const names = await page.$$eval('#layer-list label', e => e.map(x => x.textContent.trim()));
+  assert.equal(new Set(names).size, names.length, `no two rows share a name: ${names.join(', ')}`);
+  assert.ok(names.includes('Wind forecast') && names.includes('Wind at stations') && names.includes('Waves at buoys') && names.includes('Current predictions'), names.join(', '));
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+for (const [w, hgt] of [[390, 580], [360, 740], [390, 844]]) test(`${w} x ${hgt}: a tapped spot stays in sight above its card, and one tap on the head shows the reasons`, async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: w, height: hgt });
+  // Put a top spot low on the map, where the card will rise over it, and tap it.
+  await page.evaluate(() => window.nvrFly([-76.37348, 39.25])); await page.waitForTimeout(800);
+  const pt = await page.evaluate(() => window.nvrDotPoint());
+  assert.ok(pt, 'a dot to tap');
+  await page.touchscreen.tap(pt.x, pt.y); await page.waitForTimeout(1800);
+  assert.equal(await page.$eval('#panel', e => e.dataset.state), 'half');
+  const at = await page.evaluate(() => window.nvrSpotScreen());
+  const tools = await rect(page, '.tools'), tb = await rect(page, '#timebar');
+  assert.ok(at.y > tools.b && at.y < tb.y, `the spot (y ${Math.round(at.y)}) shows between the keys (${Math.round(tools.b)}) and the time bar (${Math.round(tb.y)})`);
+  assert.ok((await rect(page, '#ctx .head')).b <= hgt, 'the card shows the name and word');
+  await page.click('#sheet-head'); await page.waitForTimeout(500);
+  assert.ok((await rect(page, '#ctx .helps li')).b <= hgt, 'the reasons show');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('390 x 844, sheet half open: the whole tap forecast card is above the sign-up and time bars', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0', { width: 390, height: 844 });
+  await page.click('#sheet-head'); await page.waitForTimeout(600);
+  await page.evaluate(() => window.nvrFly([-76.42, 38.75])); await page.waitForTimeout(800);
+  const m = await rect(page, '#map');
+  await page.touchscreen.tap(m.x + m.w / 2, m.y + m.h / 2 + 10); await page.waitForTimeout(1500);
+  assert.equal(await page.$eval('#fc-tap', e => e.hidden), false, 'the card is open');
+  const card = await rect(page, '#fc-tap'), join = await rect(page, '#joinbar'), tb = await rect(page, '#timebar');
+  const whole = await page.$eval('#fc-tap', e => e.scrollHeight <= e.clientHeight + 6);
+  assert.ok(card.b <= Math.min(join.y, tb.y) + 1, `card ends at ${card.b}, sign-up bar at ${join.y}`);
+  assert.ok(whole, 'nothing of it is hidden');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('a spot sent as a link opens its card on a phone, and a tap on the head stays on it', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0#spot=brickhouse-bar-ground', { width: 390, height: 844 });
+  await page.waitForTimeout(1000);
+  assert.equal(await page.$eval('#panel', e => e.dataset.state), 'half');
+  assert.match(await text(page, '#ctx h3'), /Brickhouse Bar/i);
+  await page.click('#sheet-head'); await page.waitForTimeout(500);
+  assert.match(await text(page, '#ctx h3'), /Brickhouse Bar/i, 'still the spot, not Conditions');
+  // A link opened while the map is open.
+  await page.evaluate(() => { location.hash = 'spot=thomas-point-point-3'; }); await page.waitForTimeout(800);
+  assert.match(await text(page, '#ctx h3'), /Thomas Point/i);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('390 x 580: place search raises the sheet, shows the results, and reads Pt and St', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: 390, height: 580 });
+  await page.click('#sheet-head'); await page.waitForTimeout(500);
+  await page.click('#find-q'); await page.waitForTimeout(500);
+  assert.equal(await page.$eval('#panel', e => e.dataset.state), 'full', 'the sheet rises to full');
+  await page.keyboard.type('sandy pt'); await page.waitForTimeout(700);
+  const rows = await page.$$eval('#find-list li', e => e.map(x => ({ t: x.innerText.replace(/\s+/g, ' '), b: x.getBoundingClientRect().bottom })));
+  assert.match(rows[0]?.t || '', /^Sandy Point/, 'sandy pt finds Sandy Point');
+  assert.ok(rows.filter(r => r.b <= 580).length >= 3, 'several results on screen');
+  for (const [q, want] of [['thomas pt.', /^Thomas Point/], ['st michaels', /^Saint Michaels/], ['sto', /^Sto/]]) {
+    await page.fill('#find-q', q); await page.waitForTimeout(500);
+    assert.match(await page.$eval('#find-list li', e => e.innerText.replace(/\s+/g, ' ')), want, q);
+  }
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+for (const [w, hgt] of [[360, 740], [390, 580], [1440, 900]]) test(`${w} x ${hgt}: hour ticks under the time bar, with 12p and 6p and the day marks, none overlapping`, async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: w, height: hgt });
+  const t = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('#ticks .hl, #ticks span')], r = els.map(e => e.getBoundingClientRect());
+    let over = 0; for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) if (r[i].left < r[j].right && r[j].left < r[i].right && r[i].top < r[j].bottom && r[j].top < r[i].bottom) over++;
+    const bar = document.getElementById('timebar').getBoundingClientRect();
+    return { hours: document.querySelectorAll('#ticks .hk').length, six: document.querySelectorAll('#ticks .hk.h6').length, labels: [...document.querySelectorAll('#ticks .hl')].map(e => e.textContent), days: [...document.querySelectorAll('#ticks span')].map(e => e.textContent), over, inside: r.every(x => x.left >= bar.left && x.right <= bar.right && x.bottom <= bar.bottom) };
+  });
+  assert.ok(t.hours >= 40, `a tick each hour (${t.hours})`);
+  assert.ok(t.six >= 6, 'taller ticks every 6 hours');
+  assert.ok(t.labels.includes('12p') && t.labels.includes('6p'), t.labels.join(','));
+  assert.ok(t.days.includes('Wed'), 'the day marks stay');
+  assert.equal(t.over, 0, 'no label on another');
+  assert.ok(t.inside, 'all inside the bar');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});

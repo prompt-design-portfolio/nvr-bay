@@ -5,9 +5,12 @@
 // be clipped, so this draws the same picture itself:
 //   - the heat: each rated spot adds a soft round bump (the same bell shape,
 //     radius, weight by word and strength by zoom as the heatmap it replaces)
-//     into a half-size picture off screen; the sum is then coloured, darker
+//     into a half-size picture off screen; the sum is then coloured, warm
 //     gold to pale gold for Prime, and drawn on the water only. It fades out
-//     by zoom 11, where the named dots take over.
+//     by zoom 11, where the named dots take over. The faintest edge is
+//     already a clear amber (not the old dark brown), and the bumps are a
+//     little stronger than MapLibre's, so the heat reads over the blue wave
+//     colour as well as over dark water (checkers, 15 Dec 2026).
 //   - the glow: from zoom 8.5, a soft disc in the spot's own colour round
 //     each Very good and Prime spot (the big places first, all from 10.5),
 //     clipped to the water the same way.
@@ -19,10 +22,10 @@ const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
 const lerp = (z, stops) => { if (z <= stops[0][0]) return stops[0][1]; for (let i = 1; i < stops.length; i++) if (z <= stops[i][0]) { const [z0, a] = stops[i - 1], [z1, b] = stops[i]; return a + (b - a) * (z - z0) / (z1 - z0); } return stops[stops.length - 1][1]; };
 
-// The heatmap's settings, as they were in map.js.
+// The heatmap's settings: radius, strength and fade by zoom, and the colour ramp.
 const WEIGHT = { 2: 0, 3: 0.15, 4: 0.45, 5: 1 };
-const RADIUS = [[6, 7], [11, 20]], INTENSITY = [[6, 0.35], [11, 0.9]], OPACITY = [[9, 0.9], [11, 0]];
-const RAMP = [[0, [0, 0, 0, 0]], [0.2, [107, 84, 24, 0.35]], [0.5, [184, 134, 11, 0.6]], [0.8, [235, 185, 42, 0.85]], [1, [255, 241, 184, 0.95]]];
+const RADIUS = [[6, 8], [11, 20]], INTENSITY = [[6, 0.7], [11, 1.1]], OPACITY = [[9, 0.95], [11, 0]];
+const RAMP = [[0, [0, 0, 0, 0]], [0.06, [214, 150, 20, 0.42]], [0.3, [238, 180, 36, 0.72]], [0.65, [250, 214, 100, 0.9]], [1, [255, 241, 184, 0.95]]];
 const GLOW_COLOR = { 4: [235, 185, 42], 5: [255, 241, 184] }, GLOW_R = [[8.5, 8], [14, 22]];
 const ZERO = 1 / 255 / 16, GAUSS = 0.3989422804014327;
 

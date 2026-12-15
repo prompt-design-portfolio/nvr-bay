@@ -236,17 +236,18 @@ const LANDMARKS = [['william-p-lane-jr-memorial-bridge-bridge', 'Bay Bridge', ['
 const landmarksGeo = () => ({ type: 'FeatureCollection', features: LANDMARKS.map(([id, name]) => { const p = placeById(id); return p && { type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { name } }; }).filter(Boolean) });
 const NAME_TIERS = [['city', 6.5, 12.5, 'Open Sans Bold'], ['river', 9, 11.5, 'Open Sans Italic'], ['water', 8, 12, 'Open Sans Italic'], ['town', 9.5, 11.5, 'Open Sans Regular'], ['island', 11, 11, 'Open Sans Italic'], ['cdp', 11.5, 11, 'Open Sans Regular']];
 // Each layer is listed once, under the kind of thing it is (red team P40):
-// "Wind" measured at stations and "Wind" forecast for the whole Bay are two
-// different things on the map, so each sits under its own heading.
+// wind measured at stations and the wind forecast for the whole Bay are two
+// different things on the map, so each sits under its own heading, and no
+// two rows share a name ("Wind forecast", "Wind at stations").
 const LAYERS = [
   { id: 'water_temperature', label: 'Water temperature', group: 'st', on: false },
   { id: 'salinity', label: 'Salinity', group: 'st', on: false },
-  { id: 'wind', label: 'Wind', group: 'st', on: false },
-  { id: 'waves', label: 'Waves', group: 'st', on: false },
-  { id: 'tide', label: 'Tide predictions', short: 'Tide', group: 'pred', on: false },
-  { id: 'current', label: 'Current predictions', short: 'Current', group: 'pred', on: false },
+  { id: 'wind', label: 'Wind at stations', group: 'st', on: false },
+  { id: 'waves', label: 'Waves at buoys', group: 'st', on: false },
+  { id: 'tide', label: 'Tide predictions', group: 'pred', on: false },
+  { id: 'current', label: 'Current predictions', group: 'pred', on: false },
   { id: 'restricted', label: 'Restricted areas', group: 'other', on: false }, // off until switched on (owners, 14 Dec 2026)
-  ...FC_LAYERS.map(l => ({ ...l, short: l.label.replace(/ forecast \(moving\)$/, '').replace(/^Wave$/, 'Waves'), group: 'fc', on: WAVES_FIRST && l.id === 'fc-waves', fc: true })),
+  ...FC_LAYERS.map(l => ({ ...l, short: l.label.replace(/ \(moving\)$/, ''), group: 'fc', on: WAVES_FIRST && l.id === 'fc-waves', fc: true })),
 ];
 const LAYER_GROUPS = [['fc', 'Forecast (moving)'], ['st', 'Measured at stations'], ['pred', 'Predictions']];
 // The layers the visitor last chose, if any; ?waves=0 still keeps the
@@ -439,7 +440,10 @@ async function showTapCard(lngLat) {
   body.replaceChildren(h('p.sub', 'Loading the forecast…')); box.hidden = false;
   const t = barAt(), node = await fc.tapCard(lngLat, t, ti === 0);
   if (tapAt === lngLat && barAt() === t) body.replaceChildren(node);
+  tapCue();
 }
+const tapCue = () => { const el = $('#fc-tap'); el.classList.toggle('more', !el.hidden && el.scrollHeight - el.scrollTop - el.clientHeight > 6); };
+$('#fc-tap').addEventListener('scroll', tapCue, { passive: true });
 $('#fc-tap-x').addEventListener('click', closeTapCard);
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#fc-tap').hidden) closeTapCard(); });
 function setLayer(id, on) {
@@ -806,11 +810,18 @@ const norm = t => String(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u0
 const ALIAS = new Map(LANDMARKS.flatMap(([id, name, more = []]) => [name, ...more].map(n => [norm(n), id])));
 const loadGnis = () => gnis || (gnis = fetch('labels.json').then(r => r.json()).then(j => j.features.map(f => ({ name: f.properties.name, kind: f.properties.kind, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }))).catch(() => []));
 const miles = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 2 * 3958.8 * Math.asin(Math.sqrt(x)); };
+// Short forms, read both ways: "Pt" and "Pt." are Point; "St" and "St." are
+// Saint, as on every name on this map with one (St. Michaels, St. Charles).
+// The query is also tried as typed, so "st" still finds Stony Creek.
+const ABBR = { pt: 'point', st: 'saint' };
+const expand = t => t.split(' ').map(w => ABBR[w] || w).join(' ');
 async function findPlaces(q) {
-  const n = norm(q); if (n.length < 2) return [];
-  const score = name => { const m = norm(name); return m === n ? 0 : m.startsWith(n) ? 1 : m.split(' ').some(w => w.startsWith(n)) ? 2 : m.includes(n) ? 3 : -1; };
+  const n0 = norm(q); if (n0.length < 2) return [];
+  const ns = [...new Set([n0, expand(n0)])];
+  const score1 = (m, n) => (m === n ? 0 : m.startsWith(n) ? 1 : m.split(' ').some(w => w.startsWith(n)) ? 2 : m.includes(n) ? 3 : -1);
+  const score = name => { const m = expand(norm(name)); const ks = ns.map(n => score1(m, n)).filter(k => k >= 0); return ks.length ? Math.min(...ks) : -1; };
   const out = [];
-  for (const [k, id] of ALIAS) if (k.includes(n) && placeById(id) && !out.some(o => o.spot === id)) out.push({ k: k.startsWith(n) ? 0 : 1, spot: id, name: LANDMARKS.find(l => l[0] === id)[1], sub: placeById(id).name });
+  for (const [k0, id] of ALIAS) { const k = expand(k0), n = ns.find(x => k.includes(x)); if (n != null && placeById(id) && !out.some(o => o.spot === id)) out.push({ k: k.startsWith(n) ? 0 : 1, spot: id, name: LANDMARKS.find(l => l[0] === id)[1], sub: placeById(id).name }); }
   for (const p of places.spots) { const k = score(p.name); if (k >= 0 && !out.some(o => o.spot === p.id)) out.push({ k: k + 0.5, spot: p.id, name: p.name, sub: `${TYPE[p.type]} · ${REGION[p.region]}` }); }
   // A place name says which part of the Bay it is in (names repeat: there
   // is a Kent Island in Delaware too), and those away from the rated water
@@ -832,6 +843,24 @@ $('#find-q').addEventListener('input', async e => {
   list.hidden = !res.length;
   $('#find-note').textContent = norm(q).length >= 2 && !res.length ? 'No place by that name on the map.' : '';
 });
+// On a phone, typing a place raises the sheet to full and keeps the box
+// near its top, so the results show below it; with an on-screen keyboard
+// (visualViewport), the sheet's list gets room to scroll above the keyboard.
+function findInView() {
+  const q = $('#find-q'), body = $('#sheet-body');
+  if (wide() || document.activeElement !== q) return;
+  const vv = window.visualViewport, kb = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+  body.style.paddingBottom = kb ? `${kb + 16}px` : '';
+  body.scrollTop += q.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+}
+$('#find-q').addEventListener('focus', () => {
+  if (wide()) return;
+  if (sheet !== 'full') setSheet('full');
+  setTimeout(findInView, 300);
+});
+$('#find-q').addEventListener('blur', () => { $('#sheet-body').style.paddingBottom = ''; });
+$('#find-q').addEventListener('input', () => setTimeout(findInView, 0));
+window.visualViewport?.addEventListener('resize', findInView);
 $('#find-list').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   $('#find-list').hidden = true; $('#find-q').value = '';
@@ -914,17 +943,36 @@ function renderBar() {
   k.className = `kind${ti ? ' ahead' : ''}`;
   sl.setAttribute('aria-valuetext', `${label}, ${ti === 0 ? 'now' : 'forecast'}`);
   $('#t-prev').disabled = ti === 0; $('#t-next').disabled = ti === TL.length - 1;
-  // A mark and the day's name where each day starts.
-  const n = TL.length - 1 || 1, ticks = [];
-  TL.forEach((x, i) => { if (i > 0 && mdHour(x) === 0) ticks.push(h('span', { style: `--p:${i / n}` }, fmtDay(x))); });
-  if (!ticks.length || Number(ticks[0].style.getPropertyValue('--p')) > 0.12) ticks.unshift(h('span.first', { style: '--p:0' }, fmtDay(TL[0])));
-  $('#ticks').replaceChildren(...ticks);
+  renderTicks();
   const note = $('#t-note');
   note.textContent = hour == null ? noRatingText() : '';
   note.hidden = hour != null;
   const play = $('#fc-play'); play.hidden = !fc.active();
   play.textContent = playing ? 'Pause' : 'Play'; play.setAttribute('aria-pressed', String(!!playing));
   requestAnimationFrame(() => document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`));
+}
+// Under the slider (Corey, 15 Dec 2026, red team P15): a small tick for
+// every hour and a taller one every 6 hours, "6a", "12p" and "6p" where
+// they fit, and a mark and the day's name where each day starts.
+let ticksFor = '';
+function renderTicks() {
+  const W = $('#slider').offsetWidth - 16, n = TL.length - 1 || 1, px = W / n;
+  const sig = `${TL[0]}/${TL.length}/${Math.round(W)}`;
+  if (sig === ticksFor || !TL.length) return; ticksFor = sig;
+  const at = i => `--p:${i / n}`, out = [], days = [];
+  TL.forEach((x, i) => { if (i > 0 && mdHour(x) === 0) days.push(i); });
+  const first = !days.length || days[0] / n > 0.12;
+  // The hour labels keep clear of the day names (about 34 px to the right of a mark).
+  const taken = [...(first ? [[-12, 34]] : []), ...days.map(i => [i * px - 12, i * px + 34])];
+  const step = [6, 12].find(k => k * px >= 26);
+  TL.forEach((x, i) => {
+    const hr = mdHour(x); if (hr === 0 && i > 0) return;
+    out.push(h(`i.hk${hr % 6 === 0 ? '.h6' : ''}`, { style: at(i) }));
+    if (step && hr % step === 0 && hr !== 0 && !taken.some(([a, b]) => i * px > a && i * px < b)) out.push(h('b.hl', { style: at(i) }, hr === 12 ? '12p' : hr < 12 ? `${hr}a` : `${hr - 12}p`));
+  });
+  for (const i of days) out.push(h('span', { style: at(i) }, fmtDay(TL[i])));
+  if (first) out.unshift(h('span.first', { style: at(0) }, fmtDay(TL[0])));
+  $('#ticks').replaceChildren(...out);
 }
 function setTi(i, { fromUser = true } = {}) {
   i = Math.max(0, Math.min(TL.length - 1, i));
@@ -1033,7 +1081,7 @@ function renderBanners() {
   else if (alerts.length) {
     const n = alerts.length, word = n === 1 ? 'weather warning' : 'weather warnings';
     const btn = h('button', { type: 'button', 'aria-expanded': String(advOpen), 'aria-controls': 'adv-list' }, advOpen ? 'Less' : 'Show');
-    btn.addEventListener('click', () => { advOpen = !advOpen; advFocus = true; renderBanners(); });
+    btn.addEventListener('click', () => { advOpen = !advOpen; advFocus = true; renderBanners(); fc.moved(); });
     const chip = pill('adv.mini', `${n} ${word} in force`, btn); chip.setAttribute('role', 'status');
     b.append(chip);
     const list = h('div', { id: 'adv-list', class: 'adv-list', hidden: !advOpen });
@@ -1105,15 +1153,40 @@ function sheetPx(state) {
 // Half way, a spot opens tall enough to show its name, its word and the
 // first reasons under "Working for it" (red team P28): as tall as that
 // needs, at least 45% of the screen below the header and at most 60%, so
-// some map stays above it.
+// some map stays above it. On a short screen the spot itself must stay in
+// sight: the map keeps room for the keys at the top, the slim time bar
+// (SLIM_BAR) and a strip of SPOT_STRIP px for the spot between them, and the
+// card shows its name and word, with the first reasons when they fit; one
+// drag or tap on the head shows the rest.
+const SPOT_STRIP = 64, SLIM_BAR = 80;
+function spotMapPx() {
+  const wrap = $('#mapwrap').getBoundingClientRect(), tools = $('.tools').getBoundingClientRect();
+  return Math.max(0, tools.bottom - wrap.top) + SLIM_BAR + SPOT_STRIP;
+}
 function halfPx(H) {
   const base = Math.round(H * 0.45);
   if (ctx?.kind !== 'spot' || wide()) return base;
   const p = $('#panel'), body = $('#sheet-body');
+  const bottomOf = el => el.getBoundingClientRect().bottom - p.getBoundingClientRect().top + body.scrollTop + 12;
   const el = (H >= 560 && $('#ctx .helps li:nth-child(2)')) || $('#ctx .helps li') || $('#ctx .hurts li') || $('#ctx > p:not(.sub)') || $('#ctx .head');
   if (!el) return base;
-  const need = el.getBoundingClientRect().bottom - p.getBoundingClientRect().top + body.scrollTop + 12;
-  return Math.round(Math.min(H * 0.6, Math.max(base, need)));
+  const head = $('#ctx .head') ? bottomOf($('#ctx .head')) : 0;
+  return Math.round(Math.max(head, Math.min(H * 0.6, Math.max(base, bottomOf(el)), H - spotMapPx())));
+}
+// With a spot open on a phone, the spot sits in the part of the map that
+// shows: below the keys at the top and above the time bar (red team P28).
+// The map is moved by the difference only, so its own centre and padding
+// are left as they were.
+function spotInView() {
+  if (wide() || !map || ctx?.kind !== 'spot' || sheet === 'full') return;
+  if (map.isMoving()) { map.once('moveend', () => setTimeout(spotInView, 50)); return; }
+  const p = placeById(ctx.id); if (!p) return;
+  const wrap = $('#mapwrap').getBoundingClientRect(), tools = $('.tools').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
+  const top = Math.max(0, tools.bottom - wrap.top) + 16, bottom = Math.min(wrap.height, tb.top - wrap.top) - 16;
+  if (bottom - top < 24) return;
+  const q = map.project([p.lon, p.lat]);
+  if (q.y >= top && q.y <= bottom && q.x >= 24 && q.x <= wrap.width - 24) return;
+  map.panBy([q.x - wrap.width / 2, q.y - (top + bottom) / 2], { duration: 350 });
 }
 function setSheet(state) {
   sheet = state; renderPeek();
@@ -1127,7 +1200,7 @@ function setSheet(state) {
     // Full: the sheet covers the map, which stays at its half size behind it.
     st.setProperty('--map-b', `${sheetPx('half')}px`);
   }
-  setTimeout(() => { map?.resize(); placeLayers(); }, 280);
+  setTimeout(() => { map?.resize(); placeLayers(); if (state === 'half') spotInView(); }, 280);
   if (state !== 'full') fc.resume();
 }
 function renderPeek() {
@@ -1566,7 +1639,11 @@ function placeLayers() {
   const top = Math.round(btn.bottom - dock.top + 6);
   el.style.top = `${top}px`;
   el.style.maxHeight = `${Math.max(120, Math.floor(tb.top - 8 - (dock.top + top)))}px`;
+  moreCue();
 }
+// A fade and "More" at the bottom edge while rows are hidden below it.
+function moreCue() { const el = $('#layers'); el.classList.toggle('more', !el.hidden && el.scrollHeight - el.scrollTop - el.clientHeight > 6); }
+$('#layers').addEventListener('scroll', moreCue, { passive: true });
 let sheetBeforeLayers = null;
 function showLayers(on) {
   const el = $('#layers');
@@ -1577,11 +1654,13 @@ function showLayers(on) {
   // Closing Layers puts the sheet back as it was.
   if (!on && sheetBeforeLayers) { if (sheet === 'closed') setSheet(sheetBeforeLayers); sheetBeforeLayers = null; }
   el.hidden = !on; $('#layers-btn').setAttribute('aria-expanded', String(on));
+  document.body.classList.toggle('layers-open', on);
   if (on) { syncTicks(); placeLayers(); }
 }
 $('#layers-btn').addEventListener('click', () => showLayers(!layersOpen()));
 addEventListener('resize', placeLayers);
-new ResizeObserver(placeLayers).observe($('#timebar'));
+// The time bar's height (it is slimmer on a short map) is kept in --tb for what sits above it.
+new ResizeObserver(() => { document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`); placeLayers(); renderTicks(); if (!$('#fc-tap').hidden) tapCue(); }).observe($('#timebar'));
 // A tap anywhere outside the open panel closes it, and does nothing else:
 // it does not also open a spot or the forecast for that point.
 let layersClosedAt = 0;
@@ -1594,7 +1673,29 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && layersOpen()) showL
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
 const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map, when: t => measured(t), whenEl, timeline: () => TL, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
-  dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []) });
+  dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
+  // Where the landmark, city and town names are on screen, so the numbers
+  // never cover them (red team P16, P18): a name wins over a number.
+  labelBoxes });
+// The screen boxes of the names drawn on the map, from each name's place,
+// length and size. MapLibre does not say where it put a label, so the box is
+// a little generous: a landmark may sit on either side of its point.
+function labelBoxes() {
+  if (!map?.getLayer) return [];
+  const ids = ['names-landmark', 'names-city', 'names-town', 'names-cdp'].filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+  if (!ids.length) return [];
+  const z = map.getZoom(), seen = new Set(), out = [];
+  for (const f of map.queryRenderedFeatures({ layers: ids })) {
+    const name = String(f.properties.name || ''), key = `${f.layer.id}/${name}`;
+    if (!name || seen.has(key)) continue; seen.add(key);
+    const p = map.project(f.geometry.coordinates), lm = f.layer.id === 'names-landmark';
+    const size = lm ? (z <= 8 ? 11 : z >= 12 ? 13 : 11 + (z - 8) / 2) : f.layer.id === 'names-city' ? 12.5 : 11.5;
+    const w = Math.min(name.length * size * 0.62, lm ? 999 : 8 * size) + 4, hh = size * 0.8 + 3;
+    if (lm) out.push({ x0: p.x - w - size * 0.7, x1: p.x + w + size * 0.7, y0: p.y - hh - size, y1: p.y + hh + size });
+    else out.push({ x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y - hh, y1: p.y + hh });
+  }
+  return out;
+}
 // The background: satellite (the default), the USGS topo map, or our own
 // dark background drawn from NOAA's charted water and depths. It is called
 // "Dark", not "Chart": it is not a nautical chart (no soundings, buoys or
@@ -1727,6 +1828,12 @@ window.nvrDotPoint = () => {
   return { x: r.x + q.x, y: r.y + q.y, id: f.properties.id };
 };
 window.nvrHot = () => hot.stats();
+// For the tests: the gold heat alone on or off (the dots stay), and the map's layer order.
+window.nvrHeatOnly = on => hot.setVisible(on);
+window.nvrLabelBoxes = () => labelBoxes();
+// For the tests: where the open spot is on screen (page coordinates).
+window.nvrSpotScreen = () => { const p = ctx?.kind === 'spot' && placeById(ctx.id); if (!p || !map) return null; const q = map.project([p.lon, p.lat]), r = map.getContainer().getBoundingClientRect(); return { x: r.x + q.x, y: r.y + q.y }; };
+window.nvrLayerOrder = () => map?.getStyle().layers.map(l => l.id);
 // For the tests: move the map to a centre.
 window.nvrFly = c => map?.jumpTo({ center: c });
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
@@ -1785,7 +1892,7 @@ async function start() {
     if (e.target.dataset.layer) Promise.resolve(userLayer(e.target.dataset.layer, e.target.checked)).then(syncTicks);
     if ('heat' in e.target.dataset) { heatOn = e.target.checked; saveView({ heat: heatOn }); applyHeat(); }
     if (e.target.name === 'base') setBase(e.target.value);
-    syncTicks();
+    syncTicks(); moreCue();
   });
   await loadSpecies(species);
   // The forecast's hours join the bar once its index file is in; the bar
@@ -1807,6 +1914,15 @@ async function start() {
   const back = !spot && !(EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1' || QS.get('join') === '1')) && saved.spot && placeById(saved.spot) ? saved.spot : null;
   viewTracked = true;
   if (spot) select(spot, { fly: false }); else if (back) select(back, { fly: false });
+  // A spot sent as a link opens its card on a phone (half the sheet), so
+  // the first tap on the sheet's head stays on that spot.
+  if (spot && !wide()) setSheet('half');
+  // A link opened while the map is already open (only the #part changes).
+  addEventListener('hashchange', () => {
+    const id = new URLSearchParams(location.hash.slice(1)).get('spot');
+    if (!id || !placeById(id) || (ctx?.kind === 'spot' && ctx.id === id)) return;
+    select(id, { fly: !!map?.loaded?.() }); if (!wide() && sheet === 'closed') setSheet('half');
+  });
   document.body.dataset.ready = '1';
   mapLib.then(() => { initMap(); if (!here && !ctx && tab === 'spots') { renderLists(); renderTable(); } if (spot) map.once('load', () => select(spot)); map.once('load', maybeTour); })
     .catch(() => $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the plain list in the Spots tab still work.')));

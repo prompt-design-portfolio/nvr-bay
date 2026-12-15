@@ -107,7 +107,8 @@ sign-up button.
 
 **One time bar** (red team 14 Dec 2026). The bar at the bottom of the map
 runs hour by hour from the current hour to the end of the ratings or the
-forecast, with − and + steps and day marks, and sets the hour for
+forecast, with − and + steps, a tick for every hour (taller every 6 hours,
+labelled 6a, 12p and 6p where they fit) and day marks, and sets the hour for
 everything: the heat and dots, the lists, the open spot, the forecast layer,
 the strip, the station labels, the Conditions cards and the tap card. On the
 current hour every measured value shows when it was measured and how long
@@ -134,7 +135,11 @@ all of this on the 14 Dec evening update kept in
 **The first 30 seconds** (Corey, 15 Dec 2026; red team P4, P6, P7, P12,
 P16, P41). The map opens with the wave forecast and the Hot Map (gold heat,
 zone glow and the top spots as dots) on together; the wave colour is drawn
-under the gold, and the forecast's numbers keep off the dots. Two small keys
+under the gold, and the forecast's numbers keep off the dots and off the
+landmark, city and town names (a name wins over a number). The heat is
+warm gold from its faintest edge, so it reads over the blue wave colour as
+well as over the dark water; the waves still show between the spots.
+Expanded, each warning names its whole area, on a second line if needed. Two small keys
 sit at the top: "Hot Map: on" (a switch for the heat, with the Poor to Prime
 key) and the wave-height key. Tap a dot for the spot, the water for the
 forecast at the bar's hour; a double tap only zooms. Warnings open folded in
@@ -167,7 +172,9 @@ beside a grade wraps under it rather than run off the edge. A current
 listed without the tide beside it reads "current ebbing", never "still".
 Drop-off, flood, ebb, slack, period and PSU open a short meaning on tap
 (`site/glossary.js`). The Spots tab has a place search over the spots and
-the USGS place names; the Bay Bridge, Sandy Point, Thomas Point and Love
+the USGS place names ("Pt" or "Pt." reads as Point and "St" as Saint, as
+in every name on the map that has one; on a phone the sheet rises to full
+while typing, and the list keeps room above an on-screen keyboard); the Bay Bridge, Sandy Point, Thomas Point and Love
 Point are labelled at their NOAA chart places in `places.json`. The dot key
 shows one dot per word. The plain background is called "Dark" (it is not a
 nautical chart). The wave colours rise in lightness at every step and stay
@@ -178,17 +185,39 @@ black and the charted-depth navies.
 **Layout and the water's edge** (red team P15, P16, P21, P25, P26, P28, P29,
 P32, P39, P40, P42). The Layers panel lists one entry per thing on the map,
 in groups (Forecast (moving), Measured at stations, Predictions, On the map,
-Background). Its ticks always match what is drawn. It stays above the time
-bar, scrolls inside itself, and closes on a tap outside it. The tap that
-closes it does nothing else. The "zoom in" hint sits just above the time
-bar, so nothing above the panel moves. The gold heat and glow are drawn by
-`site/map/hotgl.js`, and the forecast streaks and arrows by `fcgl.js`. Both
+Background), and no two rows share a name ("Wind forecast", "Wind at
+stations", "Waves at buoys", "Current predictions"). Its ticks always match
+what is drawn. It stays above the time bar, scrolls inside itself with
+"More" faded in at the bottom edge while rows are below, and closes on a
+tap outside it. The tap that closes it does nothing else. The "zoom in"
+hint sits just above the time bar, so nothing above the panel moves, and
+stands aside while Layers or the fish menu is open. The forecast card for a
+tapped point runs from the top of the map down to the time bar, never
+behind the sign-up bar, and a longer one scrolls with the same "More" cue.
+The gold heat and glow are drawn by `site/map/hotgl.js`, and the forecast streaks and arrows by `fcgl.js`. Both
 are clipped to the same water outline (`water.png`, read through
 `watermask.js`), so no gold, arrow or streak spills onto land. The navy water
 fill (`water-fill.png`) now also fills creeks between the detailed charts,
 so the tint no longer stops at a straight edge, as it did at Breedens Point.
+Breedens Point's marker (red team P26) was checked on 15 Dec 2026 against
+USGS GNIS (Domestic Names for Maryland, published 2 Nov 2026,
+https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/DomesticNames_MD_Text.zip):
+feature 583365, "Breedens Point", class Cape, Calvert County, 38.4067904,
+-76.4832859 (382424N 0762900W, Cove Point quadrangle). Our marker, from the
+NOAA chart, is at 38.40743, -76.4845: 127 m west-north-west of the GNIS
+point. GNIS gives the point to the whole second (about 30 m). On our own
+water outline (`water.png`, about 120 m a pixel) our marker falls on land
+and the GNIS point on water at the shore; 127 m is within a pixel or two of
+that outline, so the marker was not moved. The owners can move it to the
+GNIS position if they prefer.
 A spot opened on a phone opens the sheet tall enough to show its word and the
-first "Working for it" reasons. In the hourly table, units sit under the
+first "Working for it" reasons; on a short screen the map keeps room for
+the keys, the slim time bar and a 64 px strip for the spot, the card shows
+the name and word and the first reasons that fit (the rest are one tap or
+drag up), and the map moves so the spot sits between the keys and the time
+bar. A spot sent as
+a link (`#spot=...`) opens its card the same way, also when the map is
+already open. In the hourly table, units sit under the
 headings and the time column stays in place. If the table is wider than the
 screen, a "swipe sideways" hint shows. Where the Weather Service grid turns
 3-hourly, a note says so and the hours in between show "·". They are not

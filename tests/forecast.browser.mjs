@@ -235,7 +235,7 @@ test('reduced motion: still arrows, and the reason', { skip }, async () => {
   assert.ok(st.marks > 10, `still arrows are drawn (${st.marks})`);
   const f0 = st.frames; await page.waitForTimeout(1200);
   assert.ok((await stats(page)).frames - f0 <= 2, 'the map is not redrawn over and over');
-  assert.ok((await washPixels(page)).wash > 3000, 'the wash is still shown');
+  { const wp = await washPixels(page); assert.ok(wp.wash > 3000, `the wash is still shown (${wp.wash} of ${wp.all} pixels)`); }
   // The note is small and closable, and stays closed on this device.
   await page.click('#fc-still .x'); await page.waitForTimeout(200);
   assert.equal(await page.$eval('#fc-still', e => e.hidden), true, 'closed');

@@ -103,6 +103,8 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .pill.info { background: rgba(14,14,14,.92); color: var(--white); border: 1px solid var(--seam); } .pill.info button { background: var(--seam); color: var(--white); }
 .pill .x { width: 28px; padding: 0; font-size: 16px; line-height: 1; justify-content: center; }
 .pill.adv.mini { align-self: flex-start; min-height: 28px; padding: 2px 4px 2px 10px; font-size: 12px; font-weight: 800; }
+/* The expanded warnings name their area in full: the text wraps to a second line rather than cutting the area off (360 px, "· Lowe"). */
+.adv-list .pill { border-radius: 12px; } .adv-list .pill .tx { white-space: normal; overflow: visible; line-height: 1.25; padding: 2px 0; }
 .tools, .keys { display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none; } .tools > *, .keys > * { pointer-events: auto; }
 /* The Hot Map's on/off switch carries its own key (red team P6): the gold
    heat and dots stay on over a forecast layer until the visitor turns them off. */
@@ -137,7 +139,11 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 /* The zoom hint sits low on the map, over the sign-up bar, out of the top
    dock: appearing there it moves nothing (red team P42). */
 #zoomhint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--tb, 92px) + 50px); z-index: 3; max-width: calc(100% - 24px); pointer-events: none; }
+/* While Layers or the fish menu is open the hint stands aside: it was drawn over the panel's rows on phones. */
+body:has(#layers:not([hidden])) #zoomhint, body:has(#species-sheet:not([hidden])) #zoomhint, body.layers-open #zoomhint { display: none; }
 .layers[hidden] { display: none; }
+/* More rows below the fold: a fade and "More" at the bottom edge (red team P21 at 390x580). */
+.layers.more::after { content: 'More \25BE'; position: sticky; bottom: -6px; display: flex; align-items: flex-end; justify-content: center; height: 40px; margin: -40px -12px -6px; padding-bottom: 4px; font-size: 12px; font-weight: 700; color: var(--gold); background: linear-gradient(rgba(14,14,14,0), var(--coal) 70%); pointer-events: none; }
 .layers label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
 .layers input { width: 20px; height: 20px; accent-color: var(--gold); }
 .layers .key { border-top: 1px solid var(--seam); margin-top: 6px; padding-top: 8px; font-size: 13px; } .layers .key p { margin: 4px 0; }
@@ -159,16 +165,20 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .step { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0; }
 .step:disabled { opacity: .35; cursor: default; }
 #t-prev { grid-area: prev; } #t-next { grid-area: next; }
-.track { grid-area: track; position: relative; padding-bottom: 14px; min-width: 0; }
+.track { grid-area: track; position: relative; padding-bottom: 16px; min-width: 0; }
 #slider { display: block; width: 100%; height: 28px; accent-color: var(--gold); margin: 0; }
 .info-btn { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--seam); background: var(--coal); font-weight: 800; font-style: italic; cursor: pointer; }
 .tnotes { grid-area: note; min-width: 0; padding: 0 8px; }
 .time-info { padding: 0 0 6px; } .time-info[hidden] { display: none; }
 /* Day marks sit under the slider where each day starts (--p: 0 to 1). The
    thumb's centre runs from 8 px in from each end. */
-.ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; font-size: 11px; color: var(--ash); pointer-events: none; }
+.ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 16px; font-size: 11px; color: var(--ash); pointer-events: none; }
 .ticks span { position: absolute; left: calc(8px + (100% - 16px) * var(--p)); top: 0; padding-left: 3px; border-left: 1px solid var(--ash); line-height: 13px; white-space: nowrap; }
 .ticks span.first { border-left: 0; padding-left: 0; }
+/* Hour ticks: small each hour, taller every 6 hours, with 6a, 12p, 6p where they fit. */
+.ticks .hk { position: absolute; left: calc(8px + (100% - 16px) * var(--p)); top: 0; width: 1px; height: 4px; background: var(--ash); opacity: .7; }
+.ticks .hk.h6 { height: 7px; opacity: 1; }
+.ticks .hl { position: absolute; left: calc(8px + (100% - 16px) * var(--p)); top: 5px; transform: translateX(-50%); font-size: 9.5px; font-weight: 600; line-height: 10px; color: var(--ash); white-space: nowrap; }
 .timenote { color: var(--ash); font-size: 12px; margin: 2px 0 0; }
 .nav-note { margin-right: auto; background: rgba(0,0,0,.8); border: 1px solid var(--seam); color: var(--white); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
 .joinbar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: 52px; bottom: 56px; z-index: 2; display: flex; align-items: center; gap: 6px; background: var(--black); border: 1px solid var(--gold); border-radius: 18px; padding: 3px 3px 3px 12px; }
@@ -282,7 +292,7 @@ body.fc-on .maplibregl-marker .mk { opacity: 0.35; }
 .play[aria-pressed="true"] { background: var(--white); }
 .fcsrc { margin: 0 0 2px; font-size: 11px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fcsrc[hidden] { display: none; }
-.fcband { position: absolute; left: 8px; right: 8px; bottom: 13px; display: flex; gap: 1px; height: 3px; }
+.fcband { position: absolute; left: 8px; right: 8px; bottom: 16px; display: flex; gap: 1px; height: 3px; }
 .fcband[hidden] { display: none; }
 .fcband i { flex: 1; background: var(--seam); } .fcband i.in { background: var(--gold); } .fcband i.over { background: #3a1f1c; } .fcband i.unknown { background: #333; }
 .fc-legend { display: flex; align-items: center; gap: 1px; align-self: flex-start; min-width: 0; background: var(--black); border: 1px solid var(--seam); border-radius: 8px; padding: 3px 5px; font-size: 10px; font-weight: 700; }
@@ -337,6 +347,11 @@ table.vst td { text-align: left; white-space: normal; }
 .fcpop dd, .fcpop .sub { white-space: normal; overflow-wrap: anywhere; }
 .fc-tap { position: absolute; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); top: 108px; z-index: 4; max-height: calc(100% - 220px); overflow-y: auto; background: var(--black); border: 1px solid var(--seam); border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
 .fc-tap[hidden] { display: none; }
+/* The tap card uses the map from the top down to the time bar, so its last
+   row is never behind the sign-up bar or the time bar (red team P30); a
+   longer card scrolls, with "More" at its bottom edge. */
+.fc-tap { top: 8px; max-height: calc(100% - var(--tb, 92px) - 16px); }
+.fc-tap.more::after { content: 'More \25BE'; position: sticky; bottom: -10px; display: flex; align-items: flex-end; justify-content: center; height: 40px; margin: -40px -12px -10px; padding-bottom: 4px; font-size: 12px; font-weight: 700; color: var(--gold); background: linear-gradient(rgba(0,0,0,0), var(--black) 70%); pointer-events: none; }
 .fc-tap-x { position: absolute; top: 4px; right: 4px; width: 40px; height: 40px; border: 0; background: none; color: var(--white); font-size: 22px; cursor: pointer; }
 .tapring { pointer-events: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--gold); box-shadow: 0 0 0 2px var(--black), 0 0 12px var(--gold); }
 

@@ -156,6 +156,8 @@ export function createForecast(deps) {
     const map = getMap(); if (!map || attached === map) return !!map;
     if (!map.getLayer('fc-gl')) map.addLayer(glw.layer, map.getLayer('land4') ? 'land4' : undefined);
     attached = map; map.on('move', placeBubbles);
+    // The names settle a moment after the map stops; place the numbers again then.
+    map.on('moveend', placeLater); map.on('sourcedata', e => { if (e.isSourceLoaded && (e.sourceId === 'names' || e.sourceId === 'landmarks')) placeLater(); });
     return true;
   }
   // East and north parts of each square's flow, with its strength, for the
@@ -231,21 +233,27 @@ export function createForecast(deps) {
       const el = h(`span.fcb${p.buoy ? '.buoy' : ''}`, txt);
       bubbleBox.append(el); bubbles.push({ ...p, el });
     }
-    placeBubbles();
+    placeBubbles(); placeLater();
   }
+  let laterT = null;
+  function placeLater() { clearTimeout(laterT); laterT = setTimeout(() => { placeBubbles(); laterT = setTimeout(placeBubbles, 900); }, 350); }
   // Buoys first; a number that would sit on another is left out.
   function placeBubbles() {
     const map = getMap(); if (!map || !bubbles.length) return;
     const box = map.getContainer().getBoundingClientRect(), W = box.width, shown = [];
     // Clear of the scale at the top and the notes and time bar at the bottom.
     const edge = (sel, side, fallback) => { const el = document.querySelector(sel); const r = el && !el.hidden && el.offsetParent ? el.getBoundingClientRect() : null; return r ? r[side] - box.top : fallback; };
-    const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.joinbar', 'top', box.height) - 14, edge('#timebar', 'top', box.height) - 14);
+    const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14, edge('.tools', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.joinbar', 'top', box.height) - 14, edge('#timebar', 'top', box.height) - 14);
     // A number never sits on one of the Hot Map's gold dots (plan 3a).
     const dots = deps.dotPoints?.() || [];
+    // Nor on a landmark, city or town name: the name wins (red team P16, P18).
+    const names = deps.labelBoxes?.() || [];
     for (const b of bubbles) {
       const p = map.project([b.lon, b.lat]);
+      const hw = (b.el.offsetWidth || 74) / 2 + 2, hh = (b.el.offsetHeight || 22) / 2 + 1;
       const hit = p.x < 30 || p.y < top || p.x > W - 30 || p.y > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26)
-        || dots.some(q => Math.abs(q.x - p.x) < 44 && Math.abs(q.y - p.y) < 16);
+        || dots.some(q => Math.abs(q.x - p.x) < 44 && Math.abs(q.y - p.y) < 16)
+        || names.some(r => p.x + hw > r.x0 && p.x - hw < r.x1 && p.y + hh > r.y0 && p.y - hh < r.y1);
       b.el.hidden = hit; if (hit) continue;
       shown.push(p); b.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -50%)`;
     }

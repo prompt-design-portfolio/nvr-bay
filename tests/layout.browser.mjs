@@ -142,9 +142,10 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     await page.click('[data-card="wind"]'); await page.waitForTimeout(300);
     assert.equal(await page.isChecked('#layer-list [data-layer="wind"]'), true, 'tapping a card switches its layer on');
     assert.match(await page.innerText('#cond-detail'), /wind/i);
-    // Switched-on layers label each station with its own reading, buoys included.
+    // Switched-on layers label each station with its own reading, buoys included
+    // (with its time and age once the reading is from an earlier day).
     const labels = await page.$$eval('.mk', e => e.map(x => x.textContent));
-    assert.ok(labels.some(t => / kn$/.test(t)), `wind readings labelled on the map (${labels.join(', ')})`);
+    assert.ok(labels.some(t => / kn($| · )/.test(t)), `wind readings labelled on the map (${labels.join(', ')})`);
     await page.click('[data-card="waves"]'); await page.waitForTimeout(300);
     const waves = await page.$$eval('.mk', e => e.map(x => x.textContent));
     assert.ok(waves.some(t => / ft/.test(t)), `wave heights from the buoys are labelled (${waves.join(', ')})`);
