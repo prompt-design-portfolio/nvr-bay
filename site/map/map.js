@@ -1205,9 +1205,17 @@ function pill(kind, text, ...extra) { return h(`div.pill.${kind}`, h('span.tx', 
 // never less than one line; "More" at its foot while lines are below.
 function capAdv() {
   const list = $('#adv-list'); if (!list || list.hidden) return;
-  const chip = $('#banners .pill.adv.mini'), mh = $('#map').clientHeight;
-  list.style.maxHeight = `${Math.max(44, Math.floor(mh / 3 - (chip ? chip.offsetHeight + 6 : 0)))}px`;
+  // Measured from the top of the map: the pill's own offset counts too.
+  const m = $('#map').getBoundingClientRect(), top = list.getBoundingClientRect().top - m.top;
+  list.style.maxHeight = `${Math.max(44, Math.floor(m.height / 3 - top))}px`;
   advCue();
+}
+// The pill's wording: the longest form that fits its one line, checked
+// again when the map changes size (a phone turned on its side).
+let advGroups = null;
+function fitAdvPill() {
+  const tx = $('#banners .pill.adv.mini .tx'); if (!tx || !advGroups) return;
+  for (let fit = 2; fit >= 0; fit--) { tx.textContent = warningsPill(advGroups, fit); if (tx.scrollWidth <= tx.clientWidth + 1) break; }
 }
 function advCue() { const l = $('#adv-list'); if (l) l.classList.toggle('more', !l.hidden && l.scrollHeight - l.scrollTop - l.clientHeight > 6); }
 // Warnings in force right now: one that has ended is dropped (checked on
@@ -1218,7 +1226,8 @@ function advCue() { const l = $('#adv-list'); if (l) l.classList.toggle('more', 
 // end time are one line naming every part of the Bay they cover, with one
 // Details listing each Weather Service area and link (when.js alertGroups).
 // The pill names the kind ("Small Craft Advisory in force"), or the most
-// serious kind and how many others ("Gale Warning + 1 more in force"). Open,
+// serious kind and how many other warnings ("Gale Warning and 7 more
+// warnings in force", shortened to fit one line). Open,
 // the list takes at most about a third of the map and scrolls inside itself,
 // with "More" at its foot; Less stays on the pill above it (Corey, 15 Dec
 // 2026: many warnings filled the screen). Re-checked every five minutes.
@@ -1236,7 +1245,7 @@ function renderBanners() {
     b.append(chip);
     // The longer wording only when it fits on the one line.
     const tx = chip.querySelector('.tx');
-    if (tx.scrollWidth > tx.clientWidth + 1) tx.textContent = warningsPill(groups, false);
+    advGroups = groups; fitAdvPill();
     const list = h('div', { id: 'adv-list', class: 'adv-list', hidden: !advOpen });
     if (advOpen) for (const g of groups) {
       const heads = [...new Set(g.alerts.map(a => a.headline).filter(Boolean))];
@@ -1246,7 +1255,10 @@ function renderBanners() {
       full.hidden = true;
       const more = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Details');
       const el = pill('adv', `${g.event} ${alertUntil(g)} · ${groupArea(g)}`, more, full);
-      more.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; more.textContent = open ? 'Less' : 'Details'; more.setAttribute('aria-expanded', String(open)); advCue(); });
+      more.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; more.textContent = open ? 'Less' : 'Details'; more.setAttribute('aria-expanded', String(open));
+        // Bring the opened line to the top of the capped list, so its Details read from the start.
+        if (open) list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        advCue(); });
       list.append(el);
     }
     list.addEventListener('scroll', advCue, { passive: true });
@@ -1725,7 +1737,7 @@ function renderPrompt() {
   // aside until there is room again (red team P16, P28).
   const short = () => $('#mapwrap').classList.toggle('short', !wide() && $('#mapwrap').clientHeight < 340);
   short();
-  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); capAdv(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitAdvPill(); capAdv(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 
@@ -1889,8 +1901,7 @@ const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot', 'spo
 const hot = createHotGl({ getMap: () => map });
 function applyHeat() {
   const b = $('#heat-btn');
-  b.setAttribute('aria-pressed', String(heatOn));
-  $('#heat-label').textContent = `Hot Map: ${heatOn ? 'on' : 'off'}`;
+  b.setAttribute('aria-checked', String(heatOn));
   b.title = heatOn ? 'Turn the gold heat and spot dots off' : 'Show the gold heat and spot dots';
   document.body.classList.toggle('heat-off', !heatOn);
   hot.setVisible(heatOn);
@@ -1916,7 +1927,7 @@ const TOUR = [
     text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free.',
     more: `Our first bait is coming, and its design stays under wraps until launch. Founding 1,000: ${OFFER}.` },
   { at: ['#heat-btn', '#mapwrap'], title: 'Gold is where it lines up',
-    text: () => `Gold glow and dots are where conditions and structure line up best for your fish at the hour shown; brighter is better.${wavesOn() ? ' The blue wash is the wave forecast: paler means higher waves.' : ''} Tap a dot to see why it rates as it does, or tap the water for the forecast there.` },
+    text: () => `Gold glow and dots are where conditions and structure line up best for your fish at the hour shown; brighter is better.${wavesOn() ? ' The blue wash is the wave forecast: paler means higher waves.' : ''} The Hot Map switch, top left, turns the gold off and on. Tap a dot to see why, or the water for its forecast.` },
   { at: ['#timebar', '#slider'], title: 'The time bar and the Report', last: true,
     text: 'The bar at the bottom sets the hour for everything: Now is the latest measured, later hours are forecasts. Report, top right, is the written Bay report.' },
 ];

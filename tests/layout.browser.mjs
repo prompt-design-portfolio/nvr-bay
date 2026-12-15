@@ -501,6 +501,9 @@ for (const geo of [true, false]) test(`ratings: pills by word, lists by score; N
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ...(geo ? { permissions: ['geolocation'], geolocation: { latitude: 38.98, longitude: -76.48 } } : {}) });
   await ctx.addInitScript(() => { if (!localStorage.getItem('nvr-hot-species')) localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')); });
   const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+  // The committed data is for Mon 14 Dec (index.json day): the clock is set
+  // to that morning, so the test checks the ratings, not today's date.
+  await page.clock.install({ time: new Date('2026-12-14T10:00:00-05:00') });
   await page.goto(URL_ + '?waves=0&tour=0'); await page.waitForSelector('body[data-ready]', { timeout: 60000 });
   await page.click('#sheet-head'); await page.waitForTimeout(350);
   await page.evaluate(() => document.getElementById('tab-spots').click()); await page.waitForTimeout(300);
@@ -517,6 +520,7 @@ for (const geo of [true, false]) test(`ratings: pills by word, lists by score; N
   for (let i = 1; i < order.length; i++) assert.ok(order[i - 1] >= order[i], `best first: ${order.join(', ')}`);
   // Open a few spots: the meter's pills match the word.
   for (const id of rows.slice(0, 3)) {
+    await page.waitForSelector(`#top [data-spot="${id}"]`, { state: 'attached' });
     await page.evaluate(i => document.querySelector(`#top [data-spot="${i}"]`).click(), id); await page.waitForTimeout(300);
     const w = await page.$eval('#ctx .head .word', e => e.textContent.trim());
     if (PILLS[w]) assert.equal(await page.$$eval('#ctx .meter i.on', e => e.length), PILLS[w], `${id}: ${w}`);
@@ -556,8 +560,9 @@ for (const [w, h] of [[360, 740], [390, 844], [412, 915], [390, 580], [1440, 900
   if (fc) await page.waitForFunction(() => document.body.classList.contains('fc-on') && !document.querySelector('#fc-legend').hidden, null, { timeout: 30000 });
   await page.waitForTimeout(500);
   for (const id of HEAT) assert.equal(await page.evaluate(id => window.nvrLayerVis(id), id), 'visible', `${id} is on`);
-  assert.equal(await page.getAttribute('#heat-btn', 'aria-pressed'), 'true');
-  assert.match(await page.innerText('#heat-btn'), /Hot Map: on/);
+  assert.equal(await page.getAttribute('#heat-btn', 'role'), 'switch');
+  assert.equal(await page.getAttribute('#heat-btn', 'aria-checked'), 'true');
+  assert.match(await page.innerText('#heat-btn'), /^Hot Map/);
   assert.ok(await page.isVisible('.legend-bar'), 'the Poor to Prime key shows');
   if (fc) {
     assert.ok(await page.$eval('#layer-list input[data-layer="fc-waves"]', e => e.checked), 'Waves is ticked under Layers');
@@ -575,9 +580,19 @@ for (const [w, h] of [[360, 740], [390, 844], [412, 915], [390, 580], [1440, 900
   const k1 = await box(page, '#heat-btn'), k2 = await box(page, '#layers-btn');
   assert.ok(k1.x + k1.w <= k2.x, 'the switch and Layers do not overlap');
   // The switch turns the heat and dots off and on; the waves stay.
-  await page.click('#heat-btn'); await page.waitForTimeout(200);
-  assert.equal(await page.getAttribute('#heat-btn', 'aria-pressed'), 'false');
-  assert.match(await page.innerText('#heat-btn'), /Hot Map: off/);
+  const look = () => page.$eval('#heat-btn', b => { const r = b.getBoundingClientRect(), cs = getComputedStyle(b), t = getComputedStyle(b.querySelector('.tog')), k = getComputedStyle(b.querySelector('.tog'), '::after');
+    const tap = getComputedStyle(b, '::before'); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), color: cs.color, border: cs.borderColor, opacity: cs.opacity, track: t.backgroundColor, knob: k.transform, tapH: r.height - parseFloat(tap.top) - parseFloat(tap.bottom), label: b.querySelector('.hl').textContent }; });
+  const on = await look();
+  await page.click('#heat-btn'); await page.waitForTimeout(300);
+  assert.equal(await page.getAttribute('#heat-btn', 'aria-checked'), 'false');
+  // Corey, 15 Dec 2026: off, the switch stays where it was, the same size,
+  // the same words at full contrast; only the track and knob change.
+  const off = await look();
+  assert.deepEqual([off.x, off.y, off.w, off.h, off.label, off.color, off.border, off.opacity], [on.x, on.y, on.w, on.h, on.label, on.color, on.border, on.opacity], 'same place, size, words and contrast');
+  assert.equal(on.label, 'Hot Map');
+  assert.notEqual(off.track, on.track, 'the track changes colour');
+  assert.notEqual(off.knob, on.knob, 'the knob moves');
+  if (phone) assert.ok(on.tapH >= 44, `a 44 px tap target (${on.tapH})`);
   for (const id of HEAT) assert.equal(await page.evaluate(id => window.nvrLayerVis(id), id), 'none', `${id} is off`);
   if (fc) assert.ok(await page.$eval('#layer-list input[data-layer="fc-waves"]', e => e.checked), 'the waves stay on');
   await page.click('#heat-btn'); await page.waitForTimeout(200);
@@ -627,7 +642,7 @@ test('a return visit puts back the hour, spot, layers, switch, background and po
   assert.equal(await page.$eval('#ctx h3', e => e.textContent), name, 'the spot that was open');
   assert.ok(await page.$eval('#layer-list input[data-layer="wind"]', e => e.checked), 'the wind layer');
   assert.equal(await page.evaluate(() => window.nvrLayerVis('base-topo')), 'visible', 'the background');
-  assert.equal(await page.getAttribute('#heat-btn', 'aria-pressed'), 'false', 'the Hot Map switch');
+  assert.equal(await page.getAttribute('#heat-btn', 'aria-checked'), 'false', 'the Hot Map switch');
   assert.equal(await page.evaluate(() => window.nvrLayerVis('heat')), 'none');
   const v1 = await page.evaluate(() => window.nvrView());
   assert.ok(Math.abs(v1.zoom - v0.zoom) < 0.05 && Math.abs(v1.lng - v0.lng) < 0.001 && Math.abs(v1.lat - v0.lat) < 0.001, `the position and zoom (${JSON.stringify(v0)} / ${JSON.stringify(v1)})`);

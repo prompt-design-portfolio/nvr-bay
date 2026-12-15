@@ -119,16 +119,27 @@ export function bayParts(regions) {
   return out.join(', ');
 }
 // Where one line of the list applies: the parts of the Bay, else the Weather
-// Service's own area when there is one warning, else how many areas.
-export const groupArea = g => bayParts(g.regions) || (g.alerts.length === 1 ? alertArea(g.alerts[0]) : `${g.alerts.length} areas, see Details`);
+// Service's own area when there is one warning, else how many areas. When
+// some warnings in the line name parts of the Bay and others do not, the
+// others are counted ("Upper Bay + 1 other area"), never left out.
+export function groupArea(g) {
+  const parts = bayParts(g.regions);
+  if (!parts) return g.alerts.length === 1 ? alertArea(g.alerts[0]) : `${g.alerts.length} areas, see Details`;
+  const other = g.alerts.filter(a => !(a.regions || []).some(r => PART_ORDER.includes(r))).length;
+  return other ? `${parts} + ${other} other area${other > 1 ? 's' : ''}` : parts;
+}
 // The folded pill: the kind of warning when there is one kind, else the most
-// serious and how many other kinds. `long` adds "in force" to the second
-// form; the page uses the short form only when the long one does not fit.
-export function warningsPill(groups, long = true) {
+// serious kind and how many other warnings are in force (each warning counted
+// once, not each kind): "Gale Warning and 7 more warnings in force". `fit`
+// shortens it for a narrow screen: 2 is the full form, 1 drops " in force",
+// 0 is "Gale Warning + 7 more". The page uses the longest that fits one line.
+export function warningsPill(groups, fit = 2) {
   const kinds = [...new Set(groups.map(g => g.event))];
   if (!kinds.length) return '';
   if (kinds.length === 1) return `${kinds[0]} in force`;
-  return `${kinds[0]} + ${kinds.length - 1} more${long ? ' in force' : ''}`;
+  const n = groups.reduce((t, g) => t + g.alerts.length, 0) - 1;
+  if (fit <= 0) return `${kinds[0]} + ${n} more`;
+  return `${kinds[0]} and ${n} more warning${n > 1 ? 's' : ''}${fit >= 2 ? ' in force' : ''}`;
 }
 
 // Which update a file came from. Updates are named by their Maryland start

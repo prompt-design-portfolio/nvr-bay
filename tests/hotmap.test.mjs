@@ -334,9 +334,15 @@ test('warnings grouped: one line per event and end, parts of the Bay in order, a
   const gale = { event: 'Gale Warning', severity: 'Moderate', area: 'E', regions: ['upper'], until: '2026-12-15T12:00:00-05:00' };
   const mixed = alertGroups([...four, { ...sca(['middle'], 'F'), until: '2026-12-16T06:00:00-05:00' }, gale]);
   assert.deepEqual(mixed.map(x => `${x.event} ${x.until}`), ['Gale Warning 2026-12-15T12:00:00-05:00', 'Small Craft Advisory 2026-12-15T18:00:00-05:00', 'Small Craft Advisory 2026-12-16T06:00:00-05:00']);
-  assert.equal(warningsPill(mixed), 'Gale Warning + 1 more in force');
-  assert.equal(warningsPill(mixed, false), 'Gale Warning + 1 more');
+  // The pill counts warnings, not kinds: one gale and five advisories.
+  assert.equal(warningsPill(mixed), 'Gale Warning and 5 more warnings in force');
+  assert.equal(warningsPill(mixed, 1), 'Gale Warning and 5 more warnings');
+  assert.equal(warningsPill(mixed, 0), 'Gale Warning + 5 more');
+  assert.equal(warningsPill(alertGroups([gale, sca(['lower'], 'A')])), 'Gale Warning and 1 more warning in force');
   // No parts of the Bay given: the Weather Service's own area, or how many.
   assert.equal(groupArea(alertGroups([{ event: 'X', area: 'Eastern Bay', until: null }])[0]), 'Eastern Bay');
   assert.equal(groupArea(alertGroups([{ event: 'X', area: 'P', until: null }, { event: 'X', area: 'Q', until: null }])[0]), '2 areas, see Details');
+  // Some with parts of the Bay, some without: the others are counted, not left out.
+  assert.equal(groupArea(alertGroups([{ event: 'X', area: 'P', regions: ['upper'], until: null }, { event: 'X', area: 'Q', regions: [], until: null }])[0]), 'Upper Bay + 1 other area');
+  assert.equal(groupArea(alertGroups([{ event: 'X', area: 'P', regions: ['upper'], until: null }, { event: 'X', area: 'Q', until: null }, { event: 'X', area: 'R', until: null }])[0]), 'Upper Bay + 2 other areas');
 });

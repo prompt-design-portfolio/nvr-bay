@@ -149,20 +149,32 @@ landmark, city and town names (a name wins over a number). The heat is
 warm gold from its faintest edge, so it reads over the blue wave colour as
 well as over the dark water; the waves still show between the spots.
 Expanded, each warning names its whole area, on a second line if needed. Two small keys
-sit at the top: "Hot Map: on" (a switch for the heat, with the Poor to Prime
-key) and the wave-height key. Tap a dot for the spot, the water for the
+sit at the top: the Hot Map switch (Corey, 15 Dec 2026: "keep the button
+there but make it a toggle on and off"), with the Poor to Prime key, and the
+wave-height key. The switch reads "Hot Map" beside a small track and knob:
+gold with the knob right when on, grey with the knob left when off. It keeps
+its place, size, words and full contrast either way; off, only the key's
+dots dim. It is a `role="switch"` with `aria-checked`, has a white focus
+ring, and its tap area reaches 44 px tall. The tour's second card names it. Tap a dot for the spot, the water for the
 forecast at the bar's hour; a double tap only zooms. Warnings open folded in
 one pill line that names the kind ("Small Craft Advisory in force · Show"),
-or the most serious kind and how many other kinds ("Gale Warning + 1 more in
-force", shortened to "Gale Warning + 1 more" when that does not fit one
-line); nothing else stacks under it on load (a late update is said on the
+or the most serious kind and how many other warnings, each warning counted
+once ("Gale Warning and 7 more warnings in force"; where that does not fit
+one line, "Gale Warning and 7 more warnings", then "Gale Warning + 7 more",
+checked again when the map changes size); nothing else stacks under it on load (a late update is said on the
 time bar line). Opened, warnings with the same event and the same end time
 are one line naming every part of the Bay they cover, in the order Upper,
 Middle, Lower Bay, Tidal Potomac ("Small Craft Advisory until Tue 6 pm ·
 Upper, Middle and Lower Bay, Tidal Potomac"), with one Details listing each
-Weather Service area and its link (`when.js` `alertGroups`). The open list
-takes at most about a third of the map, scrolls inside itself with "More"
-at its foot while lines are below, and Less stays on the pill above it. The
+Weather Service area and its link (`when.js` `alertGroups`). A line whose
+warnings name parts of the Bay for some and not for others counts the
+others ("Upper Bay + 1 other area"), never leaving one out. The open list,
+pill included and measured from the top of the map, takes at most a third
+of the map, scrolls inside itself with "More" at its foot while lines are
+below, and Less stays on the pill above it. Each line keeps its full
+height: Details opened inside the list stays on its yellow line (the list
+scrolls rather than squashing it) and the opened line comes to the top of
+the list. The
 Report and the flag beside a spot's grade still name each warning for that
 spot's own zone. The first-visit tour is
 three cards with Skip on each, shown once per device; a visitor from a social

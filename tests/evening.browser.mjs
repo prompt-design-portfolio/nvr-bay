@@ -397,7 +397,7 @@ test('an ended warning leaves the flags and the open spot with the pill; a reiss
   try {
     const { ctx, page } = await open('2026-12-14T20:30:00-05:00', '?tour=0&waves=0#spot=thomas-point-shoal-shoal&species=striped-bass', { width: 1440, height: 900 });
     await toNow(page);
-    assert.match(await text(page, '#banners .pill.adv.mini'), /^Gale Warning \+ 1 more in force/, 'the gale first, and the advisories');
+    assert.match(await text(page, '#banners .pill.adv.mini'), /^Gale Warning and 4 more warnings in force\b/, 'the gale first, and how many other warnings (the reissue counted once)');
     await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
     assert.deepEqual(await page.$$eval('#banners .pill.adv:not(.mini) .tx', e => e.map(x => x.textContent)), ['Gale Warning until Mon 8:40 pm · Upper, Middle and Lower Bay, Tidal Potomac', 'Small Craft Advisory until Tue 6 pm · Upper and Middle Bay, Tidal Potomac', 'Small Craft Advisory until Tue 9 pm · Lower Bay'], 'the reissue counts once, with its later end kept');
     assert.equal(await text(page, '#ctx .head .flag'), 'Gale Warning');
@@ -541,7 +541,7 @@ async function goldCount(page) {
 for (const [w, hgt] of [[390, 844], [1440, 900]]) test(`${w} x ${hgt}: the gold heat shows over the wave colour, with both on`, async () => {
   const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: w, height: hgt });
   assert.ok(await page.$eval('#layer-list input[data-layer="fc-waves"]', e => e.checked), 'the waves are on');
-  assert.equal(await page.$eval('#heat-btn', e => e.getAttribute('aria-pressed')), 'true', 'the Hot Map is on');
+  assert.equal(await page.$eval('#heat-btn', e => e.getAttribute('aria-checked')), 'true', 'the Hot Map is on');
   const on = await goldCount(page);
   await page.evaluate(() => window.nvrHeatOnly(false));
   const off = await goldCount(page);
@@ -766,7 +766,7 @@ function withWarnings(n) {
   rep.alerts = list.slice(0, n);
   return rep;
 }
-const PILL = { 1: /^Small Craft Advisory in force$/, 4: /^Small Craft Advisory in force$/, 8: /^Special Marine Warning \+ 3 more( in force)?$/ };
+const PILL = { 1: /^Small Craft Advisory in force$/, 4: /^Small Craft Advisory in force$/, 8: /^Special Marine Warning (and 7 more warnings( in force)?|\+ 7 more)$/ };
 for (const n of [1, 4, 8]) for (const [w, hgt, q] of [[360, 740, ''], [390, 844, ''], [412, 915, ''], [390, 580, ''], [1440, 900, ''], [360, 740, '?embed=store']]) {
   test(`${n} warning${n > 1 ? 's' : ''}, ${w} x ${hgt}${q ? ' in the store' : ''}: one pill line on load, first visit and return; open, a third of the map at most`, async () => {
     serve.latest = withWarnings(n);
@@ -792,7 +792,7 @@ for (const n of [1, 4, 8]) for (const [w, hgt, q] of [[360, 740, ''], [390, 844,
       const o = await page.evaluate(() => {
         const r = e => e.getBoundingClientRect(), m = r(document.getElementById('map')), b = r(document.getElementById('banners')), list = document.getElementById('adv-list');
         const less = document.querySelector('#banners .pill.adv.mini button'), lr = r(less), top = document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2);
-        return { mh: m.height, used: b.bottom - b.top, less: less.textContent, lessShown: top === less || less.contains(top), lines: list.querySelectorAll('.pill').length, over: list.scrollHeight > list.clientHeight + 6, more: list.classList.contains('more') };
+        return { mh: m.height, used: b.bottom - m.top, less: less.textContent, lessShown: top === less || less.contains(top), lines: list.querySelectorAll('.pill').length, over: list.scrollHeight > list.clientHeight + 6, more: list.classList.contains('more') };
       });
       assert.equal(o.less, 'Less'); assert.ok(o.lessShown, 'Less is in sight');
       assert.ok(o.used <= o.mh / 3 + 2, `the open warnings take ${Math.round(o.used)} of ${Math.round(o.mh)} px`);
@@ -801,6 +801,26 @@ for (const n of [1, 4, 8]) for (const [w, hgt, q] of [[360, 740, ''], [390, 844,
       if (o.over) {
         await page.$eval('#adv-list', e => { e.scrollTop = e.scrollHeight; }); await page.waitForTimeout(200);
         assert.equal(await page.$eval('#adv-list', e => e.classList.contains('more')), false, 'no "More" at the end');
+      }
+      // Round five: Details opened inside the capped list squashed its line,
+      // and the Weather Service's words spilled over the map. Each line's
+      // Details, opened in turn: the line's yellow background holds all its
+      // words, the line comes to the top of the list, and the list stays
+      // within its third of the map.
+      const lines = await page.$$eval('#adv-list > .pill', e => e.length);
+      for (let i = 0; i < lines; i++) {
+        await page.$eval(`#adv-list > .pill:nth-child(${i + 1}) > button`, b => b.click()); await page.waitForTimeout(250);
+        const d = await page.evaluate(k => {
+          const r = e => e.getBoundingClientRect(), list = document.getElementById('adv-list'), el = list.children[k], full = el.querySelector('.full');
+          const p = r(el), f = r(full), l = r(list), m = r(document.getElementById('map'));
+          return { inside: f.top >= p.top - 0.5 && f.bottom <= p.bottom + 0.5 && f.left >= p.left - 0.5 && f.right <= p.right + 0.5, ph: Math.round(p.height), fh: Math.round(f.height), atTop: Math.abs(p.top - l.top) <= 2 || list.scrollTop + list.clientHeight >= list.scrollHeight - 2, used: l.bottom - m.top, mh: m.height, lessShown: (() => { const less = document.querySelector('#banners .pill.adv.mini button'), q = r(less), t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return t === less || less.contains(t); })() };
+        }, i);
+        assert.ok(d.inside, `line ${i + 1}: Details inside its pill (pill ${d.ph} px, Details ${d.fh} px)`);
+        assert.ok(d.atTop, `line ${i + 1}: brought to the top of the list`);
+        assert.ok(d.used <= d.mh / 3 + 2, `line ${i + 1} open: the warnings take ${Math.round(d.used)} of ${Math.round(d.mh)} px`);
+        assert.ok(d.lessShown, `line ${i + 1} open: Less is in sight`);
+        if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `warn${n}-${w}x${hgt}${q ? '-embed' : ''}-details${i + 1}.png`) }).catch(() => {});
+        await page.$eval(`#adv-list > .pill:nth-child(${i + 1}) > button`, b => b.click()); await page.waitForTimeout(150);
       }
       assert.deepEqual(page.errors, []);
       await ctx.close();
