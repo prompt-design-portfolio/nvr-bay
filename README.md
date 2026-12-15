@@ -134,6 +134,26 @@ spot, the layers, the Hot Map switch and the map's position and zoom; a
 shared `#spot=` link still opens as sent. `?waves=0` opens without the waves
 (tests and links).
 
+**Sign-up and words** (Corey, 15 Dec 2026; red team P3, P18, P20, P22, P23,
+P27, P31, P33, P35, P36). One offer wording everywhere: "Founding 1,000: one
+week early + 15% off your first order". The sign-up panel says the map is
+free either way, what a peanut bunker is (words only, never the bait's size,
+colour or look) and that the design stays under wraps until launch. Inside
+the store the footer opens the sign-up instead of reloading the page. A fish
+outside the months NVR rates it in reads "Not rated yet" with the reason;
+those months are NVR's setting, not a closed season. Spot cards and the
+Report show the same striped bass line from the same update, linked to
+Maryland DNR, and the Report links DNR's own fishing report near the top.
+Drop-off, flood, ebb, slack, period and PSU open a short meaning on tap
+(`site/glossary.js`). The Spots tab has a place search over the spots and
+the USGS place names; the Bay Bridge, Sandy Point, Thomas Point and Love
+Point are labelled at their NOAA chart places in `places.json`. The dot key
+shows one dot per word. The plain background is called "Dark" (it is not a
+nautical chart). The wave colours rise in lightness at every step and stay
+at least 8 apart (CIEDE2000) between neighbouring steps with normal vision
+and simulated deuteranopia, protanopia and tritanopia (Machado 2009), over
+black and the charted-depth navies.
+
 **Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
 4x, files compressed as GitHub Pages serves them): on 4G, Top spots 1.6 s
 and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit
