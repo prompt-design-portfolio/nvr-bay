@@ -89,8 +89,14 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     const { ctx, page } = await open(w, h);
     const scroll = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
     assert.ok(scroll <= 1, `the page itself does not scroll (${scroll} px too tall)`);
-    // The closed line is the day in one line, from measured and official values only.
+    // The closed line is the day in one line, from measured and official
+    // values only. It follows the time bar: on the current hour it gives the
+    // stations' own readings with when they were measured; ahead, a forecast.
+    if (await page.$eval('#time-kind', e => e.textContent) !== 'Now') assert.match(await page.innerText('#peek'), /Forecast/i, 'an hour ahead is labelled Forecast');
+    for (let i = 0; i < 60 && !(await page.$eval('#t-prev', e => e.disabled)); i++) await page.click('#t-prev');
+    await page.waitForTimeout(300);
     const peek = await page.innerText('#peek');
+    if (/Water \d/.test(peek)) assert.match(peek, /measured \d{1,2}(:\d\d)? (am|pm)|(am|pm), \d+ (min|h|days) ago/, 'with when it was measured');
     const data = await page.evaluate(() => fetch('../data/latest.json').then(r => r.json()));
     const temps = data.regions.flatMap(r => r.stations).map(s => s.readings.water_temperature).filter(r => r?.ok).map(r => `${r.value.toFixed(1)}°F`);
     const t = /Water (\d+\.\d°F)/.exec(peek);
@@ -453,7 +459,7 @@ for (const geo of [true, false]) test(`ratings: pills by word, lists by score; N
   const order = await page.evaluate(async ids => {
     const sp = JSON.parse(localStorage.getItem('nvr-hot-species'));
     const r = await (await fetch(`ratings/${sp}.json`)).json();
-    const hour = Number(document.querySelector('#slider').value);
+    const hour = window.nvrHour();
     return ids.map(id => r.spots.find(s => s.id === id).sc[hour] ?? -1);
   }, rows);
   for (let i = 1; i < order.length; i++) assert.ok(order[i - 1] >= order[i], `best first: ${order.join(', ')}`);

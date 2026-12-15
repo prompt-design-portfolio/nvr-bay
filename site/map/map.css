@@ -116,13 +116,25 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 
 /* Bottom of the map: the time bar; above it "Not for navigation" (left) and
    zoom, locate and the map credits (right). */
-.timebar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); bottom: 8px; z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 40px; padding: 2px 4px 2px 12px; background: rgba(0,0,0,.85); border: 1px solid var(--seam); border-radius: 20px; }
-.tlabel { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.timebar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); bottom: 8px; z-index: 3; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-areas: "head head head" "prev track next" "note note note"; align-items: center; column-gap: 6px; padding: 2px 4px 4px; background: rgba(0,0,0,.85); border: 1px solid var(--seam); border-radius: 18px; }
+/* One bar for everything shown (red team P13, P15): Play with a forecast
+   layer, the hour, steps of one hour with thumb-sized buttons, day marks. */
+.thead { grid-area: head; display: flex; align-items: center; gap: 8px; min-height: 32px; padding-left: 8px; }
+.tlabel { font-size: 13px; font-weight: 700; white-space: nowrap; margin-right: auto; }
 .kind { color: var(--ash); font-weight: 600; } .kind.ahead { color: var(--gold); }
-#slider { flex: 1; min-width: 80px; height: 32px; accent-color: var(--gold); margin: 0; }
+.step { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0; }
+.step:disabled { opacity: .35; cursor: default; }
+#t-prev { grid-area: prev; } #t-next { grid-area: next; }
+.track { grid-area: track; position: relative; padding-bottom: 14px; min-width: 0; }
+#slider { display: block; width: 100%; height: 28px; accent-color: var(--gold); margin: 0; }
 .info-btn { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--seam); background: var(--coal); font-weight: 800; font-style: italic; cursor: pointer; }
-.time-info { flex-basis: 100%; padding: 0 8px 6px 0; } .time-info[hidden] { display: none; }
-.ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--ash); }
+.tnotes { grid-area: note; min-width: 0; padding: 0 8px; }
+.time-info { padding: 0 0 6px; } .time-info[hidden] { display: none; }
+/* Day marks sit under the slider where each day starts (--p: 0 to 1). The
+   thumb's centre runs from 8 px in from each end. */
+.ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; font-size: 11px; color: var(--ash); pointer-events: none; }
+.ticks span { position: absolute; left: calc(8px + (100% - 16px) * var(--p)); top: 0; padding-left: 3px; border-left: 1px solid var(--ash); line-height: 13px; white-space: nowrap; }
+.ticks span.first { border-left: 0; padding-left: 0; }
 .timenote { color: var(--ash); font-size: 12px; margin: 2px 0 0; }
 .nav-note { margin-right: auto; background: rgba(0,0,0,.8); border: 1px solid var(--seam); color: var(--white); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
 .joinbar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: 52px; bottom: 56px; z-index: 2; display: flex; align-items: center; gap: 6px; background: var(--black); border: 1px solid var(--gold); border-radius: 18px; padding: 3px 3px 3px 12px; }
@@ -225,14 +237,12 @@ body.fc-on .maplibregl-marker .mk { opacity: 0.35; }
 .fc-back { display: none; align-self: flex-start; pointer-events: auto; }
 body.fc-on .fc-back { display: inline-flex; align-items: center; }
 body.fc-on .legend-bar { display: none; }
-body.fc-on .timebar:not(.fcbar) { display: none; }
-.fcbar { flex-wrap: wrap; row-gap: 0; }
-.fcbar[hidden] { display: none; }
+.play[hidden] { display: none; }
 .play { flex: none; min-width: 56px; height: 32px; border-radius: 16px; border: 0; background: var(--gold); color: var(--black); font-weight: 800; font-size: 13px; cursor: pointer; }
 .play[aria-pressed="true"] { background: var(--white); }
-#fc-slider { flex: 1; min-width: 80px; height: 32px; accent-color: var(--gold); margin: 0; }
-.fcsrc { flex-basis: 100%; margin: 0 0 4px; font-size: 11px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fcband { flex-basis: 100%; display: flex; gap: 1px; height: 4px; margin: 0 2px 2px 64px; }
+.fcsrc { margin: 0 0 2px; font-size: 11px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fcsrc[hidden] { display: none; }
+.fcband { position: absolute; left: 8px; right: 8px; bottom: 13px; display: flex; gap: 1px; height: 3px; }
 .fcband[hidden] { display: none; }
 .fcband i { flex: 1; background: var(--seam); } .fcband i.in { background: var(--gold); } .fcband i.over { background: #3a1f1c; } .fcband i.unknown { background: #333; }
 .fc-legend { display: flex; align-items: center; gap: 2px; align-self: flex-start; background: var(--black); border: 1px solid var(--seam); border-radius: 8px; padding: 3px 6px; font-size: 10px; font-weight: 700; }
@@ -275,9 +285,12 @@ table.vst td { text-align: left; white-space: normal; }
 .g24 h3, .vs h3 { font-size: 14px; margin: 12px 0 4px; }
 .c24 .lg { margin: 4px 0; font-size: 12px; } .c24 .l1, .c24 .l2 { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--gold); vertical-align: middle; } .c24 .l2 { border-top: 2px dashed var(--white); }
 .chart text { font-family: inherit; }
-/* With the taller forecast bar, the note and zoom buttons sit above it. */
-body.fc-on .joinbar { bottom: calc(var(--fcb, 78px) + 8px); }
-body.fc-on .maplibregl-ctrl-bottom-right { bottom: calc(var(--fcb, 78px) + 2px); }
+/* The sign-up box and zoom buttons sit above the time bar. */
+.joinbar { bottom: calc(var(--tb, 92px) + 4px); }
+.maplibregl-ctrl-bottom-right { bottom: calc(var(--tb, 92px) - 2px); }
+.mk.fcst { background: var(--black); color: var(--white); border-color: var(--gold); }
+.fcx .tag { margin-right: 2px; }
+.ago { white-space: nowrap; }
 .fc-popup { max-width: min(300px, calc(100vw - 24px)) !important; }
 .fcpop dl { grid-template-columns: auto minmax(0, 1fr); }
 .fcpop dd, .fcpop .sub { white-space: normal; overflow-wrap: anywhere; }

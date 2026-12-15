@@ -8,7 +8,8 @@
     "test": "node --test tests/*.test.mjs",
     "test:layout": "node --test tests/layout.browser.mjs",
     "test:forecast": "python3 -m unittest discover -s forecast -p 'test_*.py'",
-    "test:forecast-browser": "node --test tests/forecast.browser.mjs"
+    "test:forecast-browser": "node --test tests/forecast.browser.mjs",
+    "test:evening": "node --test tests/evening.browser.mjs"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",

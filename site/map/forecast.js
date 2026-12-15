@@ -1,6 +1,8 @@
-// The Hot Map's forecasts: moving wind, wave and current layers, a 48-hour
-// play bar, the forecast at any point tapped on the water, and hourly tables
-// for every spot and buoy with the visitor's own limits.
+// The Hot Map's forecasts: moving wind, wave and current layers, the
+// forecast at any point and hour (the tap card, and the strip, bubbles and
+// Conditions cards for hours ahead), and hourly tables for every spot and
+// buoy with the visitor's own limits. The hour comes from the page's one
+// time bar (map.js); this file never shows one hour's forecast as another's.
 //
 // Everything here is read from files the job built from official forecasts
 // (fc/meta.json says which, and when each was issued or run). Every number
@@ -75,30 +77,35 @@ export function checkLimits(row, lim, settings) {
 }
 
 export function createForecast(deps) {
-  const { h, $, fmtTime, fmtDay, link, store, getMap, onHour, ratingHours } = deps;
+  const { h, $, fmtTime, fmtDay, link, store, getMap } = deps;
+  // A measured time with its age ("7:12 am, 5 h ago"), from the page.
+  const when = deps.when || (t => fmtTime(t));
   const settings = makeSettings(store);
   let meta = null, metaP = null, measured = null, measuredP = null, index = null, indexP = null;
   const tiles = {}, frames = {};
-  let active = null, fh = 0, playing = null, still = false, stillWhy = null;
+  // barMs: the hour on the page's time bar (start of the hour, in ms).
+  let active = null, barMs = Math.floor(Date.now() / 3600000) * 3600000, still = false, stillWhy = null, glCfg = null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---------- loading ----------
   const getJson = async url => { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
-  const loadMeta = () => (metaP ||= getJson('fc/meta.json').then(m => { meta = m; fh = firstHour(); return m; }).catch(e => { metaP = null; throw e; }));
+  const loadMeta = () => (metaP ||= getJson('fc/meta.json').then(m => { meta = m; return m; }).catch(e => { metaP = null; throw e; }));
   const loadMeasured = () => (measuredP ||= getJson('fc/measured.json').then(m => (measured = m)).catch(() => (measured = null)));
   const loadIndex = () => (indexP ||= getJson('fc/tables/index.json').then(x => (index = x)));
   const loadTile = key => (tiles[key] ||= getJson(`fc/tables/${key}.json`));
   const hourIso = k => new Date(Date.parse(meta.base) + k * 3600000).toISOString();
-  // The first hour not yet over.
-  function firstHour() { const k = Math.floor((Date.now() - Date.parse(meta.base)) / 3600000); return Math.max(0, Math.min(meta.frames - 1, k)); }
+  const kOf = t => Math.round((t - Date.parse(meta.base)) / 3600000);
   const lay = name => meta?.layers?.[name];
-  // The frame for an hour, or the newest earlier one the source has (the
-  // label then names the hour it is for).
-  function frameFor(name, k) {
-    const l = lay(name); if (!l?.ok) return null;
-    let best = null; for (const f of l.frames) if (f <= k) best = f;
-    return best;
+  // The frame for exactly this hour, or null: where the source has no frame
+  // for the hour (after about a day and a half the wind grid is every 3
+  // hours), nothing from another hour stands in for it.
+  function exactFrame(name, t) {
+    const l = lay(name); if (!l?.ok || !meta) return null;
+    const k = kOf(t);
+    return k >= 0 && k < meta.frames && l.frames.includes(k) ? k : null;
   }
+  // The last hour this run of the forecast covers.
+  const lastHour = () => (meta ? Date.parse(meta.base) + (meta.frames - 1) * 3600000 : null);
   async function loadFrame(name, k) {
     const key = `${name}/${k}`;
     if (!frames[key]) frames[key] = (async () => {
@@ -160,10 +167,12 @@ export function createForecast(deps) {
   }
   let cur = null, showing = 0;
   async function show() {
-    if (!active) return;
-    const name = LAYER_OF[active], f = frameFor(name, fh), mine = ++showing;
+    if (!active || !meta) return;
+    const name = LAYER_OF[active], f = exactFrame(name, barMs), mine = ++showing;
     renderBar();
-    if (f == null) return;            // the hour on screen stays, and the bar says so
+    // No forecast for this hour: the picture and its numbers go, and the bar
+    // says why. Another hour's picture is never left on screen for it.
+    if (f == null) { if (cur) { cur = null; bubbleBox.replaceChildren(); bubbles = []; if (glCfg) glw.setLayer(glCfg); } return; }
     // The hour on screen stays until the new one has loaded: no blank frame.
     const fr = await loadFrame(name, f).catch(() => null);
     if (!fr || mine !== showing || !active || LAYER_OF[active] !== name) return;
@@ -207,7 +216,7 @@ export function createForecast(deps) {
     const box = map.getContainer().getBoundingClientRect(), W = box.width, shown = [];
     // Clear of the scale at the top and the notes and time bar at the bottom.
     const edge = (sel, side, fallback) => { const el = document.querySelector(sel); const r = el && !el.hidden && el.offsetParent ? el.getBoundingClientRect() : null; return r ? r[side] - box.top : fallback; };
-    const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.joinbar', 'top', box.height) - 14, edge('#fcbar', 'top', box.height) - 14);
+    const top = Math.max(14, edge('#fc-legend', 'bottom', 0) + 14), bottom = Math.min(box.height - 14, edge('.joinbar', 'top', box.height) - 14, edge('#timebar', 'top', box.height) - 14);
     for (const b of bubbles) {
       const p = map.project([b.lon, b.lat]);
       const hit = p.x < 30 || p.y < top || p.x > W - 30 || p.y > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26);
@@ -216,21 +225,25 @@ export function createForecast(deps) {
     }
   }
 
-  // ---------- the play bar ----------
-  const bar = $('#fcbar');
+  // ---------- the forecast's part of the time bar ----------
+  // The bar itself (hour, steps, Play) belongs to the page; here: which
+  // forecast is drawn for the bar's hour, or why none is, and the legend.
+  const NAME = { wind: 'Wind', waves: 'Waves', current: 'Currents' };
+  function gapText(name, t) {
+    const l = lay(name), k = kOf(t), nm = NAME[name];
+    if (!l?.ok) return `${nm}: ${l?.why || 'not available at this update'}`;
+    if (k < 0) return `${nm}: this forecast starts at ${fmtDay(hourIso(0))} ${fmtTime(hourIso(0))}`;
+    if (k > l.frames[l.frames.length - 1]) return `${nm}: no forecast this far ahead; it runs to ${fmtDay(hourIso(l.frames[l.frames.length - 1]))} ${fmtTime(hourIso(l.frames[l.frames.length - 1]))}`;
+    return `${nm}: no forecast for ${fmtTime(t)}. ${name === 'wind' ? 'The Weather Service grid gives every 3 hours this far ahead' : 'The source has no frame for this hour'}, and nothing is filled in.`;
+  }
   function renderBar() {
-    if (!meta || !active) return;
-    const name = LAYER_OF[active], l = lay(name), f = frameFor(name, fh);
-    requestAnimationFrame(() => document.body.style.setProperty('--fcb', `${bar.offsetHeight + 8}px`));
-    const sl = $('#fc-slider'); sl.max = String(meta.frames - 1); sl.value = String(fh);
-    const at = hourIso(fh);
-    $('#fc-label').textContent = `${fmtDay(at)} ${fmtTime(at)}`;
-    const src = l?.ok ? srcLine(name, hourIso(f ?? fh)) : 'not available this run';
-    $('#fc-kind').textContent = 'Forecast';
-    $('#fc-src').textContent = f == null ? `${name === 'wind' ? 'Wind' : name === 'waves' ? 'Waves' : 'Currents'}: no forecast for this hour · ${src}`
-      : f !== fh ? `${name === 'wind' ? 'Wind' : name === 'waves' ? 'Waves' : 'Currents'} for ${fmtTime(hourIso(f))} (the grid's last time before this hour) · ${src}` : src;
-    $('#fc-play').textContent = playing ? 'Pause' : 'Play';
-    $('#fc-play').setAttribute('aria-pressed', String(!!playing));
+    const el = $('#fc-src');
+    if (!active) { if (el) { el.textContent = ''; el.hidden = true; } renderBand(); return; }
+    if (!meta) return;
+    const name = LAYER_OF[active], f = exactFrame(name, barMs);
+    el.hidden = false;
+    el.textContent = f != null ? `${NAME[name]} forecast: ${srcLine(name, hourIso(f))}` : gapText(name, barMs);
+    el.classList.toggle('nr', f == null);
     renderLegend(name);
     renderBand();
   }
@@ -241,43 +254,31 @@ export function createForecast(deps) {
       ...CHIP.map((c, i) => h(`span.sw2${i >= 4 ? '.dk' : ''}`, { style: `background:${c}` }, i === 0 ? `<${conv(b[0])}` : i === CHIP.length - 1 ? `${conv(b[b.length - 1])}+` : `${conv(b[i - 1])}`)));
     $('#fc-legend').hidden = false;
   }
-  // The hours inside the visitor's limits, for the place open in the panel.
+  // The hours inside the visitor's limits, for the place open in the panel,
+  // one mark per hour of the time bar.
   let bandRows = null;
   function renderBand() {
     const el = $('#fc-band'); el.replaceChildren();
-    if (!meta || !bandRows) { el.hidden = true; return; }
+    const hrs = deps.timeline?.() || [];
+    if (!meta || !bandRows || !hrs.length) { el.hidden = true; return; }
     el.hidden = false;
-    for (let k = 0; k < meta.frames; k++) {
-      const r = bandRows[k], c = r && checkLimits(r, settings.limits(), settings);
+    const byAt = new Map(bandRows.map(r => [Date.parse(r.at), r]));
+    for (const t of hrs) {
+      const r = byAt.get(t), c = r && checkLimits(r, settings.limits(), settings);
       el.append(h(`i.${c ? c.state : 'none'}`, { title: c ? c.text : '' }));
     }
   }
-  function setFh(k, fromSlider = false) {
-    fh = Math.max(0, Math.min(meta.frames - 1, k));
-    // The heat follows when the hour is one the ratings cover.
-    const hrs = ratingHours(); const at = Date.parse(hourIso(fh));
-    const ri = hrs ? hrs.findIndex(x => Date.parse(x) === at) : -1;
-    if (ri >= 0) onHour(ri);
-    show();
-    if (!fromSlider) $('#fc-slider').value = String(fh);
-  }
-  function play() {
-    if (playing) { clearInterval(playing); playing = null; renderBar(); return; }
-    playing = setInterval(() => { const n = fh + 1 >= meta.frames ? firstHour() : fh + 1; setFh(n); }, 800);
-    renderBar();
-  }
-  $('#fc-slider').addEventListener('input', e => { if (playing) play(); setFh(Number(e.target.value), true); });
-  $('#fc-play').addEventListener('click', play);
-  $('#fc-info-btn').addEventListener('click', () => { const i = $('#fc-info'); i.hidden = !i.hidden; $('#fc-info-btn').setAttribute('aria-expanded', String(!i.hidden)); });
+  // The page's time bar moved.
+  function setTime(t) { barMs = t; if (active) show(); else renderBar(); }
   $('#fc-back').addEventListener('click', () => { if (active) deps.layerOff(active); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { glw.stop(); if (playing) play(); } else glw.kick(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) glw.stop(); else glw.kick(); });
 
   async function setLayer(id, on) {
     if (on) {
       for (const x of LAYER_IDS) if (x !== id) { const b = document.querySelector(`#layer-list [data-layer="${x}"]`); if (b) b.checked = false; }
       const name = LAYER_OF[id];
       active = id; cur = null; bubbleBox.replaceChildren(); bubbles = [];
-      bar.hidden = false; document.body.classList.add('fc-on'); deps.declutter(true);
+      document.body.classList.add('fc-on'); deps.declutter(true); deps.barChanged?.();
       try { await loadMeta(); } catch { $('#fc-src').textContent = 'The forecast could not be loaded. Try again with a signal.'; return false; }
       if (active !== id) return null;
       const l = lay(name);
@@ -285,8 +286,9 @@ export function createForecast(deps) {
       const b = BREAKS[name], vmax = b[b.length - 1] * 1.3;
       // Each colour sits at the middle of its step, and blends to the next.
       const stops = [b[0] / 2, ...b.slice(1).map((x, i) => (x + b[i]) / 2), b[b.length - 1] * 1.15];
-      glw.setLayer({ name, ...DRAW[name], vmax, colors: WASH, stops, alpha: WASH_ALPHA, grid: meta.grid, stride: l?.stride || 1 });
-      if (!l?.ok) { renderBar(); $('#fc-src').textContent = l?.why || 'Not available this run.'; return false; }
+      glCfg = { name, ...DRAW[name], vmax, colors: WASH, stops, alpha: WASH_ALPHA, grid: meta.grid, stride: l?.stride || 1 };
+      glw.setLayer(glCfg);
+      if (!l?.ok) { renderBar(); return false; }
       loadMeasured().then(() => { if (active === id) renderBubbles(); });
       if (reduced) setStill(true, 'Still arrows: this phone asks for reduced motion.');
       else if (!glw.canDrawMarks()) setStill(true, 'This phone cannot draw the moving layer, so it shows the colours and numbers only.');
@@ -294,49 +296,65 @@ export function createForecast(deps) {
       await show();
       return true;
     } else if (active === id) {
-      active = null; cur = null; showing++; bar.hidden = true; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
+      active = null; cur = null; glCfg = null; showing++; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
       bubbleBox.replaceChildren(); bubbles = []; const note = $('#fc-still'); if (note) note.hidden = true;
-      if (playing) play(); glw.stop(); glw.setLayer(null); deps.declutter(false);
+      glw.stop(); glw.setLayer(null); deps.declutter(false); renderBar(); deps.barChanged?.();
     }
   }
   function moved() { if (!active) return; glw.moved(); placeBubbles(); }
   function moving() { }
 
-  // ---------- tap anywhere on the water ----------
-  async function at(lngLat) {
+  // ---------- the forecast at a point and an hour ----------
+  // Wind, gusts, waves, current, water temperature and salinity from the
+  // forecast grid's own square at (lon, lat), for exactly the hour t (ms).
+  // Each part is null with a reason when the source has no value there or
+  // no frame for that hour; nothing from another hour or square is used.
+  async function valuesAt(lon, lat, t) {
     await loadMeta();
-    const k = active ? fh : firstHour();
-    const get = async name => { const f = frameFor(name, k); if (f == null) return null; const fr = await loadFrame(name, f).catch(() => null); if (!fr) return null; const i = sample(fr, name, lngLat.lng, lngLat.lat); return i == null ? null : { fr, i, f }; };
-    const [w, v, c, t] = await Promise.all(['wind', 'waves', 'current', 'water'].map(get));
-    await loadMeasured();
-    return { k, w, v, c, t };
+    const at = new Date(t).toISOString();
+    const get = async name => {
+      const f = exactFrame(name, t);
+      if (f == null) return { why: lay(name)?.ok ? `no ${name === 'water' ? 'Bay model' : name} forecast for this hour` : (lay(name)?.why || 'not available') };
+      const fr = await loadFrame(name, f).catch(() => null);
+      if (!fr) return { why: 'the forecast could not be loaded' };
+      const i = sample(fr, name, lon, lat);
+      return i == null ? { why: 'outside the forecast grid' } : { fr, i, f };
+    };
+    const [w, v, c, t2] = await Promise.all(['wind', 'waves', 'current', 'water'].map(get));
+    const val = (x, f) => (x?.fr && Number.isFinite(x.fr[f][x.i]) ? x.fr[f][x.i] : null);
+    const part = (x, name, fields) => {
+      if (!x.fr) return { why: x.why };
+      const o = Object.fromEntries(fields.map(f => [f, val(x, f)]));
+      if (o[fields[0]] == null) return { why: 'not forecast here' };
+      return { ...o, src: srcLine(name, at) };
+    };
+    return { at, wind: part(w, 'wind', ['wspd', 'gust', 'wdir']), waves: part(v, 'waves', ['wave', 'per', 'wvdir']), current: part(c, 'current', ['cur', 'curdir']), water: part(t2, 'water', ['water', 'salt']) };
   }
   // The issue time for an hour: the grid's earlier issue covers the hours
   // just before the newest one starts.
   function issuedFor(name, at) { const l = lay(name); return (at && l?.earlier?.[at.replace('.000Z', 'Z')]) || l?.issued; }
   function srcLine(name, at) { const l = lay(name); if (!l?.ok) return l?.why || 'not available'; const is = issuedFor(name, at); return `${l.short}, ${is ? `issued ${fmtDay(is)} ${fmtTime(is)}` : `${fmtDay(l.run)} ${fmtTime(l.run)} run`}`; }
   const sp = kn => `${Math.round(settings.speed(kn))} ${settings.su()}`;
-  async function tapCard(lngLat) {
+  // Tap anywhere on the water: the forecast there for the bar's hour, on
+  // every view (red team P30). The nearest buoy's measured wind is added only
+  // when the bar is on the current hour, with its time and age.
+  async function tapCard(lngLat, t = barMs, isNow = false) {
     let d;
-    try { d = await at(lngLat); } catch { return h('div.fcpop', h('p.sub', 'The forecast could not be loaded. Try again with a signal.')); }
-    const { k, w, v, c, t } = d;
-    const val = (x, f) => (x && Number.isFinite(x.fr[f][x.i]) ? x.fr[f][x.i] : null);
+    try { await loadMeta(); d = await valuesAt(lngLat.lng, lngLat.lat, t); } catch { return h('div.fcpop', h('p.sub', 'The forecast could not be loaded. Try again with a signal.')); }
     const rows = [];
-    const ws = val(w, 'wspd'), wg = val(w, 'gust'), wd = val(w, 'wdir');
-    rows.push(['Wind', ws != null ? `${compass(wd)} ${sp(ws)}${wg != null ? `, gusts ${sp(wg)}` : ''}${w.f !== k ? ` (for ${fmtTime(hourIso(w.f))})` : ''}` : 'not forecast here', srcLine('wind', hourIso(w?.f ?? k))]);
-    const wh = val(v, 'wave'), wp = val(v, 'per'), wvd = val(v, 'wvdir');
-    rows.push(['Waves', wh != null ? `${wh.toFixed(1)} ft${wp != null ? `, ${wp.toFixed(1)} s` : ''}${wvd != null ? ` from ${compass(wvd)}` : ''}` : 'not forecast here', srcLine('waves')]);
-    const cs = val(c, 'cur'), cd = val(c, 'curdir');
-    rows.push(['Current', cs != null ? `${cs.toFixed(2)} kn toward ${compass(cd)}` : 'not forecast here', srcLine('current')]);
-    const wt = val(t, 'water'), sa = val(t, 'salt');
-    rows.push(['Water', wt != null ? `${wt.toFixed(1)}°F${sa != null ? `, salinity ${sa.toFixed(1)} PSU` : ''}` : 'not forecast here', srcLine('water')]);
-    const box = h('div.fcpop', h('p.fch', h('span.tag', 'Forecast'), ` ${fmtDay(hourIso(k))} ${fmtTime(hourIso(k))}`),
-      h('dl', ...rows.flatMap(([a, b, s]) => [h('dt', a), h('dd', b, h('span.sub', s))])));
-    const near = nearestBuoy(lngLat.lat, lngLat.lng);
+    const { wind: w, waves: v, current: c, water: tw } = d;
+    rows.push(['Wind', w.wspd != null ? `${compass(w.wdir)} ${sp(w.wspd)}${w.gust != null ? `, gusts ${sp(w.gust)}` : ''}` : w.why, w.src || '']);
+    rows.push(['Waves', v.wave != null ? `${v.wave.toFixed(1)} ft${v.per != null ? `, ${v.per.toFixed(1)} s` : ''}${v.wvdir != null ? ` from ${compass(v.wvdir)}` : ''}` : v.why, v.src || '']);
+    rows.push(['Current', c.cur != null ? `${c.cur.toFixed(2)} kn toward ${compass(c.curdir)}` : c.why, c.src || '']);
+    rows.push(['Water', tw.water != null ? `${tw.water.toFixed(1)}°F${tw.salt != null ? `, salinity ${tw.salt.toFixed(1)} PSU` : ''}` : tw.why, tw.src || '']);
+    const box = h('div.fcpop', h('p.fch', h('span.tag', 'Forecast'), ` ${fmtDay(d.at)} ${fmtTime(d.at)}`),
+      h('dl', ...rows.flatMap(([a, b, s2]) => [h('dt', a), h('dd', b, s2 ? h('span.sub', s2) : null)])));
+    await loadMeasured();
+    const near = isNow ? nearestBuoy(lngLat.lat, lngLat.lng) : null;
     if (near) {
       const r = near.b.readings?.wind;
       box.append(h('div.meas', h('p.fch', h('span.tag.m', 'Measured'), ` ${near.b.name}, ${near.mi.toFixed(1)} mi away`),
-        h('p', r?.ok ? `Wind ${r.dir || ''} ${sp(r.speed)}${r.gust != null ? `, gusts ${sp(r.gust)}` : ''} at ${fmtTime(r.at)}` : 'Wind: not reporting'),
+        h('p', r?.ok ? [`Wind ${r.dir || ''} ${sp(r.speed)}${r.gust != null ? `, gusts ${sp(r.gust)}` : ''}, `, deps.whenEl ? deps.whenEl(r.at) : when(r.at)] : 'Wind: not reporting'),
         link(near.b.link, 'NOAA buoy page')));
     }
     box.append(h('p.sub', 'Each forecast is the source\'s value for its own square of water. Not for navigation.'));
@@ -489,7 +507,7 @@ export function createForecast(deps) {
     const tb = h('tbody');
     for (const [name, m, get, f, fmt] of pairs) {
       if (!m) continue;
-      if (!m.ok || get(m) == null) { tb.append(h('tr', h('th', name), h('td', '—'), h('td.nr', m.last_good ? `Not reporting since ${fmtDay(m.last_good)} ${fmtTime(m.last_good)}` : 'Not reporting'), h('td', ''))); continue; }
+      if (!m.ok || get(m) == null) { tb.append(h('tr', h('th', name), h('td', '—'), h('td.nr', m.last_good ? `Not reporting since ${when(m.last_good)}` : 'Not reporting'), h('td', ''))); continue; }
       const t = Date.parse(m.at);
       const r = rows.filter(x => x[f] != null).reduce((a, x) => (Math.abs(Date.parse(x.at) - t) < Math.abs(Date.parse(a?.at ?? 0) - t) ? x : a), null);
       const ok = r && Math.abs(Date.parse(r.at) - t) <= 90 * 60000;
@@ -497,7 +515,7 @@ export function createForecast(deps) {
       const diff = ok ? unitConv(mv) - unitConv(r[f]) : null;
       tb.append(h('tr', h('th', name),
         h('td', ok ? [h('span.tag', 'Forecast'), ` ${fmt(r[f])} for ${fmtTime(r.at)}`, ['wspd', 'gust', 'air'].includes(f) ? h('span.sub', ` (issued ${fmtTime(issuedFor('wind', r.at))})`) : ''] : h('span.nr', 'no forecast hour within 90 minutes')),
-        h('td', [h('span.tag.m', 'Measured'), ` ${fmt(mv)} at ${fmtTime(m.at)}`]),
+        h('td', [h('span.tag.m', 'Measured'), ` ${fmt(mv)}, `, deps.whenEl ? deps.whenEl(m.at) : when(m.at)]),
         h('td', diff == null ? '' : Math.abs(diff) < 0.05 ? 'the same' : `measured ${Math.abs(diff).toFixed(1)}${f === 'wave' ? ' ft' : f === 'per' ? ' s' : f === 'wspd' || f === 'gust' ? ' ' + settings.su() : '°F'} ${diff > 0 ? 'higher' : 'lower'}`)));
     }
     box.append(h('div.fcwrap', h('table.fct.vst', h('thead', h('tr', h('th', ''), h('th', 'Forecast'), h('th', 'Measured'), h('th', 'Difference'))), tb)),
@@ -558,15 +576,14 @@ export function createForecast(deps) {
     if (ids.length) draw(); else box.append(h('p.nr', 'No buoy in this part of the Bay.'));
     return box;
   }
-  async function conditionsCard() {
-    try { await loadMeta(); } catch { return { big: '—', line: 'Forecast could not be loaded', nr: true }; }
-    const l = lay('wind');
-    return l?.ok ? { big: '48 h', line: `Wind, waves, currents · issued ${fmtTime(l.issued)}` } : { big: '—', line: 'Not available this run', nr: true };
-  }
   function clearBand() { bandRows = null; renderBand(); }
   // Frame timings, for the tests that measure how smoothly the layer draws.
   window.nvrForecastStats = { get: () => glw.stats(), reset: () => glw.resetStats(), holdMoving: on => glw.holdMoving(on) };
-  return { setLayer, moved, moving, tapCard, section, rowAt, conditionsDetail, conditionsCard, active: () => active, clearBand, settings, loadMeta, pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats() };
+  return { setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, active: () => active, clearBand, settings, loadMeta, setTime,
+    // For the page's time bar: does the shown layer have a frame for hour t;
+    // the forecast's run id and when it was made; the last hour it covers.
+    hasFrame: t => !!active && exactFrame(LAYER_OF[active], t) != null, meta: () => meta, lastHour,
+    pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats() };
 }
 
 function miles(la1, lo1, la2, lo2) {

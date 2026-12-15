@@ -101,6 +101,23 @@ licences are on `site/map/about.html`. The layout test also checks the tabs,
 the chips, the Conditions cards, context and back, the plain list and the
 sign-up button.
 
+**One time bar** (red team 14 Dec 2026). The bar at the bottom of the map
+runs hour by hour from the current hour to the end of the ratings or the
+forecast, with − and + steps and day marks, and sets the hour for
+everything: the heat and dots, the lists, the open spot, the forecast layer,
+the strip, the station labels, the Conditions cards and the tap card. On the
+current hour every measured value shows when it was measured and how long
+ago ("10:12 pm, 18 min ago", `site/when.js`); on later hours the page shows
+the forecast grid's value for that hour and place, labelled Forecast, and
+NOAA's tide predictions, never an earlier measurement. Where a part has
+nothing for an hour (no rating at night, no forecast frame) it says so.
+After the 7:45 pm update, or at night, the bar and the Spots list open on
+the next 6 am. Warnings that have ended drop off on load and every five
+minutes. If the report, ratings and forecast carry different update ids, the
+page says which part is from which update. `npm run test:evening` checks
+all of this on the 14 Dec evening update kept in
+`tests/fixtures/evening-2026-12-14`, with the browser's clock held.
+
 **Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
 4x, files compressed as GitHub Pages serves them): on 4G, Top spots 1.6 s
 and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit

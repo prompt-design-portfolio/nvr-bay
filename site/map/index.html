@@ -6,9 +6,9 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#000000">
 <title>NVR Hot Map · Chesapeake Bay and tidal Potomac · NVR Baits</title>
-<meta name="description" content="Where today's conditions and charted structure line up best on the Maryland Chesapeake Bay and tidal Potomac, rated by species, from NOAA, National Weather Service and Maryland DNR data. Updated every morning. Not for navigation.">
+<meta name="description" content="Where today's conditions and charted structure line up best on the Maryland Chesapeake Bay and tidal Potomac, rated by species, from NOAA, National Weather Service and Maryland DNR data. Updated three times a day: 4:30 am, 12:30 pm and 7:45 pm, Maryland time. Not for navigation.">
 <meta property="og:title" content="NVR Hot Map · Chesapeake Bay">
-<meta property="og:description" content="Today's best-lined-up water on the Maryland Bay and tidal Potomac, by species. Updated every morning.">
+<meta property="og:description" content="Today's best-lined-up water on the Maryland Bay and tidal Potomac, by species. Updated three times a day: 4:30 am, 12:30 pm and 7:45 pm, Maryland time.">
 <meta property="og:image" content="share.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -51,20 +51,24 @@
         </div>
       </div>
       <form class="joinbar" id="joinbar" aria-label="Join the NVR Baits waiting list"><label for="joinbar-email"><b>Founding 1,000</b> 15% off</label><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email"><button type="submit">Join</button></form>
-      <section class="timebar" aria-label="Time">
-        <span class="tlabel"><span id="time-label"></span> <span id="time-kind" class="kind"></span></span>
-        <input id="slider" type="range" min="0" max="53" step="1" value="0" aria-label="Hour shown on the map">
-        <button class="info-btn" id="time-info-btn" type="button" aria-expanded="false" aria-controls="time-info" aria-label="About the time slider">i</button>
-        <div class="time-info" id="time-info" hidden><div class="ticks" id="ticks" aria-hidden="true"></div><p class="timenote">The slider runs from 4 am to 9 pm over three days. Later hours use NOAA tide, current and light predictions; water readings are held as measured this morning.</p></div>
-      </section>
-      <section class="timebar fcbar" id="fcbar" aria-label="Forecast time" hidden>
-        <button class="play" id="fc-play" type="button" aria-pressed="false">Play</button>
-        <span class="tlabel"><span id="fc-label"></span> <span id="fc-kind" class="kind ahead"></span></span>
-        <input id="fc-slider" type="range" min="0" max="47" step="1" value="0" aria-label="Forecast hour shown on the map">
-        <button class="info-btn" id="fc-info-btn" type="button" aria-expanded="false" aria-controls="fc-info" aria-label="About the forecast">i</button>
-        <div class="fcband" id="fc-band" hidden aria-hidden="true"></div>
-        <p class="fcsrc" id="fc-src"></p>
-        <div class="time-info" id="fc-info" hidden><p class="timenote">Official forecasts, 48 hours ahead, one hour at a time: wind from the National Weather Service forecast grid, waves from its nearshore wave model, currents from NOAA's Chesapeake Bay model. Each is labelled with when it was issued or run. The colour shows strength, the white streaks or arrows show direction, and the numbers are the forecast for the hour shown at that point. The colour and the motion are drawn from the forecast grid, blended between its squares; every number is the grid's own value. The fishing heat is hidden while a forecast is on: tap "‹ Hot Map" to bring it back. Buoys show what they measured, with the time. The heat follows the bar where ratings exist (4 am to 9 pm). Gold marks on the bar are the hours inside your limits for the place open below. Not for navigation.</p></div>
+      <section class="timebar" id="timebar" aria-label="Time shown on the map">
+        <div class="thead">
+          <button class="play" id="fc-play" type="button" aria-pressed="false" hidden>Play</button>
+          <span class="tlabel" aria-live="polite"><span id="time-label"></span> <span id="time-kind" class="kind"></span></span>
+          <button class="info-btn" id="time-info-btn" type="button" aria-expanded="false" aria-controls="time-info" aria-label="About the time bar">i</button>
+        </div>
+        <button class="step" id="t-prev" type="button" aria-label="One hour earlier">&minus;</button>
+        <div class="track">
+          <input id="slider" type="range" min="0" max="1" step="1" value="0" aria-label="Hour shown on the map">
+          <div class="fcband" id="fc-band" hidden aria-hidden="true"></div>
+          <div class="ticks" id="ticks" aria-hidden="true"></div>
+        </div>
+        <button class="step" id="t-next" type="button" aria-label="One hour later">+</button>
+        <div class="tnotes">
+          <p class="fcsrc" id="fc-src" hidden></p>
+          <p class="fcsrc nr" id="t-note" hidden></p>
+          <div class="time-info" id="time-info" hidden><p class="timenote">One bar for everything on the map. Now shows the latest measurements, each with when it was measured. Later hours show official forecasts, labelled Forecast with their source and issue time, and NOAA's tide predictions; a measurement is never shown for a later hour. Ratings run from 4 am to 9 pm each day; for later hours they use NOAA's tide, current and light predictions and the water measured at the latest update. Where something has no value for an hour (no rating at night, no forecast for that hour) it says so. With a forecast layer on, Play runs it forward. Wind comes from the National Weather Service forecast grid, waves from its nearshore wave model, currents and water temperature from NOAA's Chesapeake Bay model; the colour and motion are blended between grid squares, every number is the grid's own. Gold marks under the bar are the hours inside your limits for the place open below. Not for navigation.</p></div>
+        </div>
       </section>
     </div>
     <aside class="panel" id="panel" data-state="closed" aria-label="Spots, conditions, report and about">

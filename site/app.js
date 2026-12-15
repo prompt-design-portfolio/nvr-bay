@@ -1,7 +1,8 @@
 // The public Bay report page. It only shows what data/latest.json holds:
 // each number with its station, time and link. Nothing is worked out here
-// except drawing the charts and formatting times in Maryland time.
-const TZ = 'America/New_York';
+// except drawing the charts, formatting times in Maryland time, and how long
+// ago each reading was measured.
+import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName } from './when.js';
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
   // The second argument is attributes only when it is a plain object.
@@ -24,17 +25,49 @@ let report, regionId = new URLSearchParams(location.search).get('region') || loc
 
 function value(kind, r) {
   if (!r?.ok) return h('span.nr', r?.text || 'not reporting');
-  const at = ` · ${time(r.at)}`;
-  if (kind === 'wind') return `${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn${r.gust != null ? `, gusts ${r.gust.toFixed(1)}` : ''}${at}${r.converted ? ' (converted from m/s)' : ''}`;
-  if (kind === 'water_temperature') return `${r.value.toFixed(1)}°F${at}${r.converted ? ' (converted from °C)' : ''}`;
-  if (kind === 'air_pressure') return `${r.value.toFixed(1)} mb${at}`;
-  if (kind === 'salinity') return `${r.value} PSU${at}`;
-  if (kind === 'water_level') return `${r.value.toFixed(2)} ft above MLLW${at}`;
-  if (kind === 'waves') return `${r.value.toFixed(1)} ft${at}${r.converted ? ' (converted from metres)' : ''}`;
-  if (kind === 'oxygen') return `${r.value.toFixed(1)} mg/L${at}`;
-  if (kind === 'turbidity') return `${r.value} FTU${at}`;
+  const at = [' · ', measuredEl(h, r.at)];
+  if (kind === 'wind') return [`${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn${r.gust != null ? `, gusts ${r.gust.toFixed(1)}` : ''}`, ...at, r.converted ? ' (converted from m/s)' : ''];
+  if (kind === 'water_temperature') return [`${r.value.toFixed(1)}°F`, ...at, r.converted ? ' (converted from °C)' : ''];
+  if (kind === 'air_pressure') return [`${r.value.toFixed(1)} mb`, ...at];
+  if (kind === 'salinity') return [`${r.value} PSU`, ...at];
+  if (kind === 'water_level') return [`${r.value.toFixed(2)} ft above MLLW`, ...at];
+  if (kind === 'waves') return [`${r.value.toFixed(1)} ft`, ...at, r.converted ? ' (converted from metres)' : ''];
+  if (kind === 'oxygen') return [`${r.value.toFixed(1)} mg/L`, ...at];
+  if (kind === 'turbidity') return [`${r.value} FTU`, ...at];
   return String(r.value);
 }
+
+// The region's headline readings, from the first station in its list that
+// is reporting (the same choice the report's own lines make), each with the
+// time it was measured and how long ago. With nothing reporting, the
+// report's own "not reporting" line.
+const f1 = n => (Math.round(n * 10) / 10).toFixed(1);
+const firstOk = (r, kind) => r.stations.find(s => s.readings[kind]?.ok);
+function measuredLine(r, kind) {
+  const s = firstOk(r, kind), v = s?.readings[kind];
+  const fallback = { wind: r.lines.wind, waves: r.lines.waves, salinity: r.lines.salinity, oxygen: r.lines.oxygen, turbidity: r.lines.turbidity, water_temperature: r.lines.water }[kind];
+  if (!v) return fallback ? [fallback] : null;
+  const at = [', ', measuredEl(h, v.at)];
+  if (kind === 'wind') return [`Wind ${v.dir ? v.dir + ' ' : ''}${f1(v.speed)} kn${v.gust != null ? `, gusts ${f1(v.gust)} kn` : ''} at ${s.name}`, ...at, v.converted ? ' (converted from NDBC\'s metric units)' : ''];
+  if (kind === 'waves') return [`Waves ${f1(v.value)} ft at ${s.name}`, ...at, v.converted ? ' (converted from metres)' : ''];
+  if (kind === 'salinity') return [`Salinity ${f1(v.value)} PSU at ${s.name}`, ...at];
+  if (kind === 'oxygen') return [`Dissolved oxygen ${f1(v.value)} mg/L at ${s.name}`, ...at];
+  if (kind === 'turbidity') return [`Turbidity ${f1(v.value)} FTU at ${s.name}`, ...at];
+  return [fallback];
+}
+// The water level against NOAA's prediction, from this update's own
+// reading (red team P37), with its time and age.
+function levelLine(td) {
+  const v = td?.tide?.vs_prediction;
+  if (!v) return null;
+  const d = Math.round(v.diff * 10) / 10;
+  return [d === 0 ? `Water level as predicted at ${td.name}, ` : `Water level ${Math.abs(d).toFixed(1)} ft ${d > 0 ? 'above' : 'below'} the prediction at ${td.name}, `, measuredEl(h, v.at)];
+}
+function riverLine(v) {
+  if (!v?.ok) return h('span.nr', v.text);
+  return [link(v.link, `${v.name}: ${Number(v.value).toLocaleString('en-US', { maximumFractionDigits: 0 })} cubic feet a second`), ', ', measuredEl(h, v.at), v.provisional ? ' (provisional)' : ''];
+}
+export { measuredLine, levelLine, riverLine };
 
 // A line chart of [iso, value] points, with a tap-to-read readout.
 function chart(points, { unit, fmt = v => v.toFixed(1), marks = [], nowIso = null, label }) {
@@ -77,11 +110,13 @@ function tideNow(td) {
   return h('p.line', h('strong', `${next.type === 'high' ? 'Rising' : 'Falling'} until ${time(next.at)}`), ` (predicted ${next.type} at ${td.name})`);
 }
 
-function renderAlerts() {
-  const box = $('#alerts'); box.replaceChildren();
-  if (!report.alerts) box.append(h('div.alert', 'The Weather Service advisories could not be read this morning. ', link('https://www.weather.gov/lwx/', 'Check weather.gov'), ' before you go.'));
-  else for (const a of report.alerts) box.append(h('div.alert', { role: 'alert' }, a.headline, ' ', link(a.link, 'Details at weather.gov')));
+// Warnings still in force now (an ended one is dropped while the page is
+// open), each with the area it covers.
+export function alertCards(rep = report, now = Date.now()) {
+  if (!rep.alerts) return [h('div.alert', 'The Weather Service advisories could not be read at this update. ', link('https://www.weather.gov/lwx/', 'Check weather.gov'), ' before you go.')];
+  return alertsInForce(rep.alerts, now).map(a => h('div.alert', { role: 'alert' }, h('strong', `${a.event} ${alertUntil(a)}`), h('div', alertArea(a)), h('div.sub', a.headline, ' ', link(a.link, 'Details at weather.gov'))));
 }
+function renderAlerts() { $('#alerts').replaceChildren(...alertCards()); }
 
 function renderRegions() {
   const nav = $('#regions'); nav.replaceChildren();
@@ -105,18 +140,15 @@ export function regionCards(r, rep = report) {
   // Today at a glance.
   box.append(h('section.card', { 'data-glance': '' },
     h('h2', r.name),
-    wt ? [h('p.big', `${wt.readings.water_temperature.value.toFixed(1)}°F`), h('p.sub', 'Water at ', link(wt.link, wt.name), `, ${time(wt.readings.water_temperature.at)}`),
+    wt ? [h('p.big', `${wt.readings.water_temperature.value.toFixed(1)}°F`), h('p.sub', 'Water at ', link(wt.link, wt.name), ', ', measuredEl(h, wt.readings.water_temperature.at)),
       wt.readings.water_temperature.disagrees ? h('p.diff', wt.readings.water_temperature.disagrees) : null]
       : h('p.line.nr', r.lines.water),
     r.lines.week ? h('p.line', r.lines.week[0].toUpperCase() + r.lines.week.slice(1), r.lines.month ? `; ${r.lines.month}.` : '.') : null,
-    tideNow(td), h('p.line', r.lines.tide), r.lines.level ? h('p.sub', r.lines.level) : null,
-    r.lines.forecast_wind ? h('p.line', r.lines.forecast_wind, h('span.sub', ' (National Weather Service)')) : null,
-    h('p.line', 'Measured: ', r.lines.wind),
-    r.lines.waves ? h('p.line', r.lines.waves) : null,
-    r.lines.salinity ? h('p.line', r.lines.salinity) : null,
-    r.lines.oxygen ? h('p.line', r.lines.oxygen) : null,
-    r.lines.turbidity ? h('p.line', r.lines.turbidity) : null,
-    r.river ? h('p.line', r.river.ok ? link(r.river.link, r.river.text) : h('span.nr', r.river.text)) : null,
+    tideNow(td), h('p.line', r.lines.tide), levelLine(td) ? h('p.sub', levelLine(td)) : null,
+    r.lines.forecast_wind ? h('p.line', r.lines.forecast_wind, h('span.sub', ` (National Weather Service${r.forecast?.updated ? `, issued ${time(r.forecast.updated)}` : ''})`)) : null,
+    h('p.line', 'Measured: ', measuredLine(r, 'wind')),
+    ...['waves', 'salinity', 'oxygen', 'turbidity'].map(k => (measuredLine(r, k)?.[0] ? h('p.line', measuredLine(r, k)) : null)),
+    r.river ? h('p.line', riverLine(r.river)) : null,
     h('p.sub', `${r.lines.sun}. Moon: ${report.moon.text}.`)));
   // Tide chart.
   if (td?.tide.curve?.length) {
@@ -179,6 +211,9 @@ export function waterParts(rep = report) {
 }
 export { chart, value, time, day, KIND };
 
+// "Mon 14 Dec · Updated 7:45 pm, next update 4:30 am".
+export const reportWhen = (rep = report, now = Date.now()) => `${rep.title.replace('Chesapeake Bay report, ', '')} · ${updateLine(rep, now)}`;
+export { runName };
 async function load() {
   try {
     const res = await fetch(document.body.dataset.report || 'data/latest.json', { cache: 'no-store' });
@@ -187,17 +222,18 @@ async function load() {
     $('#when').textContent = 'The report could not be loaded. Try again in a moment.';
     return;
   }
-  $('#when').textContent = `${report.title.replace('Chesapeake Bay report, ', '')} · updated ${time(report.generated_at)}`;
-  $('#credits').textContent = report.credits;
-  if (!report.regions.some(r => r.id === regionId)) regionId = report.regions[0].id;
-  renderAlerts(); renderRegions(); renderRegion(); renderSeason(); renderWater();
+  showReport(report);
+  // While the page stays open: ages every minute; warnings that have ended
+  // and the update line every five minutes.
+  setInterval(() => refreshAges(), 60000);
+  setInterval(() => { $('#when').textContent = reportWhen(); renderAlerts(); }, 300000);
 }
 // The Hot Map page shows this report under the map and loads it itself, so
 // it can share the copy it already has.
 if (document.body.dataset.reportManual == null) load();
 export function showReport(r) {
   report = r;
-  $('#when').textContent = `${report.title.replace('Chesapeake Bay report, ', '')} · updated ${time(report.generated_at)}`;
+  $('#when').textContent = reportWhen();
   $('#credits').textContent = report.credits;
   if (!report.regions.some(x => x.id === regionId)) regionId = report.regions[0].id;
   renderAlerts(); renderRegions(); renderRegion(); renderSeason(); renderWater();

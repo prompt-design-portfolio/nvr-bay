@@ -258,10 +258,13 @@ export function bestWindow(hours, scores, rules, from = 0, to = hours.length, cu
 // `opts.now`: the moment the visitor is looking, when the hour shown is the
 // current hour. A tide turn already past by then is not listed as a plus
 // (P10): the rating was worked out for the start of the hour.
+// `opts.when`: how to print a measured time (the page adds how long ago it
+// was measured, red team P1); predictions keep `fmtTime`.
 const TYPE = { bridge: 'bridge pilings', reef: 'artificial reef', ground: 'a named fishing ground', shoal: 'a charted shoal or lump', point: 'a point', creek: 'a creek or cove mouth' };
 const FLOW = { flood: 'flooding', ebb: 'ebbing' };
 export function explain(result, ctx, fmtTime, opts = {}) {
   const helps = [], hurts = [];
+  const when = opts.when || fmtTime;
   if (result.not_rated) return { helps, hurts, note: `Not rated: ${result.not_rated}.` };
   const put = (text, s) => { if (!text) return; if (s >= 0.8) helps.push(text); else if (s <= 0.4) hurts.push(text); };
   const tide = result.parts.find(p => p.key === 'tide'), cur = result.parts.find(p => p.key === 'current');
@@ -279,7 +282,7 @@ export function explain(result, ctx, fmtTime, opts = {}) {
         text = `${TYPE[p.v] || p.v}${p.edge ? ' on a charted drop-off' : ''}${p.depth === false ? ', outside the depth this species is usually rated for' : ''}`;
         break;
       case 'temperature': {
-        const v = `${ctx.temp.value.toFixed(1)}°F water at ${ctx.temp.name} (${ctx.temp.miles} mi), ${fmtTime(ctx.temp.at)}`;
+        const v = `${ctx.temp.value.toFixed(1)}°F water at ${ctx.temp.name} (${ctx.temp.miles} mi), ${when(ctx.temp.at)}`;
         text = { good: v, low: `${v}, cooler than this species' best`, high: `${v}, warmer than this species' best`, poor_low: `${v}, cold for this species`, poor_high: `${v}, warm for this species`, off_low: `${v}, below this species' limit`, off_high: `${v}, above this species' limit` }[p.v];
         break;
       }
@@ -289,7 +292,7 @@ export function explain(result, ctx, fmtTime, opts = {}) {
           : (p.v === 'better' ? 'cooler than most of the Bay today (fish look for cooler water in the warm months)' : 'warmer than most of the Bay today');
         break;
       case 'salinity': {
-        const v = `salinity ${ctx.sal.value.toFixed(1)} PSU at ${ctx.sal.name} (${ctx.sal.miles} mi)`;
+        const v = `salinity ${ctx.sal.value.toFixed(1)} PSU at ${ctx.sal.name} (${ctx.sal.miles} mi)${ctx.sal.at ? `, ${when(ctx.sal.at)}` : ''}`;
         text = p.v === 'good' ? v : p.v.endsWith('low') ? `${v}, fresher than this species likes` : `${v}, saltier than this species likes`;
         break;
       }

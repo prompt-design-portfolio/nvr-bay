@@ -97,15 +97,16 @@ const NUMBER = { 'fc-wind': /^\d+ (kn|mph)$/, 'fc-waves': /^\d+\.\d ft( · \d+ s
 
 test('one forecast layer at a time: wash, marks and numbers, each named with its model', { skip }, async () => {
   const { ctx, page } = await open(390, 844);
+  // Measured at the current hour (the bar may open on tomorrow morning).
+  for (let i = 0; i < 60 && !(await page.$eval('#t-prev', e => e.disabled)); i++) await page.click('#t-prev');
   const before = await washPixels(page);
   assert.ok(before.wash < before.all * 0.02, 'no wash before a forecast layer is on');
   for (const id of ['fc-wind', 'fc-waves', 'fc-current']) {
     await layer(page, id); await page.waitForTimeout(2500);
     const on = await page.$$eval('#layer-list input[data-layer]:checked', e => e.map(x => x.dataset.layer).filter(x => x.startsWith('fc-')));
     assert.deepEqual(on, [id], 'only this forecast layer is on');
-    assert.equal(await page.$eval('#fcbar', e => e.hidden), false, 'the forecast bar shows');
-    assert.match(await page.textContent('#fc-src'), /(NWS|NOAA).*(issued|run)/, 'the bar names the model and its time');
-    assert.equal(await page.textContent('#fc-kind'), 'Forecast');
+    assert.equal(await page.$eval('#fc-play', e => e.hidden), false, 'Play shows on the time bar');
+    assert.match(await page.textContent('#fc-src'), /^(Wind|Waves|Currents) forecast: .*(NWS|NOAA).*(issued|run)/, 'the bar names the forecast, its model and its time');
     const px = await washPixels(page);
     assert.ok(px.wash > px.all * 0.05, `${id}: the strength wash is drawn (${px.wash} of ${px.all} pixels)`);
     const st = await stats(page);
@@ -119,8 +120,9 @@ test('one forecast layer at a time: wash, marks and numbers, each named with its
     // The fishing heat steps aside.
     assert.equal(await page.$eval('.legend-bar', e => getComputedStyle(e).display), 'none', 'the heat key is hidden while a forecast is on');
   }
+  const v0 = +(await page.$eval('#slider', e => e.value));
   await page.click('#fc-play'); await page.waitForTimeout(1800); await page.click('#fc-play');
-  assert.ok(+(await page.$eval('#fc-slider', e => e.value)) > 0, 'Play moves through the hours');
+  assert.ok(+(await page.$eval('#slider', e => e.value)) !== v0, 'Play moves through the hours');
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
@@ -152,7 +154,7 @@ test('changing the hour blends: the picture is never blank', { skip }, async () 
   await layer(page, 'fc-current'); await page.waitForTimeout(2500);
   const seen = []; let blended = false;
   for (const hr of [8, 9, 20, 3]) {
-    await page.$eval('#fc-slider', (e, v) => { e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); }, hr);
+    await page.$eval('#slider', (e, v) => { e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); }, hr);
     for (let i = 0; i < 4; i++) { const st = await stats(page); if (st.mix > 0 && st.mix < 1) blended = true; seen.push((await washPixels(page)).wash); await page.waitForTimeout(60); }
   }
   const floor = Math.min(...seen);
@@ -165,7 +167,7 @@ test('one tap back to the Hot Map', { skip }, async () => {
   const { ctx, page } = await open(390, 844);
   await layer(page, 'fc-waves'); await page.waitForTimeout(2000);
   await page.click('#fc-back'); await page.waitForTimeout(600);
-  assert.equal(await page.$eval('#fcbar', e => e.hidden), true, 'the forecast bar is gone');
+  assert.equal(await page.$eval('#fc-play', e => e.hidden), true, 'Play is gone from the time bar');
   assert.equal(await page.$$eval('#layer-list input[data-layer]:checked', e => e.filter(x => x.dataset.layer.startsWith('fc-')).length), 0, 'the layer is switched off in Layers too');
   assert.equal(await page.$$eval('.fcb', e => e.length), 0, 'the numbers are gone');
   assert.notEqual(await page.$eval('.legend-bar', e => getComputedStyle(e).display), 'none', 'the heat key is back');
@@ -237,14 +239,14 @@ test('reduced motion: still arrows, and the reason', { skip }, async () => {
 // gold dots (owners, 13 Dec 2026); ?waves=0 opens on the Hot Map.
 test('the map opens on the wave forecast with the top spots as dots', { skip }, async () => {
   const { ctx, page } = await open(390, 844, {}, '?tour=0');
-  for (let i = 0; i < 40 && await page.isHidden('#fcbar'); i++) await page.waitForTimeout(500);
-  assert.ok(await page.isVisible('#fcbar'), 'the forecast play bar shows');
+  for (let i = 0; i < 40 && await page.isHidden('#fc-play'); i++) await page.waitForTimeout(500);
+  assert.ok(await page.isVisible('#fc-play'), 'Play shows on the time bar');
   assert.match(await page.innerText('#fc-src'), /wave/i);
   assert.ok(await page.$eval('#layer-list input[data-layer="fc-waves"]', e => e.checked), 'Waves is ticked under Layers');
   const vis = await page.evaluate(() => ['spot-fc', 'spot'].map(id => window.nvrLayerVis(id)));
   assert.deepEqual(vis, ['visible', 'none'], 'dots for the top spots; the full heat waits behind ‹ Hot Map');
   await page.click('#fc-back'); await page.waitForTimeout(500);
-  assert.ok(await page.isHidden('#fcbar'), 'one tap returns to the Hot Map');
+  assert.ok(await page.isHidden('#fc-play'), 'one tap returns to the Hot Map');
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
