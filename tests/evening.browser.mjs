@@ -35,15 +35,19 @@ const OVER = {
   '/map/ratings/stations.json': 'stations.json', '/map/fc/meta.json': 'fc/meta.json', '/map/fc/measured.json': 'fc/measured.json.gz',
 };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.pmtiles': 'application/octet-stream' };
+// A test can serve its own copy of the report (`serve.latest`), or the site's
+// own committed files with no fixture at all (`serve.site`).
+const serve = { latest: null, site: false };
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const fx = OVER[p] || (/^\/map\/fc\/(wind|waves|water)\/\d\d\.png$/.test(p) ? p.slice(5) : null);
+  if (p === '/data/latest.json' && serve.latest) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(serve.latest)); }
+  const fx = serve.site ? null : OVER[p] || (/^\/map\/fc\/(wind|waves|water)\/\d\d\.png$/.test(p) ? p.slice(5) : null);
   if (fx) {
     const body = fs.readFileSync(path.join(FIX, fx));
     res.writeHead(200, { 'content-type': TYPES[path.extname(p)] });
     return res.end(fx.endsWith('.gz') ? zlib.gunzipSync(body) : body);
   }
-  if (p.startsWith('/map/fc/') || p.startsWith('/map/ratings/')) { res.writeHead(404); return res.end(); }
+  if (!serve.site && (p.startsWith('/map/fc/') || p.startsWith('/map/ratings/'))) { res.writeHead(404); return res.end(); }
   let f = path.join(SITE, p);
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
   if (!f.startsWith(SITE) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -58,7 +62,8 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 after(async () => { await browser.close(); server.close(); });
 
 async function open(at, query = '?tour=0', { width = 390, height = 844 } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const phone = width < 768;
+  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
   // USGS's background is stood in for by one plain tile.
   await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
@@ -271,4 +276,178 @@ test('ebb, flood, slack, drop-off, period and PSU open a short meaning on tap', 
   assert.ok(await page.$('#pane-report button.term[data-term="PSU"]'), 'the Report explains PSU');
   assert.deepEqual(page.errors, []);
   await ctx.close();
+});
+
+// The bottom strip on a phone (red team P1, plan 1d/1f): every measured
+// value shows with its time and age at every phone width. The line wraps
+// between its parts rather than cut one off, and the closed sheet grows to
+// fit it. Checked by geometry, not only by the text.
+test('the strip on a phone: the reading time and age are on screen, never cut off', async () => {
+  for (const [width, height] of [[360, 740], [390, 844], [412, 915], [390, 580]]) {
+    const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0', { width, height });
+    await toNow(page);
+    const g = await page.$eval('#peek', pk => {
+      const r = pk.getBoundingClientRect(), panel = document.getElementById('panel').getBoundingClientRect();
+      const ago = [...pk.querySelectorAll('.ago')].map(a => { const q = a.getBoundingClientRect(); return { t: a.textContent, l: q.left, r: q.right, top: q.top, b: q.bottom }; });
+      return { sw: pk.scrollWidth, cw: pk.clientWidth, sh: pk.scrollHeight, ch: pk.clientHeight, r: r.right, l: r.left, panelTop: panel.top, panelBottom: panel.bottom, vw: innerWidth, vh: innerHeight, ago, over: getComputedStyle(pk).textOverflow };
+    });
+    assert.ok(g.ago.length >= 1, `${width}: the strip names when it was measured`);
+    assert.ok(g.sw <= g.cw + 1 && g.sh <= g.ch + 1, `${width}: nothing in the strip overflows (${g.sw}/${g.cw}, ${g.sh}/${g.ch})`);
+    for (const a of g.ago) {
+      assert.match(a.t, AGE);
+      assert.ok(a.l >= g.l - 1 && a.r <= g.r + 1 && a.r <= g.vw, `${width}: "${a.t}" is inside the strip (${Math.round(a.l)}–${Math.round(a.r)} of ${Math.round(g.r)})`);
+      assert.ok(a.top >= g.panelTop && a.b <= Math.min(g.panelBottom, g.vh) + 1, `${width}: "${a.t}" is inside the closed sheet`);
+    }
+    // The update line is on the main map screen of a phone (plan 1e).
+    assert.ok(await page.isVisible('#t-upd'), `${width}: the update line shows on the time bar`);
+    assert.equal(await text(page, '#t-upd'), 'Updated 10:20 pm, next update 4:30 am');
+    const u = await page.$eval('#t-upd', e => { const r = e.getBoundingClientRect(), b = document.getElementById('time-info-btn').getBoundingClientRect(); return { r: r.right, b: b.left, sw: e.scrollWidth, cw: e.clientWidth }; });
+    assert.ok(u.r <= u.b + 1 && u.sw <= u.cw + 1, `${width}: the update line is not cut off (${JSON.stringify(u)})`);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  }
+});
+
+// Plan 1h, by the clock (red team P10): a morning visit whose 4:30 am update
+// did not come in opens on now, not on the next morning, and the update line
+// says the update is late; the store's embed shows the same line.
+test('a missed update: a 9 am visit opens on now and says the 4:30 am update is late', async () => {
+  for (const q of ['?tour=0&waves=0', '?embed=store&tour=0&waves=0']) {
+    const { ctx, page } = await open('2026-12-15T09:00:00-05:00', q);
+    assert.equal(await text(page, '#time-label'), 'Tue 9 am');
+    assert.equal(await text(page, '#time-kind'), 'Now');
+    assert.ok(await page.isVisible('#t-upd'));
+    assert.match(await text(page, '#t-upd'), /^Updated Mon 10:20 pm\. The 4:30 am update has not come in yet$/);
+    assert.equal(await page.$$eval('#banners .pill.info', e => e.filter(x => /not come in/.test(x.textContent)).length), 0, 'no separate banner for it');
+    await spots(page);
+    assert.match(await text(page, '#top-head'), /^Top spots now$/i);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  }
+  // At 7:30 pm, before the evening update's time, still now; after 7:45 pm, tomorrow morning.
+  { const { ctx, page } = await open('2026-12-14T19:30:00-05:00'); assert.equal(await text(page, '#time-label'), 'Mon 7 pm'); await ctx.close(); }
+  { const { ctx, page } = await open('2026-12-14T20:10:00-05:00'); assert.equal(await text(page, '#time-label'), 'Tue 6 am'); await ctx.close(); }
+});
+
+// Plan 1c: a warning that ends leaves the grade flags and "Working against
+// it" at the same time as the pill; a reissue of the same warning for the
+// same area with a new end time counts once, with the later end.
+test('an ended warning leaves the flags and the open spot with the pill; a reissue counts once', async () => {
+  const rep = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, 'latest.json.gz'))));
+  const zones = [...new Set(rep.alerts.flatMap(a => a.zones))], a0 = rep.alerts[0];
+  rep.alerts.push({ event: 'Gale Warning', headline: 'Gale Warning (test)', area: 'Every Maryland Bay zone (test)', zones, ends: '2026-12-14T20:40:00-05:00', until: '2026-12-14T20:40:00-05:00', regions: ['upper', 'middle', 'lower', 'potomac'], link: 'https://www.weather.gov/lwx/' },
+    { ...a0, ends: '2026-12-15T21:00:00-05:00', until: '2026-12-15T21:00:00-05:00', headline: `${a0.headline} (reissued)` });
+  serve.latest = rep;
+  try {
+    const { ctx, page } = await open('2026-12-14T20:30:00-05:00', '?tour=0&waves=0#spot=thomas-point-shoal-shoal&species=striped-bass', { width: 1440, height: 900 });
+    await toNow(page);
+    assert.match(await text(page, '#banners .pill.adv.mini'), /^5 weather warnings in force/, 'four advisories (the reissue counted once) and the gale');
+    await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
+    assert.ok((await page.$$eval('#banners .pill.adv:not(.mini) .tx', e => e.map(x => x.textContent))).includes(`Small Craft Advisory until Tue 9 pm · Lower Bay`), 'the reissue\'s later end is kept');
+    assert.equal(await text(page, '#ctx .head .flag'), 'Gale Warning');
+    assert.match(await text(page, '#ctx ul.hurts'), /Gale Warning in force until Mon 8:40 pm/);
+    await page.clock.fastForward('16:00'); await page.waitForTimeout(800);
+    assert.match(await text(page, '#banners .pill.adv.mini'), /^4 weather warnings in force/);
+    assert.equal(await text(page, '#ctx .head .flag'), 'Small Craft Advisory', 'the spot\'s flag follows the pill');
+    assert.doesNotMatch(await text(page, '#ctx'), /Gale/);
+    await page.click('[data-back]'); await page.waitForTimeout(400);
+    assert.ok(!(await page.$$eval('#top .flag', e => e.map(x => x.textContent))).includes('Gale Warning'), 'and so do the lists');
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  } finally { serve.latest = null; }
+});
+
+// Red team P11, plan 2d: best first, then nearest; with no position shared,
+// nearest the centre of the map view, and the list says so. Never A to Z.
+test('lists: by score, then nearest the map centre, and the list says so', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0', { width: 1440, height: 900 });
+  assert.match(await text(page, '#sort-note'), /Best first, then nearest the map centre/);
+  const places = JSON.parse(fs.readFileSync(path.join(SITE, 'map/places.json'), 'utf8')).spots, R = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, 'striped-bass.json.gz'))));
+  const at = R.hours.findIndex(x => Date.parse(x) === Date.parse('2026-12-15T06:00:00-05:00'));
+  const check = async () => {
+    const { ids, centre } = await page.evaluate(() => ({ centre: window.nvrView(), ids: [...document.querySelectorAll('#top [data-spot]')].map(b => b.dataset.spot) }));
+    const mi = p => { const r = Math.PI / 180, a = Math.sin((p.lat - centre.lat) * r / 2) ** 2 + Math.cos(centre.lat * r) * Math.cos(p.lat * r) * Math.sin((p.lon - centre.lng) * r / 2) ** 2; return 2 * 3958.8 * Math.asin(Math.sqrt(a)); };
+    return ids.map(id => ({ id, s: R.spots.find(s => s.id === id).sc[at], d: mi(places.find(p => p.id === id)) }));
+  };
+  // The list follows the map: move it and the ties re-order.
+  for (const [lng, lat] of [[null, null], [-76.39, 38.33], [-76.3, 39.1]]) {
+    if (lng != null) { await page.evaluate(([x, y]) => window.nvrFly([x, y]), [lng, lat]); await page.waitForTimeout(1200); }
+    const list = await check();
+    assert.ok(list.length >= 5);
+    for (let k = 1; k < list.length; k++) {
+      assert.ok(list[k - 1].s >= list[k].s, 'by score');
+      if (list[k - 1].s === list[k].s) assert.ok(list[k - 1].d <= list[k].d + 1e-6, `a tie goes to the place nearer the map centre: ${list[k - 1].id} ${list[k - 1].d.toFixed(2)} mi, ${list[k].id} ${list[k].d.toFixed(2)} mi`);
+    }
+  }
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// Red team P38, plan 2h: a place whose only reading close enough was set
+// aside for disagreeing with its neighbour says exactly that.
+test('a temperature set aside for disagreeing with a neighbour is named as such', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0#spot=tolchester-artificial-reef-reef&species=striped-bass', { width: 1440, height: 900 });
+  await page.waitForSelector('#ctx .head', { state: 'attached' });
+  const t = await text(page, '#ctx');
+  assert.match(t, /Not rated today: Tolchester Beach's 50\.0°F \(10:06 pm, 24 min ago\) was set aside: it disagrees with Baltimore's reading\./);
+  assert.doesNotMatch(t, /no measured water temperature within/);
+  await ctx.close();
+});
+
+// The spot card's head: the warning flag wraps under the word when the row
+// is full, and is never cut off at the edge (360 px phone, 1440 side panel).
+test('the warning flag beside the grade is whole at 360 px and in the desktop panel', async () => {
+  for (const [width, height] of [[360, 740], [1440, 900]]) {
+    const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0#spot=brickhouse-bar-shoal&species=striped-bass', { width, height });
+    if (width < 768) { await page.click('#sheet-head'); await page.waitForTimeout(500); }
+    const g = await page.$eval('#ctx .head', e => { const c = e.getBoundingClientRect(), f = e.querySelector('.flag').getBoundingClientRect(), body = document.getElementById('sheet-body').getBoundingClientRect(); return { hr: c.right, fl: f.left, fr: f.right, br: body.right, t: e.querySelector('.flag').textContent, sw: e.querySelector('.flag').scrollWidth, cw: e.querySelector('.flag').clientWidth }; });
+    assert.equal(g.t, 'Small Craft Advisory');
+    assert.ok(g.fr <= g.hr + 1 && g.fr <= g.br && g.sw <= g.cw + 1, `${width}: the flag is whole (${JSON.stringify(g)})`);
+    await ctx.close();
+  }
+});
+
+// Red team P13: an hour ahead, the Wind card's detail gives the forecast
+// first and no "latest at each station" measurements.
+test('an hour ahead, the Wind detail is the forecast, with no station measurements', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0', { width: 1440, height: 900 });
+  await page.evaluate(() => document.getElementById('tab-conditions').click()); await page.waitForTimeout(800);
+  await page.click('.ccard[data-card=wind]'); await page.waitForTimeout(1200);
+  const d = await text(page, '#cond-detail');
+  assert.match(d, /^Wind Forecast Tue 6 am at /i, d);
+  assert.doesNotMatch(d, /latest at each station/i);
+  assert.doesNotMatch(d, AGE, 'no measurement with its age for an hour ahead');
+  await toNow(page);
+  assert.match(await text(page, '#cond-detail'), /Measured latest at each station/i);
+  await ctx.close();
+});
+
+// Plan 1d: a report that is not today's names its day on its tide times and
+// sunrise and sunset, so they never read as today's.
+test('an old report: its tide times and sunrise name their day', async () => {
+  const { ctx, page } = await open('2026-12-16T09:00:00-05:00', '?tour=0&waves=0');
+  await page.click('#sheet-head'); await page.waitForTimeout(300);
+  await page.evaluate(() => document.getElementById('tab-report').click()); await page.waitForTimeout(500);
+  const rep = await text(page, '#pane-report');
+  assert.match(rep, /Tides at Annapolis, Mon 14 Dec: low 2:45 am/);
+  assert.match(rep, /Mon 14 Dec: Sunrise 7:16 am/);
+  assert.doesNotMatch(rep, /(^|[^,] )Tides at Annapolis: /);
+  await ctx.close();
+});
+
+// Red team P35 with the committed report, kept before reports held their
+// season calendar: the spot card and the Report still say the same.
+test('an older report with no calendar of its own: the card and the Report say the same rockfish line', async () => {
+  serve.site = true;
+  try {
+    const { ctx, page } = await open('2026-12-14T12:10:00-05:00', '?tour=0&waves=0#spot=thomas-point-shoal-shoal&species=striped-bass');
+    await page.waitForSelector('#ctx p.line', { state: 'attached', timeout: 20000 });
+    const card = await page.$$eval('#ctx p.line', ps => ps.map(p => p.textContent.trim()).filter(t => /Striped bass:/.test(t)));
+    await page.evaluate(() => document.getElementById('tab-report').click()); await page.waitForTimeout(400);
+    const rep = await page.$$eval('#pane-report p.line', ps => ps.map(p => p.textContent.trim()).filter(t => /Striped bass:/.test(t)));
+    assert.equal(card.length, 1);
+    assert.ok(rep.length >= 1 && rep.every(t => t.endsWith(card[0])), `card "${card[0]}", Report ${JSON.stringify(rep)}`);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  } finally { serve.site = false; }
 });

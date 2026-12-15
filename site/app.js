@@ -2,7 +2,7 @@
 // each number with its station, time and link. Nothing is worked out here
 // except drawing the charts, formatting times in Maryland time, and how long
 // ago each reading was measured.
-import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName } from './when.js';
+import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName, ymd } from './when.js';
 import { withTerms, initGlossary } from './glossary.js';
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -133,9 +133,15 @@ function renderRegion() {
 // The cards for one part of the Bay: today at a glance, the tide chart, water
 // temperature over a week and a month, the marine forecast and every station.
 // The Hot Map's Report tab shows the same cards.
+// The report's own day, "Mon 14 Dec", when it is not today in Maryland: its
+// tide times, sunrise and sunset are that day's, and say so, so an old
+// report's lines never read as today's (plan 1d).
+const DAYNAME_F = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+export const oldDay = (rep, now = Date.now()) => (rep?.day && rep.day !== ymd(now) ? DAYNAME_F.format(new Date(`${rep.day}T12:00:00Z`)).replace(',', '') : null);
 export function regionCards(r, rep = report) {
   report = rep;
   const box = { list: [], append(...x) { this.list.push(...x); } };
+  const od = oldDay(rep), onDay = od ? `${od}: ` : '';
   const wt = r.stations.find(s => s.readings.water_temperature?.ok);
   const td = r.stations.find(s => s.tide?.ok);
   // Today at a glance.
@@ -145,15 +151,15 @@ export function regionCards(r, rep = report) {
       wt.readings.water_temperature.disagrees ? h('p.diff', wt.readings.water_temperature.disagrees) : null]
       : h('p.line.nr', r.lines.water),
     r.lines.week ? h('p.line', r.lines.week[0].toUpperCase() + r.lines.week.slice(1), r.lines.month ? `; ${r.lines.month}.` : '.') : null,
-    tideNow(td), h('p.line', r.lines.tide), levelLine(td) ? h('p.sub', levelLine(td)) : null,
+    tideNow(td), h('p.line', od && /^Tides? at [^:]+:/.test(r.lines.tide || '') ? r.lines.tide.replace(/^(Tides? at [^:]+):/, `$1, ${od}:`) : [onDay, r.lines.tide]), levelLine(td) ? h('p.sub', levelLine(td)) : null,
     r.lines.forecast_wind ? h('p.line', r.lines.forecast_wind, h('span.sub', ` (National Weather Service${r.forecast?.updated ? `, issued ${time(r.forecast.updated)}` : ''})`)) : null,
     h('p.line', 'Measured: ', measuredLine(r, 'wind')),
     ...['waves', 'salinity', 'oxygen', 'turbidity'].map(k => (measuredLine(r, k)?.[0] ? h('p.line', measuredLine(r, k)) : null)),
     r.river ? h('p.line', riverLine(r.river)) : null,
-    h('p.sub', `${r.lines.sun}. Moon: ${report.moon.text}.`)));
+    h('p.sub', `${onDay}${r.lines.sun}. Moon: ${report.moon.text}.`)));
   // Tide chart.
   if (td?.tide.curve?.length) {
-    box.append(h('section.card', h('h2', `Tide today · ${td.name}`),
+    box.append(h('section.card', h('h2', `Tide ${od || 'today'} · ${td.name}`),
       chart(td.tide.curve, { unit: ' ft', fmt: v => v.toFixed(1), nowIso: new Date().toISOString(), label: `Predicted tide at ${td.name} today`,
         marks: td.tide.events.filter(e => e.at >= td.tide.curve[0][0] && e.at <= td.tide.curve[td.tide.curve.length - 1][0]).map(e => ({ at: e.at, v: e.ft, text: `${e.type === 'high' ? 'H' : 'L'} ${time(e.at)}`, top: e.type === 'high' })) }),
       h('p.sub', 'Predictions from NOAA, in feet above mean lower low water. ', link(td.link, 'Station page'))));
@@ -177,7 +183,7 @@ export function regionCards(r, rep = report) {
   box.append(h('section.card', h('h2', 'Every station'),
     ...r.stations.map(s => h('details', h('summary', s.name),
       h('div', ...Object.entries(s.readings).map(([k, v]) => h('div.row', h('span.k', KIND[k] || k), h('span.v', value(k, v), v.disagrees ? h('div.diff', v.disagrees) : null))),
-        s.tide ? h('div.row', h('span.k', 'Tide'), h('span.v', s.tide.ok ? s.tide.events.map(e => `${e.type === 'high' ? 'High' : 'Low'} ${time(e.at)} (${e.ft.toFixed(1)} ft)`).join(' · ') : h('span.nr', 'no prediction'))) : null,
+        s.tide ? h('div.row', h('span.k', 'Tide'), h('span.v', s.tide.ok ? s.tide.events.map(e => `${e.type === 'high' ? 'High' : 'Low'} ${od || ymd(e.at) !== rep.day ? `${day(e.at)} ` : ''}${time(e.at)} (${e.ft.toFixed(1)} ft)`).join(' · ') : h('span.nr', 'no prediction'))) : null,
         h('p.sub', link(s.link, s.source === 'coops' ? 'NOAA station page' : 'NOAA buoy page')))))));
   return box.list;
 }
@@ -188,8 +194,12 @@ function renderSeason() { $('#season').replaceChildren(...seasonParts()); }
 // the same update's calendar, so they always say the same (red team P35).
 // When no rule is entered the wording itself is the link to DNR's rules.
 const DNR_RULES = 'Maryland DNR\u2019s current rules';
+// Reports from before 15 Dec 2026 said "check Maryland DNR for current
+// rules"; they are shown in the one wording too.
+const OLD_UNKNOWN = /check Maryland DNR for current rules/;
 export function seasonLine(line, href, prefix = '') {
   if (!line) return null;
+  line = line.replace(OLD_UNKNOWN, `check ${DNR_RULES}`);
   if (!href) return h('p.line', prefix, line);
   const k = line.indexOf(DNR_RULES);
   if (k >= 0) return h('p.line', prefix, line.slice(0, k), link(href, DNR_RULES), line.slice(k + DNR_RULES.length));
@@ -198,7 +208,7 @@ export function seasonLine(line, href, prefix = '') {
 export function seasonParts(rep = report) {
   report = rep;
   const s = { list: [], append(...x) { this.list.push(...x); } };
-  const lines = [...new Set(report.regions.map(r => `${r.season.line}\n${r.season.link || ''}`))];
+  const lines = [...new Set(report.regions.map(r => `${r.season.line.replace(OLD_UNKNOWN, `check ${DNR_RULES}`)}\n${r.season.link || ''}`))];
   s.append(h('h2', 'Striped bass'));
   if (lines.length === 1) s.append(seasonLine(report.regions[0].season.line, report.regions[0].season.link));
   else for (const r of report.regions) s.append(seasonLine(r.season.line, r.season.link, `${r.name}: `));

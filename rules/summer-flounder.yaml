@@ -99,12 +99,12 @@ grade_spread:
   good: 20
   fair: 30
   basis: judgement
-  note: Proposed 15 Dec 2026. Each day the rated place-hours are put in order; Prime is at most the top
+  note: Approved by Corey and James, 15 Dec 2026. Each day the rated place-hours are put in order; Prime is at most the top
     5%, Very good the next 10%, Good the next 20%, Fair the next 30%, the rest Poor. A place never gets
     a better word than its score earns on the words above, so a poor day has no Prime. NVR setting, no
-    published source; to be confirmed by both owners.
+    published source.
 not_rated_without: [temperature, salinity, tide, current]
-not_rated_note: Proposed 15 Dec 2026. Every factor above that needs data is required; a place without it
+not_rated_note: Approved by Corey and James, 15 Dec 2026. Every factor above that needs data is required; a place without it
   is not rated today. Version 0.3 required only the tide.
 note_quote:
   basis: source

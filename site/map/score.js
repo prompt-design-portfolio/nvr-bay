@@ -269,10 +269,11 @@ export function explain(result, ctx, fmtTime, opts = {}) {
   const put = (text, s) => { if (!text) return; if (s >= 0.8) helps.push(text); else if (s <= 0.4) hurts.push(text); };
   const tide = result.parts.find(p => p.key === 'tide'), cur = result.parts.find(p => p.key === 'current');
   const turned = tide && opts.now != null && Date.parse(tide.until) <= opts.now;
-  // The current, in words that agree with the tide shown beside it.
-  const flow = c => {
+  // The current, in words that agree with the tide shown beside it: "still"
+  // only when the tide is in the same line, never on its own (P24).
+  const flow = (c, beside = false) => {
     if (!c || c.v === 'slack') return null;
-    const against = tide && ((tide.v === 'rising' && c.v === 'ebb') || (tide.v === 'falling' && c.v === 'flood'));
+    const against = beside && tide && ((tide.v === 'rising' && c.v === 'ebb') || (tide.v === 'falling' && c.v === 'flood'));
     return `current ${against ? 'still ' : ''}${FLOW[c.v] || c.v}`;
   };
   for (const p of result.parts) {
@@ -300,7 +301,7 @@ export function explain(result, ctx, fmtTime, opts = {}) {
         if (turned) { if (p.s >= 0.8) hurts.push(`the ${p.v} tide turned at ${fmtTime(p.until)} (NOAA prediction); this hour was rated for the ${p.v} tide`); continue; }
         // When both are pluses they go in one line; the current's own line
         // is then left out below.
-        const both = cur && cur.s >= 0.8 && p.s >= 0.8 ? flow(cur) : null;
+        const both = cur && cur.s >= 0.8 && p.s >= 0.8 ? flow(cur, true) : null;
         text = `tide ${p.v} until ${fmtTime(p.until)}${both ? `, ${both} (NOAA predictions)` : ' (NOAA prediction)'}${p.match ? '' : ', not the stage this kind of place is rated best on'}`;
         break;
       }

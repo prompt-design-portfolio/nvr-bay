@@ -40,8 +40,9 @@ published by NVR Baits.
 - Advisories go at the top, in the Weather Service's own words, each with the
   Weather Service's own area words (`area`), its zones, when the event ends
   (`ends`) and when the message expires (`expires`). One that has already
-  ended (or expired, when it has no end) is not shown as in force; exact
-  repeats are shown once.
+  ended (or expired, when it has no end) is not shown as in force; repeats
+  of the same warning for the same area are shown once, also when the
+  Weather Service reissues it with a new end time (the later end is kept).
 - The marine forecast is whatever api.weather.gov serves for each zone at the
   time of the update, labelled with its own issue time.
 - The striped bass line comes only from `season/striped-bass.json` (read from
@@ -49,7 +50,10 @@ published by NVR Baits.
   link. With no entry for a day it says "check Maryland DNR's current rules".
   The update keeps the calendar it used in its report, and the Hot Map's
   ratings use the same one, so the Report and the spot cards always say the
-  same thing for a region.
+  same thing for a region. Ratings rebuilt from a report kept before that
+  (no calendar in it) take that report's own status for its own day
+  (`calendarOf` in `src/run.mjs`), and the page shows the older "check
+  Maryland DNR for current rules" in the one current wording.
 - **The archive keeps every update and never overwrites anything**:
   `archive/YYYY/MM/DD/` holds the day's first update exactly as the
   once-a-day report always did (raw answers, report, caption, card), and
@@ -107,13 +111,22 @@ forecast, with − and + steps and day marks, and sets the hour for
 everything: the heat and dots, the lists, the open spot, the forecast layer,
 the strip, the station labels, the Conditions cards and the tap card. On the
 current hour every measured value shows when it was measured and how long
-ago ("10:12 pm, 18 min ago", `site/when.js`); on later hours the page shows
+ago ("10:12 pm, 18 min ago", `site/when.js`); on a phone the strip at the
+bottom wraps between its parts and the closed sheet grows to fit, so a time
+is never cut off. On later hours the page shows
 the forecast grid's value for that hour and place, labelled Forecast, and
 NOAA's tide predictions, never an earlier measurement. Where a part has
 nothing for an hour (no rating at night, no forecast frame) it says so.
-After the 7:45 pm update, or at night, the bar and the Spots list open on
-the next 6 am. Warnings that have ended drop off on load and every five
-minutes. If the report, ratings and forecast carry different update ids, the
+By the Maryland clock: after 7:45 pm, or at night (no rating for the
+hour), the bar and the Spots list open on the next 6 am; in the day they
+open on now, also when the 4:30 am or 12:30 pm update has not come in.
+"Updated 7:45 pm, next update 4:30 am" is in the header on a wide screen
+and on the time bar on a phone; an overdue update is said on that same line,
+in gold. When the report is not today's, its tide times and sunrise and
+sunset name their day. Warnings that have ended drop off on load and every
+five minutes, from the pill, the Report, the flags in the lists and an open
+spot's "Working against it" together. An hour ahead, a Conditions card's
+detail shows the forecast for that hour and no station measurements. If the report, ratings and forecast carry different update ids, the
 page says which part is from which update. `npm run test:evening` checks
 all of this on the 14 Dec evening update kept in
 `tests/fixtures/evening-2026-12-14`, with the browser's clock held.
@@ -144,6 +157,14 @@ outside the months NVR rates it in reads "Not rated yet" with the reason;
 those months are NVR's setting, not a closed season. Spot cards and the
 Report show the same striped bass line from the same update, linked to
 Maryland DNR, and the Report links DNR's own fishing report near the top.
+The lists are in order of score for the hour shown, then by distance (from
+the visitor if they share their position, otherwise from the centre of the
+map, and they say so); the name only breaks a tie at the same distance. A
+place whose only water temperature close enough was set aside because it
+disagrees with a neighbouring station's says so ("Tolchester Beach's 50.0°F
+was set aside: it disagrees with Baltimore's reading"). The warning flag
+beside a grade wraps under it rather than run off the edge. A current
+listed without the tide beside it reads "current ebbing", never "still".
 Drop-off, flood, ebb, slack, period and PSU open a short meaning on tap
 (`site/glossary.js`). The Spots tab has a place search over the spots and
 the USGS place names; the Bay Bridge, Sandy Point, Thomas Point and Love

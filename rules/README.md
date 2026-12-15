@@ -35,7 +35,9 @@ strong-wind numbers stay an NVR setting for the owners to confirm.
 - `factors`: each condition, its `weight` (how much it counts) and its
   numbers.
   - `temperature`: water temperature in °F from the nearest station that
-    reported this morning, within `max_miles`. Best between `good_from` and
+    reported at the latest update, within `max_miles`. A reading the report
+    marks as disagreeing sharply with a neighbouring station is left out
+    (and a place left without one says which reading was set aside and why). Best between `good_from` and
     `good_to`; falls to poor at `poor_below` / `poor_above`; beyond
     `off_below` / `off_above` the place rates Poor.
   - `seasonal_temp`: in the cool months, water warmer than most of the Bay
@@ -57,7 +59,9 @@ strong-wind numbers stay an NVR setting for the owners to confirm.
 - `grade_spread`: the share (percent) of the day's rated place-hours each
   word may take: with 5, 10, 20 and 30, Prime is at most the top 5% of the
   day, Very good the next 10%, Good the next 20%, Fair the next 30%, and the
-  rest Poor. Scores tied at a cut take the lower word. A place's word is the
+  rest Poor. The shares are of the whole day's place-hours (4 am to 9 pm)
+  together, not of each hour, so the best hours (often early morning) can
+  hold more than 5% Prime. Scores tied at a cut take the lower word. A place's word is the
   lower of this and `words` (so a poor day has no Prime). The day's cut
   points are kept in the ratings file (`cuts`).
 - `not_rated_without`: every factor above that needs data (temperature,

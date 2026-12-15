@@ -24,6 +24,7 @@ import { build } from './report.mjs';
 import { caption, fingerprint } from './caption.mjs';
 import { cardSvg, renderPng } from './card.mjs';
 import { loadRules, predictionPlan, buildRatings, summary } from './hotmap.mjs';
+import { STATUSES } from './season.mjs';
 import { slotFor, dayDir, runDir, isArchived, archivedRuns, latestRun, readGz, mdMinutes } from './runs.mjs';
 import { measured } from './buoys.mjs';
 
@@ -59,9 +60,21 @@ function peaksOf(ratings) {
 
 // The season calendar an update used. Kept in its report, so the ratings
 // rebuilt later (a rules change, a page publish) use the same calendar as
-// the report's striped bass line, never a newer one. Days archived before
-// this was kept fall back to the calendar file as it is now.
-const calendarOf = (report, root) => report.season?.calendar || readJson(path.join(root, 'season', 'striped-bass.json'));
+// the report's striped bass line, never a newer one. A report kept before
+// the calendar was stored in it gives its own day's status for each part of
+// the Bay (its striped bass line), so the spot cards say what its Report
+// says (red team P35); its later days take the calendar file as it is now.
+export function calendarOf(report, root) {
+  if (report.season?.calendar) return report.season.calendar;
+  const now = readJson(path.join(root, 'season', 'striped-bass.json'));
+  const day = report.day, prev = d => new Date(Date.parse(`${d}T12:00:00Z`) - 86400000).toISOString().slice(0, 10), next = d => new Date(Date.parse(`${d}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  if (!day || !report.regions?.some(r => r.season)) return now;
+  // The calendar file's periods with the report's own day cut out of them.
+  const periods = (now?.periods || []).flatMap(p => (p.from <= day && day <= p.to
+    ? [p.from < day ? { ...p, to: prev(day) } : null, p.to > day ? { ...p, from: next(day) } : null].filter(Boolean) : [p]));
+  for (const r of report.regions) if (STATUSES.includes(r.season?.status)) periods.push({ from: day, to: day, status: r.season.status, regions: [r.id], ...(r.season.link ? { source: r.season.link } : {}) });
+  return { ...now, periods };
+}
 
 // The page's ratings for the latest archived update, rebuilt from its report,
 // its raw answers and its own season calendar, with today's rules. Never

@@ -266,7 +266,7 @@ test('tide and current read as one statement; a tide turn already past is not a 
   const late = explain({ score: 0.9, parts: [tide, ebb] }, {}, t, { now: Date.parse('2026-12-15T14:20:00Z') });
   assert.ok(!late.helps.some(x => /tide rising/.test(x)), 'not a plus');
   assert.ok(late.hurts.some(x => /rising tide turned at 9:11 am/.test(x)));
-  assert.ok(late.helps.includes('current still ebbing (NOAA prediction)'));
+  assert.ok(late.helps.includes('current ebbing (NOAA prediction)'), 'no "still" with no tide beside it');
 });
 
 test('lists: by score, then distance when known, then name; Near me puts the nearest first', async () => {
@@ -290,4 +290,27 @@ test('the wind and warning settings are labelled as NVR\'s and approved by both 
   for (const [id, z] of Object.entries(mz.place)) { assert.ok(spots.has(id), id); assert.ok(ids.has(z), z); }
   for (const [id, mi] of Object.entries(mz.near)) assert.ok(mz.place[id] && mi <= 5, id);
   for (const r of RULES) { assert.equal(r.status, 'approved', r.species); assert.deepEqual(r.reviewed_by, ['Corey', 'James'], r.species); assert.equal(r.version, '0.4', r.species); }
+});
+
+test('lists: with no position, the distance from the map centre breaks a tie before the name', async () => {
+  const { compareBy } = await import('../site/map/order.js');
+  const items = [{ name: 'Abe', s: 0.97, d: 12 }, { name: 'Zed', s: 0.97, d: 1.5 }, { name: 'Mid', s: 1, d: 30 }];
+  assert.deepEqual([...items].sort(compareBy('best')).map(x => x.name), ['Mid', 'Zed', 'Abe'], 'never A to Z while the distance differs');
+});
+
+test('warnings in force: an ended one is dropped, and a reissue for the same area counts once with the later end', async () => {
+  const { alertsInForce } = await import('../site/when.js');
+  const now = Date.parse('2026-12-14T20:30:00-05:00');
+  const sca = { event: 'Small Craft Advisory', area: 'Chesapeake Bay from Pooles Island to Sandy Point MD', zones: ['ANZ531'], regions: ['upper'], until: '2026-12-15T18:00:00-05:00', headline: 'first issue' };
+  const list = alertsInForce([
+    sca,
+    { ...sca, until: '2026-12-15T21:00:00-05:00', headline: 'reissue' },
+    { ...sca, until: '2026-12-15T06:00:00-05:00', headline: 'older issue' },
+    { ...sca, area: 'Tidal Potomac from Key Bridge to Indian Head MD', zones: ['ANZ535'] },
+    { event: 'Gale Warning', area: 'Chesapeake Bay from Pooles Island to Sandy Point MD', zones: ['ANZ531'], until: '2026-12-14T20:00:00-05:00' },
+  ], now);
+  assert.equal(list.length, 2, 'the reissues are one; the other area is its own; the ended gale is gone');
+  const one = list.find(a => a.zones.includes('ANZ531'));
+  assert.equal(one.until, '2026-12-15T21:00:00-05:00');
+  assert.equal(one.headline, 'reissue', 'with the latest issue\'s own words');
 });

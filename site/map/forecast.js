@@ -550,7 +550,7 @@ export function createForecast(deps) {
     const l = settings.limits(), su = settings.su();
     const v = x => (x == null ? '' : String(Math.round(settings.speed(x))));
     return h('div.limform', { hidden: true },
-      h('p.sub', 'Your own numbers, kept on this phone only. Leave any blank.'),
+      h('p.sub', 'Your own numbers, kept on this device only. Leave any blank.'),
       h('label', `Wind up to (${su})`, h('input', { name: 'wind', type: 'number', inputmode: 'decimal', min: '0', value: v(l.wind) })),
       h('label', `Gusts up to (${su})`, h('input', { name: 'gust', type: 'number', inputmode: 'decimal', min: '0', value: v(l.gust) })),
       h('label', 'Waves up to (ft)', h('input', { name: 'wave', type: 'number', inputmode: 'decimal', min: '0', step: '0.5', value: l.wave ?? '' })),

@@ -63,18 +63,20 @@ export const plainAges = text => String(text).replace(MARKED, (_, t) => measured
 
 // The Weather Service's warnings still in force at `now`: one ends at its
 // event end, or at the product's expiry when the event has no end (red team
-// P2: warnings already over were shown as in force). Repeats of the same
-// warning for the same area and end are shown once.
+// P2: warnings already over were shown as in force). The same warning for
+// the same area is shown once, also when the Weather Service reissues it
+// with a new end time: the latest end is kept, with that issue's words.
 export function alertsInForce(alerts, now = Date.now()) {
   if (!alerts) return alerts;
   const out = new Map();
   for (const a of alerts) {
     const until = a.until || a.ends || a.expires || null;
     if (until && Date.parse(until) <= now) continue;
-    const key = [a.event, until, a.area || (a.regions || []).join(',')].join('|');
+    const key = [a.event, a.area || [...(a.regions || [])].sort().join(',')].join('|');
     const had = out.get(key);
-    if (had) { had.zones = [...new Set([...(had.zones || []), ...(a.zones || [])])]; had.regions = [...new Set([...(had.regions || []), ...(a.regions || [])])]; continue; }
-    out.set(key, { ...a, until, zones: [...(a.zones || [])], regions: [...(a.regions || [])] });
+    const zones = [...new Set([...(had?.zones || []), ...(a.zones || [])])], regions = [...new Set([...(had?.regions || []), ...(a.regions || [])])];
+    if (had && !(until && (!had.until || Date.parse(until) > Date.parse(had.until)))) { had.zones = zones; had.regions = regions; continue; }
+    out.set(key, { ...a, until, zones, regions });
   }
   return [...out.values()];
 }
