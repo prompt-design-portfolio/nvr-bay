@@ -5,14 +5,19 @@ species from today's conditions and the place's charted structure. A script
 (`src/hotmap.mjs`, scoring in `site/map/score.js`) reads these files every
 morning. No AI is involved.
 
-**Status today: version 0.4, approved by Corey and James on 15 December
-2026.** Version 0.3 was approved by NVR on 13 December 2026.
-0.4 changes two things after the 14 December red team found almost every
-spot rated Prime: every factor a species uses is now required
+**Status today: version 0.5, approved on 15 December 2026.** James approved
+version 0.4 (with Corey) that day; Corey decided the partial rule that makes
+0.5 the same day (`reviewed_by: [Corey]`, `review_note`). Version 0.3 was
+approved by NVR on 13 December 2026.
+0.4 changed two things after the 14 December red team found almost every
+spot rated Prime: every factor a species uses is needed for a full rating
 (`not_rated_without`), and the words are set by the day's spread
-(`grade_spread`), never above the fixed scale in `words`. The wind and warning flag
-settings (`shared/conditions.yaml`) were approved the same day; the
-strong-wind numbers stay an NVR setting for the owners to confirm.
+(`grade_spread`), never above the fixed scale in `words`. 0.5 adds
+`partial` (Corey, 15 Dec 2026: "there always needs to be a hot map"): a
+place missing some data is rated on what it has, held at Good at most. The
+wind, wave and warning flag settings (`shared/conditions.yaml`, version 0.2)
+were checked against the National Weather Service's published criteria on
+15 December 2026.
 
 ## Where each number comes from
 
@@ -65,17 +70,46 @@ strong-wind numbers stay an NVR setting for the owners to confirm.
   lower of this and `words` (so a poor day has no Prime). The day's cut
   points are kept in the ratings file (`cuts`).
 - `not_rated_without`: every factor above that needs data (temperature,
-  salinity where used, tide, current). A place without any one of them, close
-  enough and for that hour, is "not rated today". Nothing is guessed, and a
-  missing factor is never left out of the sum. The code requires every such
+  salinity where used, tide, current). A place with all of them, close
+  enough and for that hour, gets a full rating. The code requires every such
   factor the file uses even if this list were shorter.
-- `shared/conditions.yaml` (not a species): NVR's "Strong wind" setting and
-  how warnings are matched to places. These only add a flag beside a rating
-  and a line under "Working against it"; they never change a score.
+- `partial` (since 0.5; owner decision, Corey, 15 Dec 2026): a place
+  missing one or more of those factors is rated on the factors it has
+  (structure, light, the predictions and any measured reading close
+  enough): the weighted mean of those alone. Nothing missing is given a
+  value. Only full-data place-hours set the day's cut points (`cuts`;
+  `cuts_from` in the ratings file says `full`), so a place with full data
+  is graded exactly as without partial ratings. A partial rating is graded
+  against those cut points and then held at `cap` (Good) at most. On a day
+  with no full-data place-hour at all, the partial place-hours set the cut
+  points (`cuts_from: partial`), still held at the cap. In every list a
+  better word comes first, then within a word every full-data place before
+  any partial one, then the higher score (`score.js` `rankKey`); for
+  full-data places that is plain score order. The ratings file marks each
+  partial hour in `pa` (1) and keeps the reason in `nr`; a zone takes its
+  best full-data member and is partial only when none has full data. The
+  page labels it "Partial" beside the word, says what is missing and what
+  it rests on in the list line and the card ("Partial: no measured water
+  temperature within 15 miles. Rated on structure, tide, current and
+  light", or which reading was set aside and why), draws its dot a little
+  fainter with a grey ring and its gold at 70%. A file without `partial`
+  rates no place partially: a place missing data is "not rated today".
+  Restricted areas are never rated (they are not in `places.json`); a fish
+  outside its months stays "Not rated yet", and the striped bass calendar
+  still decides where striped bass are rated at all.
+- `shared/conditions.yaml` (not a species): the "Strong wind" (18 kn, the
+  bottom of the Weather Service's Small Craft Advisory range for the
+  Maryland Bay and tidal Potomac, Baltimore/Washington office), "Waves 4
+  ft+" (the Wakefield office's small craft wave number for the Bay) and
+  "Gusts" (25 kn, NVR's own setting: no published gust criterion found)
+  settings, and how warnings are matched to places. They are compared with
+  the place's own hourly forecast, only add a flag beside a rating and a
+  line under "Working against it" naming which was reached and whose number
+  it is, and never change a score.
 
 ## Changing a rule
 
 1. Change the number, and its `basis` and note.
 2. Raise `version` (0.2 to 0.3) and set `updated`.
 3. Both owners approve; record who in `reviewed_by`.
-4. The next morning's run uses it. The page shows the version.
+4. The next update uses it. The page shows the version.

@@ -1,14 +1,15 @@
-# NVR Hot Map rules: Spot. Version 0.4 (approved by Corey and James, 15 Dec 2026;
-# version 0.3 was approved by NVR on 13 Dec 2026).
+# NVR Hot Map rules: Spot. Version 0.5 (approved by Corey, 15 Dec 2026: the partial rule;
+# version 0.4 was approved by Corey and James on 15 Dec 2026, 0.3 by NVR on 13 Dec 2026).
 # How to read this file: docs in rules/README.md. "basis: source" rests on a
 # published agency page that was opened and read on the date given.
 # "basis: judgement" is NVR's own base setting, labelled as such on the map.
 # Edit the numbers, raise the version, and both owners approve it.
 species: spot
 name: Spot
-version: '0.4'
+version: '0.5'
 status: approved
-reviewed_by: [Corey, James]
+reviewed_by: [Corey]
+review_note: James approved version 0.4 (15 Dec 2026). Corey decided the partial rule below on 15 Dec 2026.
 updated: '2026-12-15'
 in_season:
   months: [5, 6, 7, 8, 9, 10]
@@ -106,5 +107,19 @@ grade_spread:
     a better word than its score earns on the words above, so a poor day has no Prime. NVR setting, no
     published source.
 not_rated_without: [temperature, salinity, tide, current]
-not_rated_note: Approved by Corey and James, 15 Dec 2026. Every factor above that needs data is required; a place without it
-  is not rated today. Version 0.3 required only the tide.
+not_rated_note: Approved by Corey and James, 15 Dec 2026. Every factor above that needs data is needed for a
+  full rating. Since version 0.5 a place without one is rated partially (below), never on a made-up value.
+  Version 0.3 required only the tide.
+partial:
+  # A place missing a factor above that needs data is rated on the factors it
+  # has (structure, light, the tide and current predictions and any measured
+  # reading close enough); nothing missing is given a value. Its word comes from
+  # the day's spread, which only places with full data set, and is never better
+  # than `cap`. In every list it comes after every place with full data of the
+  # same word, and it is labelled "Partial" wherever it shows.
+  cap: good
+  basis: judgement
+  note: 'Owner decision, Corey, 15 Dec 2026: "there always needs to be a hot map and areas showing even if
+    the data can show much in the winter months. Basically always go for the highest probability areas
+    if there is truly no data to work with because of still waters or what not" (his words). The cap of Good is NVR''s setting, so missing data can never
+    lift a place to Very good or Prime. No published source.'

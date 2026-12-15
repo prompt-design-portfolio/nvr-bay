@@ -49,12 +49,15 @@ export function previousRatings(root, day) {
   // `cut`: that day's cut points (out of 100), kept since version 0.4 of the rules, so
   // yesterday's best is named with yesterday's grades. Days kept before
   // have none, and the page then says nothing about the change.
-  return Object.fromEntries(Object.entries(file.species).map(([sp, m]) => [sp, { spots: Object.entries(m).map(([id, peak]) => ({ id, peak })), cut: file.cuts?.[sp] || null }]));
+  // `partial`: the places whose best that day was a partial rating (since
+  // version 0.5), so their word is held at the cap as it was that day.
+  return Object.fromEntries(Object.entries(file.species).map(([sp, m]) => { const pp = new Set(file.partial?.[sp] || []); return [sp, { spots: Object.entries(m).map(([id, peak]) => ({ id, peak, ...(pp.has(id) ? { pp: 1 } : {}) })), cut: file.cuts?.[sp] || null }]; }));
 }
 function peaksOf(ratings) {
   return { format: 'nvr-hot-map-peaks/1', species: Object.fromEntries(Object.entries(ratings).map(([sp, r]) => [sp, Object.fromEntries(r.spots.filter(s => s.peak != null).map(s => [s.id, s.peak]))])),
     rules: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.rules_version])),
-    cuts: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.cuts?.[r.day] || null])) };
+    cuts: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.cuts?.[r.day] || null])),
+    partial: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.spots.filter(s => s.pp && s.peak != null).map(s => s.id)])) };
 }
 
 // The season calendar an update used. Kept in its report, so the ratings

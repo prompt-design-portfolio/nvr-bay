@@ -8,8 +8,12 @@ moment (`python3 forecast/build.py --out site/map/fc --now
 
 - `latest.json.gz`: the report (`site/data/latest.json`): four Small Craft
   Advisories to Tue 6 pm, each with its own area; readings from about 10 pm.
-- `index.json`, `striped-bass.json.gz`, `stations.json`: the ratings
-  (`site/map/ratings/`), striped bass only.
+- `index.json`, `stations.json` and the ratings (`site/map/ratings/`) of
+  the five species in season that day: striped bass, white perch, blue
+  catfish, channel catfish and largemouth bass, and cobia (out of its
+  months that day) (`<species>.json.gz`). Rebuilt
+  on 15 Dec 2026 from the same answers with rules version 0.5 (partial
+  ratings), by the replay command above in a copy of the repository.
 - `fc/`: the forecast's first 12 hours (Mon 8 pm to Tue 7 am) for wind,
   waves and the Bay model's water; `meta.json` is cut to those hours, so
   every later hour reads "no forecast for this hour". No current frames and

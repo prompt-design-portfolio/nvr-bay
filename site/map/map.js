@@ -3,7 +3,7 @@
 // (score.js). Every measured number comes from the day's report
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
-import { scoreAt, explain, grade, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, readingFor, contextFrom } from './score.js';
+import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
 import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
 import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warningsPill, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
@@ -111,12 +111,16 @@ const ctxFor = (p, rs, i) => contextFrom(report, R, p, rs, dayAt(i));
 // rules' thresholds and where it falls in that day's spread (score.js
 // grade). Every word, colour and pill on the page comes from here.
 const cutAt = i => R.cuts?.[dayAt(i)] || null;
-const wordOf = (s, i = hour) => (s == null ? null : grade(s, rules, cutAt(i)));
+// A partial rating (Corey, 15 Dec 2026: score.js gradeAt) is held at the
+// rules' cap and labelled "Partial" wherever it shows.
+const wordOf = (s, i = hour, part = false) => (s == null ? null : gradeAt(s, rules, cutAt(i), part));
+// Whether a place (or zone) is rated partially at hour i.
+const partAt = (x, i = hour) => !!(i != null && x?.pa?.[i]);
 // Grade as a number for the map's colours: 5 Prime down to 1 Poor, 0 none.
-const gradeNum = (s, i = hour) => { const w = wordOf(s, i); return w ? PILLS[w] : 0; };
+const gradeNum = (s, i = hour, part = false) => { const w = wordOf(s, i, part); return w ? PILLS[w] : 0; };
 // Five pills for Prime, four Very good, three Good, two Fair, one Poor.
-function meter(s, i = hour) { const w = wordOf(s, i), n = w ? PILLS[w] : 0; return h('span.meter', { 'aria-hidden': 'true', 'data-pills': String(n) }, ...[1, 2, 3, 4, 5].map(k => h(`i${k <= n ? '.on' : ''}`))); }
-const wordTag = (s, i = hour) => { const w = wordOf(s, i); return h(`span.word.${w || 'none'}`, w ? WORD_LABEL[w] : notYetAt(i) ? NOT_YET : 'Not rated'); };
+function meter(s, i = hour, part = false) { const w = wordOf(s, i, part), n = w ? PILLS[w] : 0; return h('span.meter', { 'aria-hidden': 'true', 'data-pills': String(n) }, ...[1, 2, 3, 4, 5].map(k => h(`i${k <= n ? '.on' : ''}`))); }
+const wordTag = (s, i = hour, part = false) => { const w = wordOf(s, i, part); return h(`span.word.${w || 'none'}${w && part ? '.partial' : ''}`, w ? WORD_LABEL[w] : notYetAt(i) ? NOT_YET : 'Not rated', w && part ? h('span.pt', ' · Partial') : null); };
 
 // Months a species is rated in are NVR's own setting (its judgement, or
 // when DNR says the fish are in the Bay), not a legal season: no rules file
@@ -191,16 +195,17 @@ const COLORS = ['step', ['get', 'g'], '#3a3a3a', 2, '#6b5418', 3, '#b8860b', 4, 
 const TOP_DOTS = 25;
 function spotsGeo() {
   const byId = new Map(R.spots.map(s => [s.id, s]));
-  const top = new Set(R.spots.filter(s => s.sc[hour] != null).sort((a, b) => b.sc[hour] - a.sc[hour] || (a.id < b.id ? -1 : 1)).slice(0, TOP_DOTS).map(s => s.id));
+  const rk = s => [gradeNum(s.sc[hour], hour, partAt(s)), partAt(s) ? 0 : 1, s.sc[hour]];
+  const top = new Set(R.spots.filter(s => s.sc[hour] != null).map(s => [s, rk(s)]).sort(([a, x], [b, y]) => y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || (a.id < b.id ? -1 : 1)).slice(0, TOP_DOTS).map(([s]) => s.id));
   return { type: 'FeatureCollection', features: places.spots.map(p => {
     const r = byId.get(p.id), s = r?.sc[hour];
     return { type: 'Feature', id: places.spots.indexOf(p), geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-      properties: { id: p.id, type: p.type, rated: s != null ? 1 : 0, s: s ?? 0, g: gradeNum(s ?? null), big: ['bridge', 'reef', 'ground', 'shoal'].includes(p.type) ? 1 : 0, mine: mine.has(p.id) ? 1 : 0, top: top.has(p.id) ? 1 : 0 } };
+      properties: { id: p.id, type: p.type, rated: s != null ? 1 : 0, s: s ?? 0, g: gradeNum(s ?? null, hour, partAt(r)), pa: s != null && partAt(r) ? 1 : 0, big: ['bridge', 'reef', 'ground', 'shoal'].includes(p.type) ? 1 : 0, mine: mine.has(p.id) ? 1 : 0, top: top.has(p.id) ? 1 : 0 } };
   }) };
 }
 function zonesGeo() {
   const byId = new Map(R.zones.map(z => [z.id, z]));
-  return { type: 'FeatureCollection', features: places.zones.map((z, n) => ({ type: 'Feature', id: n, geometry: z.geometry, properties: { id: z.id, s: byId.get(z.id)?.sc[hour] ?? 0, g: gradeNum(byId.get(z.id)?.sc[hour] ?? null), rated: byId.get(z.id)?.sc[hour] != null ? 1 : 0 } })) };
+  return { type: 'FeatureCollection', features: places.zones.map((z, n) => ({ type: 'Feature', id: n, geometry: z.geometry, properties: { id: z.id, s: byId.get(z.id)?.sc[hour] ?? 0, g: gradeNum(byId.get(z.id)?.sc[hour] ?? null, hour, partAt(byId.get(z.id))), pa: partAt(byId.get(z.id)) ? 1 : 0, rated: byId.get(z.id)?.sc[hour] != null ? 1 : 0 } })) };
 }
 // Where each station is: the report's own position, or the configured one
 // (ratings/stations.json) for a buoy the report was built without.
@@ -330,7 +335,7 @@ function initMap() {
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
     const sg = spotsGeo();
     map.addSource('spots', { type: 'geojson', data: sg });
-    hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big })));
+    hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big, pa: f.properties.pa })));
     map.addSource('stations', { type: 'geojson', data: stationsGeo() });
     map.addSource('tidest', { type: 'geojson', data: predGeo('tide') });
     map.addSource('curst', { type: 'geojson', data: predGeo('current') });
@@ -348,17 +353,18 @@ function initMap() {
     const visible = ['>=', ['zoom'], 0];
     map.addLayer({ id: 'spot', type: 'circle', source: 'spots', minzoom: 8.5, filter: visible, paint: {
       'circle-color': ['case', ['==', ['get', 'rated'], 1], COLORS, '#000'],
-      'circle-stroke-color': ['case', ['==', ['get', 'mine'], 1], '#fff', ['==', ['get', 'rated'], 1], '#000', '#6a6a6a'],
+      // A partial rating keeps its word's colour, a little fainter, with a grey ring (and says so in its card).
+      'circle-stroke-color': ['case', ['==', ['get', 'mine'], 1], '#fff', ['==', ['get', 'pa'], 1], '#9a9a9a', ['==', ['get', 'rated'], 1], '#000', '#6a6a6a'],
       'circle-stroke-width': ['case', ['==', ['get', 'mine'], 1], 2.5, 1],
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 8.5, ['case', ['==', ['get', 'big'], 1], 4, 2.5], 14, ['case', ['==', ['get', 'big'], 1], 9, 7]],
-      'circle-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], 1, 0], 10.5, 1],
+      'circle-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], ['case', ['==', ['get', 'pa'], 1], 0.75, 1], 0], 10.5, ['case', ['==', ['get', 'pa'], 1], 0.75, 1]],
       'circle-stroke-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], 1, 0], 10.5, 1] } });
     void minZ;
     // The day's top spots for the hour shown (and the visitor's saved ones) as
     // gold dots from far out, where the named places are not drawn yet. Part
     // of the Hot Map, on with the heat, over any forecast layer.
     map.addLayer({ id: 'spot-fc', type: 'circle', source: 'spots', maxzoom: 10.5, layout: { visibility: 'none' }, filter: ['all', ['==', ['get', 'rated'], 1], ['any', ['==', ['get', 'top'], 1], ['==', ['get', 'mine'], 1]]], paint: {
-      'circle-color': COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 10, 5.5, 14, 8], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
+      'circle-color': COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 10, 5.5, 14, 8], 'circle-stroke-color': ['case', ['==', ['get', 'pa'], 1], '#9a9a9a', '#000'], 'circle-stroke-width': 1, 'circle-opacity': ['case', ['==', ['get', 'pa'], 1], 0.75, 1] } });
     map.addLayer({ id: 'spot-sel', type: 'circle', source: 'spots', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 14, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
     // The landmark names, beside their place so they do not cover its dot.
     map.addLayer({ id: 'names-landmark', type: 'symbol', source: 'landmarks', minzoom: 8,
@@ -440,7 +446,7 @@ function refreshMap() {
   if (!map?.getSource('spots')) return;
   const sg = spotsGeo();
   map.getSource('spots').setData(sg);
-  hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big })));
+  hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big, pa: f.properties.pa })));
   map.getSource('zones').setData(zonesGeo());
   map.getSource('tidest')?.setData(predGeo('tide'));
   map.getSource('curst')?.setData(predGeo('current'));
@@ -716,7 +722,7 @@ const viewCentre = () => map?.getCenter() || (Array.isArray(saved.center) && sav
 const centreMiles = (lat, lon) => { const c = viewCentre(); const r = Math.PI / 180, a = Math.sin((lat - c.lat) * r / 2) ** 2 + Math.cos(c.lat * r) * Math.cos(lat * r) * Math.sin((lon - c.lng) * r / 2) ** 2; return 2 * 3958.8 * Math.asin(Math.sqrt(a)); };
 const distOf = x => (x.d !== undefined ? x.d : (x.d = here ? milesTo(...x.at) : centreMiles(...x.at)));
 const byOrder = (a, b) => { distOf(a); distOf(b); return compareBy(sortBy === 'near' && here ? 'near' : 'best')(a, b); };
-const orderSpots = (ids, i = hour) => ids.map(id => { const p = placeById(id); return { id, name: p.name, at: [p.lat, p.lon], s: rateById(id)?.sc[i] ?? null }; }).sort(byOrder).map(x => x.id);
+const orderSpots = (ids, i = hour) => ids.map(id => { const p = placeById(id), rs = rateById(id), s = rs?.sc[i] ?? null; return { id, name: p.name, at: [p.lat, p.lon], s, w: gradeNum(s, i, partAt(rs, i)), pt: partAt(rs, i) }; }).sort(byOrder).map(x => x.id);
 const fmtMiles = d => (d == null ? null : `${d < 10 ? d.toFixed(1) : Math.round(d)} mi`);
 function renderSort() {
   for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', String(b.dataset.sort === (sortBy === 'near' && here ? 'near' : 'best')));
@@ -746,9 +752,10 @@ function resumeNear() {
 // ---------- wind and warnings beside a rating ----------
 // Neither changes a score: no approved rule says how they should. A warning
 // is the Weather Service's own, in force for the place's own marine zone
-// (marine-zones.json); "Strong wind" is the place's own hourly forecast at
-// or above the NVR setting in rules/conditions.json (approved by both
-// owners, 15 Dec 2026; its numbers are still for the owners to confirm).
+// (marine-zones.json); "Strong wind", "Gusts" and "Waves" are the place's
+// own hourly forecast at or above the settings in rules/conditions.json
+// (approved by both owners and checked against the Weather Service's
+// criteria, 15 Dec 2026).
 let COND = null, MZ = null;
 function warningsFor(id, i = hour) {
   const z = MZ?.place?.[id];
@@ -761,15 +768,19 @@ function warningsFor(id, i = hour) {
 // "marine zone ANZ542 (Patuxent River to Broomes Island MD)", and for a
 // place outside every zone's shape, "the nearest marine zone, ... 1.7 mi away".
 const zoneLine = id => { const z = MZ.place[id], n = MZ.near?.[id]; return `${n != null ? 'the nearest marine zone, ' : 'marine zone '}${z} (${MZ.zones[z]})${n != null ? (n < 0.1 ? ', at its edge' : `, ${n} mi away`) : ''}`; };
-const strongWind = r => { const sw = COND?.strong_wind; return !!(sw && r && ((r.wspd != null && r.wspd >= sw.wind_kn) || (r.gust != null && r.gust >= sw.gust_kn))); };
-// The short flag beside a grade: the warning's own name, else "Strong wind"
-// once the place's forecast for the hour has loaded.
+// Which of the wind, gust and wave settings the place's forecast reaches
+// (score.js conditionFlags): wind 18 kn and waves 4 ft are the Weather
+// Service's small craft numbers, gusts 25 kn NVR's own.
+const windFlags = r => conditionFlags(r, COND, sp);
+// The short flag beside a grade: the warning's own name, else the first of
+// "Strong wind: 19 kn", "Gusts 26 kn" or "Waves 4 ft+" that the place's
+// forecast for the hour reaches, once it has loaded.
 function flagEl(id, i = hour) {
   const el = h('span.flag', { hidden: true });
   const w = warningsFor(id, i);
   if (w.length) { el.textContent = w[0].event; el.hidden = false; return el; }
   if (i == null || rateById(id)?.sc[i] == null || !COND) return el;
-  fc.rowAt(id, R.hours[i]).then(r => { if (strongWind(r)) { el.textContent = 'Strong wind'; el.hidden = false; } }).catch(() => {});
+  fc.rowAt(id, R.hours[i]).then(r => { const f = windFlags(r); if (f.length) { el.textContent = f[0].flag; el.title = f.map(x => x.line).join('. '); el.hidden = false; } }).catch(() => {});
   return el;
 }
 const sp = v => `${Math.round(fc.settings.speed(v))} ${fc.settings.su()}`;
@@ -782,15 +793,24 @@ const explainAt = (p, rs, i) => { const c = ctxFor(p, rs, i); return explain(sco
 function oneLine(p, rs, i) {
   if (i == null) return noRatingText();
   if (rs.sc[i] == null) return gateReason(p, i) || (rs.nr ? `Not rated: ${notRatedText(p, rs)}` : 'Not rated');
+  if (partAt(rs, i)) return partialLine(p, rs, i);
   const ex = explainAt(p, rs, i);
   return (ex.helps.slice(0, 2).join(' · ') || ex.hurts[0] || '');
+}
+// "Partial: no measured water temperature within 15 miles. Rated on
+// structure, tide and light", from the place's own rating at that hour,
+// with the set-aside reading named where one was (notRatedText).
+function partialLine(p, rs, i) {
+  const r = scoreAt(p, rules, ctxFor(p, rs, i), Date.parse(R.hours[i]));
+  if (!r.partial) return '';
+  return partialText(notRatedText(p, { nr: r.partial }), r.basis);
 }
 function spotRow(id, i = hour, extra = null) {
   const p = placeById(id), rs = rateById(id);
   if (!p) return null;
   const s = rs?.sc[i], d = fmtMiles(milesTo(p.lat, p.lon));
   return h('li', h('button', { type: 'button', 'data-spot': id },
-    h('span.nm', p.name), wordTag(s ?? null, i), flagEl(id, i),
+    h('span.nm', p.name), wordTag(s ?? null, i, partAt(rs, i)), flagEl(id, i),
     h('span.rs', ...withAges(h, `${d ? `${d} · ` : ''}${TYPE[p.type]} · ${REGION[p.region]}${rs ? ` · ${oneLine(p, rs, i)}` : ` · ${rules.name} is not rated in this part of the Bay`}`)), extra ? h('span.rs', extra) : null));
 }
 // A place's best window on the day the bar is on (red team P10): "was"
@@ -799,7 +819,7 @@ function spotRow(id, i = hour, extra = null) {
 function bestOf(rs, i = hour) {
   if (i == null) return null;
   const d = Math.floor(i / 18) * 18;
-  return { bw: bestWindow(R.hours, rs.sc, rules, d, d + 18, cutAt(d)), dayIso: R.hours[d] };
+  return { bw: bestWindow(R.hours, rs.sc, rules, d, d + 18, cutAt(d), rs.pa), dayIso: R.hours[d] };
 }
 function windowText(b, withWord = false) {
   if (!b) return null;
@@ -816,7 +836,7 @@ function changeLine(rs) {
   // Yesterday's best is named with yesterday's grades; without them (days
   // kept before grades by the day's spread) nothing is said.
   if (rs?.yd == null || rs.peak == null || (R.grade_spread && !R.yd_cut)) return null;
-  const a = grade(rs.yd, rules, R.yd_cut || null), b = wordOf(rs.peak, 0);
+  const a = gradeAt(rs.yd, rules, R.yd_cut || null, !!rs.ydp), b = wordOf(rs.peak, 0, !!rs.pp);
   return a === b ? `Same as yesterday (${WORD_LABEL[b]})` : `Yesterday ${WORD_LABEL[a]}, today ${WORD_LABEL[b]}`;
 }
 function renderLists() {
@@ -839,16 +859,21 @@ function renderLists() {
     return;
   }
   const ranked = orderSpots(R.spots.filter(s => s.sc[hour] != null && placeById(s.id) && (region === 'all' || placeById(s.id).region === region)).map(s => s.id)).map(rateById);
-  const g = R.gate[dayAt(hour)];
   if (!ranked.length) {
-    const lines = [...new Set(Object.values(g?.regions || {}).filter(x => x.line && x.status !== 'not_rated').map(x => x.line))];
-    top.append(h('li.sub', !g?.in_season ? notYetText(hour) : lines.length ? lines.join(' ') : region === 'all' ? 'Nothing rated today.' : `Nothing rated today in the ${REGION[region]}.`),
+    top.append(h('li.sub', nothingWhy(region)),
       rules.page_link ? h('li', link(rules.page_link.link, rules.page_link.text)) : null,
       h('li.sub', 'Try another species: ', h('button.back', { type: 'button', 'data-open-species': '' }, 'choose species')));
   } else for (const s of ranked.slice(0, 10)) top.append(spotRow(s.id, hour, windowText(bestOf(s))));
   const ids = orderSpots([...mine].filter(id => placeById(id)));
   mb.hidden = !ids.length;
   for (const id of ids) { const rs = rateById(id); ml.append(spotRow(id, hour, rs ? [windowText(bestOf(rs)), changeLine(rs)].filter(Boolean).join(' · ') : null)); }
+}
+// Why nothing at all is rated for the hour shown (the season, the striped
+// bass calendar), said plainly so an empty map is never left unexplained.
+function nothingWhy(rg = 'all') {
+  const g = R.gate[dayAt(hour)];
+  const lines = [...new Set(Object.values(g?.regions || {}).filter(x => x.line && x.status !== 'not_rated').map(x => x.line))];
+  return !g?.in_season ? notYetText(hour) : lines.length ? lines.join(' ') : rg === 'all' ? `Nothing rated for ${fishName(rules.name)} at this hour: no place has the data needed.` : `Nothing rated today in the ${REGION[rg]}.`;
 }
 // Why there is no rating at the bar's hour.
 function noRatingText(t = barAt()) {
@@ -870,8 +895,14 @@ function renderCtx() {
   const p = placeById(ctx.id), rs = rateById(ctx.id);
   if (!p) return box.append(h('p.sub', 'This place is not on today\'s map.'));
   const i = hour, s = i == null ? null : rs?.sc[i], dm = fmtMiles(milesTo(p.lat, p.lon));
-  box.append(h('div.head', h('h3', p.name), wordTag(s ?? null, i), flagEl(p.id, i)));
-  box.append(h('p.sub', `${TYPE[p.type]} · ${REGION[p.region]}${dm ? ` · ${dm} from you` : ''} · ${rules.name} · ${fmtDay(barAt())} ${fmtTime(barAt())}${ti > 0 ? ' (forecast)' : ' (now)'}`), ...(s != null ? [meter(s, i)] : []));
+  const part = s != null && partAt(rs, i);
+  box.append(h('div.head', h('h3', p.name), wordTag(s ?? null, i, part), flagEl(p.id, i)));
+  box.append(h('p.sub', `${TYPE[p.type]} · ${REGION[p.region]}${dm ? ` · ${dm} from you` : ''} · ${rules.name} · ${fmtDay(barAt())} ${fmtTime(barAt())}${ti > 0 ? ' (forecast)' : ' (now)'}`), ...(s != null ? [meter(s, i, part)] : []));
+  // A partial rating says so first, with what it lacks and what it rests on.
+  if (part) {
+    box.append(h('p.partial-note', ...withAges(h, `${partialLine(p, rs, i)}. A partial rating is never better than ${WORD_LABEL[R.partial?.cap || 'good']}, and every place with its full data comes first in the lists.`)));
+    if (lacksTemperature(scoreAt(p, rules, ctxFor(p, rs, i), Date.parse(R.hours[i])).partial)) box.append(h('p.sub', TEMP_NOTE));
+  }
   if (!rs) box.append(h('p', `${rules.name} is not rated in this part of the Bay in our rules.`));
   else if (i == null) {
     const nx = nextRated();
@@ -899,8 +930,11 @@ function renderCtx() {
       if (!box.isConnected) return;
       if (!r || !windText(r)) { windLine.textContent = `Wind and waves: no forecast for ${fmtTime(R.hours[i])} in the Weather Service's grid for this place.`; windLine.hidden = false; return; }
       const text = `forecast ${windText(r)} at ${fmtTime(R.hours[i])} (the place's own forecast, below; not part of the rating)`;
-      if (strongWind(r)) { againstList.append(h('li', `strong wind: ${text}`)); againstHead.hidden = false; againstList.hidden = false; }
-      else { windLine.textContent = `Wind and waves: ${text}.`; windLine.hidden = false; }
+      const f = windFlags(r);
+      // One line for each setting reached, naming whose number it is; the
+      // place's whole forecast for the hour stays on the line under them.
+      if (f.length) { for (const x of f) againstList.append(h('li', `${x.line}; not part of the rating`)); againstHead.hidden = false; againstList.hidden = false; }
+      windLine.textContent = `Wind and waves: ${text}.`; windLine.hidden = false;
     }).catch(() => {});
     const day = dayAt(i);
     // The striped bass season wording, the same as the Report's (red team P35).
@@ -1009,16 +1043,16 @@ $('#find-list').addEventListener('click', e => {
 // ---------- every place, as a list (screen readers, keyboards) ----------
 function renderTable() {
   const at = i => (hour == null ? null : i);
-  const rows = places.spots.filter(p => region === 'all' || p.region === region).map(p => { const rs = rateById(p.id); return { p, rs, name: p.name, at: [p.lat, p.lon], s: at(rs?.sc[hour]) ?? null }; }).sort(byOrder);
+  const rows = places.spots.filter(p => region === 'all' || p.region === region).map(p => { const rs = rateById(p.id), s = at(rs?.sc[hour]) ?? null; return { p, rs, name: p.name, at: [p.lat, p.lon], s, w: gradeNum(s, hour, partAt(rs)), pt: partAt(rs) }; }).sort(byOrder);
   const shown = showAll ? rows : rows.slice(0, 60);
-  const zones = places.zones.filter(z => region === 'all' || z.region === region).map(z => ({ z, s: at(indexOf(R.zones).get(z.id)?.sc[hour]) ?? null, name: z.name, at: zoneCentre(z) })).sort(byOrder);
+  const zones = places.zones.filter(z => region === 'all' || z.region === region).map(z => { const zr = indexOf(R.zones).get(z.id), s = at(zr?.sc[hour]) ?? null; return { z, s, w: gradeNum(s, hour, partAt(zr)), pt: partAt(zr), name: z.name, at: zoneCentre(z) }; }).sort(byOrder);
   $('#list-sub').textContent = `${rules.name}, ${fmtDay(barAt())} ${fmtTime(barAt())}${ti > 0 ? ' (forecast)' : ''}${region === 'all' ? '' : `, ${REGION[region]}`}. ${hour == null ? `${noRatingText()} ` : ''}${zones.length} zones and ${rows.length} places${rows.length > shown.length ? `; the best ${shown.length} places shown` : ''}.`;
   $('#list-body').replaceChildren(
     h('table', h('caption', 'Zones'), h('thead', h('tr', h('th', 'Zone'), h('th', 'Rating'))),
-      h('tbody', ...zones.map(({ z, s }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': z.id }, z.name), h('div.sub', [REGION[z.region], fmtMiles(here ? milesTo(...zoneCentre(z)) : null)].filter(Boolean).join(' · '))), h('td', s != null ? WORD_LABEL[wordOf(s)] : 'Not rated'))))),
+      h('tbody', ...zones.map(({ z, s }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': z.id }, z.name), h('div.sub', [REGION[z.region], fmtMiles(here ? milesTo(...zoneCentre(z)) : null)].filter(Boolean).join(' · '))), h('td', s != null ? `${WORD_LABEL[wordOf(s, hour, partAt(indexOf(R.zones).get(z.id)))]}${partAt(indexOf(R.zones).get(z.id)) ? ' (partial)' : ''}` : 'Not rated'))))),
     h('table', h('caption', 'Places'), h('thead', h('tr', h('th', 'Place'), h('th', 'Rating'), h('th', 'Why'))),
       h('tbody', ...shown.map(({ p, rs }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': p.id }, p.name), h('div.sub', [TYPE[p.type], REGION[p.region], fmtMiles(milesTo(p.lat, p.lon))].filter(Boolean).join(' · '))),
-        h('td', hour != null && rs?.sc[hour] != null ? WORD_LABEL[wordOf(rs.sc[hour])] : 'Not rated', flagEl(p.id, hour)), h('td.sub', ...withAges(h, rs ? oneLine(p, rs, hour) : `${rules.name} is not rated here`)))))),
+        h('td', hour != null && rs?.sc[hour] != null ? `${WORD_LABEL[wordOf(rs.sc[hour], hour, partAt(rs))]}${partAt(rs) ? ' (partial)' : ''}` : 'Not rated', flagEl(p.id, hour)), h('td.sub', ...withAges(h, rs ? oneLine(p, rs, hour) : `${rules.name} is not rated here`)))))),
     ...(rows.length > shown.length ? [h('button.back', { type: 'button', 'data-showall': '' }, `Show all ${rows.length} places`)] : []));
 }
 
@@ -1079,8 +1113,11 @@ function renderBar() {
   $('#t-prev').disabled = ti === 0; $('#t-next').disabled = ti === TL.length - 1;
   renderTicks();
   const note = $('#t-note');
-  note.textContent = hour == null ? noRatingText() : '';
-  note.hidden = hour != null;
+  // No Hot Map for this hour (night, the season, the striped bass calendar):
+  // the bar says why, so the map is never empty without a reason.
+  const none = hour == null ? noRatingText() : R && !R.spots.some(s => s.sc[hour] != null) ? nothingWhy() : '';
+  note.textContent = none;
+  note.hidden = !none;
   const play = $('#fc-play'); play.hidden = !fc.active();
   play.textContent = playing ? 'Pause' : 'Play'; play.setAttribute('aria-pressed', String(!!playing));
   requestAnimationFrame(() => document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`));
@@ -1138,14 +1175,14 @@ function renderSpecies() {
   const s = index.species.find(x => x.species === species);
   $('#species-btn').textContent = s ? s.name.replace(/ \(.*\)/, '') : 'Species';
   $('#species-list').replaceChildren(...index.species.map(x => h('button', { type: 'button', 'data-species': x.species, 'aria-pressed': String(x.species === species) },
-    h('span', h('span.nm', x.name), h('div.st', !x.in_season ? `${NOT_YET}: ${notYetWhy(x.name, index.day)}` : x.rated ? `${x.rated} places rated today${x.top_word ? `, best ${WORD_LABEL[x.top_word]}` : ''}` : Object.values(x.regions).includes('unknown') ? 'Not rated: check Maryland DNR rules' : 'Not rated today')),
+    h('span', h('span.nm', x.name), h('div.st', !x.in_season ? `${NOT_YET}: ${notYetWhy(x.name, index.day)}` : x.rated ? `${x.rated} places rated today${x.partial ? ` (${x.partial} partial)` : ''}${x.top_word ? `, best ${WORD_LABEL[x.top_word]}` : ''}` : Object.values(x.regions).includes('unknown') ? 'Not rated: check Maryland DNR rules' : 'Not rated today')),
     x.top_word ? h(`span.word.${x.top_word}`, WORD_LABEL[x.top_word]) : null)));
 }
 async function loadSpecies(sp) {
   species = sp; store.set('nvr-hot-species', sp);
   [R, rules] = await Promise.all([cache.ratings[sp] ||= getJson(`ratings/${sp}.json`).then(normalise), cache.rules[sp] ||= getJson(`rules/${sp}.json`)]);
   buildTimeline();
-  $('#rules-version').textContent = `${rules.name} rules version ${rules.version} (${rules.status === 'base' ? 'base: set by NVR, not yet reviewed' : rules.status === 'proposed' ? 'proposed, waiting for both owners\' approval' : rules.status}${rules.reviewed_by?.length ? `, reviewed by ${rules.reviewed_by.join(' and ')}` : ''}).`;
+  $('#rules-version').textContent = `${rules.name} rules version ${rules.version} (${rules.status === 'base' ? 'base: set by NVR, not yet reviewed' : rules.status === 'proposed' ? 'proposed, waiting for both owners\' approval' : rules.status}${rules.reviewed_by?.length ? `, reviewed by ${rules.reviewed_by.join(' and ')}` : ''}).${rules.review_note ? ` ${rules.review_note}` : ''}`;
   $('#rules-link').href = `about.html${EMBED ? '?embed=store' : ''}#rules-${sp}`;
   renderSpecies(); renderBar(); refreshMap(); if (report) { renderPanel(); renderBanners(); }
 }
@@ -1171,16 +1208,17 @@ async function share(id) {
   const g = c.getContext('2d');
   await document.fonts.ready;
   g.fillStyle = '#000'; g.fillRect(0, 0, 1080, 1350);
-  const grad = g.createRadialGradient(540, 520, 20, 540, 520, 520); grad.addColorStop(0, gradeNum(s ?? null) >= 3 ? 'rgba(235,185,42,0.35)' : 'rgba(80,80,80,0.25)'); grad.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad; g.fillRect(0, 0, 1080, 1350);
+  const grad = g.createRadialGradient(540, 520, 20, 540, 520, 520); grad.addColorStop(0, gradeNum(s ?? null, hour, s != null && partAt(rs)) >= 3 ? 'rgba(235,185,42,0.35)' : 'rgba(80,80,80,0.25)'); grad.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad; g.fillRect(0, 0, 1080, 1350);
   g.fillStyle = '#ebb92a'; g.font = '900 64px Archivo'; g.fillText('NVR', 72, 120);
   g.fillStyle = '#fff'; g.font = '800 30px Archivo'; g.fillText('HOT MAP', 230, 118);
   g.fillStyle = '#a3a3a3'; g.font = '500 34px "Hanken Grotesk"'; g.fillText(`${rules.name} · ${fmtDate(barAt())} ${fmtTime(barAt())}${ti > 0 ? ' (forecast)' : ''}`, 72, 200);
   g.fillStyle = '#fff'; g.font = '800 60px Archivo';
   const wrap = (text, x, y, w, lh) => { const words = text.split(' '); let line = ''; for (const wd of words) { if (g.measureText(line + wd).width > w && line) { g.fillText(line.trim(), x, y); y += lh; line = ''; } line += wd + ' '; } g.fillText(line.trim(), x, y); return y + lh; };
   let y = wrap(p.name.toUpperCase(), 72, 320, 936, 70);
-  const w = wordOf(s);
+  const pt = s != null && partAt(rs), w = wordOf(s, hour, pt);
   g.fillStyle = w ? '#ebb92a' : '#3a3a3a'; g.fillRect(72, y - 10, 420, 96);
   g.fillStyle = w ? '#000' : '#fff'; g.font = '900 52px Archivo'; g.fillText((w ? WORD_LABEL[w] : 'Not rated').toUpperCase(), 96, y + 58);
+  if (w && pt) { g.fillStyle = '#d0d0d0'; g.font = '700 36px "Hanken Grotesk"'; g.fillText('PARTIAL: some data missing', 520, y + 52); }
   y += 160;
   g.font = '500 36px "Hanken Grotesk"';
   for (const t of ex.helps.slice(0, 4)) { g.fillStyle = '#ebb92a'; g.fillText('+', 72, y); g.fillStyle = '#fff'; y = wrap(t, 116, y, 890, 46) + 8; }
@@ -1374,7 +1412,7 @@ function renderPeek() {
   const open = sheet === 'closed' && !wide() ? h('span.sub', ' ▲') : '';
   if (ctx?.kind === 'spot') {
     const p = placeById(ctx.id), s = rateById(ctx.id)?.sc[hour];
-    pk.replaceChildren(p ? p.name : '', wordTag(s ?? null), flagEl(ctx.id), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ▲') : '');
+    pk.replaceChildren(p ? p.name : '', wordTag(s ?? null, hour, s != null && partAt(rateById(ctx.id))), flagEl(ctx.id), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ▲') : '');
   } else if (ctx?.kind === 'station') { const n = stationView(ctx.id, ctx.key)[0]?.textContent; pk.replaceChildren(n || 'Station', open); }
   else pk.replaceChildren(...summary(), open);
   fitClosed();
@@ -2001,6 +2039,8 @@ window.nvrDotPoint = () => {
   return { x: r.x + q.x, y: r.y + q.y, id: f.properties.id };
 };
 window.nvrHot = () => hot.stats();
+// For the tests: how many places are rated at the bar's hour, and how many of them partially.
+window.nvrRated = () => (R && hour != null ? { rated: R.spots.filter(s => s.sc[hour] != null).length, partial: R.spots.filter(s => s.sc[hour] != null && partAt(s)).length } : null);
 // For the tests: the gold heat alone on or off (the dots stay), and the map's layer order.
 window.nvrHeatOnly = on => hot.setVisible(on);
 window.nvrLabelBoxes = () => labelBoxes();

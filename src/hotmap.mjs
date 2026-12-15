@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { scoreAt, bestWindow, grade, cutPoints, required, bayMiddle, contextFrom } from '../site/map/score.js';
+import { scoreAt, bestWindow, gradeAt, cutPoints, required, bayMiddle, contextFrom, partialCap, rankKey, compareRank } from '../site/map/score.js';
 import { seasonFor } from './season.mjs';
 import { sunTimes } from './sun.mjs';
 import { mdDate, mdMidnight, addDays, coopsTime, fromCoops } from './time.mjs';
@@ -139,45 +139,68 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
       const tideEv = p.tide_station && p.tide_station.miles <= (f.tide?.max_miles ?? Infinity) ? tide[p.tide_station.id]?.events : null;
       const curKey = p.current_station && p.current_station.miles <= (f.current?.max_miles ?? Infinity) ? `${p.current_station.id}:${p.current_station.bin}` : null;
       const curEv = curKey ? cur[curKey]?.events : null;
-      const sc = [], notes = new Set();
+      const sc = [], pa = [], notes = new Set();
       // The place's references, exactly as written to the ratings file; the
       // context comes from them and the report, as on the page.
       const refs = { ...(temp ? { temp: { st: temp.id, mi: temp.miles } } : {}), ...(sal ? { sal: { st: sal.id, mi: sal.miles } } : {}), ...(tideEv ? { tide: p.tide_station.id } : {}), ...(curEv ? { cur: curKey } : {}) };
       const shared = { tide: Object.fromEntries(Object.entries(tide).filter(([, v]) => v)), cur: Object.fromEntries(Object.entries(cur).filter(([, v]) => v)), sun };
       for (let i = 0; i < hours.length; i++) {
         const dd = dayOf(i), g = gate[dd];
-        if (!g.in_season || !rated(g.regions[p.region].status)) { sc.push(null); continue; }
+        if (!g.in_season || !rated(g.regions[p.region].status)) { sc.push(null); pa.push(0); continue; }
         const ctx = contextFrom(report, shared, p, refs, dd, bayMid);
         const r = scoreAt(p, rules, ctx, t[i]);
         if (r.not_rated) notes.add(r.not_rated);
-        sc.push(r.score);
+        if (r.partial) notes.add(r.partial);
+        sc.push(r.score); pa.push(r.partial ? 1 : 0);
       }
       const y = yesterday[rules.species]?.spots?.find(s => s.id === p.id);
       spots.push({
         id: p.id, sc, ...refs,
+        // pa: 1 for each hour rated partially (missing some data, see
+        // score.js gradeAt), written only when there is one.
+        ...(pa.some(Boolean) ? { pa } : {}),
         ...(notes.size ? { nr: [...notes][0] } : {}),
-        ...(y && y.peak != null ? { yd: y.peak } : {}),
+        ...(y && y.peak != null ? { yd: y.peak, ...(y.pp ? { ydp: 1 } : {}) } : {}),
       });
     }
     // The day's cut points (score.js cutPoints), from every rated
     // place-hour of each day; the words on the page and the best windows
     // come from them.
     const PER_DAY = LAST_HOUR - FIRST_HOUR + 1;
-    const cuts = {};
-    for (let d = 0; d < DAYS; d++) cuts[addDays(day, d)] = cutPoints(spots.flatMap(s => s.sc.slice(d * PER_DAY, (d + 1) * PER_DAY)), rules);
+    // Only place-hours with full data set the cut points, so a place with
+    // its full data is graded exactly as if no place were rated partially.
+    // A day with no full-data place-hour at all takes its cut points from
+    // the partial ones (they are still held at the cap).
+    const cuts = {}, cutsFrom = {};
+    for (let d = 0; d < DAYS; d++) {
+      const fullHrs = [], partHrs = [];
+      for (const s of spots) for (let i = d * PER_DAY; i < (d + 1) * PER_DAY; i++) if (s.sc[i] != null) (s.pa?.[i] ? partHrs : fullHrs).push(s.sc[i]);
+      const dd = addDays(day, d);
+      cutsFrom[dd] = fullHrs.length ? 'full' : partHrs.length ? 'partial' : null;
+      cuts[dd] = cutPoints(fullHrs.length ? fullHrs : partHrs, rules);
+    }
     const today = [0, PER_DAY];
     for (const s of spots) {
-      const peak = Math.max(-1, ...s.sc.slice(...today).filter(x => x != null));
-      s.best = bestWindow(hours, s.sc, rules, ...today, cuts[day]);
+      // The day's peak: the best hour with full data, else the best partial
+      // hour (pp: 1).
+      const idx = [];
+      for (let i = today[0]; i < today[1]; i++) if (s.sc[i] != null) idx.push(i);
+      const full = idx.filter(i => !s.pa?.[i]), use = full.length ? full : idx;
+      const peak = Math.max(-1, ...use.map(i => s.sc[i]));
+      s.best = bestWindow(hours, s.sc, rules, ...today, cuts[day], s.pa);
       s.peak = peak < 0 ? null : peak;
+      if (s.peak != null && !full.length) s.pp = 1;
     }
     const byId = new Map(spots.map(s => [s.id, s]));
     const pct = v => (v == null ? null : Math.round(v * 100));
     const zones = places.zones.map((z, zi) => {
       const members = zoneSpots[zi].map(id => byId.get(id)).filter(Boolean);
       if (!members.length) return null;
-      const sc = hours.map((_, i) => { const v = members.map(m => m.sc[i]).filter(x => x != null); return v.length ? Math.max(...v) : null; });
-      return { id: z.id, spots: members.map(m => m.id), sc: sc.map(pct) };
+      // A zone takes its best member with full data at that hour; only when
+      // none has full data, its best partial member (and is partial).
+      const pa = hours.map((_, i) => (members.some(m => m.sc[i] != null && !m.pa?.[i]) ? 0 : members.some(m => m.sc[i] != null) ? 1 : 0));
+      const sc = hours.map((_, i) => { const v = members.filter(m => m.sc[i] != null && !!m.pa?.[i] === !!pa[i]).map(m => m.sc[i]); return v.length ? Math.max(...v) : null; });
+      return { id: z.id, spots: members.map(m => m.id), sc: sc.map(pct), ...(pa.some(Boolean) ? { pa } : {}) };
     }).filter(Boolean);
     // Scores are written as whole numbers out of 100 (the page divides by
     // 100); a third of the size of the file.
@@ -192,7 +215,9 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
       // Grades: the share of the day's rated place-hours each word may take
       // (percent), each day's cut points (out of 100), and the factors a
       // place must have data for to be rated.
-      grade_spread: rules.grade_spread || null, cuts: cutsPct, required: required(rules),
+      grade_spread: rules.grade_spread || null, cuts: cutsPct, cuts_from: cutsFrom, required: required(rules),
+      // Partial ratings: the best word a place missing data can get.
+      partial: rules.partial ? { cap: partialCap(rules) } : null,
       ...(ydCut ? { yd_cut: ydCut } : {}),
       tide: Object.fromEntries(Object.entries(tide).filter(([, v]) => v)),
       cur: Object.fromEntries(Object.entries(cur).filter(([, v]) => v)),
@@ -206,15 +231,16 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
 export function summary(r, rules) {
   const g = r.gate[r.day];
   const rated = r.spots.filter(s => s.peak != null);
-  const top = [...rated].sort((a, b) => b.peak - a.peak || a.id.localeCompare(b.id))[0];
   const cut = cutOf(r, r.day);
-  const wordOf = v => grade(v / 100, rules, cut);
-  const words = {}; for (const s of rated) { const w = wordOf(s.peak); words[w] = (words[w] || 0) + 1; }
+  const key = s => rankKey(s.peak / 100, rules, cut, !!s.pp);
+  const top = [...rated].sort((a, b) => compareRank(key(a), key(b)) || a.id.localeCompare(b.id))[0];
+  const wordOf = s => gradeAt(s.peak / 100, rules, cut, !!s.pp);
+  const words = {}; for (const s of rated) { const w = wordOf(s); words[w] = (words[w] || 0) + 1; }
   return {
     species: r.species, name: r.name, rules_version: r.rules_version, rules_status: r.rules_status,
     in_season: g.in_season, peak_season: g.peak,
     regions: Object.fromEntries(Object.entries(g.regions).map(([k, v]) => [k, v.status])),
-    rated: rated.length, top_word: top ? wordOf(top.peak) : null, peaks_by_word: words,
+    rated: rated.length, partial: rated.filter(s => s.pp).length, top_word: top ? wordOf(top) : null, peaks_by_word: words,
   };
 }
 

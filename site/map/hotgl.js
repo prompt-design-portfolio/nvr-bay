@@ -24,6 +24,7 @@ const lerp = (z, stops) => { if (z <= stops[0][0]) return stops[0][1]; for (let 
 
 // The heatmap's settings: radius, strength and fade by zoom, and the colour ramp.
 const WEIGHT = { 2: 0, 3: 0.15, 4: 0.45, 5: 1 };
+const PARTIAL_FADE = 0.7;
 const RADIUS = [[6, 8], [11, 20]], INTENSITY = [[6, 0.7], [11, 1.1]], OPACITY = [[9, 0.95], [11, 0]];
 const RAMP = [[0, [0, 0, 0, 0]], [0.06, [214, 150, 20, 0.42]], [0.3, [238, 180, 36, 0.72]], [0.65, [250, 214, 100, 0.9]], [1, [255, 241, 184, 0.95]]];
 const GLOW_COLOR = { 4: [235, 185, 42], 5: [255, 241, 184] }, GLOW_R = [[8.5, 8], [14, 22]];
@@ -140,7 +141,9 @@ export function createHotGl({ getMap }) {
     const cx = pts.reduce((a, p) => a + merX(p.lon), 0) / pts.length, cy = pts.reduce((a, p) => a + merY(p.lat), 0) / pts.length;
     ref = [cx, cy];
     const hs = pts.filter(p => WEIGHT[p.g] > 0), gs = pts.filter(p => p.g >= 4);
-    heatData = new Float32Array(hs.length * 3); hs.forEach((p, i) => heatData.set([merX(p.lon) - cx, merY(p.lat) - cy, WEIGHT[p.g]], i * 3));
+    // A partial rating (some data missing, held at Good) is drawn a little
+    // fainter than a full one of the same word.
+    heatData = new Float32Array(hs.length * 3); hs.forEach((p, i) => heatData.set([merX(p.lon) - cx, merY(p.lat) - cy, WEIGHT[p.g] * (p.pa ? PARTIAL_FADE : 1)], i * 3));
     glowData = new Float32Array(gs.length * 8); glowBig = gs.map(p => !!p.big);
     // The big places first, so below zoom 10.5 only the first ones are drawn.
     const order = gs.map((p, i) => i).sort((a, b) => glowBig[b] - glowBig[a]);
@@ -255,11 +258,11 @@ export function createHotGl({ getMap }) {
   };
   return {
     layer,
-    // The rated spots for the hour shown: [{lon, lat, g (word 0-5), big}].
+    // The rated spots for the hour shown: [{lon, lat, g (word 0-5), big, pa (1: partial)}].
     setPoints(list) { pts = list.filter(p => p.g >= 2); dirty = true; getMap()?.triggerRepaint(); },
     setVisible(v) { on = v; getMap()?.triggerRepaint(); },
     supported: () => ok,
     // For the tests: what was drawn last.
-    stats: () => ({ ok, on, points: pts.length, heat: nHeat, glow: nGlow, zoom: zoom(), fbo: !!fbo, pre: npre, drawn: ndraw }),
+    stats: () => ({ ok, on, points: pts.length, partial: pts.filter(p => p.pa).length, heat: nHeat, glow: nGlow, zoom: zoom(), fbo: !!fbo, pre: npre, drawn: ndraw }),
   };
 }

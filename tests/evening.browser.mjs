@@ -41,7 +41,8 @@ const serve = { latest: null, site: false };
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/data/latest.json' && serve.latest) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(serve.latest)); }
-  const fx = serve.site ? null : OVER[p] || (/^\/map\/fc\/(wind|waves|water)\/\d\d\.png$/.test(p) ? p.slice(5) : null);
+  const sp = /^\/map\/ratings\/([a-z-]+)\.json$/.exec(p)?.[1];
+  const fx = serve.site ? null : OVER[p] || (sp && fs.existsSync(path.join(FIX, `${sp}.json.gz`)) ? `${sp}.json.gz` : null) || (/^\/map\/fc\/(wind|waves|water)\/\d\d\.png$/.test(p) ? p.slice(5) : null);
   if (fx) {
     const body = fs.readFileSync(path.join(FIX, fx));
     res.writeHead(200, { 'content-type': TYPES[path.extname(p)] });
@@ -441,11 +442,12 @@ test('lists: by score, then nearest the map centre, and the list says so', async
 
 // Red team P38, plan 2h: a place whose only reading close enough was set
 // aside for disagreeing with its neighbour says exactly that.
-test('a temperature set aside for disagreeing with a neighbour is named as such', async () => {
+test('a temperature set aside for disagreeing with a neighbour is named as such, on the partial rating it leaves', async () => {
   const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0#spot=tolchester-artificial-reef-reef&species=striped-bass', { width: 1440, height: 900 });
   await page.waitForSelector('#ctx .head', { state: 'attached' });
   const t = await text(page, '#ctx');
-  assert.match(t, /Not rated today: Tolchester Beach's 50\.0°F \(10:06 pm, 24 min ago\) was set aside: it disagrees with Baltimore's reading\./);
+  assert.match(t, /Partial: Tolchester Beach's 50\.0°F \(10:06 pm, 24 min ago\) was set aside: it disagrees with Baltimore's reading\. Rated on structure, tide, current and light\./);
+  assert.match(await text(page, '#ctx .head'), /· Partial/);
   assert.doesNotMatch(t, /no measured water temperature within/);
   await ctx.close();
 });
@@ -877,3 +879,55 @@ for (const [w, hgt, q, touch] of [[360, 740, '?embed=store&tour=0', true], [390,
     await ctx.close();
   });
 }
+
+// Corey, 15 Dec 2026: "there always needs to be a hot map and areas
+// showing". Every species in season that evening has rated places, gold and
+// dots at Tue 6 am, also where few stations report (the Upper Bay, the
+// catfish); a partial rating says so in the list, the card and the key, and
+// is never better than Good.
+test('a Hot Map shows for every species in season, and partial ratings are labelled everywhere', async () => {
+  const index = JSON.parse(fs.readFileSync(path.join(FIX, 'index.json'), 'utf8'));
+  const inSeason = index.species.filter(s => s.in_season).map(s => s.species);
+  assert.deepEqual(inSeason.sort(), ['blue-catfish', 'channel-catfish', 'largemouth-bass', 'striped-bass', 'white-perch']);
+  for (const sp of inSeason) {
+    const { ctx, page } = await open('2026-12-14T22:30:00-05:00', `?tour=0&waves=0#species=${sp}`, { width: 1440, height: 900 });
+    const r = await page.evaluate(() => window.nvrRated());
+    assert.ok(r.rated > 0, `${sp}: places rated at Tue 6 am (${JSON.stringify(r)})`);
+    const hot = await page.evaluate(() => window.nvrHot());
+    assert.ok(hot.points > 0, `${sp}: gold and dots drawn (${JSON.stringify(hot)})`);
+    assert.equal(await page.$eval('#t-note', e => e.hidden), true, `${sp}: no "nothing rated" note`);
+    await page.evaluate(() => document.querySelector('[data-region="upper"]').click()); await page.waitForTimeout(600);
+    const rows = await page.$$eval('#top li button[data-spot]', bs => bs.map(b => ({ word: b.querySelector('.word')?.innerText.replace(/\s+/g, ' ').trim(), text: b.innerText.replace(/\s+/g, ' ') })));
+    assert.ok(rows.length >= 5, `${sp}: the Upper Bay list has places`);
+    // Every partial row says so beside its word and on its line, is held at Good or below,
+    // and no full-data row of the same word comes after a partial one.
+    let seenPartial = {};
+    for (const x of rows) {
+      const w = x.word.replace(/ · PARTIAL$/i, '').toUpperCase(), partial = /· PARTIAL$/i.test(x.word);
+      if (partial) {
+        assert.match(x.text, /Partial: no .+\. Rated on |Partial: .+ was set aside: .+\. Rated on /, `${sp}: ${x.text}`);
+        assert.ok(!['PRIME', 'VERY GOOD'].includes(w), `${sp}: a partial rating is never above Good (${x.word})`);
+        seenPartial[w] = true;
+      } else assert.ok(!seenPartial[w], `${sp}: a full-data ${w} comes before every partial ${w}`);
+    }
+    await ctx.close();
+  }
+  // A partial spot's card: the word with "Partial", what is missing and what it rests on.
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0#spot=fells-point-point&species=striped-bass', { width: 390, height: 844 });
+  await page.click('#sheet-head'); await page.waitForTimeout(500);
+  const head = await text(page, '#ctx .head');
+  assert.match(head, /^Fells Point (GOOD|FAIR|POOR) · Partial/i, head);
+  // That evening Baltimore's reading was set aside (it disagreed with Tolchester Beach's), and it says so.
+  assert.match(await text(page, '#ctx .partial-note'), /^Partial: no NOAA current prediction within 8 miles; Baltimore's 60\.1°F \(10:12 pm, 18 min ago\) was set aside: it disagrees with Tolchester Beach's reading\. Rated on structure, tide and light\. A partial rating is never better than Good/);
+  // The key says what a fainter dot with a grey ring means.
+  assert.match(await page.$eval('.key', e => e.textContent), /fainter dot with a grey ring is a partial rating/);
+  await ctx.close();
+});
+
+// A species with nothing rated at the hour says why on the time bar, never an empty map without a reason.
+test('a species out of its months: the time bar and the list say why there is no Hot Map', async () => {
+  const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0#species=cobia', { width: 1440, height: 900 });
+  assert.equal(await page.$eval('#t-note', e => e.hidden), false);
+  assert.match(await text(page, '#t-note'), /Not rated yet: NVR doesn.t rate cobia in December/);
+  await ctx.close();
+});

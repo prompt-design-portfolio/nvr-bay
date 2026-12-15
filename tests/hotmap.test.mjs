@@ -6,8 +6,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import YAML from 'yaml';
+const require = createRequire(import.meta.url);
 import { buildRatings, loadRules, hoursFor, tideEvents, currentEvents } from '../src/hotmap.mjs';
-import { band, word, grade, cutPoints, required, NEEDS_DATA, PILLS, bestWindow, scoreAt, contextFrom, currentStage, tideStage, explain } from '../site/map/score.js';
+import { band, word, grade, gradeAt, rankKey, compareRank, partialText, conditionFlags, cutPoints, required, NEEDS_DATA, PILLS, bestWindow, scoreAt, contextFrom, currentStage, tideStage, explain } from '../site/map/score.js';
+import { summary } from '../src/hotmap.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RULES = loadRules(path.join(ROOT, 'rules'));
@@ -101,11 +105,101 @@ test('a species out of season is not rated', () => {
   assert.ok(r.spots.every(s => s.sc.every(x => x == null)));
 });
 
-test('a place with no tide prediction close enough is "not rated", never guessed', () => {
-  const r = build([rulesOf('white-perch')])['white-perch'];
+test('a place with no tide prediction close enough is "not rated" under rules without a partial rule, never guessed', () => {
+  const wp = rulesOf('white-perch'); delete wp.partial;
+  const r = build([wp])['white-perch'];
   const c = r.spots.find(s => s.id === 'creek-1');
   assert.ok(c.sc.every(x => x == null));
+  assert.equal(c.pa, undefined);
   assert.match(c.nr, /no NOAA tide prediction within 12 miles/);
+});
+
+test('with the partial rule (Corey, 15 Dec 2026) the same place is rated on what it has, marked partial, and held at Good', () => {
+  const rules = rulesOf('white-perch');
+  assert.equal(rules.partial.cap, 'good'); assert.equal(rules.partial.basis, 'judgement'); assert.match(rules.partial.note, /Corey, 15 Dec 2026/);
+  const r = build([rules])['white-perch'];
+  assert.deepEqual(r.partial, { cap: 'good' });
+  const c = r.spots.find(s => s.id === 'creek-1');
+  assert.ok(c.sc.some(x => x != null), 'rated');
+  assert.ok(c.sc.every((x, i) => (x == null) === !c.pa[i]), 'every rated hour is marked partial');
+  assert.match(c.nr, /no NOAA tide prediction within 12 miles and no NOAA current prediction within 8 miles/);
+  // Nothing missing is given a value: the score is the weighted mean of
+  // the factors present (structure, temperature, salinity, light), only.
+  const p = places.spots.find(x => x.id === 'creek-1'), i = c.sc.findIndex(x => x != null);
+  const res = scoreAt(p, rules, contextFrom(report, r, p, c, DAY), Date.parse(r.hours[i]));
+  assert.deepEqual(res.parts.map(x => x.key).sort(), ['light', 'seasonal_temp', 'structure', 'temperature']);
+  const w = res.parts.reduce((a, q) => a + (q.key === 'structure' ? rules.structure.weight : rules.factors[q.key].weight), 0);
+  const sum = res.parts.reduce((a, q) => a + q.s * (q.key === 'structure' ? rules.structure.weight : rules.factors[q.key].weight), 0);
+  assert.equal(Math.round(c.sc[i]), Math.round(Math.round(sum / w * 100)));
+  assert.equal(res.basis, 'structure, water temperature and light');
+  assert.equal(partialText(res.partial, res.basis), 'Partial: no NOAA tide prediction within 12 miles and no NOAA current prediction within 8 miles. Rated on structure, water temperature and light');
+  // The cut points come only from the places with full data.
+  assert.equal(r.cuts_from[DAY], 'full');
+  for (const [k, x] of c.sc.entries()) if (x != null) assert.ok(['good', 'fair', 'poor'].includes(gradeAt(x / 100, rules, null, true)), `hour ${k}`);
+});
+
+test('a partial rating is graded against the day\'s spread, then held at the cap; full ratings are unchanged', () => {
+  const rules = rulesOf('striped-bass');
+  const cut = { prime: 0.9, very_good: 0.8, good: 0.7, fair: 0.6 };
+  assert.equal(gradeAt(0.99, rules, cut, false), 'prime');
+  assert.equal(gradeAt(0.99, rules, cut, true), 'good');
+  assert.equal(gradeAt(0.86, rules, cut, true), 'good');
+  assert.equal(gradeAt(0.65, rules, cut, true), 'fair', 'below the cap the spread decides');
+  assert.equal(gradeAt(0.3, rules, cut, true), 'poor');
+  for (const x of [0.1, 0.5, 0.66, 0.76, 0.88, 0.95, 1]) assert.equal(gradeAt(x, rules, cut, false), grade(x, rules, cut));
+  const noRule = rulesOf('striped-bass'); delete noRule.partial;
+  assert.equal(gradeAt(0.99, noRule, cut, true), 'prime', 'no partial rule, no cap');
+  // Ranking: the better word first; within a word full data before partial; then score.
+  const cut2 = { prime: 0.95, very_good: 0.9, good: 0.8, fair: 0.7 };
+  const items = [['full good', 0.82, false], ['partial good 0.99', 0.99, true], ['full very good', 0.91, false], ['partial good 0.81', 0.81, true], ['full fair', 0.72, false], ['full prime', 0.97, false], ['partial poor', 0.65, true]];
+  const order = [...items].sort((a, b) => compareRank(rankKey(a[1], rules, cut2, a[2]), rankKey(b[1], rules, cut2, b[2]))).map(x => x[0]);
+  assert.deepEqual(order, ['full prime', 'full very good', 'full good', 'partial good 0.99', 'partial good 0.81', 'full fair', 'partial poor']);
+});
+
+test('the page\'s list order: better word, full before partial of the same word, then score, then distance', async () => {
+  const { compareBy } = await import('../site/map/order.js');
+  const items = [{ name: 'Partial high', s: 0.99, w: 3, pt: true, d: 1 }, { name: 'Full good', s: 0.72, w: 3, d: 9 }, { name: 'Full prime', s: 0.95, w: 5, d: 20 }, { name: 'Full fair', s: 0.65, w: 2, d: 0.5 }, { name: 'Partial good near', s: 0.75, w: 3, pt: true, d: 0.2 }, { name: 'None', s: null, w: 0, d: 0.1 }];
+  assert.deepEqual([...items].sort(compareBy('best')).map(x => x.name), ['Full prime', 'Full good', 'Partial high', 'Partial good near', 'Full fair', 'None']);
+  assert.deepEqual([...items].sort(compareBy('near')).map(x => x.name), ['None', 'Partial good near', 'Full fair', 'Partial high', 'Full good', 'Full prime']);
+});
+
+test('best window: a full-data hour beats a partial hour of the same word, and a window spans one kind', () => {
+  const rules = rulesOf('striped-bass'), hours = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(2026, 11, 13, 11 + i)).toISOString());
+  const cut = { prime: 0.95, very_good: 0.9, good: 0.75, fair: 0.6 };
+  const bw = bestWindow(hours, [0.99, 0.98, 0.80, 0.79, 0.5, null], rules, 0, 6, cut, [1, 1, 0, 0, 0, 0]);
+  assert.equal(bw.from, hours[2]); assert.equal(bw.to, hours[4]); assert.equal(bw.word, 'good'); assert.equal(bw.partial, undefined);
+  const only = bestWindow(hours, [0.99, 0.98, null, null, null, null], rules, 0, 6, cut, [1, 1, 0, 0, 0, 0]);
+  assert.equal(only.word, 'good'); assert.equal(only.partial, true); assert.equal(only.to, hours[2]);
+  assert.equal(bestWindow(hours, [0.99, 0.98, 0.80, 0.79, 0.5, null], rules, 0, 6, cut).from, hours[0], 'no partial hours: the best score, as before');
+});
+
+test('a day with no full-data place-hour takes its cut points from the partial ones; zones prefer full-data members', () => {
+  const rules = rulesOf('striped-bass');
+  const noTemp = structuredClone(report); for (const g of noTemp.regions) for (const st of g.stations) delete st.readings.water_temperature;
+  const zp = { ...places, zones: [{ id: 'zone-1', name: 'Zone', region: 'middle', geometry: { type: 'Polygon', coordinates: [[[-76.6, 38.9], [-76.3, 38.9], [-76.3, 39.1], [-76.6, 39.1], [-76.6, 38.9]]] } }] };
+  const r = buildRatings({ rulesList: [rules], places: zp, report: noTemp, raw, calendar: open, now: NOW })['striped-bass'];
+  assert.equal(r.cuts_from[DAY], 'partial');
+  assert.ok(r.spots.filter(s => s.sc.some(x => x != null)).every(s => s.pa.every((x, i) => x === (s.sc[i] != null ? 1 : 0))));
+  const sm = summary(r, rules);
+  assert.ok(sm.rated > 0 && sm.partial === sm.rated);
+  assert.ok(['good', 'fair', 'poor'].includes(sm.top_word));
+  // With the readings back, the zone takes the bridge (full data) over the creek (partial).
+  const full = buildRatings({ rulesList: [rules], places: zp, report, raw, calendar: open, now: NOW })['striped-bass'];
+  const z = full.zones.find(x => x.id === 'zone-1'), b = full.spots.find(s => s.id === 'bridge-1');
+  assert.deepEqual(z.sc.slice(0, 18), b.sc.slice(0, 18)); assert.equal(z.pa, undefined);
+});
+
+test('wind, gust and wave flags say which number was reached and whose it is', () => {
+  const fs = require('node:fs');
+  const c = YAML.parse(fs.readFileSync(path.join(ROOT, 'rules/shared/conditions.yaml'), 'utf8'));
+  assert.deepEqual(conditionFlags({ wspd: 12, gust: 20, wave: 2 }, c), []);
+  assert.deepEqual(conditionFlags({ wspd: 19, gust: 20, wave: 2 }, c).map(x => [x.flag, x.line]), [['Strong wind: 19 kn', 'Strong wind: forecast 19 kn (NWS small craft range starts at 18 kn)']]);
+  assert.deepEqual(conditionFlags({ wspd: 17.9, gust: null, wave: 4.2 }, c).map(x => x.flag), ['Waves 4 ft+']);
+  assert.match(conditionFlags({ wspd: 10, gust: 4.2, wave: 4.2 }, c)[0].line, /^Waves 4 ft\+: forecast 4\.2 ft \(the Weather Service's Wakefield office/);
+  const g = conditionFlags({ wspd: 15, gust: 26, wave: null }, c);
+  assert.deepEqual(g.map(x => x.flag), ['Gusts 26 kn']); assert.match(g[0].line, /NVR's own setting, 25 kn/);
+  assert.equal(conditionFlags({ wspd: 20, gust: 30, wave: 5 }, c).length, 3);
+  assert.deepEqual(conditionFlags(null, c), []);
 });
 
 test('water outside a species\' limit rates Poor with the reason', () => {
@@ -207,8 +301,8 @@ test('the pills: five for Prime, four Very good, three Good, two Fair, one Poor'
   assert.deepEqual(PILLS, { prime: 5, very_good: 4, good: 3, fair: 2, poor: 1 });
 });
 
-test('every factor a species uses is required: no temperature or current means not rated, never rated on the rest', () => {
-  const rules = rulesOf('striped-bass');
+test('every factor a species uses is needed for a full rating: without the partial rule, no temperature or current means not rated', () => {
+  const rules = rulesOf('striped-bass'); delete rules.partial;
   assert.deepEqual(required(rules), ['temperature', 'tide', 'current']);
   const p = places.spots[0], r = build([rules])['striped-bass'], s = r.spots.find(x => x.id === p.id);
   const ctx = contextFrom(report, r, p, s, DAY), t = Date.parse(r.hours[2]);
@@ -221,7 +315,13 @@ test('every factor a species uses is required: no temperature or current means n
   // A species whose rules use salinity needs a measured salinity too.
   const bc = rulesOf('blue-catfish');
   assert.ok(required(bc).includes('salinity'));
+  delete bc.partial;
   assert.match(scoreAt(p, bc, { ...ctx, sal: null }, t).not_rated, /no measured salinity within/);
+  // With the partial rule the same place is rated on the rest, and says so.
+  const pr = scoreAt(p, rulesOf('striped-bass'), { ...ctx, temp: null, current: null }, t);
+  assert.ok(pr.score != null); assert.equal(pr.partial, 'no measured water temperature within 15 miles and no NOAA current prediction within 8 miles');
+  assert.deepEqual(pr.lacking, ['temperature', 'current']); assert.equal(pr.basis, 'structure, tide and light');
+  assert.equal(scoreAt(p, rulesOf('striped-bass'), ctx, t).partial, undefined, 'full data: not partial');
 });
 
 test('the ratings file carries each day\'s cut points and the required factors; the words come from them', () => {
@@ -232,7 +332,7 @@ test('the ratings file carries each day\'s cut points and the required factors; 
   for (const c of Object.values(r.cuts)) if (c) for (const v of Object.values(c)) assert.ok(v == null || Number.isInteger(v));
 });
 
-test('Fells Point (no measured temperature, no current) is not rated on 14 Dec; Prime is a small top slice', async () => {
+test('Fells Point (no measured temperature, no current) is only a partial rating on 14 Dec, never above Good; full ratings are as before; Prime is a small top slice', async () => {
   const zlib = await import('node:zlib'), fs = await import('node:fs');
   const dir = path.join(ROOT, 'archive/2026/12/14');
   const rep = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
@@ -242,12 +342,23 @@ test('Fells Point (no measured temperature, no current) is not rated on 14 Dec; 
   const sb = RULES.find(x => x.species === 'striped-bass');
   const r = buildRatings({ rulesList: [sb], places: allPlaces, report: rep, raw: raw14, calendar: rep.season?.calendar || cal, now: new Date(rep.generated_at) })['striped-bass'];
   const fells = r.spots.find(s => s.id === 'fells-point-point');
-  assert.ok(fells.sc.every(x => x == null), 'Fells Point is not rated');
   assert.equal(fells.nr, 'no measured water temperature within 15 miles and no NOAA current prediction within 8 miles');
-  for (const [i, day] of Object.keys(r.cuts).entries()) {
-    const v = r.spots.flatMap(s => s.sc.slice(i * 18, i * 18 + 18)).filter(x => x != null);
-    const prime = v.filter(x => grade(x / 100, sb, Object.fromEntries(Object.entries(r.cuts[day]).map(([k, c]) => [k, c / 100]))) === 'prime').length;
-    assert.ok(prime / v.length <= 0.05, `${day}: ${prime} of ${v.length} place-hours Prime`);
+  const cutOfDay = day => Object.fromEntries(Object.entries(r.cuts[day]).map(([k, c]) => [k, c / 100]));
+  const days = Object.keys(r.cuts);
+  assert.ok(fells.sc.some(x => x != null), 'Fells Point has a partial rating');
+  fells.sc.forEach((x, i) => { if (x == null) return; assert.equal(fells.pa[i], 1); assert.ok(['good', 'fair', 'poor'].includes(gradeAt(x / 100, sb, cutOfDay(days[Math.floor(i / 18)]), true)), `hour ${i}: never above Good`); });
+  // Without the partial rule: the same cut points and the same scores for every place with full data.
+  const strict = structuredClone(sb); delete strict.partial;
+  const r0 = buildRatings({ rulesList: [strict], places: allPlaces, report: rep, raw: raw14, calendar: rep.season?.calendar || cal, now: new Date(rep.generated_at) })['striped-bass'];
+  assert.deepEqual(r.cuts, r0.cuts);
+  const before = new Map(r0.spots.map(s => [s.id, s]));
+  for (const s of r.spots) s.sc.forEach((x, i) => { if (!s.pa?.[i]) assert.equal(x, before.get(s.id).sc[i], `${s.id} hour ${i}`); });
+  assert.ok(r0.spots.find(s => s.id === 'fells-point-point').sc.every(x => x == null));
+  for (const [i, day] of days.entries()) {
+    const all = r.spots.flatMap(s => s.sc.slice(i * 18, i * 18 + 18).map((x, k) => [x, !!s.pa?.[i * 18 + k]])).filter(([x]) => x != null);
+    const prime = all.filter(([x, pt]) => gradeAt(x / 100, sb, cutOfDay(day), pt) === 'prime').length;
+    assert.ok(prime / all.length <= 0.05, `${day}: ${prime} of ${all.length} place-hours Prime`);
+    assert.ok(all.filter(([x, pt]) => pt && gradeAt(x / 100, sb, cutOfDay(day), pt) !== 'good' && gradeAt(x / 100, sb, cutOfDay(day), pt) !== 'fair' && gradeAt(x / 100, sb, cutOfDay(day), pt) !== 'poor').length === 0);
   }
 });
 
@@ -278,18 +389,24 @@ test('lists: by score, then distance when known, then name; Near me puts the nea
   assert.deepEqual([...noPos].sort(compareBy('best')).map(x => x.name), ['Mid', 'Abe', 'Ann', 'Zed', 'Bob'], 'name only as the last tie-break');
 });
 
-test('the wind and warning settings are labelled as NVR\'s and approved by both owners, and every place\'s zone is a real one', async () => {
-  const fs = await import('node:fs'), YAML = (await import('yaml')).default;
+test('the wind, wave and warning settings say whose number each is, are approved by both owners, and every place\'s zone is a real one', async () => {
+  const fs = await import('node:fs');
   const c = YAML.parse(fs.readFileSync(path.join(ROOT, 'rules/shared/conditions.yaml'), 'utf8'));
-  assert.equal(c.strong_wind.basis, 'judgement'); assert.equal(c.status, 'approved'); assert.deepEqual(c.reviewed_by, ['Corey', 'James']);
-  assert.ok(c.strong_wind.wind_kn > 0 && c.strong_wind.gust_kn > 0);
+  assert.equal(c.status, 'approved'); assert.deepEqual(c.reviewed_by, ['Corey', 'James']); assert.equal(c.note, 'numbers checked against NWS criteria 15 Dec 2026');
+  // Checked against the Weather Service's own criteria (15 Dec 2026).
+  assert.equal(c.strong_wind.wind_kn, 18); assert.equal(c.strong_wind.basis, 'source'); assert.match(c.strong_wind.source, /Small Craft Advisory \(18-33 knots\)/); assert.match(c.strong_wind.link, /weather\.gov\/media\/lwx/);
+  assert.equal(c.waves.waves_ft, 4); assert.equal(c.waves.basis, 'source'); assert.match(c.waves.source, /Wakefield/); assert.match(c.waves.source, /18-33 Kt\/4\+ Ft/);
+  assert.equal(c.gusts.gust_kn, 25); assert.equal(c.gusts.basis, 'judgement'); assert.match(c.gusts.note, /No published gust criterion/);
   const mz = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/marine-zones.json'), 'utf8'));
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/stations.json'), 'utf8'));
   const ids = new Set(cfg.regions.flatMap(r => r.zones));
   const spots = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/places.json'), 'utf8')).spots.map(s => s.id));
   for (const [id, z] of Object.entries(mz.place)) { assert.ok(spots.has(id), id); assert.ok(ids.has(z), z); }
   for (const [id, mi] of Object.entries(mz.near)) assert.ok(mz.place[id] && mi <= 5, id);
-  for (const r of RULES) { assert.equal(r.status, 'approved', r.species); assert.deepEqual(r.reviewed_by, ['Corey', 'James'], r.species); assert.equal(r.version, '0.4', r.species); }
+  for (const r of RULES) {
+    assert.equal(r.status, 'approved', r.species); assert.deepEqual(r.reviewed_by, ['Corey'], r.species); assert.equal(r.version, '0.5', r.species);
+    assert.match(r.review_note, /James approved version 0\.4/); assert.equal(r.partial.cap, 'good', r.species); assert.equal(r.partial.basis, 'judgement', r.species);
+  }
 });
 
 test('lists: with no position, the distance from the map centre breaks a tie before the name', async () => {

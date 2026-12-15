@@ -115,6 +115,18 @@ const out = disambiguate(spots.map(s => ({
   region: regionOf(s.at), depth_ft: s.depth_ft, edge_ft: s.edge_ft,
   tide_station: nearest(s.at, tideSt, 15), current_station: nearest(s.at, curSt, 8),
 })));
+// Markers moved after the build, by hand, on 15 Dec 2026 (README, "Breedens
+// Point"): kept here so a rebuild keeps them. Each is the centre of the
+// nearest water pixel on site/map/water.png at least 50 m from its shore,
+// checked against NOAA's chart (charted water there); Breedens Point's from
+// the official USGS GNIS position (feature 583365), Morris Point's from its
+// chart position, which is on land on the chart and the outline. Depth and
+// drop-off stay as charted at the built position.
+const MOVED = JSON.parse(fs.readFileSync(new URL('../site/map/places.json', import.meta.url), 'utf8')).spots.filter(s => /Marker moved 15 Dec 2026/.test(s.source || ''));
+for (const m of MOVED) {
+  const s = out.find(x => x.id === m.id); if (!s) continue;
+  Object.assign(s, { lon: m.lon, lat: m.lat, source: m.source, tide_station: nearest([m.lon, m.lat], tideSt, 15), current_station: nearest([m.lon, m.lat], curSt, 8) });
+}
 const zones = grounds.map(f => {
   const name = f.properties.name, spot = out.find(s => s.type === 'ground' && s.name === name);
   return spot && { id: spot.id, name, region: spot.region, geometry: { type: 'MultiPolygon', coordinates: polygons(f.geometry).map(p => p.map(r => simplify(r, 0.0004))) } };

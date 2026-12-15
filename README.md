@@ -91,6 +91,29 @@ measurement and never a promise of fish, and the page says so.
 - The page is a draft preview at `/map/`, hidden from search, until both
   owners approve the rules.
 
+**Always a Hot Map** (Corey, 15 Dec 2026: "there always needs to be a hot
+map and areas showing"; rules version 0.5). A place missing some of the
+data its species uses (most often a measured water temperature in winter,
+or a current prediction) gets a partial rating from the factors it has;
+nothing missing is filled in. Only full-data places set the day's spread,
+so they are graded exactly as before; a partial rating is graded against
+it and held at Good at most, and in every list it comes after every
+full-data place of the same word. It reads "Partial" beside its word, its
+list line and card say what is missing and what it rests on, its dot is
+fainter with a grey ring and its gold is fainter. Where nothing at all is
+rated for the hour (out of NVR's months, the striped bass season closed),
+the list and the time bar say why. Details in `rules/README.md`.
+
+**Wind and waves beside a rating** (`rules/shared/conditions.yaml`, checked
+against the National Weather Service's criteria on 15 Dec 2026). The
+place's own hourly forecast is flagged "Strong wind: 19 kn" from 18 kn (the
+bottom of the Small Craft Advisory range, NWS Baltimore/Washington, for the
+Maryland Bay and tidal Potomac), "Waves 4 ft+" from 4 ft (NWS Wakefield's
+small craft wave number for the Bay) and "Gusts 26 kn" from 25 kn (NVR's
+own setting; no published gust criterion was found). Each one reached is a
+line under "Working against it" naming whose number it is. None changes a
+rating.
+
 **Layout: the map is the screen** (Corey, 13 Dec 2026). On a phone the map
 fills everything under a slim header; the rest floats over it or sits in a
 bottom sheet (closed, half, full). Tablet and desktop: a side panel.
@@ -261,13 +284,32 @@ Breedens Point's marker (red team P26) was checked on 15 Dec 2026 against
 USGS GNIS (Domestic Names for Maryland, published 2 Nov 2026,
 https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/DomesticNames_MD_Text.zip):
 feature 583365, "Breedens Point", class Cape, Calvert County, 38.4067904,
--76.4832859 (382424N 0762900W, Cove Point quadrangle). Our marker, from the
-NOAA chart, is at 38.40743, -76.4845: 127 m west-north-west of the GNIS
-point. GNIS gives the point to the whole second (about 30 m). On our own
-water outline (`water.png`, about 120 m a pixel) our marker falls on land
-and the GNIS point on water at the shore; 127 m is within a pixel or two of
-that outline, so the marker was not moved. The owners can move it to the
-GNIS position if they prefer.
+-76.4832859 (382424N 0762900W, Cove Point quadrangle). The marker from the
+NOAA chart was at 38.40743, -76.4845, 127 m west-north-west of the GNIS
+point and on land on our water outline. Corey asked for "whichever would be
+best for the fisherman" (15 Dec 2026), so the marker now sits on the water
+just off the official point: **38.40655, -76.48264**. The method, the same
+for every marker moved: on the water outline used for clipping
+(`site/map/water.png`, about 120 m a pixel), take the water pixel nearest
+the starting position whose centre is at least 50 m from every land pixel,
+and put the marker at that pixel's centre. For Breedens Point the starting
+position is the GNIS point; the new marker is 62 m from it and 60 m from the
+outline's shore. NOAA's chart tiles (`bay.pmtiles`) were then asked what is
+there: charted water (a depth area from 1.8 m) at the new marker, land at
+the GNIS point, and the 0 m depth area at the old marker. Depth and
+drop-off stay as charted at the old position. The old and new positions and
+the GNIS source are in the place's `source` in `places.json`.
+Every other point was checked against the same outline: 186 of the 639
+points sit on land pixels of `water.png`. 185 of them are on charted water on
+NOAA's chart itself (`tools/build-places.mjs` puts each place on the
+nearest charted water within 300 m); the outline's 120 m pixels are coarser
+than the chart, so those were not moved: the snap would only trade an exact
+chart position for a coarser one. One, **Morris Point**, is on land on the
+chart and the outline both, so it got the same snap from its own position:
+38.25253, -76.73343 to **38.25186, -76.73403** (91 m), which NOAA's chart
+shows as charted water. `tools/build-places.mjs` keeps both moves on a
+rebuild (`MOVED`), with the nearest tide and current stations worked out
+again from the new position.
 A spot opened on a phone opens the sheet tall enough to show its word and the
 first "Working for it" reasons; on a short screen the map keeps room for
 the keys, the slim time bar and a 64 px strip for the spot, the card shows

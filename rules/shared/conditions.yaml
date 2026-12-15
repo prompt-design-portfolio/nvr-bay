@@ -1,25 +1,46 @@
-# NVR Hot Map: wind and warnings beside a rating. Approved by Corey and
-# James, 15 Dec 2026. The strong-wind numbers are still an NVR setting
-# for the owners to confirm.
+# NVR Hot Map: wind, waves and warnings beside a rating. Version 0.2,
+# approved by Corey and James; numbers checked against the National Weather
+# Service's published criteria on 15 Dec 2026.
 #
 # These do NOT change any rating: no approved rule says how wind or a
 # warning should change a score. They decide only the short flag shown
-# beside a rating ("Small Craft Advisory", "Strong wind") and the line in
-# "Working against it". The wind and gusts compared are the spot's own
-# hourly forecast from the National Weather Service grid, for the hour shown.
+# beside a rating ("Small Craft Advisory", "Strong wind: 19 kn") and the line
+# in "Working against it". The wind, gusts and waves compared are the spot's
+# own hourly forecast from the National Weather Service grid, for the hour
+# shown.
 format: nvr-hot-map-conditions/1
-version: '0.1'
+version: '0.2'
 status: approved
 reviewed_by: [Corey, James]
 updated: '2026-12-15'
+note: numbers checked against NWS criteria 15 Dec 2026
 strong_wind:
-  # "Strong wind" when the forecast wind reaches wind_kn or the gusts reach
-  # gust_kn, in knots.
+  # "Strong wind" when the spot's forecast wind reaches wind_kn (knots): the
+  # bottom of the Weather Service's Small Craft Advisory range for these waters.
   wind_kn: 18
+  basis: source
+  source: 'National Weather Service Baltimore/Washington office, Marine Weather brochure, for its 14 zones
+    on the tidal Potomac and the Maryland portion of the Chesapeake Bay: "Marine Wind Headlines (Criteria):
+    Small Craft Advisory (18-33 knots), Gale Warning (34-47 knots), Storm Warning (48-63 knots)".'
+  link: https://www.weather.gov/media/lwx/marine/LWX_Marine_Tide_Brochure.pdf
+  read: '2026-12-15'
+gusts:
+  # "Gusts" when the forecast gusts reach gust_kn. NVR's own setting: neither
+  # Weather Service office we read gives a separate gust number.
   gust_kn: 25
   basis: judgement
-  note: NVR setting to be confirmed by both owners. No published source we opened gives a number for
-    fishing; these are a proposed starting point only.
+  note: NVR's own setting, kept by the owners on 15 Dec 2026. No published gust criterion found; the NWS
+    criteria we read (Baltimore/Washington and Wakefield offices) give sustained wind and waves only.
+waves:
+  # "Waves 4 ft+" when the spot's forecast wave height reaches waves_ft (feet).
+  waves_ft: 4
+  basis: source
+  source: 'National Weather Service Wakefield office, Warning/Advisory Criteria, Marine Wind/Wave Criteria,
+    Chesapeake Bay column: "Small Craft Advisory (use top of wind and seas range) 18-33 Kt/4+ Ft". This is
+    Wakefield''s criterion (its part of the Bay is Virginia''s); the Baltimore/Washington brochure gives
+    no wave number.'
+  link: https://www.weather.gov/media/akq/prep/criteria.pdf
+  read: '2026-12-15'
 warnings:
   # National Weather Service marine warnings and advisories in force for the
   # spot's own marine zone (site/map/marine-zones.json) are always flagged,

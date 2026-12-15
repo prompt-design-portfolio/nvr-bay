@@ -43,11 +43,15 @@ const STATUS = { proposed: 'proposed, waiting for both owners\u2019 approval', b
 const status = s => STATUS[s] || s;
 const NEED = { temperature: 'measured water temperature', salinity: 'measured salinity', tide: 'NOAA tide prediction', current: 'NOAA current prediction' };
 const WORDN = [['prime', 'Prime'], ['very_good', 'Very good'], ['good', 'Good'], ['fair', 'Fair']];
+const WORDL = Object.fromEntries(WORDN);
 function rulesCard(r) {
   const factors = [...(r.structure ? [['structure', r.structure]] : []), ...Object.entries(r.factors || {})].map(([k, f]) => ruleItem(FACTOR[k] || words(k[0].toUpperCase() + k.slice(1)), f));
   const gs = r.grade_spread;
   return h('section.card', h('h2', `${r.name} rules`), h('p.sub', `Version ${r.version} \u00b7 ${status(r.status)}${r.updated ? ` \u00b7 updated ${r.updated}` : ''}`),
-    r.not_rated_without?.length ? h('p', `Needed to be rated: ${r.not_rated_without.map(k => NEED[k] || words(k)).join(', ')}. Without any one, a place is not rated today.`) : null,
+    r.not_rated_without?.length ? h('p', r.partial
+      ? `Needed for a full rating: ${r.not_rated_without.map(k => NEED[k] || words(k)).join(', ')}. Without any one, a place gets a partial rating from the factors it has (nothing missing is filled in): never better than ${WORDL[r.partial.cap] || r.partial.cap}, labelled “Partial”, and listed after every place with full data of the same word.`
+      : `Needed to be rated: ${r.not_rated_without.map(k => NEED[k] || words(k)).join(', ')}. Without any one, a place is not rated today.`) : null,
+    r.partial ? basis(r.partial) : null,
     r.words ? h('p', `Scale: ${WORDN.map(([k, n]) => `${n} from ${r.words[k]}`).join(', ')}; below ${r.words.fair} is Poor.${gs ? ` By the day\u2019s spread: Prime at most the top ${gs.prime}% of the day\u2019s rated place-hours, Very good the next ${gs.very_good}%, Good the next ${gs.good}%, Fair the next ${gs.fair}%, the rest Poor; a place takes the lower of the two words.` : ''}`) : null,
     gs ? basis(gs) : null,
     // NVR's months, not a legal season (red team P36): outside them the map says "Not rated yet".
@@ -63,7 +67,13 @@ Promise.all([get('ratings/index.json'), get('../data/latest.json'), get('places.
   $('#rules').replaceChildren(...index.species.map(s => h('li', local(`#rules-${s.species}`, s.name), ` · version ${s.rules_version} (${status(s.rules_status)})`)));
   get('rules/conditions.json').then(c => {
     const w = c?.strong_wind; if (!w) return;
-    $('#conditions').replaceChildren(h('h3', 'Wind and warnings beside a rating'), h('p', `\u201cStrong wind\u201d: the place\u2019s own hourly forecast wind at ${w.wind_kn} kn or more, or gusts at ${w.gust_kn} kn or more. Version ${c.version} \u00b7 ${status(c.status)}. Neither wind nor a warning changes a rating.`), basis(w));
+    const g = c.gusts, v = c.waves;
+    $('#conditions').replaceChildren(h('h3', 'Wind, waves and warnings beside a rating'),
+      h('p', `Each is the place\u2019s own hourly forecast for the hour shown. Version ${c.version} \u00b7 ${status(c.status)}${c.reviewed_by?.length ? `, reviewed by ${c.reviewed_by.join(' and ')}` : ''}${c.note ? ` (${c.note})` : ''}. None of them changes a rating.`),
+      h('ul.rules-f',
+        h('li', h('strong', `\u201cStrong wind\u201d: wind ${w.wind_kn} kn or more`), basis(w)),
+        g ? h('li', h('strong', `\u201cGusts\u201d: gusts ${g.gust_kn} kn or more`), basis(g)) : null,
+        v ? h('li', h('strong', `\u201cWaves ${v.waves_ft} ft+\u201d: waves ${v.waves_ft} ft or more`), basis(v)) : null));
   }).catch(() => {});
   $('#sources').replaceChildren(
     h('ul', ...report.health.map(x => h('li', `${x.name}: ${x.ok} reporting, ${x.failed} not${x.notes?.length ? ` (${x.notes.join('; ')})` : ''}`))),
