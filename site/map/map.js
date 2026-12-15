@@ -10,6 +10,7 @@ import { createForecast, FC_LAYERS, compass } from './forecast.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
 import { WATER_FILL } from './water.js';
+import { createHotGl } from './hotgl.js';
 
 const TZ = 'America/New_York';
 // On nvrbaits.com the map runs inside the store's page with ?embed=store: the
@@ -205,16 +206,20 @@ function predGeo(kind) {
 const LANDMARKS = [['william-p-lane-jr-memorial-bridge-bridge', 'Bay Bridge', ['Chesapeake Bay Bridge']], ['sandy-point-point-4', 'Sandy Point'], ['thomas-point-point-3', 'Thomas Point'], ['love-point-point', 'Love Point']];
 const landmarksGeo = () => ({ type: 'FeatureCollection', features: LANDMARKS.map(([id, name]) => { const p = placeById(id); return p && { type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { name } }; }).filter(Boolean) });
 const NAME_TIERS = [['city', 6.5, 12.5, 'Open Sans Bold'], ['river', 9, 11.5, 'Open Sans Italic'], ['water', 8, 12, 'Open Sans Italic'], ['town', 9.5, 11.5, 'Open Sans Regular'], ['island', 11, 11, 'Open Sans Italic'], ['cdp', 11.5, 11, 'Open Sans Regular']];
+// Each layer is listed once, under the kind of thing it is (red team P40):
+// "Wind" measured at stations and "Wind" forecast for the whole Bay are two
+// different things on the map, so each sits under its own heading.
 const LAYERS = [
-  { id: 'water_temperature', label: 'Water temperature', on: false },
-  { id: 'salinity', label: 'Salinity', on: false },
-  { id: 'wind', label: 'Wind', on: false },
-  { id: 'waves', label: 'Waves', on: false },
-  { id: 'tide', label: 'Tide predictions', on: false },
-  { id: 'current', label: 'Current predictions', on: false },
-  { id: 'restricted', label: 'Restricted areas', on: false }, // off until switched on (owners, 14 Dec 2026)
-  ...FC_LAYERS.map(l => ({ ...l, on: WAVES_FIRST && l.id === 'fc-waves', fc: true })),
+  { id: 'water_temperature', label: 'Water temperature', group: 'st', on: false },
+  { id: 'salinity', label: 'Salinity', group: 'st', on: false },
+  { id: 'wind', label: 'Wind', group: 'st', on: false },
+  { id: 'waves', label: 'Waves', group: 'st', on: false },
+  { id: 'tide', label: 'Tide predictions', short: 'Tide', group: 'pred', on: false },
+  { id: 'current', label: 'Current predictions', short: 'Current', group: 'pred', on: false },
+  { id: 'restricted', label: 'Restricted areas', group: 'other', on: false }, // off until switched on (owners, 14 Dec 2026)
+  ...FC_LAYERS.map(l => ({ ...l, short: l.label.replace(/ forecast \(moving\)$/, '').replace(/^Wave$/, 'Waves'), group: 'fc', on: WAVES_FIRST && l.id === 'fc-waves', fc: true })),
 ];
+const LAYER_GROUPS = [['fc', 'Forecast (moving)'], ['st', 'Measured at stations'], ['pred', 'Predictions']];
 // The layers the visitor last chose, if any; ?waves=0 still keeps the
 // moving layers off.
 if (Array.isArray(saved.layers)) for (const l of LAYERS) l.on = saved.layers.includes(l.id) && !(l.fc && !WAVES_FIRST);
@@ -285,7 +290,9 @@ function initMap() {
   map.on('load', () => {
     applyBase(base);
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
-    map.addSource('spots', { type: 'geojson', data: spotsGeo() });
+    const sg = spotsGeo();
+    map.addSource('spots', { type: 'geojson', data: sg });
+    hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big })));
     map.addSource('stations', { type: 'geojson', data: stationsGeo() });
     map.addSource('tidest', { type: 'geojson', data: predGeo('tide') });
     map.addSource('curst', { type: 'geojson', data: predGeo('current') });
@@ -296,18 +303,11 @@ function initMap() {
     map.addLayer({ id: 'zone-glow', type: 'line', source: 'zones', filter: ['==', ['get', 'rated'], 1], paint: { 'line-color': COLORS, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 5, 11, 12], 'line-blur': ['interpolate', ['linear'], ['zoom'], 7, 5, 11, 10], 'line-opacity': ['*', zoneStrength, 0.8] } });
     map.addLayer({ id: 'zone-fill', type: 'fill', source: 'zones', filter: ['==', ['get', 'rated'], 1], paint: { 'fill-color': COLORS, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, ['*', zoneStrength, 0.45], 12, ['*', zoneStrength, 0.1]] } });
     map.addLayer({ id: 'zone-line', type: 'line', source: 'zones', paint: { 'line-color': ['case', ['==', ['get', 'rated'], 1], COLORS, '#3a3a3a'], 'line-width': 1, 'line-opacity': zoneOpacity(0.9, 0.5) } });
-    map.addLayer({ id: 'heat', type: 'heatmap', source: 'spots', maxzoom: 11, filter: ['==', ['get', 'rated'], 1], paint: {
-      // Only Good and better glow; the glow grows to bright gold for Prime.
-      'heatmap-weight': ['interpolate', ['linear'], ['get', 'g'], 2, 0, 3, 0.15, 4, 0.45, 5, 1],
-      'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.9],
-      'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 6, 7, 11, 20],
-      'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.2, 'rgba(107,84,24,0.35)', 0.5, 'rgba(184,134,11,0.6)', 0.8, 'rgba(235,185,42,0.85)', 1, 'rgba(255,241,184,0.95)'],
-      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 11, 0] } });
+    // The gold heat and the glow round the best spots, clipped to the water
+    // (red team P25): drawn by hotgl.js, which keeps the heatmap's look.
+    map.addLayer(hot.layer);
     const minZ = ['case', ['==', ['get', 'big'], 1], 8.5, 10.5];
     const visible = ['>=', ['zoom'], 0];
-    map.addLayer({ id: 'spot-glow', type: 'circle', source: 'spots', minzoom: 8.5, filter: ['all', ['==', ['get', 'rated'], 1], ['>=', ['get', 'g'], 4]], paint: {
-      'circle-color': COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8.5, 8, 14, 22], 'circle-blur': 1,
-      'circle-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], 0.8, 0], 10.5, 0.8] } });
     map.addLayer({ id: 'spot', type: 'circle', source: 'spots', minzoom: 8.5, filter: visible, paint: {
       'circle-color': ['case', ['==', ['get', 'rated'], 1], COLORS, '#000'],
       'circle-stroke-color': ['case', ['==', ['get', 'mine'], 1], '#fff', ['==', ['get', 'rated'], 1], '#000', '#6a6a6a'],
@@ -334,7 +334,7 @@ function initMap() {
     for (const l of LAYERS) {
       const done = setLayer(l.id, l.on);
       // No wave forecast this run: open on the Hot Map rather than an empty layer.
-      if (l.fc && l.on) Promise.resolve(done).then(ok => { if (ok === false && l.on) { const b = document.querySelector(`#layer-list [data-layer="${l.id}"]`); if (b) b.checked = false; setLayer(l.id, false); } });
+      if (l.fc && l.on) Promise.resolve(done).then(ok => { if (ok === false && l.on) { const b = document.querySelector(`#layer-list [data-layer="${l.id}"]`); setLayer(l.id, false); syncTicks(); } });
     }
     applyHeat();
     renderMarkers();
@@ -367,6 +367,7 @@ function initMap() {
     // until a second one is ruled out, and a double tap never opens anything.
     let tapWait = null, tapFirst = null;
     map.on('click', e => {
+      if (Date.now() - layersClosedAt < 700) return;
       if (tapWait && Math.hypot(e.point.x - tapFirst.x, e.point.y - tapFirst.y) < 40) { clearTimeout(tapWait); tapWait = null; return; }
       clearTimeout(tapWait); tapFirst = e.point;
       tapWait = setTimeout(() => { tapWait = null; tap(e); }, 320);
@@ -391,7 +392,9 @@ function initMap() {
 }
 function refreshMap() {
   if (!map?.getSource('spots')) return;
-  map.getSource('spots').setData(spotsGeo());
+  const sg = spotsGeo();
+  map.getSource('spots').setData(sg);
+  hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big })));
   map.getSource('zones').setData(zonesGeo());
   map.getSource('tidest')?.setData(predGeo('tide'));
   map.getSource('curst')?.setData(predGeo('current'));
@@ -1035,7 +1038,20 @@ const wide = () => matchMedia('(min-width: 768px)').matches;
 let sheet = 'closed';
 function sheetPx(state) {
   const H = $('#stage').clientHeight, safe = parseFloat(getComputedStyle($('#sheet-head')).paddingBottom) || 0;
-  return state === 'full' ? Math.max(120, H - 8) : state === 'half' ? Math.round(H * 0.45) : $('#sheet-head').offsetHeight + safe * 0;
+  return state === 'full' ? Math.max(120, H - 8) : state === 'half' ? halfPx(H) : $('#sheet-head').offsetHeight + safe * 0;
+}
+// Half way, a spot opens tall enough to show its name, its word and the
+// first reasons under "Working for it" (red team P28): as tall as that
+// needs, at least 45% of the screen below the header and at most 60%, so
+// some map stays above it.
+function halfPx(H) {
+  const base = Math.round(H * 0.45);
+  if (ctx?.kind !== 'spot' || wide()) return base;
+  const p = $('#panel'), body = $('#sheet-body');
+  const el = (H >= 560 && $('#ctx .helps li:nth-child(2)')) || $('#ctx .helps li') || $('#ctx .hurts li') || $('#ctx > p:not(.sub)') || $('#ctx .head');
+  if (!el) return base;
+  const need = el.getBoundingClientRect().bottom - p.getBoundingClientRect().top + body.scrollTop + 12;
+  return Math.round(Math.min(H * 0.6, Math.max(base, need)));
 }
 function setSheet(state) {
   sheet = state; renderPeek();
@@ -1048,7 +1064,7 @@ function setSheet(state) {
     // Full: the sheet covers the map, which stays at its half size behind it.
     st.setProperty('--map-b', `${sheetPx('half')}px`);
   }
-  setTimeout(() => map?.resize(), 280);
+  setTimeout(() => { map?.resize(); placeLayers(); }, 280);
   if (state !== 'full') fc.resume();
 }
 function renderPeek() {
@@ -1148,6 +1164,9 @@ function renderPanel() {
   for (const b of document.querySelectorAll('.sheet-tabs [data-tab]')) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on && !ctx)); b.tabIndex = on ? 0 : -1; }
   for (const t of TABS) $(`#pane-${t}`).hidden = !!ctx || t !== tab;
   $('#ctx').hidden = !ctx;
+  // On a phone the part-of-the-Bay chips step aside while a spot or station
+  // is open: they sort the lists, and the room goes to the reasons (P28).
+  $('#panel').classList.toggle('has-ctx', !!ctx);
   renderChips();
   if (ctx) renderCtx(); else renderTab();
   renderPeek();
@@ -1384,7 +1403,13 @@ function renderPrompt() {
   // Rotation, browser bars and desktop/phone changes: keep the sheet's size right.
   const fit = () => { if (sheet !== 'closed' || wide()) setSheet(sheet); map?.resize(); };
   addEventListener('resize', fit); addEventListener('orientationchange', fit);
-  if ('ResizeObserver' in window) new ResizeObserver(() => map?.resize()).observe($('#mapwrap'));
+  // A short map (a short phone with the sheet raised) keeps only what is
+  // needed to read it: the warnings, the Hot Map switch and Layers at the
+  // top, and a slimmer time bar. The sign-up bar, keys and zoom buttons step
+  // aside until there is room again (red team P16, P28).
+  const short = () => $('#mapwrap').classList.toggle('short', !wide() && $('#mapwrap').clientHeight < 340);
+  short();
+  if ('ResizeObserver' in window) new ResizeObserver(() => { short(); map?.resize(); }).observe($('#mapwrap'));
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 
@@ -1409,7 +1434,7 @@ document.addEventListener('click', e => {
   else if (t.hasAttribute('data-close')) $('#species-sheet').hidden = true;
   else if (t.dataset.tab) { setTab(t.dataset.tab); if (t.hasAttribute('data-open') && sheet === 'closed') setSheet('half'); }
   else if (t.dataset.region) { region = t.dataset.region; store.set('nvr-hot-region', region); ctx = null; selected = null; showAll = false; lastView = null; renderPanel(); refreshMap(); fitRegion(region); }
-  else if (t.dataset.card) { cond = cond === t.dataset.card ? null : t.dataset.card; const l = CARDS.find(c => c.id === cond)?.layer; if (l) { userLayer(l, true); const box = $(`#layer-list [data-layer="${l}"]`); if (box) box.checked = true; } renderConditions(); }
+  else if (t.dataset.card) { cond = cond === t.dataset.card ? null : t.dataset.card; const l = CARDS.find(c => c.id === cond)?.layer; if (l) Promise.resolve(userLayer(l, true)).then(syncTicks); syncTicks(); renderConditions(); }
   else if (t.hasAttribute('data-join')) { store.set('nvr-hot-prompt', { day: today, done: true }); openJoin(''); }
   else if (t.hasAttribute('data-showall')) { showAll = true; renderTable(); }
   else if (t.dataset.sort) {
@@ -1428,7 +1453,54 @@ $('#slider').addEventListener('input', e => { if (playing) play(); setTi(Number(
 $('#t-prev').addEventListener('click', () => { if (playing) play(); setTi(ti - 1); });
 $('#t-next').addEventListener('click', () => { if (playing) play(); setTi(ti + 1); });
 $('#fc-play').addEventListener('click', play);
-$('#layers-btn').addEventListener('click', () => { const l = $('#layers'); l.hidden = !l.hidden; $('#layers-btn').setAttribute('aria-expanded', String(!l.hidden)); });
+// The ticks under Layers always say what the map is drawing (red team P40):
+// a forecast layer switched off by another one, or because it has nothing to
+// show, is unticked too, and the Hot Map tick follows its switch.
+function syncTicks() {
+  for (const b of document.querySelectorAll('#layer-list input[data-layer]')) {
+    const l = LAYERS.find(x => x.id === b.dataset.layer);
+    b.checked = !!l?.on && (!l.fc || fc.active() === l.id);
+  }
+  const hb = $('#layer-list input[data-heat]'); if (hb) hb.checked = heatOn;
+}
+// The Layers panel (red team P21, P42). It hangs from the Layers button and
+// is never taller than the map between there and the time bar; a long list
+// scrolls inside it. Its place is fixed while it is open, so a note that
+// appears higher up (a warning, the still-arrows note) never moves the row
+// under a finger. On a phone with the sheet raised, too little map may be
+// left for it: the sheet then drops to its one line, so every row can be
+// reached.
+const layersOpen = () => !$('#layers').hidden;
+function placeLayers() {
+  const el = $('#layers'); if (el.hidden) return;
+  const dock = $('.top-dock').getBoundingClientRect(), btn = $('#layers-btn').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
+  const top = Math.round(btn.bottom - dock.top + 6);
+  el.style.top = `${top}px`;
+  el.style.maxHeight = `${Math.max(120, Math.floor(tb.top - 8 - (dock.top + top)))}px`;
+}
+let sheetBeforeLayers = null;
+function showLayers(on) {
+  const el = $('#layers');
+  if (on && !wide() && sheet !== 'closed') {
+    const btn = $('#layers-btn').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
+    if (tb.top - btn.bottom - 14 < 260) { sheetBeforeLayers = sheet; setSheet('closed'); }
+  }
+  // Closing Layers puts the sheet back as it was.
+  if (!on && sheetBeforeLayers) { if (sheet === 'closed') setSheet(sheetBeforeLayers); sheetBeforeLayers = null; }
+  el.hidden = !on; $('#layers-btn').setAttribute('aria-expanded', String(on));
+  if (on) { syncTicks(); placeLayers(); }
+}
+$('#layers-btn').addEventListener('click', () => showLayers(!layersOpen()));
+addEventListener('resize', placeLayers);
+new ResizeObserver(placeLayers).observe($('#timebar'));
+// A tap anywhere outside the open panel closes it, and does nothing else:
+// it does not also open a spot or the forecast for that point.
+let layersClosedAt = 0;
+document.addEventListener('pointerdown', e => {
+  if (!layersOpen() || e.target.closest('#layers, #layers-btn')) return;
+  showLayers(false); layersClosedAt = Date.now();
+}, true);
+addEventListener('keydown', e => { if (e.key === 'Escape' && layersOpen()) showLayers(false); });
 
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
 const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map, when: t => measured(t), whenEl, timeline: () => TL, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
@@ -1461,18 +1533,20 @@ function setBase(b) { store.set(BASE_KEY, b); applyBase(b); }
 // (#heat-btn) turns them on or off together, whatever forecast layer is on
 // (plan 3a); the choice is kept on this device. The selection ring
 // (spot-sel) is not one of them: an open spot stays marked.
-const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot-glow', 'spot', 'spot-fc'];
+const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot', 'spot-fc'];
+const hot = createHotGl({ getMap: () => map });
 function applyHeat() {
   const b = $('#heat-btn');
   b.setAttribute('aria-pressed', String(heatOn));
   $('#heat-label').textContent = `Hot Map: ${heatOn ? 'on' : 'off'}`;
   b.title = heatOn ? 'Turn the gold heat and spot dots off' : 'Show the gold heat and spot dots';
   document.body.classList.toggle('heat-off', !heatOn);
+  hot.setVisible(heatOn);
   if (!map?.getLayer) return;
   for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', heatOn ? 'visible' : 'none');
   fc.moved();
 }
-$('#heat-btn').addEventListener('click', () => { heatOn = !heatOn; saveView({ heat: heatOn }); applyHeat(); });
+$('#heat-btn').addEventListener('click', () => { heatOn = !heatOn; saveView({ heat: heatOn }); applyHeat(); syncTicks(); });
 
 // The map library (about 270 KB compressed) loads alongside the data and
 // never holds up the lists: Top spots, the table and the report show first.
@@ -1556,6 +1630,14 @@ window.nvrHour = () => hour;
 // For the tests: which map layers are showing.
 window.nvrLayerVis = id => map?.getLayer(id) ? map.getLayoutProperty(id, 'visibility') ?? 'visible' : null;
 // For the tests: the map's zoom and centre.
+// For the tests: where on screen a gold top-spot dot is, to tap it like a finger.
+window.nvrDotPoint = () => {
+  const f = map?.getLayer('spot-fc') ? map.queryRenderedFeatures({ layers: ['spot-fc'] })[0] : null;
+  if (!f) return null;
+  const q = map.project(f.geometry.coordinates), r = map.getContainer().getBoundingClientRect();
+  return { x: r.x + q.x, y: r.y + q.y, id: f.properties.id };
+};
+window.nvrHot = () => hot.stats();
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
 function maybeTour() {
   if (QS.get('tour') === '0') return;
@@ -1600,13 +1682,19 @@ async function start() {
   const hash = HASH;
   if (hash.get('species') && index.species.some(s => s.species === hash.get('species'))) species = hash.get('species');
   applyHeat();
+  const tickBox = l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.short || l.label);
   $('#layer-list').replaceChildren(
+    ...LAYER_GROUPS.map(([g, name]) => h('fieldset.grp', h('legend', name), ...LAYERS.filter(l => l.group === g).map(tickBox))),
+    h('fieldset.grp', h('legend', 'On the map'),
+      h('label', h('input', { type: 'checkbox', 'data-heat': '', checked: heatOn }), 'Hot Map heat and dots'),
+      ...LAYERS.filter(l => l.group === 'other').map(tickBox)),
     h('fieldset.base', h('legend', 'Background'), ...BASES.map(([v, label]) => h('label', h('input', { type: 'radio', name: 'base', value: v, 'data-base': '', checked: v === base }), label))),
-    h('p.base-note', { id: 'base-note', hidden: '' }),
-    ...LAYERS.map(l => h('label', h('input', { type: 'checkbox', 'data-layer': l.id, checked: l.on }), l.label)));
+    h('p.base-note', { id: 'base-note', hidden: '' }));
   $('#layers').addEventListener('change', e => {
-    if (e.target.dataset.layer) userLayer(e.target.dataset.layer, e.target.checked);
+    if (e.target.dataset.layer) Promise.resolve(userLayer(e.target.dataset.layer, e.target.checked)).then(syncTicks);
+    if ('heat' in e.target.dataset) { heatOn = e.target.checked; saveView({ heat: heatOn }); applyHeat(); }
     if (e.target.name === 'base') setBase(e.target.value);
+    syncTicks();
   });
   await loadSpecies(species);
   // The forecast's hours join the bar once its index file is in; the bar

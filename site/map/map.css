@@ -119,7 +119,24 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 .keys { align-items: flex-start; }
 .keys .nav-note { margin-left: auto; margin-right: 0; }
 .layers-btn { min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--seam); background: rgba(0,0,0,.85); font-weight: 700; font-size: 13px; cursor: pointer; }
-.layers { align-self: flex-end; background: var(--coal); border: 1px solid var(--seam); border-radius: 12px; padding: 6px 12px; width: min(280px, 100%); max-height: 60vh; overflow-y: auto; }
+/* The Layers panel hangs under the Layers button (top and max-height are
+   set by the page: placeLayers), above the time bar, and scrolls inside
+   itself (red team P21). It is out of the dock's flow so nothing appearing
+   above it can push it down mid-tap (P42). */
+.layers { position: absolute; right: 0; top: 48px; background: var(--coal); border: 1px solid var(--seam); border-radius: 12px; padding: 2px 12px 6px; width: min(290px, 100%); max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; }
+.layers fieldset.grp { border: 0; margin: 0; padding: 0 0 4px; border-bottom: 1px solid var(--seam); }
+.layers fieldset.grp legend, .layers fieldset.base legend { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ash); padding: 8px 0 0; }
+.layers fieldset.grp label { min-height: 40px; }
+/* A scrolling box over the map is painted with a one-colour gradient rather
+   than a flat colour (red team P32): Chromium treats a scroller with a flat
+   opaque background as solid and, over the map's WebGL canvas, left a black
+   rectangle above it while it was open. Same colour, no rectangle. */
+.layers { background: linear-gradient(var(--coal), var(--coal)); }
+.sheet-in { background: linear-gradient(var(--coal), var(--coal)) !important; }
+.fc-tap { background: linear-gradient(var(--black), var(--black)) !important; }
+/* The zoom hint sits low on the map, over the sign-up bar, out of the top
+   dock: appearing there it moves nothing (red team P42). */
+#zoomhint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--tb, 92px) + 50px); z-index: 3; max-width: calc(100% - 24px); pointer-events: none; }
 .layers[hidden] { display: none; }
 .layers label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
 .layers input { width: 20px; height: 20px; accent-color: var(--gold); }
@@ -350,7 +367,6 @@ button.btn-line { background: none; border: 0; padding: 0; color: var(--gold); f
 
 /* The background switch at the top of Layers. */
 .layers fieldset.base { border: 0; margin: 0 0 4px; padding: 0 0 6px; border-bottom: 1px solid var(--seam); display: flex; flex-wrap: wrap; gap: 0 14px; }
-.layers fieldset.base legend { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; padding: 4px 0 0; }
 .layers fieldset.base label { min-height: 40px; }
 .layers .base-note { font-size: 13px; margin: 4px 0; }
 
@@ -373,3 +389,39 @@ button.term:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px;
 .find-list li:first-child button { border-top: 0; }
 .find-list .nm { font-weight: 700; }
 .find .sub:empty { display: none; }
+/* Phones: the part-of-the-Bay chips have the row to themselves, all five in
+   view at 360 px (red team P39: the Join chip covered "Lower"). The Join
+   chip shows only with the sheet full, on its own line; otherwise the
+   sign-up bar on the map is the same sign-up, one glance up. */
+@media (max-width: 767px) {
+  .region-row { flex-wrap: wrap; row-gap: 2px; }
+  .region-row .chips { flex: 1 0 100%; gap: 5px; -webkit-mask-image: none; mask-image: none; }
+  .region-row .chips button { padding: 0 10px; }
+  .panel:not([data-state="full"]) .region-row .morning { display: none; }
+}
+@media (max-width: 767px) { .panel.has-ctx .region-row { display: none; } }
+/* With a spot open, the sheet's own title says its name and word, so the
+   one-line summary above it steps aside and the grip alone stays (P28). */
+@media (max-width: 767px) { .panel.has-ctx:not([data-state="closed"]) .sheet-head { min-height: 22px; padding: 8px 14px 6px; } .panel.has-ctx:not([data-state="closed"]) .peek { display: none; } }
+.mapwrap.short :is(.joinbar, .keys, #fc-still, #zoomhint, .maplibregl-ctrl-bottom-right) { display: none; }
+.mapwrap.short .timebar { grid-template-areas: "prev head next" "prev track next"; row-gap: 0; padding: 2px 4px; }
+.mapwrap.short .thead { min-height: 24px; }
+.mapwrap.short .thead .info-btn { width: 24px; height: 24px; }
+.mapwrap.short .play { height: 24px; }
+.mapwrap.short .tnotes { display: none; }
+/* The hourly table (red team P29): units under the headings so the columns
+   fit a 360 px phone; if it must scroll sideways, the time column and the
+   day names stay put, a line says so and the right edge fades. */
+table.fct th, table.fct td { padding: 4px 4px; }
+table.fct thead th { vertical-align: bottom; line-height: 1.15; }
+table.fct thead th .u { display: block; font-weight: 600; font-size: 10px; }
+table.fct tbody th:first-child, table.fct thead th:first-child { position: sticky; left: 0; background: var(--black); z-index: 2; }
+table.fct thead th:first-child { z-index: 3; }
+table.fct tr.day th, table.fct tr.gapnote td { text-align: left; }
+table.fct tr.day th .d, table.fct tr.gapnote .d { position: sticky; left: 4px; display: inline-block; }
+table.fct tr.gapnote td { color: var(--ash); font-size: 12px; white-space: normal; }
+table.fct tr.gapnote .d { max-width: min(320px, 80vw); }
+table.fct td.gap { color: var(--ash); text-align: center; }
+.scrollhint { font-size: 12px; margin: 2px 0; }
+.scrollhint[hidden] { display: none; }
+.fcwrap.more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }

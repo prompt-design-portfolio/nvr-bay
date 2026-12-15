@@ -154,6 +154,26 @@ at least 8 apart (CIEDE2000) between neighbouring steps with normal vision
 and simulated deuteranopia, protanopia and tritanopia (Machado 2009), over
 black and the charted-depth navies.
 
+**Layout and the water's edge** (red team P15, P16, P21, P25, P26, P28, P29,
+P32, P39, P40, P42). The Layers panel lists one entry per thing on the map,
+in groups (Forecast (moving), Measured at stations, Predictions, On the map,
+Background). Its ticks always match what is drawn. It stays above the time
+bar, scrolls inside itself, and closes on a tap outside it. The tap that
+closes it does nothing else. The "zoom in" hint sits just above the time
+bar, so nothing above the panel moves. The gold heat and glow are drawn by
+`site/map/hotgl.js`, and the forecast streaks and arrows by `fcgl.js`. Both
+are clipped to the same water outline (`water.png`, read through
+`watermask.js`), so no gold, arrow or streak spills onto land. The navy water
+fill (`water-fill.png`) now also fills creeks between the detailed charts,
+so the tint no longer stops at a straight edge, as it did at Breedens Point.
+A spot opened on a phone opens the sheet tall enough to show its word and the
+first "Working for it" reasons. In the hourly table, units sit under the
+headings and the time column stays in place. If the table is wider than the
+screen, a "swipe sideways" hint shows. Where the Weather Service grid turns
+3-hourly, a note says so and the hours in between show "·". They are not
+filled in. When the map area is under 340 px tall, the sign-up bar, keys and
+zoom buttons step aside, so the middle of the map stays clear.
+
 **Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
 4x, files compressed as GitHub Pages serves them): on 4G, Top spots 1.6 s
 and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit

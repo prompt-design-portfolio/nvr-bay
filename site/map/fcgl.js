@@ -17,6 +17,7 @@
 // cost far less than the map's own drawing.
 
 import { WATER } from './water.js';
+import { waterImage, isWater, GLSL_WATER, WBOX } from './watermask.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -45,18 +46,14 @@ void main() {
   float edge = smoothstep(0.0, 0.06, v_uv.x) * smoothstep(0.0, 0.06, 1.0 - v_uv.x) * smoothstep(0.0, 0.06, v_uv.y) * smoothstep(0.0, 0.06, 1.0 - v_uv.y);
   gl_FragColor = c * smoothstep(0.3, 0.6, w) * u_alpha * smoothstep(0.2, 0.8, wm) * edge;
 }`;
-let waterImg = null;
-function waterImage() {
-  if (waterImg) return waterImg;
-  waterImg = new Image(); waterImg.decoding = 'async';
-  try { waterImg.src = new URL(WATER.src, location.href).href; } catch { /* no page: no mask */ }
-  return waterImg;
-}
 const SEG_VS = `
 attribute vec2 a_corner; attribute vec4 a_seg; attribute vec4 a_tw;
-uniform mat4 u_m; uniform vec4 u_c; uniform vec2 u_half;
-varying float v_a; varying float v_side; varying float v_w;
+uniform mat4 u_m; uniform vec4 u_c; uniform vec2 u_half; uniform vec2 u_center;
+varying float v_a; varying float v_side; varying float v_w; varying vec2 v_q;
+${GLSL_WATER}
 void main() {
+  // Where on the water picture this point of the streak is (red team P25).
+  v_q = waterAt(llOfMerc(mix(a_seg.xy, a_seg.zw, a_corner.x) + u_center));
   vec4 c0 = u_c + u_m * vec4(a_seg.xy, 0.0, 0.0); vec4 c1 = u_c + u_m * vec4(a_seg.zw, 0.0, 0.0);
   vec2 s0 = c0.xy / c0.w * u_half; vec2 s1 = c1.xy / c1.w * u_half;
   vec2 d = s1 - s0; float len = length(d);
@@ -68,11 +65,20 @@ void main() {
   gl_Position = vec4(p / u_half, 0.0, 1.0);
 }`;
 const SEG_FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
-uniform vec3 u_color; varying float v_a; varying float v_side; varying float v_w;
+#endif
+uniform vec3 u_color; varying float v_a; varying float v_side; varying float v_w; varying vec2 v_q;
+uniform sampler2D u_w; uniform float u_wo;
 void main() {
+  // Water only: a streak or arrow stops at the shore.
+  float wm = 1.0;
+  if (u_wo > 0.5) wm = (v_q.x < 0.0 || v_q.x > 1.0 || v_q.y < 0.0 || v_q.y > 1.0) ? 0.0 : texture2D(u_w, v_q).r;
+  if (wm < 0.05) discard;
   float e = 1.0 - smoothstep(1.0 - 2.0 / v_w, 1.0, abs(v_side));
-  gl_FragColor = vec4(u_color, 1.0) * v_a * e;
+  gl_FragColor = vec4(u_color, 1.0) * v_a * e * smoothstep(0.2, 0.8, wm);
 }`;
 
 const TRAIL = 14;          // points kept behind each particle's head
@@ -238,6 +244,9 @@ export function createFcGl({ getMap, canRun, onSlow }) {
           gl.uniformMatrix4fv(segP.loc.u_m, false, M); gl.uniform4fv(segP.loc.u_c, at(cx, cy));
           gl.uniform2f(segP.loc.u_half, gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 2);
           gl.uniform3fv(segP.loc.u_color, STREAK);
+          gl.uniform2f(segP.loc.u_center, cx, cy); gl.uniform4fv(segP.loc.u_wbox, WBOX);
+          gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(segP.loc.u_w, 3); gl.uniform1f(segP.loc.u_wo, wtex ? 1 : 0);
+          gl.activeTexture(gl.TEXTURE0);
           inst.draw(gl.TRIANGLE_STRIP, 0, 4, count);
         }
       }
@@ -269,9 +278,9 @@ export function createFcGl({ getMap, canRun, onSlow }) {
     N = n;
   }
   function spawn(i, v, young) {
-    for (let tries = 0; tries < 6; tries++) {
+    for (let tries = 0; tries < 12; tries++) {
       const lon = v.w + Math.random() * (v.e - v.w), lat = v.s + Math.random() * (v.n - v.s);
-      if (!blend(vec, lon, lat)) continue;
+      if (!blend(vec, lon, lat) || !isWater(lon, lat)) continue;
       px[i] = lon; py[i] = lat; life[i] = 4000 + Math.random() * 3000; age[i] = young ? Math.random() * life[i] * 0.6 : 0;
       const mx = merX(lon), my = merY(lat); for (let k = 0; k < TRAIL; k++) { tx[i * TRAIL + k] = mx; ty[i * TRAIL + k] = my; }
       return;
@@ -297,6 +306,8 @@ export function createFcGl({ getMap, canRun, onSlow }) {
       const s = blend(vec, px[i], py[i]);
       if (!s) { life[i] = 0; continue; }
       spd[i] = s[2];
+      // A streak that runs ashore fades out there (its tail stays on the water).
+      if (age[i] < life[i] - 400 && !isWater(px[i], py[i])) age[i] = life[i] - 400;
       const o = i * TRAIL;
       if (push) { tx.copyWithin(o + 1, o, o + TRAIL - 1); ty.copyWithin(o + 1, o, o + TRAIL - 1); tx[o] = merX(px[i]); ty[o] = merY(py[i]); }
       px[i] += s[0] * pxPerUnit * sec * degPerPx;
@@ -330,7 +341,7 @@ export function createFcGl({ getMap, canRun, onSlow }) {
     const g = cfg.grid;
     for (let lat = g.lat1 - Math.ceil((g.lat1 - v.n) / stepLat) * stepLat; lat >= v.s; lat -= stepLat) {
       for (let lon = g.lon0 + Math.ceil((v.w - g.lon0) / step) * step; lon <= v.e; lon += step) {
-        const s = blend(vec, lon, lat); if (!s) continue;
+        const s = blend(vec, lon, lat); if (!s || !isWater(lon, lat)) continue;
         const len = Math.hypot(s[0], s[1]); if (!(len > 0)) continue;
         const ux = s[0] / len, uy = -s[1] / len;         // screen direction: north is up
         const L = 9 + 7 * Math.min(1, s[2] / cfg.vmax * 1.6);

@@ -53,7 +53,7 @@ async function open(width, height, phone = true, query = '') {
   await page.waitForTimeout(500);
   return { ctx, page };
 }
-const box = (page, sel) => page.$eval(sel, el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+const box = (page, sel) => page.$eval(sel, el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; });
 
 for (const [w, h] of [[390, 844], [412, 915]]) {
   test(`phone ${w} x ${h}: the map is at least 60% of the screen on first load`, async () => {
@@ -170,6 +170,10 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     assert.ok(await page.$$eval('#list-body tbody tr', e => e.length) > 60, 'zones and places in the plain list');
     assert.doesNotMatch(await page.textContent('#list-body'), /\bnull\b/, 'no stray null in the plain list');
     // The waiting-list button opens the sign-up in the panel; it is about the baits.
+    // On a phone it shows with the sheet full, on its own line (red team P39).
+    assert.ok(!(await page.isVisible('.morning')), 'the Join chip steps aside while the sheet is half way');
+    await page.dispatchEvent('#sheet-head', 'keydown', { key: 'ArrowUp' }); await page.waitForTimeout(400);
+    assert.equal(await page.$eval('#panel', e => e.dataset.state), 'full');
     await page.click('.morning'); await page.waitForTimeout(300);
     assert.match(await page.innerText('#ctx'), /Join the founding 1,000/i);
     // One offer wording everywhere (plan 4d); the secrecy as a perk (4a);
@@ -703,5 +707,138 @@ test('landmarks and place search: Bay Bridge, Sandy Point, Thomas Point, Love Po
   await page.fill('#find-q', 'zzzz'); await page.waitForTimeout(400);
   assert.match(await page.$eval('#find-note', e => e.textContent), /No place by that name/);
   assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// Section 5 of the red team fixes, checked at every size the testers used.
+const SIZES5 = [[360, 740], [390, 844], [412, 915], [390, 580], [1440, 900]];
+const raise = page => page.evaluate(() => document.querySelector('#sheet-head').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })));
+
+// P21, P42, P40: the Layers panel fits above the time bar and the sheet, and
+// scrolls inside itself; nothing moves it while it is open; each thing on the
+// map is listed once, under its kind; a tap outside closes it and does nothing else.
+for (const [w, h] of SIZES5) for (const spotOpen of w < 768 ? [false, true] : [false]) test(`${w} x ${h}${spotOpen ? ', spot open' : ''}: the Layers panel fits, scrolls and stays put`, async () => {
+  const { ctx, page } = await open(w, h, w < 768);
+  if (spotOpen) { await page.evaluate(() => document.querySelector('#top li button').click()); await page.waitForTimeout(300); await raise(page); await page.waitForTimeout(500); }
+  await page.click('#layers-btn'); await page.waitForTimeout(400);
+  const L = await box(page, '#layers'), T = await box(page, '#timebar'), P = await box(page, '#panel');
+  assert.ok(L.y >= 0 && L.x >= 0 && L.r <= w + 0.5, 'the panel is on screen');
+  assert.ok(L.b <= T.y + 0.5, `the panel ends above the time bar (${Math.round(L.b)} vs ${Math.round(T.y)})`);
+  if (w < 768) assert.ok(L.b <= P.y, 'and above the sheet');
+  assert.ok(L.h >= 120, `it has room for rows (${Math.round(L.h)} px)`);
+  // Every row can be reached by scrolling inside the panel.
+  const last = await page.$eval('#layers', el => { el.scrollTop = el.scrollHeight; const r = el.querySelector('.key').getBoundingClientRect(), b = el.getBoundingClientRect(); return r.bottom <= b.bottom + 1; });
+  assert.ok(last, 'the last part of the panel scrolls into view');
+  await page.$eval('#layers', el => { el.scrollTop = 0; });
+  // Grouped: one entry per thing on the map.
+  assert.deepEqual(await page.$$eval('#layer-list legend', e => e.map(x => x.textContent)), ['Forecast (moving)', 'Measured at stations', 'Predictions', 'On the map', 'Background']);
+  // Ticking Tide predictions (the zoom note appears) does not move the panel.
+  const row = () => page.$eval('#layer-list input[data-layer="tide"]', e => e.closest('label').getBoundingClientRect().y);
+  await page.$eval('#layer-list input[data-layer="tide"]', e => e.scrollIntoView({ block: 'nearest' }));
+  const y0 = await row();
+  await page.click('#layer-list input[data-layer="tide"]'); await page.waitForTimeout(300);
+  if ((await page.evaluate(() => window.nvrView())).zoom < 9.5) assert.equal(await page.$eval('#zoomhint', e => e.hidden), false, 'zoomed out, the zoom note shows');
+  assert.ok(Math.abs((await row()) - y0) < 1, `the row stayed under the finger (${y0} to ${await row()})`);
+  // The forecast layers are one at a time, and the ticks say so.
+  await page.click('#layer-list input[data-layer="fc-wind"]'); await page.waitForTimeout(300);
+  await page.click('#layer-list input[data-layer="fc-current"]'); await page.waitForTimeout(300);
+  assert.deepEqual(await page.$$eval('#layer-list input[data-layer^="fc-"]:checked', e => e.map(x => x.dataset.layer)), ['fc-current']);
+  // A tap on the map outside it closes it and opens nothing.
+  const m = await box(page, '#map');
+  if (w < 768) await page.touchscreen.tap(m.x + 30, m.y + m.h * 0.45); else await page.mouse.click(m.x + 30, m.y + m.h * 0.45);
+  await page.waitForTimeout(900);
+  assert.equal(await page.$eval('#layers', e => e.hidden), true, 'the panel closed');
+  assert.equal(await page.$eval('#fc-tap', e => e.hidden), true, 'no forecast card');
+  assert.equal(await page.$$eval('.maplibregl-popup', e => e.length), 0, 'no popup');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// P39: the part-of-the-Bay chips are all in view and nothing covers them.
+for (const [w, h] of SIZES5) test(`${w} x ${h}: every region chip is in view and uncovered`, async () => {
+  const { ctx, page } = await open(w, h, w < 768);
+  if (w < 768) { await page.evaluate(() => document.querySelector('#top li button').click()); await page.waitForTimeout(300); await page.evaluate(() => document.querySelector('[data-back]').click()); await raise(page); await page.waitForTimeout(500); }
+  const chips = await page.$$eval('#region-chips button', e => e.map(x => { const r = x.getBoundingClientRect(); return { t: x.textContent, x: r.x, r: r.right, y: r.y + r.height / 2, top: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === x }; }));
+  const row = await box(page, '#region-chips');
+  assert.deepEqual(chips.map(c => c.t), ['All', 'Upper', 'Middle', 'Lower', 'Potomac']);
+  for (const c of chips) { assert.ok(c.x >= row.x - 0.5 && c.r <= row.r + 0.5, `${c.t} is inside its row`); assert.ok(c.top, `${c.t} is not covered`); }
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// P28: a spot tapped on the map opens the sheet far enough to show its word
+// and its first reasons.
+for (const [w, h, need] of [[390, 844, 2], [390, 664, 2], [390, 580, 1], [360, 740, 2]]) test(`${w} x ${h}: a spot opened from the map shows its word and ${need} reason${need > 1 ? 's' : ''}`, async () => {
+  const { ctx, page } = await open(w, h, w < 768);
+  await page.waitForFunction(() => window.nvrDotPoint && window.nvrDotPoint(), null, { timeout: 20000 });
+  const d = await page.evaluate(() => window.nvrDotPoint());
+  await page.touchscreen.tap(d.x, d.y); await page.waitForTimeout(1200);
+  assert.equal(await page.$eval('#panel', e => e.dataset.state), 'half');
+  const seen = await page.evaluate(() => { const H = innerHeight, vis = el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= H; }; return { head: vis(document.querySelector('#ctx .head')), word: vis(document.querySelector('#ctx .head .word')), reasons: [...document.querySelectorAll('#ctx .helps li')].filter(vis).length }; });
+  assert.ok(seen.head && seen.word, 'the name and word are in view');
+  assert.ok(seen.reasons >= need, `${seen.reasons} reasons in view`);
+  // The map keeps a usable strip above: the time bar is below the top controls.
+  const tools = await box(page, '.tools'), tb = await box(page, '#timebar');
+  assert.ok(tb.y >= tools.b, `the time bar does not run over the top controls (${Math.round(tb.y)} vs ${Math.round(tools.b)})`);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// P29: the hourly table's columns all fit at 360 px, or a line says it
+// scrolls; the hours with no wind (every 3 hours from about a day and a half
+// ahead) show a dot and one line saying why; nothing is filled in.
+test('360 x 740: the hourly table fits, and says where wind turns 3-hourly', async () => {
+  const { ctx, page } = await open(360, 740);
+  await page.goto(URL_ + '?waves=0&tour=0&t=1#spot=breedens-point-point'); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 }); await page.waitForTimeout(800);
+  await raise(page); await page.waitForTimeout(300); await raise(page); await page.waitForTimeout(400);
+  await page.waitForSelector('#ctx .fcwrap table', { timeout: 20000 });
+  const t = await page.$eval('#ctx .fcwrap', e => ({ over: e.scrollWidth > e.clientWidth + 2, hint: !e.parentElement.querySelector('.scrollhint').hidden, heads: [...e.querySelectorAll('thead th')].map(x => x.textContent) }));
+  assert.deepEqual(t.heads, ['Time', 'Windkn', 'Gustkn', 'Dir', 'Wavesft', 'Periods', 'Air°F', 'Water°F']);
+  assert.ok(!t.over || t.hint, 'every column fits, or the table says it scrolls sideways');
+  if (fs.existsSync(path.join(SITE, 'map/fc/meta.json'))) {
+    const rows = await page.$$eval('#ctx tbody tr:not(.day):not(.gapnote)', r => r.map(x => [...x.children].map(c => c.textContent)));
+    const gap = await page.$('#ctx tr.gapnote');
+    if (rows.some(r => r[1] === '·')) {
+      assert.ok(gap, 'a note where the wind turns 3-hourly');
+      assert.match(await gap.textContent(), /every 3 hours from here: that is how often the Weather Service grid gives them/);
+    }
+    for (const r of rows) if (r[1] === '·') assert.ok(r[4] !== '·', 'only the gaps in the wind grid are dotted');
+  }
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// P15: one-hour step buttons a thumb can hit, inside the screen, at every size.
+for (const [w, h] of SIZES5) test(`${w} x ${h}: the hour step buttons are thumb-sized and on screen`, async () => {
+  const { ctx, page } = await open(w, h, w < 768);
+  for (const sel of ['#t-prev', '#t-next']) {
+    const b = await box(page, sel);
+    assert.ok(b.w >= 44 && b.h >= 44, `${sel} is ${Math.round(b.w)} x ${Math.round(b.h)}`);
+    assert.ok(b.x >= 0 && b.r <= w && b.y >= 0 && b.b <= h, `${sel} is on screen`);
+  }
+  const s = await box(page, '#slider'), p = await box(page, '#t-prev'), n = await box(page, '#t-next');
+  assert.ok(p.r <= s.x && s.r <= n.x, 'the steps sit either side of the slider');
+  await ctx.close();
+});
+
+// P25: the gold heat and glow are drawn by the page's own layer, clipped to
+// the water outline, with the same switch as before.
+test('the heat and glow are drawn clipped to the water (custom layer)', async () => {
+  const { ctx, page } = await open(390, 844);
+  await page.waitForFunction(() => window.nvrHot && window.nvrHot().drawn > 0, null, { timeout: 20000 });
+  const s = await page.evaluate(() => window.nvrHot());
+  assert.ok(s.ok, 'the heat layer runs on this browser');
+  assert.ok(s.heat > 0, `the heat has spots to draw (${s.heat})`);
+  assert.equal(await page.evaluate(() => window.nvrLayerVis('spot-glow')), null, 'the old unclipped glow is gone');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// P32: no black rectangle while a menu is open over the map. Chromium drew
+// one above a scrolling box with a flat opaque background.
+for (const sel of ['#layers', '.sheet-in']) test(`no flat background on the scrolling box ${sel} over the map`, async () => {
+  const { ctx, page } = await open(1440, 900, false);
+  const bg = await page.$eval(sel, e => getComputedStyle(e).backgroundImage);
+  assert.match(bg, /gradient/, 'painted with a one-colour gradient');
   await ctx.close();
 });

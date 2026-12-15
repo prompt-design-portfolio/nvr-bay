@@ -74,7 +74,12 @@ const out = await page.evaluate(async ({ M, R, port, HYDRO, IMAGERY }) => {
   let gap = await shot(['img'], {}, d => d[0] < 14 && d[1] < 14 && d[2] < 14);
   gap = morph(morph(gap, false), true);
   const fillBits = new Uint8Array(cw * ch);
-  for (let i = 0; i < fillBits.length; i++) { const wet = charted[i] ? chartWater[i] : hyd[i]; fillBits[i] = hyd[i] && !charted5[i] ? 1 : (gap[i] && !wet ? 2 : 0); }
+  // Outside the fine charts the fill uses the same water as the forecast mask:
+  // the coarse (band 4) chart's water where it is charted, USGS water
+  // elsewhere. USGS alone (thinned as above) drops creeks narrower than about
+  // half a kilometre, so the navy stopped in a straight line at the edge of a
+  // fine chart cell, for example in the creek at Breedens Point (red team P26).
+  for (let i = 0; i < fillBits.length; i++) { const wet = charted[i] ? chartWater[i] : hyd[i]; fillBits[i] = wet && !charted5[i] ? 1 : (gap[i] && !wet ? 2 : 0); }
   const tl = map.unproject([0, 0]), br = map.unproject([cw, ch]);
   // The forecast mask: chart water where charted, USGS water elsewhere, in longitude and latitude.
   const water = new Uint8Array(M.w * M.h);

@@ -198,7 +198,7 @@ test('a spot\'s forecast table: views, units, limits kept on the phone, no "safe
   const { ctx, page } = await open(390, 844);
   await full(page); await page.click('#tab-spots'); await page.click('#sheet-body [data-spot]'); await page.waitForTimeout(1200); await full(page);
   await page.waitForSelector('section.fc table.fct', { timeout: 20000 });
-  assert.ok(await page.$$eval('section.fc tbody tr:not(.day)', e => e.length) >= 48, 'at least 48 hourly rows');
+  assert.ok(await page.$$eval('section.fc tbody tr:not(.day):not(.gapnote)', e => e.length) >= 48, 'at least 48 hourly rows');
   await page.click('section.fc [data-fcunit="mph"]');
   assert.match(await page.$eval('section.fc thead', e => e.textContent), /Wind mph/);
   await page.click('section.fc [data-fcunit="kn"]');

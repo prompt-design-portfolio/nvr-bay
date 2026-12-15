@@ -436,6 +436,28 @@ export function createForecast(deps) {
     return `background: rgba(235,185,42,${a.toFixed(2)}); color: ${(y + 0.05) / 0.05 > 1.05 / (y + 0.05) ? '#000' : '#fff'}`;
   };
   function cell(v, txt, max) { return h('td', { style: max ? shade(v, max) : null }, v == null ? '—' : txt); }
+  // The table in its box. If it is still wider than the screen (a narrow
+  // phone with large text, or Your limits added), a line says it scrolls
+  // sideways; the time column and the day names stay in view (red team P29).
+  function scrollable(table) {
+    const wrap = h('div.fcwrap', { tabindex: '0', role: 'region', 'aria-label': 'Forecast table' }, table);
+    const hint = h('p.sub.scrollhint', { hidden: true }, 'Swipe the table sideways for more columns ›');
+    const check = () => { const more = wrap.scrollWidth > wrap.clientWidth + 2; hint.hidden = !more; wrap.classList.toggle('more', more && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2); };
+    if ('ResizeObserver' in window) new ResizeObserver(check).observe(wrap);
+    wrap.addEventListener('scroll', check, { passive: true });
+    requestAnimationFrame(check);
+    return [hint, wrap];
+  }
+  // The first row from which the wind runs every 3 hours: a row with no wind
+  // after rows that had it, with wind again within the next 3 hours.
+  function threeHourly(rs) {
+    let seen = false;
+    for (let i = 0; i < rs.length; i++) {
+      if (rs[i].wspd != null) { seen = true; continue; }
+      if (seen && rs.slice(i + 1, i + 3).some(r => r.wspd != null)) return i;
+    }
+    return null;
+  }
   let views = store.get('nvr-hot-fcview', 'hours');
   function section(pid, { buoy = null } = {}) {
     const box = h('section.fc', { 'data-fc': pid });
@@ -451,7 +473,9 @@ export function createForecast(deps) {
         const tabs = h('div.fcviews', { role: 'group', 'aria-label': 'Forecast view' }, ...[['hours', 'Hourly'], ['days', 'Daily'], ['week', '7 days']].map(([id, t]) => h('button', { type: 'button', 'data-fcview': id, 'aria-pressed': String(views === id) }, t)));
         const now = Date.now() - 3600000;
         let table;
-        const head = (...c) => h('thead', h('tr', ...c.map(x => h('th', ...withTerms(h, x)))));
+        // Units go on a second line under each heading, so all eight columns
+        // fit a 360 px phone (red team P29).
+        const head = (...c) => h('thead', h('tr', ...c.map(x => { const [l, u] = Array.isArray(x) ? x : [x]; return h('th', ...withTerms(h, l), u ? h('span.u', u) : ''); })));
         const su = settings.su();
         const limCell = r => { const c = checkLimits(r, lim, settings); return c ? h(`td.lim.${c.state}`, c.text) : null; };
         if (views === 'days') {
@@ -459,7 +483,7 @@ export function createForecast(deps) {
           for (const r of d.rows) { if (r.hr >= 72 || Date.parse(r.at) < now) continue; const day = fmtDay(r.at); if (!days.has(day)) days.set(day, []); days.get(day).push(r); }
           const mx = (rs, f) => rs.reduce((a, r) => (r[f] != null && (a == null || r[f] > a[f]) ? r : a), null);
           const mn = (rs, f) => rs.reduce((a, r) => (r[f] != null && (a == null || r[f] < a[f]) ? r : a), null);
-          table = h('table.fct', h('caption', 'Highest forecast hour of each day'), head('Day', `Wind ${su}`, `Gust ${su}`, 'Waves ft', 'Air °F', 'Water °F'),
+          table = h('table.fct', h('caption', 'Highest forecast hour of each day'), head('Day', ['Wind', su], ['Gust', su], ['Waves', 'ft'], ['Air', '°F'], ['Water', '°F']),
             h('tbody', ...[...days.entries()].slice(0, 3).map(([day, rs]) => {
               const a = mx(rs, 'wspd'), g = mx(rs, 'gust'), wv = mx(rs, 'wave'), lo = mn(rs, 'air'), hi = mx(rs, 'air'), wl = mn(rs, 'water'), wh = mx(rs, 'water');
               return h('tr', h('th', day),
@@ -471,15 +495,21 @@ export function createForecast(deps) {
           const th = meta.table_hours, hourlyEnd = th.find((x, i) => i > 0 && x - th[i - 1] > 1) ?? Infinity;
           const rs = d.rows.filter(r => (views === 'hours' ? r.hr < hourlyEnd : r.hr >= hourlyEnd) && Date.parse(r.at) >= now);
           let lastDay = null;
+          // After about a day and a half the Weather Service grid gives wind
+          // every 3 hours. The hours between stay empty (nothing is filled
+          // in); they show a dot, and one line says why where it starts.
+          const gapAt = threeHourly(rs), cols = hasLim ? 9 : 8;
+          const wcell = (r, i, v, txt, max) => (v == null && gapAt != null && i >= gapAt ? h('td.gap', { title: 'No value for this hour: the Weather Service grid gives wind and air every 3 hours here' }, '·') : cell(v, txt, max));
           table = h('table.fct', h('caption', views === 'hours' ? 'Hour by hour, next 48 hours' : 'Every 3 hours, then every 6 hours, as the forecast grid gives them'),
-            head('Time', `Wind ${su}`, `Gust ${su}`, 'Dir', 'Waves ft', 'Period s', 'Air °F', 'Water °F', ...(hasLim ? ['Your limits'] : [])),
-            h('tbody', ...rs.flatMap(r => {
+            head('Time', ['Wind', su], ['Gust', su], 'Dir', ['Waves', 'ft'], ['Period', 's'], ['Air', '°F'], ['Water', '°F'], ...(hasLim ? ['Your limits'] : [])),
+            h('tbody', ...rs.flatMap((r, i) => {
               const day = fmtDay(r.at), out = [];
-              if (day !== lastDay) { out.push(h('tr.day', h('th', { colspan: hasLim ? 9 : 8 }, day))); lastDay = day; }
+              if (day !== lastDay) { out.push(h('tr.day', h('th', { colspan: cols }, h('span.d', day)))); lastDay = day; }
+              if (i === gapAt) out.push(h('tr.gapnote', h('td', { colspan: cols }, h('span.d', 'Wind and air every 3 hours from here: that is how often the Weather Service grid gives them.'))));
               const c = checkLimits(r, lim, settings);
               out.push(h(`tr${c ? `.${c.state}` : ''}`, h('th', fmtTime(r.at)),
-                cell(r.wspd, String(Math.round(settings.speed(r.wspd))), 30), cell(r.gust, String(Math.round(settings.speed(r.gust ?? 0))), 35), h('td', r.wdir == null ? '—' : compass(r.wdir)),
-                cell(r.wave, r.wave?.toFixed(1), 5), cell(r.per, r.per?.toFixed(1), 10), h('td', r.air == null ? '—' : String(Math.round(r.air))), h('td', r.water == null ? '—' : r.water.toFixed(1)), limCell(r)));
+                wcell(r, i, r.wspd, String(Math.round(settings.speed(r.wspd))), 30), wcell(r, i, r.gust, String(Math.round(settings.speed(r.gust ?? 0))), 35), r.wdir == null ? wcell(r, i, null) : h('td', compass(r.wdir)),
+                cell(r.wave, r.wave?.toFixed(1), 5), cell(r.per, r.per?.toFixed(1), 10), r.air == null ? wcell(r, i, null) : h('td', String(Math.round(r.air))), h('td', r.water == null ? '—' : r.water.toFixed(1)), limCell(r)));
               return out;
             })));
         }
@@ -494,7 +524,7 @@ export function createForecast(deps) {
         else srcs.push(h('li.nr', lay('water')?.ok ? 'Water: the Bay model has no water within 2 squares of this place.' : `Water: ${lay('water')?.why || 'not available'}`));
         box.replaceChildren(h('h2', h('span.tag', 'Forecast'), ' for this place'), tabs,
           ...(buoy ? [versus(buoy, d.rows)] : []),
-          h('div.fcwrap', { tabindex: '0', role: 'region', 'aria-label': 'Forecast table' }, table),
+          ...scrollable(table),
           h('div.fcunits', h('span.sub', 'Speed in '), ...['kn', 'mph'].map(u => h('button', { type: 'button', 'data-fcunit': u, 'aria-pressed': String(settings.units() === u) }, u)),
             h('button', { type: 'button', 'data-fclimits': '' }, hasLim ? 'Change my limits' : 'Set my limits')),
           limitsForm(),
