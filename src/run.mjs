@@ -15,6 +15,7 @@
 // --replay with --now and without --no-archive archives the replay as the
 // update due at that moment (tests use a temporary copy of the folder).
 import fs from 'node:fs';
+import YAML from 'yaml';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -44,12 +45,16 @@ const archiveDays = root => [...new Set(archivedRuns(root).map(r => r.day))];
 export function previousRatings(root, day) {
   const prev = archiveDays(root).filter(d => d < day && fs.existsSync(path.join(dayDir(root, d), 'hot', 'peaks.json.gz'))).pop();
   if (!prev) return {};
-  const peaks = readGz(path.join(dayDir(root, prev), 'hot', 'peaks.json.gz')).species;
-  return Object.fromEntries(Object.entries(peaks).map(([sp, m]) => [sp, { spots: Object.entries(m).map(([id, peak]) => ({ id, peak })) }]));
+  const file = readGz(path.join(dayDir(root, prev), 'hot', 'peaks.json.gz'));
+  // `cut`: that day's cut points (out of 100), kept since version 0.4 of the rules, so
+  // yesterday's best is named with yesterday's grades. Days kept before
+  // have none, and the page then says nothing about the change.
+  return Object.fromEntries(Object.entries(file.species).map(([sp, m]) => [sp, { spots: Object.entries(m).map(([id, peak]) => ({ id, peak })), cut: file.cuts?.[sp] || null }]));
 }
 function peaksOf(ratings) {
   return { format: 'nvr-hot-map-peaks/1', species: Object.fromEntries(Object.entries(ratings).map(([sp, r]) => [sp, Object.fromEntries(r.spots.filter(s => s.peak != null).map(s => [s.id, s.peak]))])),
-    rules: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.rules_version])) };
+    rules: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.rules_version])),
+    cuts: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.cuts?.[r.day] || null])) };
 }
 
 // The season calendar an update used. Kept in its report, so the ratings
@@ -174,6 +179,10 @@ export function writeMapData(root, ratings, rulesList) {
   fs.mkdirSync(path.join(map, 'rules'), { recursive: true });
   for (const [sp, r] of Object.entries(ratings)) fs.writeFileSync(path.join(map, 'ratings', `${sp}.json`), JSON.stringify(r));
   for (const r of rulesList) fs.writeFileSync(path.join(map, 'rules', `${r.species}.json`), JSON.stringify(r, null, 1));
+  // The settings for the wind and warning flags beside a rating (shared by
+  // every species; they never change a score).
+  const cond = path.join(root, 'rules', 'shared', 'conditions.yaml');
+  if (fs.existsSync(cond)) fs.writeFileSync(path.join(map, 'rules', 'conditions.json'), JSON.stringify(YAML.parse(fs.readFileSync(cond, 'utf8')), null, 1));
   // Station positions for the map's layers, from the configuration: a buoy
   // NOAA has pulled for winter, or one a report was built without, still has
   // its true place on the map (grey, not reporting).

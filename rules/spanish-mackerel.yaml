@@ -1,14 +1,15 @@
-# NVR Hot Map rules: Spanish mackerel. Version 0.3 (approved by NVR, 13 Dec 2026).
+# NVR Hot Map rules: Spanish mackerel. Version 0.4 (proposed 15 Dec 2026, waiting for both owners'
+# approval; version 0.3 was approved by NVR on 13 Dec 2026).
 # How to read this file: docs in rules/README.md. "basis: source" rests on a
 # published agency page that was opened and read on the date given.
 # "basis: judgement" is NVR's own base setting, labelled as such on the map.
 # Edit the numbers, raise the version, and both owners approve it.
 species: spanish-mackerel
 name: Spanish mackerel
-version: '0.3'
-status: approved
-reviewed_by: [NVR]
-updated: '2026-12-13'
+version: '0.4'
+status: proposed
+reviewed_by: []
+updated: '2026-12-15'
 in_season:
   months: [7, 8, 9]
   basis: judgement
@@ -95,4 +96,16 @@ words:
   fair: 0.62
 words_basis: NVR base setting, 13 Dec 2026, set so that on the first real day (13 Dec 2026) only a few places
   rated Prime. No published source gives these; to be reviewed by NVR.
-not_rated_without: [tide, structure]
+grade_spread:
+  prime: 5
+  very_good: 10
+  good: 20
+  fair: 30
+  basis: judgement
+  note: Proposed 15 Dec 2026. Each day the rated place-hours are put in order; Prime is at most the top
+    5%, Very good the next 10%, Good the next 20%, Fair the next 30%, the rest Poor. A place never gets
+    a better word than its score earns on the words above, so a poor day has no Prime. NVR setting, no
+    published source; to be confirmed by both owners.
+not_rated_without: [temperature, salinity, tide, current]
+not_rated_note: Proposed 15 Dec 2026. Every factor above that needs data is required; a place without it
+  is not rated today. Version 0.3 required only the tide.

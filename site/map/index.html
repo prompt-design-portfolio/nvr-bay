@@ -83,6 +83,7 @@
         <div id="ctx" hidden></div>
         <section role="tabpanel" id="pane-spots" aria-labelledby="tab-spots" hidden>
           <div id="prompt"></div>
+          <div class="sortrow" role="group" aria-label="Order of the lists"><button type="button" data-sort="best" aria-pressed="true">Best first</button><button type="button" data-sort="near" aria-pressed="false">Near me</button><span class="sub" id="sort-note" role="status"></span></div>
           <section id="mine-box" hidden><h2>My spots</h2><ol class="spots" id="mine"></ol></section>
           <section><h2 id="top-head">Top spots today</h2><ol class="spots" id="top"></ol></section>
           <details class="plain" id="list">
@@ -101,7 +102,10 @@
           <p id="notice">NVR's ratings are our own guide to how well today's conditions and structure line up. They are a model, not a measurement and not a promise of fish. Check Maryland's regulations and the marine forecast before you go. Conditions change. Not for navigation.</p>
           <p class="brandline">Never Baits. Never Miss. The map sometimes will: it is public data, sorted our way, and the fish do not read it.</p>
           <h2>How the ratings work</h2>
-          <p>Each place is a named spot from NOAA's charts or Maryland DNR: a bridge, an artificial reef, a fishing ground, a charted shoal, a point or a creek mouth. For each species and each hour, a script scores how well the place lines up: its structure and charted depth, the water temperature and salinity at the nearest station that reported this morning, NOAA's tide and current predictions, and the light. Nothing is estimated or filled in: a place without the data it needs is "not rated today".</p>
+          <p>Each place is a named spot from NOAA's charts or Maryland DNR: a bridge, an artificial reef, a fishing ground, a charted shoal, a point or a creek mouth. For each species and each hour from 4 am to 9 pm, a script scores how well the place lines up: its structure and charted depth, the water temperature and salinity measured at the nearest station at the latest update, NOAA's tide and current predictions, and the light.</p>
+          <p>A place is rated only if it has everything its species' rules use: a measured water temperature, a measured salinity (for fish whose rules use it), a tide prediction and a current prediction, each close enough. Without one of them it is "not rated today". Nothing is estimated or filled in. The water temperature in a place's forecast table is the NOAA Bay model's forecast, and the rating does not use it.</p>
+          <p>The words come from the day's spread. Each day, all the rated place-hours for a fish are put in order: Prime is at most the top 5%, Very good the next 10%, Good the next 20%, Fair the next 30%, and the rest Poor. A place never gets a better word than its score earns on its rules' own scale, so on a poor day nothing is Prime. The gold on the map, the lists and the pills (five for Prime down to one for Poor) all show the same word.</p>
+          <p>Wind, waves and Weather Service warnings are not part of the rating: no rule for them is agreed yet. A warning in force for a place's marine zone, or strong wind in the place's own forecast (NVR's setting, not yet confirmed), is shown beside the word and under "Working against it". These rules are proposed and wait for both owners' approval.</p>
           <p>The forecast layers (wind, waves, currents) are official forecasts, not NVR ratings. Their colour wash and moving streaks are drawn from the forecast grid and blended between its squares so the picture is smooth; the numbers on the map and in the tables are the grid's own values for that square of water, never smoothed.</p>
           <p><button type="button" class="btn-line" data-tour>Show me around the map</button></p>
           <p id="rules-version" class="sub"></p>

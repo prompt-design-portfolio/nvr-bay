@@ -434,3 +434,52 @@ test('first visit: the waiting-list ask first, then an eight-step tour, shown on
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
+
+// Ratings on the page (red team 14 Dec: P5, P11, P34): the pills follow the
+// word, the lists are best first (score, then distance, then name), and
+// "Near me" asks for the position only when tapped, never keeps it, and
+// says so plainly when it is refused.
+for (const geo of [true, false]) test(`ratings: pills by word, lists by score; Near me ${geo ? 'allowed' : 'refused'}`, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ...(geo ? { permissions: ['geolocation'], geolocation: { latitude: 38.98, longitude: -76.48 } } : {}) });
+  await ctx.addInitScript(() => { if (!localStorage.getItem('nvr-hot-species')) localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')); });
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(URL_ + '?waves=0&tour=0'); await page.waitForSelector('body[data-ready]', { timeout: 60000 });
+  await page.click('#sheet-head'); await page.waitForTimeout(350);
+  await page.evaluate(() => document.getElementById('tab-spots').click()); await page.waitForTimeout(300);
+  const PILLS = { Prime: 5, 'Very good': 4, Good: 3, Fair: 2, Poor: 1 };
+  const rows = await page.$$eval('#top li button[data-spot]', b => b.map(x => x.dataset.spot));
+  assert.ok(rows.length > 1, 'top spots listed');
+  // The order follows the ratings file's score for the hour shown, highest first.
+  const order = await page.evaluate(async ids => {
+    const sp = JSON.parse(localStorage.getItem('nvr-hot-species'));
+    const r = await (await fetch(`ratings/${sp}.json`)).json();
+    const hour = Number(document.querySelector('#slider').value);
+    return ids.map(id => r.spots.find(s => s.id === id).sc[hour] ?? -1);
+  }, rows);
+  for (let i = 1; i < order.length; i++) assert.ok(order[i - 1] >= order[i], `best first: ${order.join(', ')}`);
+  // Open a few spots: the meter's pills match the word.
+  for (const id of rows.slice(0, 3)) {
+    await page.evaluate(i => document.querySelector(`#top [data-spot="${i}"]`).click(), id); await page.waitForTimeout(300);
+    const w = await page.$eval('#ctx .head .word', e => e.textContent.trim());
+    if (PILLS[w]) assert.equal(await page.$$eval('#ctx .meter i.on', e => e.length), PILLS[w], `${id}: ${w}`);
+    await page.evaluate(() => document.querySelector('[data-back]').click()); await page.waitForTimeout(200);
+  }
+  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-sort')), null, 'nothing kept before a choice');
+  await page.evaluate(() => document.querySelector('[data-sort="near"]').click()); await page.waitForTimeout(1500);
+  const note = await page.textContent('#sort-note');
+  if (geo) {
+    assert.match(note, /never saved/);
+    assert.equal(await page.getAttribute('[data-sort="near"]', 'aria-pressed'), 'true');
+    const d = await page.$$eval('#top li .rs', e => e.map(x => (/^([\d.]+) mi ·/.exec(x.textContent) || [])[1]).filter(Boolean).map(Number));
+    assert.ok(d.length > 1, 'each row shows its distance');
+    for (let i = 1; i < d.length; i++) assert.ok(d[i - 1] <= d[i], `nearest first: ${d.join(', ')}`);
+    assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-sort')), '"near"', 'the choice is kept as a preference');
+    const kept = await page.evaluate(() => Object.keys(localStorage).map(k => localStorage.getItem(k)).join(' '));
+    assert.doesNotMatch(kept, /38\.98|-76\.48/, 'the position is never stored');
+  } else {
+    assert.match(note, /not shared/);
+    assert.equal(await page.getAttribute('[data-sort="best"]', 'aria-pressed'), 'true', 'keeps the normal order');
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

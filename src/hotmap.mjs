@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { scoreAt, bestWindow, word, bayMiddle, contextFrom } from '../site/map/score.js';
+import { scoreAt, bestWindow, grade, cutPoints, required, bayMiddle, contextFrom } from '../site/map/score.js';
 import { seasonFor } from './season.mjs';
 import { sunTimes } from './sun.mjs';
 import { mdDate, mdMidnight, addDays, coopsTime, fromCoops } from './time.mjs';
@@ -152,16 +152,24 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
         if (r.not_rated) notes.add(r.not_rated);
         sc.push(r.score);
       }
-      const today = [0, LAST_HOUR - FIRST_HOUR + 1];
-      const peak = Math.max(-1, ...sc.slice(...today).filter(x => x != null));
       const y = yesterday[rules.species]?.spots?.find(s => s.id === p.id);
       spots.push({
         id: p.id, sc, ...refs,
         ...(notes.size ? { nr: [...notes][0] } : {}),
-        best: bestWindow(hours, sc, rules, ...today),
-        peak: peak < 0 ? null : peak,
         ...(y && y.peak != null ? { yd: y.peak } : {}),
       });
+    }
+    // The day's cut points (score.js cutPoints), from every rated
+    // place-hour of each day; the words on the page and the best windows
+    // come from them.
+    const PER_DAY = LAST_HOUR - FIRST_HOUR + 1;
+    const cuts = {};
+    for (let d = 0; d < DAYS; d++) cuts[addDays(day, d)] = cutPoints(spots.flatMap(s => s.sc.slice(d * PER_DAY, (d + 1) * PER_DAY)), rules);
+    const today = [0, PER_DAY];
+    for (const s of spots) {
+      const peak = Math.max(-1, ...s.sc.slice(...today).filter(x => x != null));
+      s.best = bestWindow(hours, s.sc, rules, ...today, cuts[day]);
+      s.peak = peak < 0 ? null : peak;
     }
     const byId = new Map(spots.map(s => [s.id, s]));
     const pct = v => (v == null ? null : Math.round(v * 100));
@@ -174,11 +182,18 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
     // Scores are written as whole numbers out of 100 (the page divides by
     // 100); a third of the size of the file.
     for (const s of spots) { s.sc = s.sc.map(pct); s.peak = pct(s.peak); if (s.best) s.best.score = pct(s.best.score); }
+    const cutsPct = Object.fromEntries(Object.entries(cuts).map(([d, c]) => [d, c ? Object.fromEntries(Object.entries(c).map(([k, v]) => [k, pct(v)])) : null]));
+    const ydCut = yesterday[rules.species]?.cut;
     out[rules.species] = {
       format: 'nvr-hot-map-ratings/2', scale: 100, species: rules.species, name: rules.name,
       rules_version: rules.version, rules_status: rules.status, reviewed_by: rules.reviewed_by || [],
       day, generated_at: now.toISOString(), report_generated_at: report.generated_at,
       hours, now_index: nowIndex, gate, sun, bay_mid_temp_station_count: temps.length,
+      // Grades: the share of the day's rated place-hours each word may take
+      // (percent), each day's cut points (out of 100), and the factors a
+      // place must have data for to be rated.
+      grade_spread: rules.grade_spread || null, cuts: cutsPct, required: required(rules),
+      ...(ydCut ? { yd_cut: ydCut } : {}),
       tide: Object.fromEntries(Object.entries(tide).filter(([, v]) => v)),
       cur: Object.fromEntries(Object.entries(cur).filter(([, v]) => v)),
       spots, zones,
@@ -192,11 +207,19 @@ export function summary(r, rules) {
   const g = r.gate[r.day];
   const rated = r.spots.filter(s => s.peak != null);
   const top = [...rated].sort((a, b) => b.peak - a.peak || a.id.localeCompare(b.id))[0];
-  const words = {}; for (const s of rated) { const w = word(s.peak / 100, rules); words[w] = (words[w] || 0) + 1; }
+  const cut = cutOf(r, r.day);
+  const wordOf = v => grade(v / 100, rules, cut);
+  const words = {}; for (const s of rated) { const w = wordOf(s.peak); words[w] = (words[w] || 0) + 1; }
   return {
     species: r.species, name: r.name, rules_version: r.rules_version, rules_status: r.rules_status,
     in_season: g.in_season, peak_season: g.peak,
     regions: Object.fromEntries(Object.entries(g.regions).map(([k, v]) => [k, v.status])),
-    rated: rated.length, top_word: top ? word(top.peak / 100, rules) : null, peaks_by_word: words,
+    rated: rated.length, top_word: top ? wordOf(top.peak) : null, peaks_by_word: words,
   };
+}
+
+// A day's cut points from a ratings file, back on the 0 to 1 scale.
+export function cutOf(r, day) {
+  const c = r.cuts?.[day];
+  return c ? Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v == null ? null : v / (r.scale || 1)])) : null;
 }

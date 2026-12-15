@@ -3,9 +3,10 @@
 // (score.js). Every measured number comes from the day's report
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
-import { scoreAt, explain, word, WORD_LABEL, bestWindow, readingFor, contextFrom } from './score.js';
+import { scoreAt, explain, grade, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, readingFor, contextFrom } from './score.js';
 import { regionCards, seasonParts, waterParts, chart } from '../app.js';
-import { createForecast, FC_LAYERS } from './forecast.js';
+import { createForecast, FC_LAYERS, compass } from './forecast.js';
+import { compareBy } from './order.js';
 import { WATER_FILL } from './water.js';
 
 const TZ = 'America/New_York';
@@ -73,9 +74,16 @@ const YMD_F = new Intl.DateTimeFormat('en-CA', { timeZone: TZ });
 const dayAtMemo = new Map();
 const dayAt = i => { const k = R.hours[i]; if (!dayAtMemo.has(k)) dayAtMemo.set(k, YMD_F.format(new Date(k))); return dayAtMemo.get(k); };
 const ctxFor = (p, rs, i) => contextFrom(report, R, p, rs, dayAt(i));
-const wordOf = s => (s == null ? null : word(s, rules));
-function meter(s) { const n = s == null ? 0 : Math.max(1, Math.min(5, Math.ceil(s * 5))); return h('span.meter', { 'aria-hidden': 'true' }, ...[1, 2, 3, 4, 5].map(i => h(`i${i <= n ? '.on' : ''}`))); }
-const wordTag = s => { const w = wordOf(s); return h(`span.word.${w || 'none'}`, w ? WORD_LABEL[w] : 'Not rated'); };
+// The word for a score at hour i: the lower of what the score earns on the
+// rules' thresholds and where it falls in that day's spread (score.js
+// grade). Every word, colour and pill on the page comes from here.
+const cutAt = i => R.cuts?.[dayAt(i)] || null;
+const wordOf = (s, i = hour) => (s == null ? null : grade(s, rules, cutAt(i)));
+// Grade as a number for the map's colours: 5 Prime down to 1 Poor, 0 none.
+const gradeNum = (s, i = hour) => { const w = wordOf(s, i); return w ? PILLS[w] : 0; };
+// Five pills for Prime, four Very good, three Good, two Fair, one Poor.
+function meter(s, i = hour) { const w = wordOf(s, i), n = w ? PILLS[w] : 0; return h('span.meter', { 'aria-hidden': 'true', 'data-pills': String(n) }, ...[1, 2, 3, 4, 5].map(k => h(`i${k <= n ? '.on' : ''}`))); }
+const wordTag = (s, i = hour) => { const w = wordOf(s, i); return h(`span.word.${w || 'none'}`, w ? WORD_LABEL[w] : 'Not rated'); };
 
 // Why a place has no rating at this hour, in plain words.
 function gateReason(p, i) {
@@ -89,10 +97,10 @@ function gateReason(p, i) {
 }
 
 // ---------- the map ----------
-// Colours by rating word, at the base thresholds (Fair 0.62, Good 0.75,
-// Very good 0.85, Prime 0.92). The words on the page come from each
-// species' own rules file.
-const COLORS = ['step', ['get', 's'], '#3a3a3a', 0.62, '#6b5418', 0.75, '#b8860b', 0.85, '#ebb92a', 0.92, '#fff1b8'];
+// Colours by rating word: each place and zone carries its word as a number
+// (`g`: 5 Prime, 4 Very good, 3 Good, 2 Fair, 1 Poor), worked out by
+// wordOf, so the map's gold is always the same word as the lists.
+const COLORS = ['step', ['get', 'g'], '#3a3a3a', 2, '#6b5418', 3, '#b8860b', 4, '#ebb92a', 5, '#fff1b8'];
 // The top spots for the hour shown, as small dots over a forecast layer.
 const TOP_DOTS = 25;
 function spotsGeo() {
@@ -101,12 +109,12 @@ function spotsGeo() {
   return { type: 'FeatureCollection', features: places.spots.map(p => {
     const r = byId.get(p.id), s = r?.sc[hour];
     return { type: 'Feature', id: places.spots.indexOf(p), geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-      properties: { id: p.id, type: p.type, rated: s != null ? 1 : 0, s: s ?? 0, big: ['bridge', 'reef', 'ground', 'shoal'].includes(p.type) ? 1 : 0, mine: mine.has(p.id) ? 1 : 0, top: top.has(p.id) ? 1 : 0 } };
+      properties: { id: p.id, type: p.type, rated: s != null ? 1 : 0, s: s ?? 0, g: gradeNum(s ?? null), big: ['bridge', 'reef', 'ground', 'shoal'].includes(p.type) ? 1 : 0, mine: mine.has(p.id) ? 1 : 0, top: top.has(p.id) ? 1 : 0 } };
   }) };
 }
 function zonesGeo() {
   const byId = new Map(R.zones.map(z => [z.id, z]));
-  return { type: 'FeatureCollection', features: places.zones.map((z, n) => ({ type: 'Feature', id: n, geometry: z.geometry, properties: { id: z.id, s: byId.get(z.id)?.sc[hour] ?? 0, rated: byId.get(z.id)?.sc[hour] != null ? 1 : 0 } })) };
+  return { type: 'FeatureCollection', features: places.zones.map((z, n) => ({ type: 'Feature', id: n, geometry: z.geometry, properties: { id: z.id, s: byId.get(z.id)?.sc[hour] ?? 0, g: gradeNum(byId.get(z.id)?.sc[hour] ?? null), rated: byId.get(z.id)?.sc[hour] != null ? 1 : 0 } })) };
 }
 // Where each station is: the report's own position, or the configured one
 // (ratings/stations.json) for a buoy the report was built without.
@@ -221,20 +229,20 @@ function initMap() {
     map.addSource('curst', { type: 'geojson', data: predGeo('current') });
     const zoneOpacity = (hi, lo) => ['interpolate', ['linear'], ['zoom'], 7, hi, 11, lo];
     // Zones glow from far out; the glow fades as the named places appear.
-    const zoneStrength = ['interpolate', ['linear'], ['get', 's'], 0.62, 0, 0.75, 0.25, 0.92, 1];
+    const zoneStrength = ['interpolate', ['linear'], ['get', 'g'], 2, 0, 3, 0.25, 5, 1];
     map.addLayer({ id: 'zone-glow', type: 'line', source: 'zones', filter: ['==', ['get', 'rated'], 1], paint: { 'line-color': COLORS, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 5, 11, 12], 'line-blur': ['interpolate', ['linear'], ['zoom'], 7, 5, 11, 10], 'line-opacity': ['*', zoneStrength, 0.8] } });
     map.addLayer({ id: 'zone-fill', type: 'fill', source: 'zones', filter: ['==', ['get', 'rated'], 1], paint: { 'fill-color': COLORS, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, ['*', zoneStrength, 0.45], 12, ['*', zoneStrength, 0.1]] } });
     map.addLayer({ id: 'zone-line', type: 'line', source: 'zones', paint: { 'line-color': ['case', ['==', ['get', 'rated'], 1], COLORS, '#3a3a3a'], 'line-width': 1, 'line-opacity': zoneOpacity(0.9, 0.5) } });
     map.addLayer({ id: 'heat', type: 'heatmap', source: 'spots', maxzoom: 11, filter: ['==', ['get', 'rated'], 1], paint: {
       // Only Good and better glow; the glow grows to bright gold for Prime.
-      'heatmap-weight': ['interpolate', ['linear'], ['get', 's'], 0.74, 0, 0.75, 0.15, 0.85, 0.45, 0.92, 1],
+      'heatmap-weight': ['interpolate', ['linear'], ['get', 'g'], 2, 0, 3, 0.15, 4, 0.45, 5, 1],
       'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.9],
       'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 6, 7, 11, 20],
       'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.2, 'rgba(107,84,24,0.35)', 0.5, 'rgba(184,134,11,0.6)', 0.8, 'rgba(235,185,42,0.85)', 1, 'rgba(255,241,184,0.95)'],
       'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 11, 0] } });
     const minZ = ['case', ['==', ['get', 'big'], 1], 8.5, 10.5];
     const visible = ['>=', ['zoom'], 0];
-    map.addLayer({ id: 'spot-glow', type: 'circle', source: 'spots', minzoom: 8.5, filter: ['all', ['==', ['get', 'rated'], 1], ['>=', ['get', 's'], 0.85]], paint: {
+    map.addLayer({ id: 'spot-glow', type: 'circle', source: 'spots', minzoom: 8.5, filter: ['all', ['==', ['get', 'rated'], 1], ['>=', ['get', 'g'], 4]], paint: {
       'circle-color': COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8.5, 8, 14, 22], 'circle-blur': 1,
       'circle-opacity': ['step', ['zoom'], ['case', ['==', ['get', 'big'], 1], 0.8, 0], 10.5, 0.8] } });
     map.addLayer({ id: 'spot', type: 'circle', source: 'spots', minzoom: 8.5, filter: visible, paint: {
@@ -397,20 +405,93 @@ function stationLine(s, k, withName = false) {
     : h('span.nr', r.last_good ? `not reporting since ${fmtDate(r.last_good)} ${fmtTime(r.last_good)}` : 'not reporting')));
 }
 
+// ---------- the order of the lists ----------
+// Best first: by the score at the hour shown, then (when the visitor has
+// shared their position on this visit) the nearer place, and only then by
+// name. Near me: nearest first, then by score. The choice is kept on this
+// phone as a preference; the position itself is never stored, and is asked
+// for only when the visitor taps "Near me".
+let sortBy = store.get('nvr-hot-sort', 'best') === 'near' ? 'near' : 'best';
+let here = null, hereNote = '';
+const milesTo = (lat, lon) => {
+  if (!here) return null;
+  const r = Math.PI / 180, a = Math.sin((lat - here.lat) * r / 2) ** 2 + Math.cos(here.lat * r) * Math.cos(lat * r) * Math.sin((lon - here.lon) * r / 2) ** 2;
+  return 2 * 3958.8 * Math.asin(Math.sqrt(a));
+};
+const zoneCentre = z => { const p = placeById(z.id); if (p) return [p.lat, p.lon]; const c = []; (function walk(x) { if (typeof x[0] === 'number') c.push(x); else x.forEach(walk); })(z.geometry.coordinates); return [c.reduce((a, x) => a + x[1], 0) / c.length, c.reduce((a, x) => a + x[0], 0) / c.length]; };
+const distOf = x => (x.d !== undefined ? x.d : (x.d = here ? milesTo(...x.at) : null));
+const byOrder = (a, b) => { distOf(a); distOf(b); return compareBy(sortBy === 'near' && here ? 'near' : 'best')(a, b); };
+const orderSpots = (ids, i = hour) => ids.map(id => { const p = placeById(id); return { id, name: p.name, at: [p.lat, p.lon], s: rateById(id)?.sc[i] ?? null }; }).sort(byOrder).map(x => x.id);
+const fmtMiles = d => (d == null ? null : `${d < 10 ? d.toFixed(1) : Math.round(d)} mi`);
+function renderSort() {
+  for (const b of document.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', String(b.dataset.sort === (sortBy === 'near' && here ? 'near' : 'best')));
+  const n = $('#sort-note'); if (n) n.textContent = hereNote;
+}
+function askNear() {
+  if (!navigator.geolocation) { hereNote = 'This browser cannot share a position, so the lists stay best first.'; sortBy = 'best'; renderSort(); return; }
+  hereNote = 'Finding where you are…'; renderSort();
+  navigator.geolocation.getCurrentPosition(pos => {
+    here = { lat: pos.coords.latitude, lon: pos.coords.longitude }; hereNote = 'Nearest first. Your position is used on this visit only and never saved.';
+    renderSort(); if (tab === 'spots' && !ctx) { renderLists(); renderTable(); }
+  }, () => {
+    here = null; sortBy = 'best'; store.set('nvr-hot-sort', 'best');
+    hereNote = 'Your position was not shared, so the lists stay best first.';
+    renderSort(); if (tab === 'spots' && !ctx) { renderLists(); renderTable(); }
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+}
+// A returning visitor who chose Near me: the position is read again only if
+// the browser already allows it (no prompt); otherwise the lists stay best
+// first until they tap Near me.
+function resumeNear() {
+  if (sortBy !== 'near' || !navigator.permissions?.query || !navigator.geolocation) return;
+  navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') askNear(); }).catch(() => {});
+}
+
+// ---------- wind and warnings beside a rating ----------
+// Neither changes a score: no approved rule says how they should. A warning
+// is the Weather Service's own, in force for the place's own marine zone
+// (marine-zones.json); "Strong wind" is the place's own hourly forecast at
+// or above the NVR setting in rules/conditions.json (waiting for both
+// owners' approval).
+let COND = null, MZ = null;
+function warningsFor(id, i = hour) {
+  const z = MZ?.place?.[id];
+  if (!z || !report?.alerts || !R) return [];
+  const t = Math.max(Date.parse(R.hours[i]), Date.now());
+  return report.alerts.filter(a => (a.zones || []).includes(z) && (a.until == null || Date.parse(a.until) > t))
+    .sort((a, b) => (/Warning/.test(b.event) ? 1 : 0) - (/Warning/.test(a.event) ? 1 : 0));
+}
+// "marine zone ANZ542 (Patuxent River to Broomes Island MD)", and for a
+// place outside every zone's shape, "the nearest marine zone, ... 1.7 mi away".
+const zoneLine = id => { const z = MZ.place[id], n = MZ.near?.[id]; return `${n != null ? 'the nearest marine zone, ' : 'marine zone '}${z} (${MZ.zones[z]})${n != null ? (n < 0.1 ? ', at its edge' : `, ${n} mi away`) : ''}`; };
+const strongWind = r => { const sw = COND?.strong_wind; return !!(sw && r && ((r.wspd != null && r.wspd >= sw.wind_kn) || (r.gust != null && r.gust >= sw.gust_kn))); };
+// The short flag beside a grade: the warning's own name, else "Strong wind"
+// once the place's forecast for the hour has loaded.
+function flagEl(id, i = hour) {
+  const el = h('span.flag', { hidden: true });
+  const w = warningsFor(id, i);
+  if (w.length) { el.textContent = w[0].event; el.hidden = false; return el; }
+  if (rateById(id)?.sc[i] == null || !COND) return el;
+  fc.rowAt(id, R.hours[i]).then(r => { if (strongWind(r)) { el.textContent = 'Strong wind'; el.hidden = false; } }).catch(() => {});
+  return el;
+}
+const sp = v => `${Math.round(fc.settings.speed(v))} ${fc.settings.su()}`;
+const windText = r => [r.wspd != null ? `wind ${compass(r.wdir)} ${sp(r.wspd)}`.replace('  ', ' ') : null, r.gust != null ? `gusts ${sp(r.gust)}` : null, r.wave != null ? `waves ${r.wave.toFixed(1)} ft` : null].filter(Boolean).join(', ');
+
 // ---------- lists and the detail sheet ----------
 function oneLine(p, rs, i) {
   if (rs.sc[i] == null) return gateReason(p, i) || (rs.nr ? `Not rated: ${rs.nr}` : 'Not rated');
   const res = scoreAt(p, rules, ctxFor(p, rs, i), Date.parse(R.hours[i]));
-  const ex = explain(res, ctxFor(p, rs, i), fmtTime);
+  const ex = explain(res, ctxFor(p, rs, i), fmtTime, i === R.now_index ? { now: Date.now() } : {});
   return (ex.helps.slice(0, 2).join(' · ') || ex.hurts[0] || '');
 }
 function spotRow(id, i = hour, extra = null) {
   const p = placeById(id), rs = rateById(id);
   if (!p) return null;
-  const s = rs?.sc[i];
+  const s = rs?.sc[i], d = fmtMiles(milesTo(p.lat, p.lon));
   return h('li', h('button', { type: 'button', 'data-spot': id },
-    h('span.nm', p.name), wordTag(s ?? null),
-    h('span.rs', `${TYPE[p.type]} · ${REGION[p.region]}${rs ? ` · ${oneLine(p, rs, i)}` : ` · ${rules.name} is not rated in this part of the Bay`}`), extra ? h('span.rs', extra) : null));
+    h('span.nm', p.name), wordTag(s ?? null, i), flagEl(id, i),
+    h('span.rs', `${d ? `${d} · ` : ''}${TYPE[p.type]} · ${REGION[p.region]}${rs ? ` · ${oneLine(p, rs, i)}` : ` · ${rules.name} is not rated in this part of the Bay`}`), extra ? h('span.rs', extra) : null));
 }
 function countdown(best) {
   if (!best) return 'No window rated Fair or better today';
@@ -421,16 +502,19 @@ function countdown(best) {
   return `Best window ${fmtTime(best.from)}–${fmtTime(best.to)}, starts in ${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`}`;
 }
 function changeLine(rs) {
-  if (rs?.yd == null || rs.peak == null) return null;
-  const a = wordOf(rs.yd), b = wordOf(rs.peak);
+  // Yesterday's best is named with yesterday's grades; without them (days
+  // kept before grades by the day's spread) nothing is said.
+  if (rs?.yd == null || rs.peak == null || (R.grade_spread && !R.yd_cut)) return null;
+  const a = grade(rs.yd, rules, R.yd_cut || null), b = wordOf(rs.peak, 0);
   return a === b ? `Same as yesterday (${WORD_LABEL[b]})` : `Yesterday ${WORD_LABEL[a]}, today ${WORD_LABEL[b]}`;
 }
 function renderLists() {
   const today = R.hours.map((x, i) => i).filter(i => i < 18);
-  const ranked = R.spots.filter(s => s.peak != null && (region === 'all' || placeById(s.id)?.region === region)).sort((a, b) => (b.sc[hour] ?? -1) - (a.sc[hour] ?? -1) || b.peak - a.peak || a.id.localeCompare(b.id));
+  const ranked = orderSpots(R.spots.filter(s => s.peak != null && placeById(s.id) && (region === 'all' || placeById(s.id).region === region)).map(s => s.id)).map(rateById);
   const top = $('#top'); top.replaceChildren();
   const ahead = hour > R.now_index;
-  $('#top-head').textContent = `${ahead ? `Top spots, ${fmtDay(R.hours[hour])} ${fmtTime(R.hours[hour])} (predicted)` : 'Top spots now'}${region === 'all' ? '' : ` · ${REGION[region]}`}`;
+  $('#top-head').textContent = `${sortBy === 'near' && here ? 'Nearest rated spots' : 'Top spots'}${ahead ? `, ${fmtDay(R.hours[hour])} ${fmtTime(R.hours[hour])} (predicted)` : ' now'}${region === 'all' ? '' : ` · ${REGION[region]}`}`;
+  renderSort();
   const g = R.gate[R.day];
   if (!ranked.length) {
     const lines = [...new Set(Object.values(g?.regions || {}).filter(x => x.line && x.status !== 'not_rated').map(x => x.line))];
@@ -439,7 +523,7 @@ function renderLists() {
       h('li.sub', 'Try another species: ', h('button.back', { type: 'button', 'data-open-species': '' }, 'choose species')));
   } else for (const s of ranked.slice(0, 10)) top.append(spotRow(s.id, hour, countdown(s.best)));
   const mb = $('#mine-box'), ml = $('#mine'); ml.replaceChildren();
-  const ids = [...mine].filter(id => placeById(id));
+  const ids = orderSpots([...mine].filter(id => placeById(id)));
   mb.hidden = !ids.length;
   for (const id of ids) { const rs = rateById(id); ml.append(spotRow(id, hour, rs ? [countdown(rs.best), changeLine(rs)].filter(Boolean).join(' · ') : null)); }
   void today;
@@ -456,27 +540,41 @@ function renderCtx() {
   if (ctx.kind === 'join') return box.append(...joinView());
   const p = placeById(ctx.id), rs = rateById(ctx.id);
   if (!p) return box.append(h('p.sub', 'This place is not on today\'s map.'));
-  const i = hour, s = rs?.sc[i];
-  box.append(h('div.head', h('h3', p.name), wordTag(s ?? null)));
-  box.append(h('p.sub', `${TYPE[p.type]} · ${REGION[p.region]} · ${rules.name} · ${fmtDay(R.hours[i])} ${fmtTime(R.hours[i])}${i > R.now_index ? ' (predicted)' : ''}`), s != null ? meter(s) : null);
+  const i = hour, s = rs?.sc[i], dm = fmtMiles(milesTo(p.lat, p.lon));
+  box.append(h('div.head', h('h3', p.name), wordTag(s ?? null, i), flagEl(p.id, i)));
+  box.append(h('p.sub', `${TYPE[p.type]} · ${REGION[p.region]}${dm ? ` · ${dm} from you` : ''} · ${rules.name} · ${fmtDay(R.hours[i])} ${fmtTime(R.hours[i])}${i > R.now_index ? ' (predicted)' : ''}`), ...(s != null ? [meter(s, i)] : []));
   if (!rs) box.append(h('p', `${rules.name} is not rated in this part of the Bay in our rules.`));
   else if (s == null) {
     const why = gateReason(p, i);
     box.append(h('p', why || `Not rated today: ${rs.nr || 'not enough data close enough'}.`));
+    if (!why && lacksTemperature(rs.nr)) box.append(h('p.sub', TEMP_NOTE));
     const day = dayAt(i);
     const rg = R.gate[day]?.regions[p.region];
     if (rg?.link) box.append(h('p', link(rg.link, 'Maryland DNR striped bass rules')));
   } else {
-    const ctx = ctxFor(p, rs, i), res = scoreAt(p, rules, ctx, Date.parse(R.hours[i])), ex = explain(res, ctx, fmtTime);
+    const ctx = ctxFor(p, rs, i), res = scoreAt(p, rules, ctx, Date.parse(R.hours[i])), ex = explain(res, ctx, fmtTime, i === R.now_index ? { now: Date.now() } : {});
     if (ex.note) box.append(h('p', h('strong', ex.note)));
     if (ex.helps.length) box.append(h('h2', 'Working for it'), h('ul.helps', ...ex.helps.map(x => h('li', x))));
-    if (ex.hurts.length) box.append(h('h2', 'Working against it'), h('ul.hurts', ...ex.hurts.map(x => h('li', x))));
+    // Warnings and the place's own wind and waves for this hour. They are
+    // not part of the rating (no approved rule for them), and say so.
+    const warn = warningsFor(p.id, i).map(a => `${a.event} in force${a.until ? ` until ${fmtDay(a.until)} ${fmtTime(a.until)}` : ''} (National Weather Service, ${zoneLine(p.id)}; not part of the rating)`);
+    const hurts = [...ex.hurts, ...warn];
+    const againstHead = h('h2', 'Working against it'), againstList = h('ul.hurts', ...hurts.map(x => h('li', x))), windLine = h('p.sub.wind', { hidden: true });
+    if (!hurts.length) { againstHead.hidden = true; againstList.hidden = true; }
+    box.append(againstHead, againstList, windLine);
+    fc.rowAt(p.id, R.hours[i]).then(r => {
+      if (!box.isConnected) return;
+      if (!r || !windText(r)) { windLine.textContent = `Wind and waves: no forecast for ${fmtTime(R.hours[i])} in the Weather Service's grid for this place.`; windLine.hidden = false; return; }
+      const text = `forecast ${windText(r)} at ${fmtTime(R.hours[i])} (the place's own forecast, below; not part of the rating)`;
+      if (strongWind(r)) { againstList.append(h('li', `strong wind: ${text}`)); againstHead.hidden = false; againstList.hidden = false; }
+      else { windLine.textContent = `Wind and waves: ${text}.`; windLine.hidden = false; }
+    }).catch(() => {});
     const day = dayAt(i);
     if (R.gate[day]?.regions[p.region]?.status === 'catch-and-release') box.append(h('p', h('strong', 'Catch and release only. '), link(R.gate[day].regions[p.region].link, 'Maryland DNR')));
   }
   if (rs) {
     const dayIdx = Math.floor(i / 18) * 18;
-    const bw = bestWindow(R.hours, rs.sc, rules, dayIdx, dayIdx + 18);
+    const bw = bestWindow(R.hours, rs.sc, rules, dayIdx, dayIdx + 18, cutAt(dayIdx));
     box.append(h('p', h('strong', 'Best window '), dayIdx === 0 ? 'today' : fmtDay(R.hours[dayIdx]), ': ', bw ? `${fmtTime(bw.from)}–${fmtTime(bw.to)}, ${WORD_LABEL[bw.word]}` : 'nothing rated Fair or better'));
     const ch = changeLine(rs); if (ch) box.append(h('p.sub', ch));
   }
@@ -485,7 +583,8 @@ function renderCtx() {
   if (rs?.sal) { const r = stationReading(rs.sal, 'salinity'); if (r) sources.push(h('li', 'Salinity: ', link(r.link, r.name), `, ${r.miles} mi away, measured ${fmtTime(r.at)}`)); }
   if (p.tide_station) sources.push(h('li', `Tide: NOAA predictions for ${p.tide_station.name}, ${p.tide_station.miles} mi away${rs?.tide ? '' : ' (not available today)'}`));
   if (p.current_station) sources.push(h('li', `Current: NOAA predictions for ${p.current_station.name}, ${p.current_station.miles} mi away${rs?.cur ? '' : ' (not available today)'}`));
-  else sources.push(h('li', 'Current: no NOAA current prediction within 8 miles'));
+  else sources.push(h('li', `Current: no NOAA current prediction within ${rules.factors?.current?.max_miles ?? 8} miles`));
+  if (MZ) sources.push(h('li', MZ.place[p.id] ? `Warnings: National Weather Service, ${zoneLine(p.id)}` : 'Warnings: no Weather Service marine zone within 5 miles of this place, so none is shown; check the forecast for the nearest shore'));
   sources.push(h('li', `Chart: ${p.depth_ft?.[0] != null ? `${p.depth_ft[0]}${p.depth_ft[1] != null ? `–${p.depth_ft[1]}` : '+'} ft charted depth` : 'depth not charted here'}${p.edge_ft ? `, ${p.edge_ft} ft change in charted depth within 300 m` : ''}. ${p.source}.`));
   box.append(h('h2', 'Where the numbers come from'), h('ul.sub', ...sources));
   box.append(fc.section(p.id));
@@ -505,18 +604,16 @@ function openCtx(c) { ctx = c; selected = c.kind === 'spot' ? c.id : null; rende
 
 // ---------- every place, as a list (screen readers, keyboards) ----------
 function renderTable() {
-  const rows = places.spots.filter(p => region === 'all' || p.region === region).map(p => ({ p, rs: rateById(p.id) }))
-    .sort((a, b) => (b.rs?.sc[hour] ?? -1) - (a.rs?.sc[hour] ?? -1) || a.p.name.localeCompare(b.p.name));
+  const rows = places.spots.filter(p => region === 'all' || p.region === region).map(p => { const rs = rateById(p.id); return { p, rs, name: p.name, at: [p.lat, p.lon], s: rs?.sc[hour] ?? null }; }).sort(byOrder);
   const shown = showAll ? rows : rows.slice(0, 60);
-  const zones = places.zones.filter(z => region === 'all' || z.region === region).map(z => ({ z, s: indexOf(R.zones).get(z.id)?.sc[hour] ?? null }))
-    .sort((a, b) => (b.s ?? -1) - (a.s ?? -1) || a.z.name.localeCompare(b.z.name));
+  const zones = places.zones.filter(z => region === 'all' || z.region === region).map(z => ({ z, s: indexOf(R.zones).get(z.id)?.sc[hour] ?? null, name: z.name, at: zoneCentre(z) })).sort(byOrder);
   $('#list-sub').textContent = `${rules.name}, ${fmtDay(R.hours[hour])} ${fmtTime(R.hours[hour])}${hour > R.now_index ? ' (predicted)' : ''}${region === 'all' ? '' : `, ${REGION[region]}`}. ${zones.length} zones and ${rows.length} places${rows.length > shown.length ? `; the best ${shown.length} places shown` : ''}.`;
   $('#list-body').replaceChildren(
     h('table', h('caption', 'Zones'), h('thead', h('tr', h('th', 'Zone'), h('th', 'Rating'))),
-      h('tbody', ...zones.map(({ z, s }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': z.id }, z.name), h('div.sub', REGION[z.region])), h('td', s != null ? WORD_LABEL[wordOf(s)] : 'Not rated'))))),
+      h('tbody', ...zones.map(({ z, s }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': z.id }, z.name), h('div.sub', [REGION[z.region], fmtMiles(distOf({ at: zoneCentre(z) }))].filter(Boolean).join(' · '))), h('td', s != null ? WORD_LABEL[wordOf(s)] : 'Not rated'))))),
     h('table', h('caption', 'Places'), h('thead', h('tr', h('th', 'Place'), h('th', 'Rating'), h('th', 'Why'))),
-      h('tbody', ...shown.map(({ p, rs }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': p.id }, p.name), h('div.sub', `${TYPE[p.type]} · ${REGION[p.region]}`)),
-        h('td', rs?.sc[hour] != null ? WORD_LABEL[wordOf(rs.sc[hour])] : 'Not rated'), h('td.sub', rs ? oneLine(p, rs, hour) : `${rules.name} is not rated here`))))),
+      h('tbody', ...shown.map(({ p, rs }) => h('tr', h('td', h('button', { type: 'button', 'data-spot': p.id }, p.name), h('div.sub', [TYPE[p.type], REGION[p.region], fmtMiles(milesTo(p.lat, p.lon))].filter(Boolean).join(' · '))),
+        h('td', rs?.sc[hour] != null ? WORD_LABEL[wordOf(rs.sc[hour])] : 'Not rated', flagEl(p.id, hour)), h('td.sub', rs ? oneLine(p, rs, hour) : `${rules.name} is not rated here`))))),
     ...(rows.length > shown.length ? [h('button.back', { type: 'button', 'data-showall': '' }, `Show all ${rows.length} places`)] : []));
 }
 
@@ -544,7 +641,7 @@ async function loadSpecies(sp) {
   species = sp; store.set('nvr-hot-species', sp);
   [R, rules] = await Promise.all([cache.ratings[sp] ||= getJson(`ratings/${sp}.json`).then(normalise), cache.rules[sp] ||= getJson(`rules/${sp}.json`)]);
   if (hour == null || hour >= R.hours.length) hour = R.now_index;
-  $('#rules-version').textContent = `${rules.name} rules version ${rules.version} (${rules.status === 'base' ? 'base: set by NVR, not yet reviewed' : rules.status}${rules.reviewed_by?.length ? `, reviewed by ${rules.reviewed_by.join(' and ')}` : ''}).`;
+  $('#rules-version').textContent = `${rules.name} rules version ${rules.version} (${rules.status === 'base' ? 'base: set by NVR, not yet reviewed' : rules.status === 'proposed' ? 'proposed, waiting for both owners\' approval' : rules.status}${rules.reviewed_by?.length ? `, reviewed by ${rules.reviewed_by.join(' and ')}` : ''}).`;
   $('#rules-link').href = `about.html${EMBED ? '?embed=store' : ''}#rules-${sp}`;
   renderSpecies(); renderTime(); refreshMap(); if (report) { renderPanel(); renderBanners(); }
 }
@@ -556,6 +653,10 @@ function normalise(r) {
   const k = r.scale || 1, f = v => (v == null ? null : v / k);
   for (const s of r.spots) { s.sc = s.sc.map(f); s.peak = f(s.peak); if (s.yd != null) s.yd = f(s.yd); if (s.best) s.best.score = f(s.best.score); }
   for (const z of r.zones) z.sc = z.sc.map(f);
+  // The day's cut points, and yesterday's, on the same 0 to 1 scale.
+  const cv = c => (c ? Object.fromEntries(Object.entries(c).map(([w, v]) => [w, f(v)])) : null);
+  if (r.cuts) r.cuts = Object.fromEntries(Object.entries(r.cuts).map(([d, c]) => [d, cv(c)]));
+  if (r.yd_cut) r.yd_cut = cv(r.yd_cut);
   const t = Date.now();
   r.now_index = r.day === mdToday() ? Math.max(0, r.hours.findLastIndex(x => Date.parse(x) <= t)) : 0;
   return r;
@@ -565,12 +666,12 @@ function normalise(r) {
 async function share(id) {
   const p = placeById(id), rs = rateById(id), s = rs?.sc[hour];
   const ctx = rs ? ctxFor(p, rs, hour) : null;
-  const ex = rs && s != null ? explain(scoreAt(p, rules, ctx, Date.parse(R.hours[hour])), ctx, fmtTime) : { helps: [], hurts: [] };
+  const ex = rs && s != null ? explain(scoreAt(p, rules, ctx, Date.parse(R.hours[hour])), ctx, fmtTime, hour === R.now_index ? { now: Date.now() } : {}) : { helps: [], hurts: [] };
   const c = document.createElement('canvas'); c.width = 1080; c.height = 1350;
   const g = c.getContext('2d');
   await document.fonts.ready;
   g.fillStyle = '#000'; g.fillRect(0, 0, 1080, 1350);
-  const grad = g.createRadialGradient(540, 520, 20, 540, 520, 520); grad.addColorStop(0, s != null && s >= 0.55 ? 'rgba(235,185,42,0.35)' : 'rgba(80,80,80,0.25)'); grad.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad; g.fillRect(0, 0, 1080, 1350);
+  const grad = g.createRadialGradient(540, 520, 20, 540, 520, 520); grad.addColorStop(0, gradeNum(s ?? null) >= 3 ? 'rgba(235,185,42,0.35)' : 'rgba(80,80,80,0.25)'); grad.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad; g.fillRect(0, 0, 1080, 1350);
   g.fillStyle = '#ebb92a'; g.font = '900 64px Archivo'; g.fillText('NVR', 72, 120);
   g.fillStyle = '#fff'; g.font = '800 30px Archivo'; g.fillText('HOT MAP', 230, 118);
   g.fillStyle = '#a3a3a3'; g.font = '500 34px "Hanken Grotesk"'; g.fillText(`${rules.name} · ${fmtDate(R.hours[hour])} ${fmtTime(R.hours[hour])}${hour > R.now_index ? ' (predicted)' : ''}`, 72, 200);
@@ -664,7 +765,7 @@ function renderPeek() {
   const open = sheet === 'closed' && !wide() ? h('span.sub', ' ▲') : '';
   if (ctx?.kind === 'spot') {
     const p = placeById(ctx.id), s = rateById(ctx.id)?.sc[hour];
-    return pk.replaceChildren(p ? p.name : '', wordTag(s ?? null), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ▲') : '');
+    return pk.replaceChildren(p ? p.name : '', wordTag(s ?? null), flagEl(ctx.id), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ▲') : '');
   }
   if (ctx?.kind === 'station') { const n = stationView(ctx.id, ctx.key)[0]?.textContent; return pk.replaceChildren(n || 'Station', open); }
   pk.replaceChildren(...summary(), open);
@@ -927,7 +1028,7 @@ $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info');
 document.addEventListener('click', e => {
   const mk = e.target.closest('[data-station],[data-pred]');
   if (mk) { openCtx({ kind: 'station', id: mk.dataset.station || null, key: mk.dataset.pred || null }); if (sheet === 'closed') setSheet('half'); return; }
-  const t = e.target.closest('[data-spot],[data-back],[data-mine],[data-share],[data-fly],[data-species],[data-open-species],[data-close],[data-tab],[data-region],[data-card],[data-join],[data-showall],a.skip');
+  const t = e.target.closest('[data-spot],[data-back],[data-mine],[data-share],[data-fly],[data-species],[data-open-species],[data-close],[data-tab],[data-region],[data-card],[data-join],[data-showall],[data-sort],a.skip');
   if (!t) return;
   if (t.classList.contains('skip')) { e.preventDefault(); setTab('spots'); setSheet('full'); $('#list').open = true; $('#list summary').focus(); }
   else if (t.dataset.spot) { select(t.dataset.spot); setSheet('closed'); }
@@ -943,6 +1044,10 @@ document.addEventListener('click', e => {
   else if (t.dataset.card) { cond = cond === t.dataset.card ? null : t.dataset.card; const l = CARDS.find(c => c.id === cond)?.layer; if (l) { setLayer(l, true); const box = $(`#layer-list [data-layer="${l}"]`); if (box) box.checked = true; } renderConditions(); }
   else if (t.hasAttribute('data-join')) { store.set('nvr-hot-prompt', { day: today, done: true }); openJoin(''); }
   else if (t.hasAttribute('data-showall')) { showAll = true; renderTable(); }
+  else if (t.dataset.sort) {
+    sortBy = t.dataset.sort; store.set('nvr-hot-sort', sortBy);
+    if (sortBy === 'near' && !here) askNear(); else { hereNote = sortBy === 'near' ? hereNote : ''; renderSort(); renderLists(); renderTable(); }
+  }
 });
 document.querySelector('.sheet-tabs').addEventListener('keydown', e => {
   const n = TABS.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0);
@@ -1081,6 +1186,8 @@ async function start() {
   try {
     [index, report, places] = await Promise.all([getJson('ratings/index.json'), getJson('../data/latest.json'), getJson('places.json')]);
     POS = await getJson('ratings/stations.json').catch(() => ({}));
+    // The wind and warning flags: optional, the ratings show without them.
+    [COND, MZ] = await Promise.all([getJson('rules/conditions.json').catch(() => null), getJson('marine-zones.json').catch(() => null)]);
   } catch {
     $('#banners').replaceChildren(pill('info', 'The Hot Map could not be loaded, and there is no copy saved on this phone. Try again with a signal.'));
     return;
@@ -1104,6 +1211,7 @@ async function start() {
     if (e.target.name === 'base') setBase(e.target.value);
   });
   await loadSpecies(species);
+  resumeNear();
   renderBanners();
   renderJoinbar();
   // Back from the store's sign-up: say how it went, in the sign-up panel.

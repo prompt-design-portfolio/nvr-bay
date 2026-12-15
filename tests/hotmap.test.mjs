@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildRatings, loadRules, hoursFor, tideEvents, currentEvents } from '../src/hotmap.mjs';
-import { band, word, scoreAt, contextFrom, currentStage, tideStage, explain } from '../site/map/score.js';
+import { band, word, grade, cutPoints, required, NEEDS_DATA, PILLS, bestWindow, scoreAt, contextFrom, currentStage, tideStage, explain } from '../site/map/score.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RULES = loadRules(path.join(ROOT, 'rules'));
@@ -27,7 +27,7 @@ const report = {
 const places = {
   spots: [
     { id: 'bridge-1', name: 'Test Bridge', type: 'bridge', lon: -76.47, lat: 38.99, region: 'middle', depth_ft: [10, 20], edge_ft: 15, tide_station: { id: 'T1', name: 'Tide 1', miles: 1 }, current_station: { id: 'C1', name: 'Cur 1', bin: 1, miles: 1 } },
-    { id: 'point-1', name: 'Test Point', type: 'point', lon: -76.25, lat: 39.2, region: 'upper', depth_ft: [2, 4], edge_ft: 1, tide_station: { id: 'T1', name: 'Tide 1', miles: 3 }, current_station: null },
+    { id: 'point-1', name: 'Test Point', type: 'point', lon: -76.25, lat: 39.2, region: 'upper', depth_ft: [2, 4], edge_ft: 1, tide_station: { id: 'T1', name: 'Tide 1', miles: 3 }, current_station: { id: 'C1', name: 'Cur 1', bin: 1, miles: 3 } },
     { id: 'creek-1', name: 'No Tide Creek', type: 'creek', lon: -76.48, lat: 38.97, region: 'middle', depth_ft: [3, 6], edge_ft: 2, tide_station: null, current_station: null },
   ],
   zones: [],
@@ -105,7 +105,7 @@ test('a place with no tide prediction close enough is "not rated", never guessed
   const r = build([rulesOf('white-perch')])['white-perch'];
   const c = r.spots.find(s => s.id === 'creek-1');
   assert.ok(c.sc.every(x => x == null));
-  assert.match(c.nr, /no tide/);
+  assert.match(c.nr, /no NOAA tide prediction within 12 miles/);
 });
 
 test('water outside a species\' limit rates Poor with the reason', () => {
@@ -161,8 +161,133 @@ test('every rules file is complete and says where each number came from', () => 
   assert.equal(RULES.length, 16);
   for (const r of RULES) {
     assert.ok(r.species && r.name && r.version && r.status && r.words && r.structure && r.factors, r.species);
-    assert.deepEqual(r.not_rated_without, ['tide', 'structure']);
+    // Every factor the rules use that needs data is required (About: "a
+    // place without the data it needs is not rated today").
+    assert.deepEqual(r.not_rated_without, required(r), r.species);
+    assert.deepEqual(required(r), NEEDS_DATA.filter(k => r.factors[k]), r.species);
     for (const [k, f] of Object.entries(r.factors)) assert.ok(['source', 'judgement'].includes(f.basis), `${r.species}.${k}`);
     assert.ok(r.regions.every(x => ['upper', 'middle', 'lower', 'potomac'].includes(x)));
   }
+});
+
+// ---------- grades by the day's spread, required data, the order of lists ----------
+
+test('cut points: Prime is at most the top slice, and ties at a cut take the lower word', () => {
+  const r = { words: { prime: 0.92, very_good: 0.85, good: 0.75, fair: 0.62 }, grade_spread: { prime: 5, very_good: 10, good: 20, fair: 30 } };
+  const scores = Array.from({ length: 100 }, (_, i) => (100 - i) / 100); // 1.00, 0.99, ... 0.01
+  const c = cutPoints(scores, r);
+  assert.deepEqual(c, { prime: 0.96, very_good: 0.86, good: 0.66, fair: 0.36 });
+  const count = w => scores.filter(s => grade(s, r, c) === w).length;
+  assert.equal(count('prime'), 5); assert.equal(count('very_good'), 10);
+  // Twelve places tied at the top of 100: more than 5% share the best score,
+  // so none of them is Prime by the spread; they are Very good.
+  const tied = [...Array(12).fill(1), ...Array.from({ length: 88 }, (_, i) => 0.9 - i / 1000)];
+  const t = cutPoints(tied, r);
+  assert.equal(t.prime, null);
+  assert.equal(grade(1, r, t), 'very_good');
+  assert.ok(tied.filter(s => grade(s, r, t) === 'prime').length === 0);
+  assert.equal(cutPoints([], r), null);
+  assert.equal(cutPoints(scores, { words: r.words }), null, 'no grade_spread: thresholds only');
+});
+
+test('a place never gets a better word than its score earns on the rules\' scale: a poor day has no Prime', () => {
+  const r = { words: { prime: 0.92, very_good: 0.85, good: 0.75, fair: 0.62 }, grade_spread: { prime: 5, very_good: 10, good: 20, fair: 30 } };
+  const poorDay = Array.from({ length: 200 }, (_, i) => 0.7 - i / 1000); // best 0.70
+  const c = cutPoints(poorDay, r);
+  assert.equal(grade(0.7, r, c), 'fair', 'top of a poor day is only Fair');
+  assert.equal(poorDay.filter(s => ['prime', 'very_good', 'good'].includes(grade(s, r, c))).length, 0);
+  // The spread can only lower a word, never raise it.
+  for (const s of poorDay) assert.ok(PILLS[grade(s, r, c)] <= PILLS[word(s, r)]);
+  // The best window uses the same word.
+  const hours = poorDay.slice(0, 18).map((_, i) => new Date(Date.UTC(2026, 11, 14, 9 + i)).toISOString());
+  assert.equal(bestWindow(hours, poorDay.slice(0, 18), r, 0, 18, c).word, 'fair');
+});
+
+test('the pills: five for Prime, four Very good, three Good, two Fair, one Poor', () => {
+  assert.deepEqual(PILLS, { prime: 5, very_good: 4, good: 3, fair: 2, poor: 1 });
+});
+
+test('every factor a species uses is required: no temperature or current means not rated, never rated on the rest', () => {
+  const rules = rulesOf('striped-bass');
+  assert.deepEqual(required(rules), ['temperature', 'tide', 'current']);
+  const p = places.spots[0], r = build([rules])['striped-bass'], s = r.spots.find(x => x.id === p.id);
+  const ctx = contextFrom(report, r, p, s, DAY), t = Date.parse(r.hours[2]);
+  assert.ok(scoreAt(p, rules, ctx, t).score != null);
+  const noTemp = scoreAt(p, rules, { ...ctx, temp: null }, t);
+  assert.equal(noTemp.score, null);
+  assert.equal(noTemp.not_rated, 'no measured water temperature within 15 miles');
+  const neither = scoreAt(p, rules, { ...ctx, temp: null, current: null }, t);
+  assert.equal(neither.not_rated, 'no measured water temperature within 15 miles and no NOAA current prediction within 8 miles');
+  // A species whose rules use salinity needs a measured salinity too.
+  const bc = rulesOf('blue-catfish');
+  assert.ok(required(bc).includes('salinity'));
+  assert.match(scoreAt(p, bc, { ...ctx, sal: null }, t).not_rated, /no measured salinity within/);
+});
+
+test('the ratings file carries each day\'s cut points and the required factors; the words come from them', () => {
+  const r = build([rulesOf('striped-bass')])['striped-bass'];
+  assert.deepEqual(Object.keys(r.cuts), [DAY, '2026-12-14', '2026-12-15']);
+  assert.deepEqual(r.grade_spread, { ...rulesOf('striped-bass').grade_spread });
+  assert.deepEqual(r.required, ['temperature', 'tide', 'current']);
+  for (const c of Object.values(r.cuts)) if (c) for (const v of Object.values(c)) assert.ok(v == null || Number.isInteger(v));
+});
+
+test('Fells Point (no measured temperature, no current) is not rated on 14 Dec; Prime is a small top slice', async () => {
+  const zlib = await import('node:zlib'), fs = await import('node:fs');
+  const dir = path.join(ROOT, 'archive/2026/12/14');
+  const rep = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
+  const raw14 = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, 'raw.json.gz'))));
+  const allPlaces = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/places.json'), 'utf8'));
+  const cal = JSON.parse(fs.readFileSync(path.join(ROOT, 'season/striped-bass.json'), 'utf8'));
+  const sb = RULES.find(x => x.species === 'striped-bass');
+  const r = buildRatings({ rulesList: [sb], places: allPlaces, report: rep, raw: raw14, calendar: rep.season?.calendar || cal, now: new Date(rep.generated_at) })['striped-bass'];
+  const fells = r.spots.find(s => s.id === 'fells-point-point');
+  assert.ok(fells.sc.every(x => x == null), 'Fells Point is not rated');
+  assert.equal(fells.nr, 'no measured water temperature within 15 miles and no NOAA current prediction within 8 miles');
+  for (const [i, day] of Object.keys(r.cuts).entries()) {
+    const v = r.spots.flatMap(s => s.sc.slice(i * 18, i * 18 + 18)).filter(x => x != null);
+    const prime = v.filter(x => grade(x / 100, sb, Object.fromEntries(Object.entries(r.cuts[day]).map(([k, c]) => [k, c / 100]))) === 'prime').length;
+    assert.ok(prime / v.length <= 0.05, `${day}: ${prime} of ${v.length} place-hours Prime`);
+  }
+});
+
+test('tide and current read as one statement; a tide turn already past is not a plus', () => {
+  const tide = { key: 'tide', s: 1, v: 'rising', match: true, until: '2026-12-15T14:11:00Z' };
+  const ebb = { key: 'current', s: 1, v: 'ebb', peak_at: '2026-12-15T08:09:00Z' };
+  const t = iso => (iso === tide.until ? '9:11 am' : iso);
+  const ex = explain({ score: 0.9, parts: [tide, ebb] }, {}, t);
+  assert.deepEqual(ex.helps, ['tide rising until 9:11 am, current still ebbing (NOAA predictions)']);
+  const flood = explain({ score: 0.9, parts: [tide, { ...ebb, v: 'flood' }] }, {}, t);
+  assert.deepEqual(flood.helps, ['tide rising until 9:11 am, current flooding (NOAA predictions)']);
+  const slack = explain({ score: 0.9, parts: [tide, { key: 'current', s: 0.3, v: 'slack' }] }, {}, t);
+  assert.deepEqual(slack.helps, ['tide rising until 9:11 am (NOAA prediction)']);
+  assert.deepEqual(slack.hurts, ['slack water, little current (NOAA prediction)']);
+  // Looking at 9:20 am, in the hour that starts at 9 am: the rising tide has turned.
+  const late = explain({ score: 0.9, parts: [tide, ebb] }, {}, t, { now: Date.parse('2026-12-15T14:20:00Z') });
+  assert.ok(!late.helps.some(x => /tide rising/.test(x)), 'not a plus');
+  assert.ok(late.hurts.some(x => /rising tide turned at 9:11 am/.test(x)));
+  assert.ok(late.helps.includes('current still ebbing (NOAA prediction)'));
+});
+
+test('lists: by score, then distance when known, then name; Near me puts the nearest first', async () => {
+  const { compareBy } = await import('../site/map/order.js');
+  const items = [{ name: 'Zed', s: 0.9, d: 5 }, { name: 'Abe', s: 0.9, d: 2 }, { name: 'Mid', s: 0.95, d: 9 }, { name: 'Bob', s: null, d: 1 }, { name: 'Ann', s: 0.9, d: 2 }];
+  assert.deepEqual([...items].sort(compareBy('best')).map(x => x.name), ['Mid', 'Abe', 'Ann', 'Zed', 'Bob']);
+  assert.deepEqual([...items].sort(compareBy('near')).map(x => x.name), ['Bob', 'Abe', 'Ann', 'Zed', 'Mid']);
+  const noPos = items.map(x => ({ ...x, d: null }));
+  assert.deepEqual([...noPos].sort(compareBy('best')).map(x => x.name), ['Mid', 'Abe', 'Ann', 'Zed', 'Bob'], 'name only as the last tie-break');
+});
+
+test('the wind and warning settings are labelled as NVR\'s, waiting for the owners, and every place\'s zone is a real one', async () => {
+  const fs = await import('node:fs'), YAML = (await import('yaml')).default;
+  const c = YAML.parse(fs.readFileSync(path.join(ROOT, 'rules/shared/conditions.yaml'), 'utf8'));
+  assert.equal(c.strong_wind.basis, 'judgement'); assert.equal(c.status, 'proposed');
+  assert.ok(c.strong_wind.wind_kn > 0 && c.strong_wind.gust_kn > 0);
+  const mz = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/marine-zones.json'), 'utf8'));
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/stations.json'), 'utf8'));
+  const ids = new Set(cfg.regions.flatMap(r => r.zones));
+  const spots = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/places.json'), 'utf8')).spots.map(s => s.id));
+  for (const [id, z] of Object.entries(mz.place)) { assert.ok(spots.has(id), id); assert.ok(ids.has(z), z); }
+  for (const [id, mi] of Object.entries(mz.near)) assert.ok(mz.place[id] && mi <= 5, id);
+  for (const r of RULES) { assert.equal(r.status, 'proposed', r.species); assert.equal(r.version, '0.4', r.species); }
 });

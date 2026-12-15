@@ -20,6 +20,76 @@ export function word(score, rules) {
   return 'poor';
 }
 
+// Grades by the day's spread. A fixed score for Prime let a hundred or more
+// places tie at Prime in every hour, so every list was all Prime (red team,
+// 14 Dec 2026). Each day, for each species, the rated place-hours are put in
+// order and the top slices get the top words: with the rules' grade_spread
+// of { prime: 5, very_good: 10, good: 20, fair: 30 }, Prime is at most the
+// top 5% of the day's place-hours, Very good the next 10%, and so on; the
+// rest are Poor. Scores tied at the edge of a slice all go to the lower
+// word, so a slice is never bigger than its share.
+//
+// `scores` are every rated place-hour of one day (0 to 1). The cut for a
+// word is the lowest score that still earns it; null means no place-hour
+// earns it by the spread that day.
+export function cutPoints(scores, rules) {
+  const sl = rules.grade_spread;
+  if (!sl) return null;
+  const a = scores.filter(x => x != null).sort((x, y) => y - x);
+  if (!a.length) return null;
+  const out = {};
+  let share = 0;
+  for (const [k] of WORDS.slice(0, 4)) {
+    share += Number(sl[k]) || 0;
+    const max = Math.floor((a.length * share) / 100); // place-hours allowed at or above this word
+    if (max >= a.length) { out[k] = a[a.length - 1]; continue; }
+    // The first score outside the slice, and every score tied with it, stays out.
+    let j = max - 1;
+    while (j >= 0 && a[j] <= a[max]) j--;
+    out[k] = j >= 0 ? a[j] : null;
+  }
+  return out;
+}
+
+// The word shown for a score: the lower of the word its score earns on the
+// rules' own thresholds (rules.words) and the word the day's spread gives
+// it (cut, from cutPoints). So a poor day has no Prime however the places
+// rank, and on a good day only the top slice is Prime. Without cut points
+// (rules with no grade_spread) the thresholds alone decide.
+export function grade(score, rules, cut) {
+  const w = word(score, rules);
+  if (!w || !cut) return w;
+  let j = WORDS.length - 1;
+  for (let k = 0; k < WORDS.length - 1; k++) { const c = cut[WORDS[k][0]]; if (c != null && score >= c) { j = k; break; } }
+  return WORDS[Math.max(WORDS.findIndex(([k]) => k === w), j)][0];
+}
+// Five pills for Prime down to one for Poor (by the word, not the raw score).
+export const PILLS = { prime: 5, very_good: 4, good: 3, fair: 2, poor: 1 };
+
+// Every factor a species' rules use that needs data is required: a place
+// without it is "not rated today" (as About says), never rated on what is
+// left. Structure and light are always known. A rules file may name more in
+// not_rated_without; it cannot name fewer.
+export const NEEDS_DATA = ['temperature', 'salinity', 'tide', 'current'];
+export function required(rules) {
+  const need = new Set(NEEDS_DATA.filter(k => rules.factors?.[k]));
+  for (const k of rules.not_rated_without || []) if (NEEDS_DATA.includes(k)) need.add(k);
+  return NEEDS_DATA.filter(k => need.has(k));
+}
+const LACKING = {
+  temperature: f => `measured water temperature within ${f.temperature.max_miles} miles`,
+  salinity: f => `measured salinity within ${f.salinity.max_miles} miles`,
+  // A station close enough whose predictions do not reach this hour is said
+  // as such, not as "none close enough".
+  tide: (f, ctx) => `NOAA tide prediction ${ctx.tide ? 'for this hour' : `within ${f.tide.max_miles ?? 12} miles`}`,
+  current: (f, ctx) => `NOAA current prediction ${ctx.current ? 'for this hour' : `within ${f.current.max_miles ?? 8} miles`}`,
+};
+// The longer note under a place not rated for want of a temperature: its
+// forecast table has a Water column, which is the NOAA Bay model's
+// forecast, not a measurement, and the rating does not use it (P38).
+export const TEMP_NOTE = 'The Water column in the forecast table below is the NOAA Chesapeake Bay model\'s forecast, not a measurement; the rating uses only measured water temperature.';
+export const lacksTemperature = nr => typeof nr === 'string' && nr.includes('water temperature');
+
 // A value against a band: good inside [good_from, good_to], falling to poor
 // at poor_below / poor_above, and "off" beyond off_below / off_above. Any
 // edge the rules leave out is open-ended.
@@ -156,9 +226,8 @@ export function scoreAt(spot, rules, ctx, t) {
     const l = lightAt(ctx.sun, t, f.light.window_minutes);
     if (l) use('light', f.light.weight, l === 'low_light' ? f.light.in_window : l === 'day' ? f.light.day : f.light.night, l);
   }
-  const need = rules.not_rated_without || [];
-  const lacking = need.filter(k => k === 'structure' ? false : missing.includes(k));
-  if (lacking.length) return { score: null, not_rated: `no ${lacking.join(' or ')} prediction close enough`, parts, missing };
+  const lacking = required(rules).filter(k => missing.includes(k));
+  if (lacking.length) return { score: null, not_rated: `no ${lacking.map(k => LACKING[k](f, ctx)).join(' and no ')}`, lacking, parts, missing };
   if (off) return { score: 0, off, parts, missing };
   const score = Math.round((ssum / wsum) * 100) / 100;
   return { score, parts, missing };
@@ -166,25 +235,44 @@ export function scoreAt(spot, rules, ctx, t) {
 
 // The hours of a run of days where a place rates highest: the longest run of
 // hours, containing the best hour, within 0.03 of it. Null when nothing rates
-// Fair or better.
-export function bestWindow(hours, scores, rules, from = 0, to = hours.length) {
+// Fair or better. `cut` is that day's cut points (see grade).
+export function bestWindow(hours, scores, rules, from = 0, to = hours.length, cut = null) {
   let bi = -1;
   for (let i = from; i < to; i++) if (scores[i] != null && (bi < 0 || scores[i] > scores[bi])) bi = i;
-  if (bi < 0 || scores[bi] < rules.words.fair) return null;
+  if (bi < 0 || grade(scores[bi], rules, cut) === 'poor') return null;
   const top = scores[bi];
   let a = bi, b = bi;
   while (a - 1 >= from && scores[a - 1] != null && scores[a - 1] >= top - 0.03) a--;
   while (b + 1 < to && scores[b + 1] != null && scores[b + 1] >= top - 0.03) b++;
-  return { from: hours[a], to: new Date(Date.parse(hours[b]) + 3600000).toISOString(), score: top, word: word(top, rules) };
+  return { from: hours[a], to: new Date(Date.parse(hours[b]) + 3600000).toISOString(), score: top, word: grade(top, rules, cut) };
 }
 
 // Plain words for what helps and what hurts, from the same parts.
+//
+// Tide and current are said together, as one statement, because they often
+// differ: the current in the Bay keeps running out for a while after the
+// tide has started to rise. "tide rising until 9:11 am, current still
+// ebbing" is right; two separate lines ("rising tide", "moving water on the
+// ebb") read as a mistake (red team P24).
+//
+// `opts.now`: the moment the visitor is looking, when the hour shown is the
+// current hour. A tide turn already past by then is not listed as a plus
+// (P10): the rating was worked out for the start of the hour.
 const TYPE = { bridge: 'bridge pilings', reef: 'artificial reef', ground: 'a named fishing ground', shoal: 'a charted shoal or lump', point: 'a point', creek: 'a creek or cove mouth' };
-export function explain(result, ctx, fmtTime) {
+const FLOW = { flood: 'flooding', ebb: 'ebbing' };
+export function explain(result, ctx, fmtTime, opts = {}) {
   const helps = [], hurts = [];
   if (result.not_rated) return { helps, hurts, note: `Not rated: ${result.not_rated}.` };
+  const put = (text, s) => { if (!text) return; if (s >= 0.8) helps.push(text); else if (s <= 0.4) hurts.push(text); };
+  const tide = result.parts.find(p => p.key === 'tide'), cur = result.parts.find(p => p.key === 'current');
+  const turned = tide && opts.now != null && Date.parse(tide.until) <= opts.now;
+  // The current, in words that agree with the tide shown beside it.
+  const flow = c => {
+    if (!c || c.v === 'slack') return null;
+    const against = tide && ((tide.v === 'rising' && c.v === 'ebb') || (tide.v === 'falling' && c.v === 'flood'));
+    return `current ${against ? 'still ' : ''}${FLOW[c.v] || c.v}`;
+  };
   for (const p of result.parts) {
-    const good = p.s >= 0.8, bad = p.s <= 0.4;
     let text = null;
     switch (p.key) {
       case 'structure':
@@ -205,20 +293,24 @@ export function explain(result, ctx, fmtTime) {
         text = p.v === 'good' ? v : p.v.endsWith('low') ? `${v}, fresher than this species likes` : `${v}, saltier than this species likes`;
         break;
       }
-      case 'tide':
-        text = `${p.v} tide until ${fmtTime(p.until)} (NOAA prediction)${p.match ? '' : ', not the stage this kind of place is rated best on'}`;
+      case 'tide': {
+        if (turned) { if (p.s >= 0.8) hurts.push(`the ${p.v} tide turned at ${fmtTime(p.until)} (NOAA prediction); this hour was rated for the ${p.v} tide`); continue; }
+        // When both are pluses they go in one line; the current's own line
+        // is then left out below.
+        const both = cur && cur.s >= 0.8 && p.s >= 0.8 ? flow(cur) : null;
+        text = `tide ${p.v} until ${fmtTime(p.until)}${both ? `, ${both} (NOAA predictions)` : ' (NOAA prediction)'}${p.match ? '' : ', not the stage this kind of place is rated best on'}`;
         break;
+      }
       case 'current':
-        text = p.v === 'slack' ? 'slack water (little current)' : `moving water on the ${p.v} (NOAA prediction)`;
+        if (tide && !turned && tide.s >= 0.8 && p.s >= 0.8 && p.v !== 'slack') continue;
+        text = p.v === 'slack' ? 'slack water, little current (NOAA prediction)' : `${flow(p)} (NOAA prediction)`;
         break;
       case 'light':
         text = { low_light: 'low light around sunrise or sunset', day: 'daylight', night: 'dark' }[p.v];
         break;
     }
-    if (!text) continue;
-    if (good) helps.push(text); else if (bad) hurts.push(text);
+    put(text, p.s);
   }
-  for (const m of result.missing || []) hurts.push(`no ${m} reading or prediction close enough, left out of the rating`);
   const note = result.off ? { too_warm: 'Rated Poor: water above this species\' limit.', too_cold: 'Rated Poor: water below this species\' limit.', too_salty: 'Rated Poor: saltier than this species can take.', too_fresh: 'Rated Poor: fresher than this species can take.' }[result.off] : null;
   return { helps, hurts, note };
 }

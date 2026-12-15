@@ -5,10 +5,13 @@ species from today's conditions and the place's charted structure. A script
 (`src/hotmap.mjs`, scoring in `site/map/score.js`) reads these files every
 morning. No AI is involved.
 
-**Status today: version 0.3, approved by NVR on 13 December 2026.** They
-began as base rules on 13 December 2026. NVR may still check the ratings
-against days on the water and change the numbers; each change raises the
-version and the page shows it.
+**Status today: version 0.4, proposed on 15 December 2026, waiting for both
+owners' approval.** Version 0.3 was approved by NVR on 13 December 2026.
+0.4 changes two things after the 14 December red team found almost every
+spot rated Prime: every factor a species uses is now required
+(`not_rated_without`), and the words are set by the day's spread
+(`grade_spread`), never above the fixed scale in `words`. The page shows the
+status as "proposed, waiting for both owners' approval" until both approve.
 
 ## Where each number comes from
 
@@ -48,10 +51,22 @@ version and the page shows it.
   `ground`, `shoal`, `point`, `creek`), the charted depth in feet it is
   rated for (`depth_ft`), and the bonus for a charted drop-off of at least
   `edge_ft` within 300 metres.
-- `words`: the score needed for Prime, Very good, Good and Fair. Below Fair
-  is Poor.
-- `not_rated_without`: a place with no tide prediction close enough is "not
-  rated today". Nothing is guessed.
+- `words`: the score needed for Prime, Very good, Good and Fair on the fixed
+  scale. Below Fair is Poor. A place never gets a better word than this.
+- `grade_spread`: the share (percent) of the day's rated place-hours each
+  word may take: with 5, 10, 20 and 30, Prime is at most the top 5% of the
+  day, Very good the next 10%, Good the next 20%, Fair the next 30%, and the
+  rest Poor. Scores tied at a cut take the lower word. A place's word is the
+  lower of this and `words` (so a poor day has no Prime). The day's cut
+  points are kept in the ratings file (`cuts`).
+- `not_rated_without`: every factor above that needs data (temperature,
+  salinity where used, tide, current). A place without any one of them, close
+  enough and for that hour, is "not rated today". Nothing is guessed, and a
+  missing factor is never left out of the sum. The code requires every such
+  factor the file uses even if this list were shorter.
+- `shared/conditions.yaml` (not a species): NVR's "Strong wind" setting and
+  how warnings are matched to places. These only add a flag beside a rating
+  and a line under "Working against it"; they never change a score.
 
 ## Changing a rule
 

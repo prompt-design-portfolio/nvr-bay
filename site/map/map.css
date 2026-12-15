@@ -249,6 +249,11 @@ body.fc-on .timebar:not(.fcbar) { display: none; }
 .fcpop .meas { border-top: 1px solid var(--seam); padding-top: 6px; }
 .fch { margin: 0; font-weight: 700; }
 section.fc { margin-top: 14px; border-top: 1px solid var(--seam); padding-top: 10px; }
+.sortrow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; }
+.sortrow button { min-height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--seam); background: var(--black); color: var(--white); font-weight: 700; font-size: 13px; cursor: pointer; }
+.sortrow button[aria-pressed="true"] { background: var(--gold); color: var(--black); border-color: var(--gold); }
+.flag { font-weight: 700; font-size: 11px; padding: 2px 6px; border-radius: 6px; border: 1px solid #ff6b5e; color: #ffb3ab; white-space: nowrap; align-self: start; }
+.peek .flag, .head .flag { margin-left: 6px; }
 .fcviews, .fcunits { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
 .fcviews button, .fcunits button { min-height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--seam); background: var(--black); color: var(--white); font-weight: 700; font-size: 13px; cursor: pointer; }
 .fcviews button[aria-pressed="true"], .fcunits button[aria-pressed="true"] { background: var(--gold); color: var(--black); border-color: var(--gold); }

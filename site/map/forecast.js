@@ -368,6 +368,17 @@ export function createForecast(deps) {
     }));
     return { rows, ref };
   }
+  // One place's forecast row for an hour (an ISO time on the hour), for the
+  // wind and wave line and the "Strong wind" flag beside a rating. Null when
+  // the forecast has no row for that exact hour (past its end, or between
+  // the 3-hourly rows after the first day and a half): nothing is filled in.
+  async function rowAt(pid, iso) {
+    let d;
+    try { d = await placeRows(pid); } catch { return null; }
+    if (!d) return null;
+    const t = Date.parse(iso);
+    return d.rows.find(r => Date.parse(r.at) === t) || null;
+  }
   const shade = (v, max) => (v == null ? '' : `background: rgba(235,185,42,${Math.min(0.85, 0.08 + 0.77 * Math.min(1, v / max)).toFixed(2)}); color: ${v / max > 0.55 ? '#000' : '#fff'}`);
   function cell(v, txt, max) { return h('td', { style: max ? shade(v, max) : null }, v == null ? '—' : txt); }
   let views = store.get('nvr-hot-fcview', 'hours');
@@ -555,7 +566,7 @@ export function createForecast(deps) {
   function clearBand() { bandRows = null; renderBand(); }
   // Frame timings, for the tests that measure how smoothly the layer draws.
   window.nvrForecastStats = { get: () => glw.stats(), reset: () => glw.resetStats(), holdMoving: on => glw.holdMoving(on) };
-  return { setLayer, moved, moving, tapCard, section, conditionsDetail, conditionsCard, active: () => active, clearBand, settings, loadMeta, pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats() };
+  return { setLayer, moved, moving, tapCard, section, rowAt, conditionsDetail, conditionsCard, active: () => active, clearBand, settings, loadMeta, pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats() };
 }
 
 function miles(la1, lo1, la2, lo2) {

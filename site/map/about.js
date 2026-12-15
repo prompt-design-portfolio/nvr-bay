@@ -35,9 +35,17 @@ function ruleItem(title, f) {
     parts.length ? h('ul.rules-f', ...parts.map(([k, v]) => ruleItem(words(k[0].toUpperCase() + k.slice(1)), v))) : null);
 }
 
+const STATUS = { proposed: 'proposed, waiting for both owners\u2019 approval', base: 'base: set by NVR, not yet reviewed' };
+const status = s => STATUS[s] || s;
+const NEED = { temperature: 'measured water temperature', salinity: 'measured salinity', tide: 'NOAA tide prediction', current: 'NOAA current prediction' };
+const WORDN = [['prime', 'Prime'], ['very_good', 'Very good'], ['good', 'Good'], ['fair', 'Fair']];
 function rulesCard(r) {
   const factors = [...(r.structure ? [['structure', r.structure]] : []), ...Object.entries(r.factors || {})].map(([k, f]) => ruleItem(FACTOR[k] || words(k[0].toUpperCase() + k.slice(1)), f));
-  return h('section.card', h('h2', `${r.name} rules`), h('p.sub', `Version ${r.version} \u00b7 ${r.status}${r.updated ? ` \u00b7 updated ${r.updated}` : ''}`),
+  const gs = r.grade_spread;
+  return h('section.card', h('h2', `${r.name} rules`), h('p.sub', `Version ${r.version} \u00b7 ${status(r.status)}${r.updated ? ` \u00b7 updated ${r.updated}` : ''}`),
+    r.not_rated_without?.length ? h('p', `Needed to be rated: ${r.not_rated_without.map(k => NEED[k] || words(k)).join(', ')}. Without any one, a place is not rated today.`) : null,
+    r.words ? h('p', `Scale: ${WORDN.map(([k, n]) => `${n} from ${r.words[k]}`).join(', ')}; below ${r.words.fair} is Poor.${gs ? ` By the day\u2019s spread: Prime at most the top ${gs.prime}% of the day\u2019s rated place-hours, Very good the next ${gs.very_good}%, Good the next ${gs.good}%, Fair the next ${gs.fair}%, the rest Poor; a place takes the lower of the two words.` : ''}`) : null,
+    gs ? basis(gs) : null,
     r.in_season ? h('p', `In season: ${months(r.in_season.months)}${r.in_season.peak_months?.length ? `; best ${months(r.in_season.peak_months)}` : ''}.`) : null,
     r.in_season ? basis(r.in_season) : null,
     r.regions ? h('p', `Rated in: ${r.regions.map(x => REGION[x] || x).join(', ')}.`) : null,
@@ -47,7 +55,11 @@ function rulesCard(r) {
 }
 
 Promise.all([get('ratings/index.json'), get('../data/latest.json'), get('places.json')]).then(([index, report, places]) => {
-  $('#rules').replaceChildren(...index.species.map(s => h('li', local(`#rules-${s.species}`, s.name), ` · version ${s.rules_version} (${s.rules_status})`)));
+  $('#rules').replaceChildren(...index.species.map(s => h('li', local(`#rules-${s.species}`, s.name), ` · version ${s.rules_version} (${status(s.rules_status)})`)));
+  get('rules/conditions.json').then(c => {
+    const w = c?.strong_wind; if (!w) return;
+    $('#conditions').replaceChildren(h('h3', 'Wind and warnings beside a rating'), h('p', `\u201cStrong wind\u201d: the place\u2019s own hourly forecast wind at ${w.wind_kn} kn or more, or gusts at ${w.gust_kn} kn or more. Version ${c.version} \u00b7 ${status(c.status)}. Neither wind nor a warning changes a rating.`), basis(w));
+  }).catch(() => {});
   $('#sources').replaceChildren(
     h('ul', ...report.health.map(x => h('li', `${x.name}: ${x.ok} reporting, ${x.failed} not${x.notes?.length ? ` (${x.notes.join('; ')})` : ''}`))),
     h('p.sub', 'Places: ', ...places.sources.flatMap((s, n) => [n ? ' · ' : '', a(s.link, s.name)])));

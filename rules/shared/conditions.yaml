@@ -1,0 +1,27 @@
+# NVR Hot Map: wind and warnings beside a rating. Proposed 15 Dec 2026,
+# waiting for both owners' approval.
+#
+# These do NOT change any rating: no approved rule says how wind or a
+# warning should change a score. They decide only the short flag shown
+# beside a rating ("Small Craft Advisory", "Strong wind") and the line in
+# "Working against it". The wind and gusts compared are the spot's own
+# hourly forecast from the National Weather Service grid, for the hour shown.
+format: nvr-hot-map-conditions/1
+version: '0.1'
+status: proposed
+updated: '2026-12-15'
+strong_wind:
+  # "Strong wind" when the forecast wind reaches wind_kn or the gusts reach
+  # gust_kn, in knots.
+  wind_kn: 18
+  gust_kn: 25
+  basis: judgement
+  note: NVR setting to be confirmed by both owners. No published source we opened gives a number for
+    fishing; these are a proposed starting point only.
+warnings:
+  # National Weather Service marine warnings and advisories in force for the
+  # spot's own marine zone (site/map/marine-zones.json) are always flagged,
+  # by the Weather Service's own name for them.
+  basis: source
+  source: National Weather Service active alerts (api.weather.gov), matched by marine zone.
+  link: https://www.weather.gov/lwx/

@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// Which National Weather Service marine zone each Hot Map place is in, so a
+// warning is flagged only at the places its own zones cover (a Small Craft
+// Advisory for the Tidal Potomac from Indian Head to Cobb Island says nothing
+// about the Potomac above Indian Head). Run once by hand, and again only if
+// the Weather Service redraws its zones or places.json changes:
+//
+//   NODE_USE_ENV_PROXY=1 node tools/build-marine-zones.mjs
+//
+// It fetches the official zone shapes from api.weather.gov (the zones listed
+// in config/stations.json), keeps them in config/nws-marine-zones.json with a
+// source note, and writes site/map/marine-zones.json: each place's zone.
+//
+// A place inside a zone's shape gets that zone. NOAA's chart puts a named
+// point on the land at its tip, and many creek mouths and points sit up
+// tributaries the marine zones do not cover (St. Leonard Creek, the upper
+// Choptank), so a place outside every shape gets the zone whose edge is
+// nearest, if that edge is within NEAR_MILES, and the distance is kept so
+// the page can say "the nearest marine zone, 1.7 mi away". Farther than
+// that (the Anacostia, the Potomac above Key Bridge), it has no zone and the
+// page says so.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { miles, inGeom, polygons } from './geo.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const NEAR_MILES = 5;
+const API = 'https://api.weather.gov/zones/marine/';
+const readJson = p => JSON.parse(fs.readFileSync(p, 'utf8'));
+
+// Distance in miles from a point to a segment, on a local flat projection
+// (fine over a mile or two).
+function segMiles(p, a, b) {
+  const k = Math.cos((p[1] * Math.PI) / 180);
+  const ax = (a[0] - p[0]) * k, ay = a[1] - p[1], bx = (b[0] - p[0]) * k, by = b[1] - p[1];
+  const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+  const x = ax + t * dx, y = ay + t * dy;
+  return Math.hypot(x, y) * 69.05;
+}
+export function edgeMiles(pt, geom) {
+  let best = Infinity;
+  for (const poly of polygons(geom)) for (const ring of poly) for (let i = 1; i < ring.length; i++) best = Math.min(best, segMiles(pt, ring[i - 1], ring[i]));
+  return best;
+}
+export function zoneFor(pt, zones) {
+  const inside = zones.find(z => inGeom(pt, z.geometry));
+  if (inside) return { zone: inside.id, how: 'inside' };
+  let best = null;
+  for (const z of zones) { const d = edgeMiles(pt, z.geometry); if (!best || d < best.d) best = { z, d }; }
+  return best && best.d <= NEAR_MILES ? { zone: best.z.id, how: 'near', miles: Math.round(best.d * 100) / 100 } : { zone: null, how: 'none', miles: best ? Math.round(best.d * 10) / 10 : null };
+}
+
+const round = c => (typeof c[0] === 'number' ? [Math.round(c[0] * 1e5) / 1e5, Math.round(c[1] * 1e5) / 1e5] : c.map(round));
+
+async function main() {
+  const config = readJson(path.join(ROOT, 'config', 'stations.json'));
+  const ids = [...new Set(config.regions.flatMap(r => r.zones))].sort();
+  const zones = [];
+  for (const id of ids) {
+    const res = await fetch(API + id, { headers: { Accept: 'application/geo+json', 'User-Agent': 'nvr-bay-report (tools)' } });
+    if (!res.ok) throw new Error(`${id}: ${res.status}`);
+    const z = await res.json();
+    zones.push({ id, name: z.properties.name, effective: z.properties.effectiveDate || null, geometry: { type: z.geometry.type, coordinates: round(z.geometry.coordinates) } });
+  }
+  const fetched = new Date().toISOString();
+  fs.writeFileSync(path.join(ROOT, 'config', 'nws-marine-zones.json'), JSON.stringify({
+    format: 'nvr-nws-marine-zones/1',
+    source: 'National Weather Service, marine zone shapes from api.weather.gov (/zones/marine/{id}). U.S. Government work.',
+    link: 'https://api.weather.gov/zones/marine/ANZ532', fetched, by: 'tools/build-marine-zones.mjs',
+    zones,
+  }));
+  const places = readJson(path.join(ROOT, 'site', 'map', 'places.json'));
+  const place = {}, near = {}, counts = { inside: 0, near: 0, none: 0 };
+  for (const p of places.spots) { const r = zoneFor([p.lon, p.lat], zones); counts[r.how]++; if (r.zone) place[p.id] = r.zone; if (r.how === 'near') near[p.id] = Math.round(r.miles * 10) / 10; }
+  fs.writeFileSync(path.join(ROOT, 'site', 'map', 'marine-zones.json'), JSON.stringify({
+    format: 'nvr-hot-map-marine-zones/1',
+    source: 'National Weather Service marine zones (api.weather.gov), fetched ' + fetched.slice(0, 10) + ' by tools/build-marine-zones.mjs',
+    rule: `A place inside a zone's shape is in that zone; a place outside every shape (a point on the shore, a creek mouth up a tributary) takes the zone whose edge is nearest, if within ${NEAR_MILES} miles, with that distance in "near"; otherwise it has no zone.`,
+    zones: Object.fromEntries(zones.map(z => [z.id, z.name])), counts, place, near,
+  }));
+  console.log(`${zones.length} zones; places inside ${counts.inside}, near an edge ${counts.near}, none ${counts.none}`);
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e.message); process.exit(1); });
