@@ -18,6 +18,7 @@ import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import * as W from './warn-cases.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = path.join(ROOT, 'site');
@@ -133,23 +134,24 @@ test('the time bar: one hour per step with thumb-sized buttons, day marks, keybo
 
 test('warnings: only those in force, each with its area; one that ends drops off while the page is open', async () => {
   const { ctx, page } = await open('2026-12-15T17:52:00-05:00');
-  // They load folded in one pill (red team P7); Show lists them.
-  // Four advisories to 6 pm, all one kind: the pill names it.
-  assert.match(await text(page, '#banners .pill.adv.mini'), /^Small Craft Advisory in force Show$/, 'four advisories to 6 pm, in one pill');
-  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
-  const pills = await page.$$eval('#banners .pill.adv:not(.mini) .tx', e => e.map(x => x.innerText));
+  // One bar (Corey, 16 Dec 2026): the advisory for the water in view, and
+  // how many others; today, so no day name.
+  assert.match(await text(page, '#warn-bar'), /^Small Craft Advisory · (Upper|Middle|Lower) Bay · until 6 pm \+3 more ›$/, 'four advisories to 6 pm: one named, three more');
+  await page.click('#warn-bar'); await page.waitForTimeout(300);
   // The same event and end: one line naming every part of the Bay, in Bay order.
-  assert.deepEqual(pills, ['Small Craft Advisory until Tue 6 pm · Upper, Middle and Lower Bay, Tidal Potomac']);
-  await page.click('#banners .pill.adv:not(.mini) button'); await page.waitForTimeout(200);
-  const areas = await page.$$eval('#banners .pill.adv .full .area', e => e.filter(x => x.querySelector('a')).map(x => ({ t: x.textContent, a: x.querySelector('a').href })));
+  assert.deepEqual(await page.$$eval('#warn-list > li', e => e.map(x => `${x.querySelector('.wt').innerText} · ${x.querySelector('.wa').innerText}`)), ['Small Craft Advisory until Tue 6 pm · Upper, Middle and Lower Bay, Tidal Potomac']);
+  await page.click('#warn-list .wmore'); await page.waitForTimeout(200);
+  const areas = await page.$$eval('#warn-list .wdet .area', e => e.map(x => ({ t: x.textContent, a: x.querySelector('a').href })));
   assert.equal(areas.length, 4, 'Details gives each Weather Service area with its link');
   for (const x of areas) { assert.match(x.t, /^Area: .*(Chesapeake Bay|Tidal Potomac)/); assert.match(x.a, /^https:\/\/forecast\.weather\.gov\//); }
+  await page.click('#warn-x'); await page.waitForTimeout(200);
   await page.click('#sheet-head'); await page.waitForTimeout(300);
   await page.evaluate(() => document.getElementById('tab-report').click()); await page.waitForTimeout(400);
   assert.equal(await page.$$eval('#pane-report .alert', e => e.length), 4);
   // Six pm passes with the page open.
   await page.clock.fastForward('10:00'); await page.waitForTimeout(800);
-  assert.equal(await page.$$eval('#banners .pill.adv', e => e.length), 0, 'the ended advisories are gone from the map');
+  assert.equal(await page.$('#warn-bar'), null, 'the ended advisories are gone from the map: no bar');
+  assert.equal(await page.$$eval('#banners .pill.adv', e => e.length), 0);
   assert.equal(await page.$$eval('#pane-report .alert', e => e.length), 0, 'and from the Report');
   assert.deepEqual(page.errors, []);
   await ctx.close();
@@ -387,9 +389,9 @@ test('an old-format report says a newer update is not in yet once one is overdue
 });
 
 // Plan 1c: a warning that ends leaves the grade flags and "Working against
-// it" at the same time as the pill; a reissue of the same warning for the
+// it" at the same time as the warnings bar; a reissue of the same warning for the
 // same area with a new end time counts once, with the later end.
-test('an ended warning leaves the flags and the open spot with the pill; a reissue counts once', async () => {
+test('an ended warning leaves the flags and the open spot with the bar; a reissue counts once', async () => {
   const rep = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, 'latest.json.gz'))));
   const zones = [...new Set(rep.alerts.flatMap(a => a.zones))], a0 = rep.alerts[0];
   rep.alerts.push({ event: 'Gale Warning', headline: 'Gale Warning (test)', area: 'Every Maryland Bay zone (test)', zones, ends: '2026-12-14T20:40:00-05:00', until: '2026-12-14T20:40:00-05:00', regions: ['upper', 'middle', 'lower', 'potomac'], link: 'https://www.weather.gov/lwx/' },
@@ -398,14 +400,16 @@ test('an ended warning leaves the flags and the open spot with the pill; a reiss
   try {
     const { ctx, page } = await open('2026-12-14T20:30:00-05:00', '?tour=0&waves=0#spot=thomas-point-shoal-shoal&species=striped-bass', { width: 1440, height: 900 });
     await toNow(page);
-    assert.match(await text(page, '#banners .pill.adv.mini'), /^Gale Warning and 4 more warnings in force\b/, 'the gale first, and how many other warnings (the reissue counted once)');
-    await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
-    assert.deepEqual(await page.$$eval('#banners .pill.adv:not(.mini) .tx', e => e.map(x => x.textContent)), ['Gale Warning until Mon 8:40 pm · Upper, Middle and Lower Bay, Tidal Potomac', 'Small Craft Advisory until Tue 6 pm · Upper and Middle Bay, Tidal Potomac', 'Small Craft Advisory until Tue 9 pm · Lower Bay'], 'the reissue counts once, with its later end kept');
+    assert.match(await text(page, '#warn-bar'), /^Gale Warning · (Upper|Middle|Lower) Bay · until 8:40 pm \+4 more ›$/, 'the gale first, and how many other warnings (the reissue counted once)');
+    await page.click('#warn-bar'); await page.waitForTimeout(300);
+    assert.deepEqual(await page.$$eval('#warn-list > li', e => e.map(x => `${x.querySelector('.wt').innerText} · ${x.querySelector('.wa').innerText}`)), ['Gale Warning until Mon 8:40 pm · Upper, Middle and Lower Bay, Tidal Potomac', 'Small Craft Advisory until Tue 6 pm · Upper and Middle Bay, Tidal Potomac', 'Small Craft Advisory until Tue 9 pm · Lower Bay'], 'the reissue counts once, with its later end kept');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+    assert.equal(await page.isVisible('#warn-screen'), false, 'Escape closes the warnings screen');
     assert.equal(await text(page, '#ctx .head .flag'), 'Gale Warning');
     assert.match(await text(page, '#ctx ul.hurts'), /Gale Warning in force until Mon 8:40 pm/);
     await page.clock.fastForward('16:00'); await page.waitForTimeout(800);
-    assert.match(await text(page, '#banners .pill.adv.mini'), /^Small Craft Advisory in force/);
-    assert.equal(await text(page, '#ctx .head .flag'), 'Small Craft Advisory', 'the spot\'s flag follows the pill');
+    assert.match(await text(page, '#warn-bar'), /^Small Craft Advisory · /);
+    assert.equal(await text(page, '#ctx .head .flag'), 'Small Craft Advisory', 'the spot\'s flag follows the bar');
     assert.doesNotMatch(await text(page, '#ctx'), /Gale/);
     await page.click('[data-back]'); await page.waitForTimeout(400);
     assert.ok(!(await page.$$eval('#top .flag', e => e.map(x => x.textContent))).includes('Gale Warning'), 'and so do the lists');
@@ -605,16 +609,12 @@ for (const [width, height] of [[360, 740], [390, 844], [390, 580]]) {
   });
 }
 
-test('360 px: each expanded warning shows its whole area, wrapping to a second line', async () => {
+test('360 px: on the warnings screen each line shows its whole area, wrapping rather than cut', async () => {
   const { ctx, page } = await open('2026-12-14T20:30:00-05:00', '?tour=0', { width: 360, height: 740 });
-  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(300);
-  const pills = await page.$$eval('#adv-list .pill', els => els.map(p => { const t = p.querySelector('.tx'), b = p.querySelector('button').getBoundingClientRect(), r = t.getBoundingClientRect(); return { text: t.textContent, cut: t.scrollWidth > t.clientWidth + 1, right: r.right, btn: b.left, lines: Math.round(r.height / 16) }; }));
-  assert.ok(pills.length >= 1, 'warnings listed');
-  for (const p of pills) {
-    assert.equal(p.cut, false, `not cut off: ${p.text}`);
-    assert.ok(p.right <= p.btn + 1, `the text stops before Details: ${p.text}`);
-  }
-  assert.ok(pills.some(p => p.lines >= 2), 'a long one wraps');
+  await page.click('#warn-bar'); await page.waitForTimeout(300);
+  const lines = await page.$$eval('#warn-list > li', els => els.map(li => { const a = li.querySelector('.wa'), r = a.getBoundingClientRect(), l = li.getBoundingClientRect(); return { text: a.textContent, cut: a.scrollWidth > a.clientWidth + 1, inside: r.left >= l.left && r.right <= l.right + 0.5, right: l.right }; }));
+  assert.ok(lines.length >= 1, 'warnings listed');
+  for (const l of lines) { assert.equal(l.cut, false, `not cut off: ${l.text}`); assert.ok(l.inside && l.right <= 360, `inside its line and the screen: ${l.text}`); }
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
@@ -680,7 +680,7 @@ for (const [w, hgt] of [[360, 740], [390, 844], [390, 580]]) for (const half of 
     const g = await page.evaluate(() => {
       const r = sel => { const e = document.querySelector(sel); if (!e || e.offsetParent === null) return null; const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; };
       const bubbles = [...document.querySelectorAll('.fcb')].filter(e => !e.hidden).map(e => { const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; });
-      return { card: r('#fc-tap'), ring: r('.tapring'), warn: r('#banners .pill'), heat: r('#heat-btn'), layers: r('#layers-btn'), join: r('#joinbar'), tb: r('#timebar'), zoom: r('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group'), nav: r('.nav-note'), key: r('#fc-legend'), vh: innerHeight, bubbles };
+      return { card: r('#fc-tap'), ring: r('.tapring'), warn: r('#warn-bar'), heat: r('#heat-btn'), layers: r('#layers-btn'), join: r('#joinbar'), tb: r('#timebar'), zoom: r('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group'), nav: r('.nav-note'), key: r('#fc-legend'), vh: innerHeight, bubbles };
     });
     const hit = (a, b) => a && b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
     // "Not for navigation" stays in sight at all times; the wave key too.
@@ -749,86 +749,145 @@ for (const [w, hgt] of [[360, 740], [390, 580], [1440, 900]]) test(`${w} x ${hgt
   await ctx.close();
 });
 
-// Corey, 15 Dec 2026: "when there are a lot [of weather warnings] they just
-// fill up the screen first thing". With 1, 4 and 8 warnings in force, first
-// visit and return: on load one pill line and nothing else stacked under it;
-// open, the list takes at most about a third of the map, scrolls inside
-// itself with "More" at its foot, and Less stays in sight.
+// Corey, 16 Dec 2026: "when we load the app first, there's like 14 of them
+// ... all the way down the screen ... I want one warning at a time ... one
+// bar at the top of the screen." With 1, 4, 8 and 12 warnings in force
+// (8: the live-site case, twelve in the file with four already over; 12:
+// sixteen in the file), first visit and return, at every size: one bar,
+// one line, at most 36 px, clear of the Hot Map switch, Layers and the
+// keys; the tour still opens on top on a first visit. A tap opens the
+// warnings screen with every warning in force, grouped, none that has
+// ended; Close brings back the same map view.
 function withWarnings(n) {
   const rep = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, 'latest.json.gz'))));
-  const a0 = rep.alerts[0];
-  const extra = [
-    { event: 'Gale Warning', area: 'Chesapeake Bay from Pooles Island to Sandy Point MD', regions: ['upper'], until: '2026-12-15T12:00:00-05:00' },
-    { event: 'Gale Warning', area: 'Chesapeake Bay from Drum Point MD to Smith Point VA', regions: ['lower'], until: '2026-12-15T12:00:00-05:00' },
-    { event: 'Special Marine Warning', area: 'Patapsco River including Baltimore Harbor', regions: ['upper'], until: '2026-12-14T23:45:00-05:00' },
-    { event: 'Dense Fog Advisory', area: 'Tidal Potomac from Cobb Island MD to Smith Point VA', regions: ['potomac'], until: '2026-12-15T10:00:00-05:00' },
-  ];
-  const list = n === 1 ? [a0] : [...rep.alerts];
-  for (let i = 0; list.length < n; i++) list.push({ ...a0, ...extra[i], ends: extra[i].until, zones: [`ANZ54${i}`], headline: `${extra[i].event} (test)`, link: `https://forecast.weather.gov/shmrn.php?mz=anz54${i}` });
-  rep.alerts = list.slice(0, n);
+  rep.alerts = n === 1 ? [rep.alerts[0]] : n === 4 ? rep.alerts : n === 8 ? W.LIVE : W.TWELVE;
   return rep;
 }
-const PILL = { 1: /^Small Craft Advisory in force$/, 4: /^Small Craft Advisory in force$/, 8: /^Special Marine Warning (and 7 more warnings( in force)?|\+ 7 more)$/ };
-for (const n of [1, 4, 8]) for (const [w, hgt, q] of [[360, 740, ''], [390, 844, ''], [412, 915, ''], [390, 580, ''], [1440, 900, ''], [360, 740, '?embed=store']]) {
-  test(`${n} warning${n > 1 ? 's' : ''}, ${w} x ${hgt}${q ? ' in the store' : ''}: one pill line on load, first visit and return; open, a third of the map at most`, async () => {
+// Lines on the warnings screen (one per kind and end time), and the ended ones' end times.
+const GROUPS = { 1: 1, 4: 1, 8: 4, 12: 4 }, ENDED = /Mon (8|9) pm/;
+async function barGeom(page) {
+  return page.evaluate(() => {
+    const r = e => { const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom, h: q.height }; };
+    const bar = document.getElementById('warn-bar'), tx = bar?.querySelector('.tx');
+    const others = ['#heat-btn', '#layers-btn', '.keys > *', '#note > *', '#fc-still'].flatMap(s => [...document.querySelectorAll(s)]).filter(e => !e.hidden && e.offsetParent && getComputedStyle(e).visibility !== 'hidden').map(e => ({ id: e.id || e.className, ...r(e) }));
+    return {
+      kids: [...document.getElementById('banners').children].filter(e => !e.hidden).map(e => e.className),
+      text: bar?.innerText.replace(/\s+/g, ' ').trim(), bar: bar && r(bar), cut: tx && tx.scrollWidth > tx.clientWidth + 1, txh: tx && tx.getBoundingClientRect().height,
+      map: r(document.getElementById('map')), others,
+    };
+  });
+}
+const overlaps = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
+for (const n of [1, 4, 8, 12]) for (const [w, hgt, q] of [[360, 740, ''], [390, 844, ''], [412, 915, ''], [390, 580, ''], [1440, 900, ''], [360, 740, '?embed=store']]) {
+  test(`${n} warning${n > 1 ? 's' : ''} in force, ${w} x ${hgt}${q ? ' in the store' : ''}: one bar, one line, first visit and return; its screen lists them all`, async () => {
     serve.latest = withWarnings(n);
     try {
-      const { ctx, page } = await open('2026-12-14T22:30:00-05:00', q, { width: w, height: hgt });
-      const calm = async when => {
-        const g = await page.evaluate(() => {
-          const tx = document.querySelector('#banners .pill.adv.mini .tx'), note = document.getElementById('note').getBoundingClientRect();
-          return { kids: [...document.getElementById('banners').children].filter(e => !e.hidden).map(e => e.className), text: tx?.textContent, cut: tx && tx.scrollWidth > tx.clientWidth + 1, h: Math.round(tx?.closest('.pill').getBoundingClientRect().height), note: Math.round(note.height) };
-        });
-        assert.deepEqual(g.kids, ['pill adv mini'], `${when}: only the one pill (${g.kids.join(', ')})`);
-        assert.match(g.text, PILL[n], `${when}: ${g.text}`);
-        assert.ok(!g.cut && g.h <= 34, `${when}: one whole line (${g.h} px)`);
-        assert.ok(g.note <= 34, `${when}: any note under it is one small line (${g.note} px)`);
-      };
+      const { ctx, page } = await open(W.AT, q, { width: w, height: hgt });
+      // First visit: the tour opens on top as before.
+      assert.ok(await page.isVisible('#tour'), 'the tour opens on a first visit');
+      const onTop = await page.evaluate(() => { const t = document.getElementById('tour').getBoundingClientRect(), e = document.elementFromPoint(t.left + t.width / 2, t.top + 12); return !!e?.closest('#tour'); });
+      assert.ok(onTop, 'the tour is on top');
       const skip = page.getByRole('button', { name: /^skip/i }).first();
-      if (await skip.count() && await skip.isVisible()) await skip.click();
-      await page.waitForTimeout(500);
+      await skip.click(); await page.waitForTimeout(500);
+      const calm = async when => {
+        const g = await barGeom(page);
+        assert.equal(g.kids.length, 1, `${when}: only the bar (${g.kids.join(', ')})`);
+        assert.match(g.kids[0], /^warnbar (warn|calm)$/);
+        assert.ok(g.bar.h <= 36, `${when}: the bar is ${g.bar.h} px tall`);
+        assert.ok(!g.cut && g.txh <= 20, `${when}: one whole line (${g.text})`);
+        assert.ok(g.bar.t >= g.map.t && g.bar.b <= g.map.t + 60 && g.bar.l >= g.map.l && g.bar.r <= g.map.r, `${when}: at the top of the map, inside it`);
+        for (const o of g.others) assert.ok(!overlaps(g.bar, o), `${when}: the bar does not overlap ${o.id}`);
+        // The Upper Bay has no warning when only the one Lower Bay advisory is in force.
+        assert.match(g.text, n === 1 ? /^(No warning here · 1 elsewhere( on the Bay)?|1 warning elsewhere) ›$/ : n === 4 ? /^Small Craft Advisory( · Middle Bay)?( · until Tue 6 pm)? \+3( more)? ›$/ : n === 8 ? /^Gale Warning( · Middle Bay)?( · until Tue 6 am)? \+7( more)? ›$/ : /^Gale Warning( · Middle Bay)?( · until Tue 6 am)? \+11( more)? ›$/, `${when}: ${g.text}`);
+        return g;
+      };
       await calm('first visit');
       await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(1200);
-      await calm('return visit');
-      await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(400);
-      const o = await page.evaluate(() => {
-        const r = e => e.getBoundingClientRect(), m = r(document.getElementById('map')), b = r(document.getElementById('banners')), list = document.getElementById('adv-list');
-        const less = document.querySelector('#banners .pill.adv.mini button'), lr = r(less), top = document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2);
-        return { mh: m.height, used: b.bottom - m.top, less: less.textContent, lessShown: top === less || less.contains(top), lines: list.querySelectorAll('.pill').length, over: list.scrollHeight > list.clientHeight + 6, more: list.classList.contains('more') };
+      assert.equal(await page.isVisible('#tour'), false, 'no tour on return');
+      const g = await calm('return visit');
+      // The screen: every warning in force, grouped, none ended.
+      const view = await page.evaluate(() => window.nvrView());
+      await page.click('#warn-bar'); await page.waitForTimeout(400);
+      const s = await page.evaluate(() => {
+        const el = document.getElementById('warn-screen'), q = el.getBoundingClientRect(), m = document.getElementById('map').getBoundingClientRect();
+        const c = document.elementFromPoint(m.left + m.width * 0.7, m.top + m.height / 2);
+        return { open: !el.hidden, l: q.left, t: q.top, w: q.width, h: q.height, title: document.getElementById('warn-title').textContent, nav: /Not for navigation/.test(el.innerText), focus: el.contains(document.activeElement),
+          lines: [...document.querySelectorAll('#warn-list > li')].map(li => ({ t: li.querySelector('.wt').innerText, a: li.querySelector('.wa').innerText, here: li.classList.contains('here') })), mapSeen: !!c && !el.contains(c) };
       });
-      assert.equal(o.less, 'Less'); assert.ok(o.lessShown, 'Less is in sight');
-      assert.ok(o.used <= o.mh / 3 + 2, `the open warnings take ${Math.round(o.used)} of ${Math.round(o.mh)} px`);
-      assert.equal(o.lines, n === 8 ? 4 : 1, 'one line per event and end time');
-      assert.equal(o.more, o.over, '"More" shows exactly when lines are below');
-      if (o.over) {
-        await page.$eval('#adv-list', e => { e.scrollTop = e.scrollHeight; }); await page.waitForTimeout(200);
-        assert.equal(await page.$eval('#adv-list', e => e.classList.contains('more')), false, 'no "More" at the end');
-      }
-      // Round five: Details opened inside the capped list squashed its line,
-      // and the Weather Service's words spilled over the map. Each line's
-      // Details, opened in turn: the line's yellow background holds all its
-      // words, the line comes to the top of the list, and the list stays
-      // within its third of the map.
-      const lines = await page.$$eval('#adv-list > .pill', e => e.length);
-      for (let i = 0; i < lines; i++) {
-        await page.$eval(`#adv-list > .pill:nth-child(${i + 1}) > button`, b => b.click()); await page.waitForTimeout(250);
-        const d = await page.evaluate(k => {
-          const r = e => e.getBoundingClientRect(), list = document.getElementById('adv-list'), el = list.children[k], full = el.querySelector('.full');
-          const p = r(el), f = r(full), l = r(list), m = r(document.getElementById('map'));
-          return { inside: f.top >= p.top - 0.5 && f.bottom <= p.bottom + 0.5 && f.left >= p.left - 0.5 && f.right <= p.right + 0.5, ph: Math.round(p.height), fh: Math.round(f.height), atTop: Math.abs(p.top - l.top) <= 2 || list.scrollTop + list.clientHeight >= list.scrollHeight - 2, used: l.bottom - m.top, mh: m.height, lessShown: (() => { const less = document.querySelector('#banners .pill.adv.mini button'), q = r(less), t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return t === less || less.contains(t); })() };
-        }, i);
-        assert.ok(d.inside, `line ${i + 1}: Details inside its pill (pill ${d.ph} px, Details ${d.fh} px)`);
-        assert.ok(d.atTop, `line ${i + 1}: brought to the top of the list`);
-        assert.ok(d.used <= d.mh / 3 + 2, `line ${i + 1} open: the warnings take ${Math.round(d.used)} of ${Math.round(d.mh)} px`);
-        assert.ok(d.lessShown, `line ${i + 1} open: Less is in sight`);
-        if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `warn${n}-${w}x${hgt}${q ? '-embed' : ''}-details${i + 1}.png`) }).catch(() => {});
-        await page.$eval(`#adv-list > .pill:nth-child(${i + 1}) > button`, b => b.click()); await page.waitForTimeout(150);
-      }
+      assert.ok(s.open, 'the screen opens'); assert.equal(s.title, 'Weather warnings today'); assert.ok(s.nav, '"Not for navigation"'); assert.ok(s.focus, 'focus moves into it');
+      if (w < 768) assert.ok(s.l <= 0 && s.t <= 0 && s.w >= w - 1 && s.h >= hgt - 1, 'full height on a phone');
+      else { assert.ok(s.w <= 400 && s.h >= hgt - 60, 'a panel on a wide screen'); assert.ok(s.mapSeen, 'with the map still in view'); }
+      assert.equal(s.lines.length, GROUPS[n], `one line per kind and end (${s.lines.map(x => x.t).join('; ')})`);
+      for (const l of s.lines) assert.doesNotMatch(l.t, ENDED, `nothing ended: ${l.t}`);
+      const events = [...new Set(serve.latest.alerts.filter(a => Date.parse(a.until) > Date.parse(W.AT)).map(a => a.event))];
+      for (const e of events) assert.ok(s.lines.some(l => l.t.startsWith(e)), `${e} is listed`);
+      // The warning on the bar is the first line, marked for the water in view.
+      if (/^warnbar warn$/.test(g.kids[0])) { assert.ok(s.lines[0].here, 'the first line is for the water in view'); assert.ok(g.text.startsWith(s.lines[0].t.split(' until ')[0]), `the bar's warning first (${s.lines[0].t})`); }
+      else assert.ok(!s.lines.some(l => l.here), 'none marked for the water in view');
+      // For the report: lines the bar and the screen show.
+      console.log(`# lines: ${n} in force, ${w}x${hgt}${q}: bar 1 + screen ${s.lines.length}`);
+      if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `warn${n}-${w}x${hgt}${q ? '-embed' : ''}-screen.png`) }).catch(() => {});
+      // Focus stays inside while it is open.
+      for (let i = 0; i < 12; i++) await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate(() => document.getElementById('warn-screen').contains(document.activeElement)), 'Tab stays inside');
+      await page.click('#warn-x'); await page.waitForTimeout(400);
+      assert.equal(await page.isVisible('#warn-screen'), false, 'Close shuts it');
+      assert.deepEqual(await page.evaluate(() => window.nvrView()), view, 'the same map view');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'warn-bar', 'focus back on the bar');
       assert.deepEqual(page.errors, []);
       await ctx.close();
     } finally { serve.latest = null; }
   });
 }
+
+// The bar names the warning for the part of the Bay under the centre of the
+// map, and follows the map as it moves (the live-site case: a different
+// warning in the Upper Bay, the Middle Bay, the Lower Bay and the Potomac).
+for (const [w, hgt] of [[390, 844], [360, 740], [1440, 900]]) test(`live-site case, ${w} x ${hgt}: the bar names the warning for the Upper, Middle, Lower Bay and Potomac in view; Back closes the screen`, async () => {
+  serve.latest = withWarnings(8);
+  try {
+    const { ctx, page } = await open(W.AT, '?tour=0', { width: w, height: hgt });
+    for (const [part, x] of Object.entries(W.CENTRES)) {
+      await page.evaluate(c => window.nvrJump(c, 9.5), x.c); await page.waitForTimeout(700);
+      const g = await barGeom(page);
+      const [event, where, until] = x.live.split(' · ');
+      if (w >= 390) assert.equal(g.text, `${x.live} +7 more ›`, part);
+      else assert.match(g.text, new RegExp(`^${event}( · ${where})?( · ${until})? \\+7( more)? ›$`), `${part}: ${g.text}`);
+      assert.ok(g.bar.h <= 36 && !g.cut && g.txh <= 20, `${part}: one line`);
+      assert.match(await page.getAttribute('#warn-bar', 'aria-label'), new RegExp(`^Weather warning for the water in view: ${x.live}\\. 7 other warnings in force\\.`));
+      const view = await page.evaluate(() => window.nvrView());
+      await page.click('#warn-bar'); await page.waitForTimeout(400);
+      const first = await page.$eval('#warn-list > li', li => ({ t: li.querySelector('.wt').innerText, here: li.classList.contains('here') }));
+      assert.ok(first.here && first.t.startsWith(`${event} ${until}`), `${part}: the first line is the bar's warning (${first.t})`);
+      assert.match(await text(page, '#warn-sub'), new RegExp(`8 in force .*${where}`), `${part}: the screen says which water is in view`);
+      if (part === 'potomac') { await page.goBack(); await page.waitForTimeout(400); assert.equal(await page.isVisible('#warn-screen'), false, 'Back closes it'); }
+      else { await page.keyboard.press('Escape'); await page.waitForTimeout(300); assert.equal(await page.isVisible('#warn-screen'), false, 'Escape closes it'); }
+      assert.deepEqual(await page.evaluate(() => window.nvrView()), view, `${part}: the same map view after closing`);
+    }
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  } finally { serve.latest = null; }
+});
+
+// A warning that ends while the page is open leaves the bar and the open
+// screen at the next five-minute check, and the bar names the next one.
+test('live-site case: at the five-minute check an ended warning leaves the bar and the open screen', async () => {
+  serve.latest = withWarnings(8);
+  try {
+    const { ctx, page } = await open('2026-12-15T05:50:00-05:00', '?tour=0', { width: 390, height: 844 });
+    await page.evaluate(c => window.nvrJump(c, 9.5), W.CENTRES.middle.c); await page.waitForTimeout(700);
+    assert.equal(await text(page, '#warn-bar'), 'Gale Warning · Middle Bay · until 6 am +7 more ›');
+    await page.click('#warn-bar'); await page.waitForTimeout(300);
+    assert.equal(await page.$$eval('#warn-list > li', e => e.length), 4);
+    await page.clock.fastForward('15:00'); await page.waitForTimeout(800);
+    assert.equal(await text(page, '#warn-bar'), 'Small Craft Advisory · Middle Bay · until 6 pm +5 more ›', 'the gale has ended');
+    const lines = await page.$$eval('#warn-list > li .wt', e => e.map(x => x.innerText));
+    assert.equal(lines.length, 3, lines.join('; '));
+    assert.ok(!lines.some(t => t.startsWith('Gale Warning')), 'and it has left the screen');
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  } finally { serve.latest = null; }
+});
 
 // Red team recheck 4: station labels were left under controls or off screen
 // after about one drag pan in twenty. Real drags (mouse, and touch on a

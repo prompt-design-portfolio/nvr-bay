@@ -126,6 +126,14 @@
         </section>
       </div>
     </aside>
+    <div class="warn-screen" id="warn-screen" role="dialog" aria-modal="true" aria-labelledby="warn-title" hidden>
+      <div class="warn-in">
+        <div class="warn-hd"><h2 id="warn-title">Weather warnings today</h2><button class="warn-x" id="warn-x" type="button" aria-label="Close">&times;</button></div>
+        <p class="sub" id="warn-sub"></p>
+        <ol class="warn-list" id="warn-list"></ol>
+        <p class="warn-foot"><strong>Not for navigation.</strong> From the National Weather Service; check its marine forecast before you go. Warnings that have ended drop off by themselves.</p>
+      </div>
+    </div>
   </div>
 </div>
 <div class="sheet" id="species-sheet" role="dialog" aria-modal="true" aria-label="Choose a species" hidden><div class="sheet-in"><h2>Species</h2><p class="species-note" id="species-note" hidden></p><div id="species-list"></div><button type="button" class="close" data-close>Close</button></div></div>

@@ -433,17 +433,16 @@ test('warnings in force: an ended one is dropped, and a reissue for the same are
 });
 
 // Corey, 15 Dec 2026: many warnings filled the screen. The same event with
-// the same end is one line naming every part of the Bay, in Bay order; the
-// pill names the kind, or the most serious kind and how many others.
-test('warnings grouped: one line per event and end, parts of the Bay in order, a short pill', async () => {
-  const { alertGroups, bayParts, groupArea, warningsPill } = await import('../site/when.js');
+// the same end is one line of the warnings screen naming every part of the
+// Bay, in Bay order.
+test('warnings grouped: one line per event and end, parts of the Bay in order', async () => {
+  const { alertGroups, bayParts, groupArea } = await import('../site/when.js');
   const sca = (regions, area) => ({ event: 'Small Craft Advisory', severity: 'Minor', area, regions, until: '2026-12-15T18:00:00-05:00', link: `https://x/${area}` });
   const four = [sca(['lower'], 'A'), sca(['middle', 'potomac'], 'B'), sca(['upper', 'potomac'], 'C'), sca(['potomac'], 'D')];
   const g = alertGroups(four);
   assert.equal(g.length, 1);
   assert.equal(groupArea(g[0]), 'Upper, Middle and Lower Bay, Tidal Potomac');
   assert.deepEqual(g[0].alerts.map(a => a.area), ['A', 'B', 'C', 'D'], 'every Weather Service area kept for Details');
-  assert.equal(warningsPill(g), 'Small Craft Advisory in force');
   assert.equal(bayParts(['lower']), 'Lower Bay');
   assert.equal(bayParts(['potomac', 'middle']), 'Middle Bay, Tidal Potomac');
   assert.equal(bayParts(['lower', 'upper']), 'Upper and Lower Bay');
@@ -451,15 +450,68 @@ test('warnings grouped: one line per event and end, parts of the Bay in order, a
   const gale = { event: 'Gale Warning', severity: 'Moderate', area: 'E', regions: ['upper'], until: '2026-12-15T12:00:00-05:00' };
   const mixed = alertGroups([...four, { ...sca(['middle'], 'F'), until: '2026-12-16T06:00:00-05:00' }, gale]);
   assert.deepEqual(mixed.map(x => `${x.event} ${x.until}`), ['Gale Warning 2026-12-15T12:00:00-05:00', 'Small Craft Advisory 2026-12-15T18:00:00-05:00', 'Small Craft Advisory 2026-12-16T06:00:00-05:00']);
-  // The pill counts warnings, not kinds: one gale and five advisories.
-  assert.equal(warningsPill(mixed), 'Gale Warning and 5 more warnings in force');
-  assert.equal(warningsPill(mixed, 1), 'Gale Warning and 5 more warnings');
-  assert.equal(warningsPill(mixed, 0), 'Gale Warning + 5 more');
-  assert.equal(warningsPill(alertGroups([gale, sca(['lower'], 'A')])), 'Gale Warning and 1 more warning in force');
   // No parts of the Bay given: the Weather Service's own area, or how many.
   assert.equal(groupArea(alertGroups([{ event: 'X', area: 'Eastern Bay', until: null }])[0]), 'Eastern Bay');
   assert.equal(groupArea(alertGroups([{ event: 'X', area: 'P', until: null }, { event: 'X', area: 'Q', until: null }])[0]), '2 areas, see Details');
   // Some with parts of the Bay, some without: the others are counted, not left out.
   assert.equal(groupArea(alertGroups([{ event: 'X', area: 'P', regions: ['upper'], until: null }, { event: 'X', area: 'Q', regions: [], until: null }])[0]), 'Upper Bay + 1 other area');
   assert.equal(groupArea(alertGroups([{ event: 'X', area: 'P', regions: ['upper'], until: null }, { event: 'X', area: 'Q', until: null }, { event: 'X', area: 'R', until: null }])[0]), 'Upper Bay + 2 other areas');
+});
+
+// Corey, 16 Dec 2026: "Give me the warning for that specific area ... one
+// warning at a time ... one bar at the top of the screen." The bar names
+// the most serious warning in force for the zone under the map's centre,
+// and how many others are in force; "No warning here" when none covers it.
+test('the warnings bar: the zone under the map centre, the most serious warning there, and how many others', async () => {
+  const { zoneUnder, warnBar, warningsHere, alertsInForce, alertGroups, coversHere } = await import('../site/when.js');
+  const { LIVE, TWELVE, CENTRES, AT, warning } = await import('./warn-cases.mjs');
+  const mz = JSON.parse((await import('node:fs')).readFileSync(path.join(ROOT, 'site/map/marine-zones.json'), 'utf8'));
+  const now = Date.parse(AT);
+  // The zone under each centre, from the Weather Service's shapes.
+  for (const [part, x] of Object.entries(CENTRES)) {
+    const z = zoneUnder(mz, x.c);
+    assert.equal(z.zone, x.zone, part); assert.equal(z.part, part);
+  }
+  // Every shape is a Maryland zone with its part of the Bay.
+  assert.deepEqual(Object.keys(mz.shapes).sort(), Object.keys(mz.zones).sort());
+  for (const z of Object.keys(mz.zones)) assert.ok(['upper', 'middle', 'lower', 'potomac'].includes(mz.part[z]), z);
+  // A centre on land near the water takes the zone within 5 miles; far inland, none.
+  assert.equal(zoneUnder(mz, [-76.49, 38.98])?.part, 'middle', 'Annapolis, on the shore');
+  assert.equal(zoneUnder(mz, [-77.5, 39.4]), null, 'Frederick, far from any zone');
+  assert.equal(zoneUnder({ zones: {} }, [-76.4, 39.15]), null, 'no shapes: no zone');
+
+  // The live-site case: twelve in the file, four over, eight in force.
+  const live = alertsInForce(LIVE, now);
+  assert.equal(live.length, 8);
+  assert.equal(alertGroups(live).length, 4, 'four lines on the warnings screen');
+  for (const [part, x] of Object.entries(CENTRES)) {
+    const here = zoneUnder(mz, x.c), b = warnBar(live, here, now);
+    assert.equal(b.kind, 'warn'); assert.equal(b.text, x.live, part); assert.equal(b.more, '+7 more');
+    for (const a of warningsHere(live, here)) assert.ok(a.zones.includes(x.zone), `${part}: ${a.event} covers ${x.zone}`);
+  }
+  // Shorter forms for a narrow screen: "+7", no part of the Bay, no end.
+  const up = zoneUnder(mz, CENTRES.upper.c);
+  assert.deepEqual([1, 2, 3].map(f => { const b = warnBar(live, up, now, f); return `${b.text} ${b.more}`; }),
+    ['Gale Watch · Upper Bay · until Wed 6 am +7', 'Gale Watch · until Wed 6 am +7', 'Gale Watch +7']);
+  // The same day: no day name.
+  assert.equal(warnBar(live, CENTRES.middle && zoneUnder(mz, CENTRES.middle.c), Date.parse('2026-12-15T01:00:00-05:00')).text, 'Gale Warning · Middle Bay · until 6 am');
+  // Twelve in force: each counted once, after the same kind and area reissued is one.
+  const twelve = alertsInForce([...TWELVE, { ...TWELVE[0], headline: 'reissued' }], now);
+  assert.equal(twelve.length, 12);
+  assert.equal(warnBar(twelve, up, now).more, '+11 more');
+  // Nothing for the water in view, some elsewhere: a calm bar that says so.
+  const one = alertsInForce([warning('Small Craft Advisory', 'LP', '2026-12-15T18:00:00-05:00', 'Minor')], now);
+  const calm = warnBar(one, up, now);
+  assert.equal(calm.kind, 'calm'); assert.equal(calm.text, 'No warning here · 1 elsewhere on the Bay'); assert.equal(calm.top, null);
+  assert.equal(warnBar(one, up, now, 2).text, '1 warning elsewhere');
+  assert.equal(warnBar(one, zoneUnder(mz, CENTRES.lower.c), now).text, 'Small Craft Advisory · Lower Bay · until Tue 6 pm');
+  // None in force: no bar. Before the map knows where it is: the most serious anywhere, no place named.
+  assert.equal(warnBar([], up, now), null);
+  assert.equal(warnBar(live, null, now).text, 'Gale Warning · until Tue 6 am');
+  // An older report's warning without zones covers its parts of the Bay.
+  assert.equal(coversHere({ event: 'X', regions: ['upper'] }, up), true);
+  assert.equal(coversHere({ event: 'X', regions: ['lower'] }, up), false);
+  // A Warning before a Watch before an Advisory, then the earliest end.
+  const rank = warningsHere(alertsInForce(TWELVE, now), zoneUnder(mz, [-76.3, 38.9])).map(a => a.event);
+  assert.deepEqual(rank, ['Gale Warning', 'Gale Watch', 'Dense Fog Advisory', 'Small Craft Advisory'], 'Eastern Bay');
 });

@@ -9,7 +9,15 @@
 //
 // It fetches the official zone shapes from api.weather.gov (the zones listed
 // in config/stations.json), keeps them in config/nws-marine-zones.json with a
-// source note, and writes site/map/marine-zones.json: each place's zone.
+// source note, and writes site/map/marine-zones.json: each place's zone,
+// which part of the Bay each zone belongs to (config/stations.json), and
+// each zone's shape simplified to about 100 m (SIMPLIFY), so the map can tell
+// which zone is under the centre of the view and name the warning for it
+// (Corey, 16 Dec 2026: "give me the warning for that specific area").
+//
+// With --cached it reuses the shapes already kept in config/ (no fetch):
+//
+//   node tools/build-marine-zones.mjs --cached
 //
 // A place inside a zone's shape gets that zone. NOAA's chart puts a named
 // point on the land at its tip, and many creek mouths and points sit up
@@ -52,20 +60,47 @@ export function zoneFor(pt, zones) {
   return best && best.d <= NEAR_MILES ? { zone: best.z.id, how: 'near', miles: Math.round(best.d * 100) / 100 } : { zone: null, how: 'none', miles: best ? Math.round(best.d * 10) / 10 : null };
 }
 
+// Douglas-Peucker on one ring, in degrees: drops points that move the
+// outline by less than `tol`. The first and last points are kept, so a
+// closed ring stays closed. Used only for the page's "zone under the map
+// centre"; each place's zone above is worked out on the full shapes.
+const SIMPLIFY = 0.001;
+export function simplifyRing(ring, tol = SIMPLIFY) {
+  if (ring.length <= 4) return ring;
+  const keep = new Uint8Array(ring.length); keep[0] = keep[ring.length - 1] = 1;
+  const stack = [[0, ring.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop(); let best = -1, at = -1;
+    const [ax, ay] = ring[a], [bx, by] = ring[b], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = ring[i];
+      const d = L ? Math.abs(dy * px - dx * py + bx * ay - by * ax) / L : Math.hypot(px - ax, py - ay);
+      if (d > best) { best = d; at = i; }
+    }
+    if (best > tol) { keep[at] = 1; stack.push([a, at], [at, b]); }
+  }
+  const out = ring.filter((_, i) => keep[i]);
+  return out.length >= 4 ? out : ring;
+}
+const r4 = ring => ring.map(([x, y]) => [Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4]);
+const simplify = geom => ({ type: geom.type, coordinates: geom.type === 'Polygon' ? geom.coordinates.map(r => r4(simplifyRing(r))) : geom.coordinates.map(p => p.map(r => r4(simplifyRing(r)))) });
+
 const round = c => (typeof c[0] === 'number' ? [Math.round(c[0] * 1e5) / 1e5, Math.round(c[1] * 1e5) / 1e5] : c.map(round));
 
 async function main() {
   const config = readJson(path.join(ROOT, 'config', 'stations.json'));
   const ids = [...new Set(config.regions.flatMap(r => r.zones))].sort();
-  const zones = [];
-  for (const id of ids) {
+  const cached = process.argv.includes('--cached');
+  let zones = [], fetched;
+  if (cached) ({ zones, fetched } = readJson(path.join(ROOT, 'config', 'nws-marine-zones.json')));
+  else for (const id of ids) {
     const res = await fetch(API + id, { headers: { Accept: 'application/geo+json', 'User-Agent': 'nvr-bay-report (tools)' } });
     if (!res.ok) throw new Error(`${id}: ${res.status}`);
     const z = await res.json();
     zones.push({ id, name: z.properties.name, effective: z.properties.effectiveDate || null, geometry: { type: z.geometry.type, coordinates: round(z.geometry.coordinates) } });
   }
-  const fetched = new Date().toISOString();
-  fs.writeFileSync(path.join(ROOT, 'config', 'nws-marine-zones.json'), JSON.stringify({
+  if (!cached) fetched = new Date().toISOString();
+  if (!cached) fs.writeFileSync(path.join(ROOT, 'config', 'nws-marine-zones.json'), JSON.stringify({
     format: 'nvr-nws-marine-zones/1',
     source: 'National Weather Service, marine zone shapes from api.weather.gov (/zones/marine/{id}). U.S. Government work.',
     link: 'https://api.weather.gov/zones/marine/ANZ532', fetched, by: 'tools/build-marine-zones.mjs',
@@ -79,6 +114,10 @@ async function main() {
     source: 'National Weather Service marine zones (api.weather.gov), fetched ' + fetched.slice(0, 10) + ' by tools/build-marine-zones.mjs',
     rule: `A place inside a zone's shape is in that zone; a place outside every shape (a point on the shore, a creek mouth up a tributary) takes the zone whose edge is nearest, if within ${NEAR_MILES} miles, with that distance in "near"; otherwise it has no zone.`,
     zones: Object.fromEntries(zones.map(z => [z.id, z.name])), counts, place, near,
+    // The part of the Bay each zone is in, as the report names it (config/stations.json).
+    part: Object.fromEntries(zones.map(z => [z.id, config.regions.find(r => r.zones.includes(z.id))?.id || null])),
+    shapes_note: `Each zone's official shape, simplified to within ${Math.round(SIMPLIFY * 111000)} m, for finding the zone under the centre of the map view.`,
+    shapes: Object.fromEntries(zones.map(z => [z.id, simplify(z.geometry)])),
   }));
   console.log(`${zones.length} zones; places inside ${counts.inside}, near an edge ${counts.near}, none ${counts.none}`);
 }

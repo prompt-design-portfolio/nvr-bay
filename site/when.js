@@ -86,7 +86,7 @@ const REGION_NAME = { upper: 'Upper Bay', middle: 'Middle Bay', lower: 'Lower Ba
 export const alertArea = a => a.area || (a.regions || []).map(r => REGION_NAME[r] || r).join(', ') || 'area not given';
 export const alertUntil = a => (a.until ? `until ${weekday(a.until)} ${clock(a.until)}` : 'end time not given');
 
-// The map's warnings pill and list, kept short when many are in force
+// The warnings screen's list, kept short when many are in force
 // (Corey, 15 Dec 2026: "they just fill up the screen"): warnings with the
 // same event and the same end time are one line naming every part of the
 // Bay they cover, in the order Upper, Middle, Lower Bay, Tidal Potomac.
@@ -128,18 +128,73 @@ export function groupArea(g) {
   const other = g.alerts.filter(a => !(a.regions || []).some(r => PART_ORDER.includes(r))).length;
   return other ? `${parts} + ${other} other area${other > 1 ? 's' : ''}` : parts;
 }
-// The folded pill: the kind of warning when there is one kind, else the most
-// serious kind and how many other warnings are in force (each warning counted
-// once, not each kind): "Gale Warning and 7 more warnings in force". `fit`
-// shortens it for a narrow screen: 2 is the full form, 1 drops " in force",
-// 0 is "Gale Warning + 7 more". The page uses the longest that fits one line.
-export function warningsPill(groups, fit = 2) {
-  const kinds = [...new Set(groups.map(g => g.event))];
-  if (!kinds.length) return '';
-  if (kinds.length === 1) return `${kinds[0]} in force`;
-  const n = groups.reduce((t, g) => t + g.alerts.length, 0) - 1;
-  if (fit <= 0) return `${kinds[0]} + ${n} more`;
-  return `${kinds[0]} and ${n} more warning${n > 1 ? 's' : ''}${fit >= 2 ? ' in force' : ''}`;
+// The one warnings bar over the map (Corey, 16 Dec 2026: "give me the
+// warning for that specific area ... one warning at a time ... one bar at
+// the top of the screen"). It names the most serious warning in force for
+// the part of the Bay in view: a Warning before a Watch before an Advisory,
+// then the Weather Service's severity, then the earliest end.
+//
+// `here` is where the visitor is looking: the marine zone under the centre
+// of the map (zoneUnder) and its part of the Bay. A warning covers it when
+// its zones include that zone; a warning kept without zones (an older
+// report) covers it when its parts of the Bay include that part.
+export const coversHere = (a, here) => !!here && (here.zone && a.zones?.length ? a.zones.includes(here.zone) : (a.regions || []).includes(here.part));
+const byRank = (a, b) => alertRank(b) - alertRank(a) || (a.until ? Date.parse(a.until) : Infinity) - (b.until ? Date.parse(b.until) : Infinity);
+export const warningsHere = (alerts, here) => (alerts || []).filter(a => coversHere(a, here)).sort(byRank);
+// "until 6 pm", or "until Tue 6 pm" when it ends on another day.
+export const untilShort = (a, now = Date.now()) => (a.until ? `until ${ymd(a.until) === ymd(now) ? '' : `${weekday(a.until)} `}${clock(a.until)}` : 'end not given');
+export const partName = part => REGION_NAME[part] || null;
+// The bar's words, from warnings already through alertsInForce. Each
+// warning counts once (the same kind, end and area shown once by
+// alertsInForce), so "+3" is three other warnings in force anywhere.
+// `fit` shortens it for a narrow screen, 0 the longest: 1 shortens "+3
+// more" to "+3", 2 drops the part of the Bay, 3 drops the end time too.
+// Returns null when no warning is in force (no bar at all). With `here`
+// null (the map not drawn yet) it names the most serious anywhere, with no
+// place.
+export function warnBar(alerts, here, now = Date.now(), fit = 0) {
+  if (!alerts?.length) return null;
+  const mine = here ? warningsHere(alerts, here) : [...alerts].sort(byRank), top = mine[0] || null;
+  const n = alerts.length - (top ? 1 : 0);
+  const more = n ? (fit >= 1 ? `+${n}` : `+${n} more`) : '';
+  if (!top) {
+    const text = fit >= 2 ? `${n} warning${n > 1 ? 's' : ''} elsewhere` : fit >= 1 ? `No warning here · ${n} elsewhere` : `No warning here · ${n} elsewhere on the Bay`;
+    return { kind: 'calm', text, more: '', top: null, n };
+  }
+  const where = partName(here?.part);
+  const text = [top.event, fit < 2 && where ? where : null, fit < 3 ? untilShort(top, now) : null].filter(Boolean).join(' · ');
+  return { kind: 'warn', text, more, top, n };
+}
+
+// The zone under a point ([lng, lat]) from marine-zones.json's simplified
+// shapes: the zone whose shape holds it, else the zone whose edge is
+// nearest, if within `maxMiles` (the same 5 miles as a place's zone). Null
+// when the file has no shapes or the point is farther from every zone.
+function inRing([x, y], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+const polys = g => (g?.type === 'Polygon' ? [g.coordinates] : g?.type === 'MultiPolygon' ? g.coordinates : []);
+function edgeMiles([x, y], g) {
+  const k = Math.cos((y * Math.PI) / 180); let best = Infinity;
+  for (const p of polys(g)) for (const ring of p) for (let i = 1; i < ring.length; i++) {
+    const ax = (ring[i - 1][0] - x) * k, ay = ring[i - 1][1] - y, bx = (ring[i][0] - x) * k, by = ring[i][1] - y;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy) * 69.05);
+  }
+  return best;
+}
+export function zoneUnder(mz, pt, maxMiles = 5) {
+  if (!mz?.shapes) return null;
+  const out = zone => ({ zone, part: mz.part?.[zone] || null, name: mz.zones?.[zone] || zone });
+  for (const [zone, g] of Object.entries(mz.shapes)) if (polys(g).some(p => inRing(pt, p[0]) && !p.slice(1).some(h => inRing(pt, h)))) return out(zone);
+  let best = null;
+  for (const [zone, g] of Object.entries(mz.shapes)) { const d = edgeMiles(pt, g); if (!best || d < best.d) best = { zone, d }; }
+  return best && best.d <= maxMiles ? out(best.zone) : null;
 }
 
 // Which update a file came from. Updates are named by their Maryland start

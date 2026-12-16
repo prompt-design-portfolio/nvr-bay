@@ -5,7 +5,7 @@
 // estimates or fills in a value.
 import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
 import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
-import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warningsPill, updateLine, LATE, runName } from '../when.js';
+import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, zoneUnder, partName, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
@@ -429,6 +429,9 @@ function initMap() {
     map.once('idle', () => { map.on('moveend', () => { const c = map.getCenter(); saveView({ center: [+c.lng.toFixed(5), +c.lat.toFixed(5)], zoom: +map.getZoom().toFixed(2) }); }); });
   });
   map.on('moveend', onMove);
+  // The warnings bar names the warning for the water now in view.
+  map.on('moveend', () => renderWarnBar());
+  map.once('load', () => renderWarnBar());
   map.on('moveend', () => fc.moved());
   map.on('resize', () => fc.moved());
   map.on('zoomend', zoomClass);
@@ -1234,76 +1237,139 @@ async function share(id) {
   try { await navigator.clipboard?.writeText(url); } catch { /* not allowed */ }
 }
 
-// ---------- banners: advisories, late or old data ----------
-// Over the map: a one-line pill per advisory (tap Details for the Weather
-// Service's full words; never hidden while one is in force), small pills
-// for a late or saved copy, and one dismissible note on striped bass.
+// ---------- banners: the warnings bar, late or old data ----------
+// Over the map: the one warnings bar (below), small pills for a late or
+// saved copy, and one dismissible note on striped bass.
 function pill(kind, text, ...extra) { return h(`div.pill.${kind}`, h('span.tx', text), ...extra); }
-// The open list: at most about a third of the map's height, pill included,
-// never less than one line; "More" at its foot while lines are below.
-function capAdv() {
-  const list = $('#adv-list'); if (!list || list.hidden) return;
-  // Measured from the top of the map: the pill's own offset counts too.
-  const m = $('#map').getBoundingClientRect(), top = list.getBoundingClientRect().top - m.top;
-  list.style.maxHeight = `${Math.max(44, Math.floor(m.height / 3 - top))}px`;
-  advCue();
+
+// ---------- weather warnings: one bar, and a screen with all of them ----------
+// Corey, 16 Dec 2026: "Give me the warning for ... the area on the map that
+// the customer is looking at ... one warning at a time. If they click the
+// warning, they should be able to open up a screen ... that goes through
+// all the weather warnings for the day. I want one bar at the top of the
+// screen."
+//
+// The bar is one line, never more, and never opens in place. It names the
+// most serious warning in force for the marine zone under the centre of the
+// map ("Gale Warning · Upper Bay · until 6 pm") and how many others are in
+// force anywhere ("+3 more"); when none covers the water in view but some
+// are in force elsewhere it says so, calmly ("No warning here · 3
+// elsewhere on the Bay"), so it never hides that warnings exist. No bar at
+// all when none is in force. It follows the map (moveend) and the
+// five-minute check, which drops warnings that have ended (when.js
+// alertsInForce: red team P2). The wording shortens to fit its one line:
+// "+3", then without the part of the Bay, then the warning's name alone.
+//
+// Where the visitor is looking: the Weather Service marine zone under the
+// map's centre (marine-zones.json shapes; a centre on land takes the zone
+// whose edge is within 5 miles), else the part of the Bay most of the
+// places in view are in.
+function warnHere() {
+  if (!map?.getCenter) return null;
+  const c = map.getCenter(), z = zoneUnder(MZ, [c.lng, c.lat]);
+  return z || { zone: null, part: inView(), name: null };
 }
-// The pill's wording: the longest form that fits its one line, checked
-// again when the map changes size (a phone turned on its side).
-let advGroups = null;
-function fitAdvPill() {
-  const tx = $('#banners .pill.adv.mini .tx'); if (!tx || !advGroups) return;
-  for (let fit = 2; fit >= 0; fit--) { tx.textContent = warningsPill(advGroups, fit); if (tx.scrollWidth <= tx.clientWidth + 1) break; }
-}
-function advCue() { const l = $('#adv-list'); if (l) l.classList.toggle('more', !l.hidden && l.scrollHeight - l.scrollTop - l.clientHeight > 6); }
-// Warnings in force right now: one that has ended is dropped (checked on
-// load and every five minutes), repeats are shown once, and each names the
-// area it covers in the Weather Service's own words (red team P2).
-// The warnings open folded into one pill on every visit (red team P7), one
-// tap shows them, and Less folds them again. Warnings with the same event and
-// end time are one line naming every part of the Bay they cover, with one
-// Details listing each Weather Service area and link (when.js alertGroups).
-// The pill names the kind ("Small Craft Advisory in force"), or the most
-// serious kind and how many other warnings ("Gale Warning and 7 more
-// warnings in force", shortened to fit one line). Open,
-// the list takes at most about a third of the map and scrolls inside itself,
-// with "More" at its foot; Less stays on the pill above it (Corey, 15 Dec
-// 2026: many warnings filled the screen). Re-checked every five minutes.
-let advOpen = false, advFocus = false;
-function renderBanners() {
-  const b = $('#banners'); b.replaceChildren();
+let warnHereNow = null;
+function renderWarnBar() {
+  const b = $('#banners'); if (!b || !report) return;
   const alerts = alertsInForce(report.alerts);
-  if (!alerts) b.append(pill('adv', 'The Weather Service advisories could not be read at this update.', h('a.more', { href: 'https://www.weather.gov/lwx/', target: '_blank', rel: 'noopener' }, 'Check')));
-  else if (alerts.length) {
-    const groups = alertGroups(alerts);
-    const btn = h('button', { type: 'button', 'aria-expanded': String(advOpen), 'aria-controls': 'adv-list' }, advOpen ? 'Less' : 'Show');
-    btn.addEventListener('click', () => { advOpen = !advOpen; advFocus = true; renderBanners(); fc.moved(); });
-    const chip = pill('adv.mini', warningsPill(groups), btn); chip.setAttribute('role', 'status');
-    chip.title = `Weather warnings in force: ${[...new Set(groups.map(g => g.event))].join(', ')}`;
-    b.append(chip);
-    // The longer wording only when it fits on the one line.
-    const tx = chip.querySelector('.tx');
-    advGroups = groups; fitAdvPill();
-    const list = h('div', { id: 'adv-list', class: 'adv-list', hidden: !advOpen });
-    if (advOpen) for (const g of groups) {
-      const heads = [...new Set(g.alerts.map(a => a.headline).filter(Boolean))];
-      const full = h('div.full', h('strong', `${g.event} ${alertUntil(g)}`),
-        ...g.alerts.map(a => h('div.area', `Area: ${alertArea(a)}. `, link(a.link, 'Read it on weather.gov'))),
-        ...heads.map(t => h('div.area', t)));
-      full.hidden = true;
-      const more = h('button', { type: 'button', 'aria-expanded': 'false' }, 'Details');
-      const el = pill('adv', `${g.event} ${alertUntil(g)} · ${groupArea(g)}`, more, full);
-      more.addEventListener('click', () => { const open = full.hidden; full.hidden = !open; el.classList.toggle('open', open); el.querySelector('.tx').hidden = open; more.textContent = open ? 'Less' : 'Details'; more.setAttribute('aria-expanded', String(open));
-        // Bring the opened line to the top of the capped list, so its Details read from the start.
-        if (open) list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top;
-        advCue(); });
-      list.append(el);
-    }
-    list.addEventListener('scroll', advCue, { passive: true });
-    b.append(list);
-    if (advOpen) capAdv();
-    if (advFocus) { advFocus = false; btn.focus({ preventScroll: true }); }
+  let bar = $('#warn-bar');
+  if (!alerts) { bar?.remove(); if (!$('#banners .pill.adv.unread')) b.prepend(pill('adv.unread', 'The Weather Service warnings could not be read at this update.', h('a.more', { href: 'https://www.weather.gov/lwx/', target: '_blank', rel: 'noopener' }, 'Check'))); return; }
+  $('#banners .pill.adv.unread')?.remove();
+  const here = warnHere(); warnHereNow = here;
+  if (!alerts.length) { bar?.remove(); if ($('#warn-screen') && !$('#warn-screen').hidden) renderWarnScreen(); return; }
+  if (!bar) {
+    bar = h('button', { type: 'button', id: 'warn-bar', class: 'warnbar', 'aria-haspopup': 'dialog', 'aria-controls': 'warn-screen' },
+      h('span.dot', { 'aria-hidden': 'true' }), h('span.tx'), h('span.more'), h('span.chev', { 'aria-hidden': 'true' }, '\u203a'));
+    bar.addEventListener('click', () => openWarnScreen());
+    b.prepend(bar);
   }
+  fitWarnBar(alerts, here);
+  if ($('#warn-screen') && !$('#warn-screen').hidden) renderWarnScreen();
+}
+// The longest wording that fits the bar's one line; checked again when the
+// map changes size (a phone turned on its side).
+function fitWarnBar(alerts = alertsInForce(report?.alerts), here = warnHereNow) {
+  const bar = $('#warn-bar'); if (!bar || !alerts?.length) return;
+  const tx = bar.querySelector('.tx'), more = bar.querySelector('.more');
+  let w = null;
+  for (let fit = 0; fit <= 3; fit++) {
+    w = warnBar(alerts, here, Date.now(), fit);
+    tx.textContent = w.text; more.textContent = w.more; more.hidden = !w.more;
+    if (tx.scrollWidth <= tx.clientWidth + 1) break;
+  }
+  bar.className = `warnbar ${w.kind}`;
+  const n = w.n, others = n ? ` ${n} other warning${n > 1 ? 's' : ''} in force.` : '';
+  const said = w.kind === 'warn' ? `Weather warning for the water in view: ${warnBar(alerts, here, Date.now(), 0).text}.${others}` : `No weather warning for the water in view.${others.replace(' in force', ' in force elsewhere on the Bay')}`;
+  bar.setAttribute('aria-label', `${said} Open the list of weather warnings today.`);
+}
+
+// The warnings screen: every warning in force, one line per kind and end
+// time naming all its areas (when.js alertGroups and groupArea), the ones
+// for the water in view first, each with the Weather Service's own words
+// and link under Details. A sheet over the map on a phone, a panel on a
+// wide screen; Close, Escape and Back close it, focus stays inside while
+// it is open and goes back to the bar, and the map under it never moves.
+function renderWarnScreen() {
+  const el = $('#warn-screen'); if (!el) return;
+  const list = $('#warn-list'), alerts = alertsInForce(report?.alerts) || [], here = warnHereNow;
+  const mine = new Set(here ? warningsHere(alerts, here) : []);
+  const groups = alertGroups(alerts), first = groups.filter(g => g.alerts.some(a => mine.has(a)));
+  const order = [...first, ...groups.filter(g => !first.includes(g))];
+  const open = new Set([...list.querySelectorAll('.wg[data-open]')].map(e => e.dataset.key));
+  const where = here?.part ? partName(here.part) : null;
+  $('#warn-sub').textContent = !alerts.length ? 'No National Weather Service warning is in force for the Maryland Bay or tidal Potomac now.'
+    : `${alerts.length} in force from the National Weather Service${where ? `. ${first.length ? 'First, the ones for the water in view' : 'None for the water in view'} (${here.zone ? `${here.name}, ${where}` : where})` : ''}.`;
+  list.replaceChildren(...order.map(g => {
+    const key = `${g.event}|${g.until || ''}`, isOpen = open.has(key), inView = first.includes(g);
+    const heads = [...new Set(g.alerts.map(a => a.headline).filter(Boolean))];
+    const det = h('div.wdet', { id: `wdet-${order.indexOf(g)}`, hidden: !isOpen },
+      ...g.alerts.map(a => h('p.area', h('strong', 'Area: '), alertArea(a), '. ', link(a.link, 'Read it on weather.gov'))),
+      ...heads.map(t => h('p.head', t)));
+    const btn = h('button.wmore', { type: 'button', 'aria-expanded': String(isOpen), 'aria-controls': det.id }, isOpen ? 'Hide details' : 'Details');
+    const li = h('li.wg', { 'data-key': key, ...(isOpen ? { 'data-open': '' } : {}), class: `wg${g.rank >= 30 ? ' w3' : g.rank >= 20 ? ' w2' : ''}${inView ? ' here' : ''}` },
+      h('p.wt', h('strong', g.event), ' ', alertUntil(g)),
+      h('p.wa', groupArea(g)),
+      inView ? h('p.wh', 'Covers the water in view') : null,
+      btn, det);
+    btn.addEventListener('click', () => { const o = det.hidden; det.hidden = !o; btn.setAttribute('aria-expanded', String(o)); btn.textContent = o ? 'Hide details' : 'Details'; if (o) li.dataset.open = ''; else delete li.dataset.open; });
+    return li;
+  }));
+}
+let warnBack = null;
+function openWarnScreen() {
+  const el = $('#warn-screen'); if (!el || !el.hidden) return;
+  warnBack = document.activeElement;
+  warnHereNow = warnHere() || warnHereNow;
+  renderWarnScreen();
+  el.hidden = false; document.body.classList.add('warn-open');
+  // Back (the phone's back gesture) closes it: one history entry, same address.
+  try { history.pushState({ ...(history.state || {}), nvrWarn: 1 }, ''); } catch { /* not allowed */ }
+  $('#warn-x').focus({ preventScroll: true });
+}
+function closeWarnScreen(fromHistory = false) {
+  const el = $('#warn-screen'); if (!el || el.hidden) return;
+  el.hidden = true; document.body.classList.remove('warn-open');
+  if (!fromHistory && history.state?.nvrWarn) history.back();
+  const back = warnBack?.isConnected ? warnBack : $('#warn-bar');
+  back?.focus?.({ preventScroll: true });
+}
+$('#warn-x').addEventListener('click', () => closeWarnScreen());
+$('#warn-screen').addEventListener('click', e => { if (e.target.id === 'warn-screen') closeWarnScreen(); });
+$('#warn-screen').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeWarnScreen(); return; }
+  if (e.key !== 'Tab') return;
+  const f = [...$('#warn-screen').querySelectorAll('button, a[href]')].filter(x => x.offsetParent !== null);
+  const k = f.indexOf(document.activeElement);
+  if (e.shiftKey && k <= 0) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && k === f.length - 1) { e.preventDefault(); f[0].focus(); }
+});
+addEventListener('popstate', () => { if (!$('#warn-screen').hidden) closeWarnScreen(true); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#warn-screen').hidden) { e.preventDefault(); closeWarnScreen(); } });
+addEventListener('hashchange', () => closeWarnScreen(true));
+function renderBanners() {
+  const b = $('#banners');
+  for (const el of [...b.children]) if (el.id !== 'warn-bar' && !el.matches('.pill.adv.unread')) el.remove();
+  renderWarnBar();
   // Parts of the page from different updates (plan 1b): say which part is
   // from which update. An overdue update is said on the update line below.
   const mixed = partsNote(); if (mixed) b.append(pill('info', mixed));
@@ -1393,7 +1459,7 @@ function spotInView() {
   map.panBy([q.x - wrap.width / 2, q.y - (top + bottom) / 2], { duration: 350 });
 }
 function setSheet(state) {
-  sheet = state; renderPeek();
+  sheet = state; if (state === 'half') halfAt = Date.now(); renderPeek();
   const p = $('#panel'); p.dataset.state = state; p.style.height = '';
   $('#sheet-head').setAttribute('aria-expanded', String(state !== 'closed'));
   const st = $('#stage').style;
@@ -1436,7 +1502,7 @@ function fitClosed(resize = true) {
 // The tide, for any hour, from NOAA's predictions.
 function summary() {
   const rr = regionReport(inView()), out = [h('span.where', REGION[rr.id])];
-  // An advisory in force is the gold pill at the top of the map, in the
+  // A warning in force is the warnings bar at the top of the map, in the
   // Weather Service's words; it is not repeated down here.
   if (!report.alerts) out.push(h('span.adv', 'Advisories not read'));
   const t = tideState(rr);
@@ -1528,6 +1594,20 @@ function renderPanel() {
   if (ctx) renderCtx(); else renderTab();
   renderPeek();
 }
+// A spot's card can grow just after the sheet opened half way (its wind
+// flag comes with its hourly forecast, a moment later), which left only one
+// reason in view at 390 x 664 (P28). Within a second and a half of opening,
+// the half height is worked out again; later re-draws (the time bar, the
+// five-minute check) never move the sheet under the reader's thumb.
+let halfAt = 0;
+function refitHalf() {
+  if (wide() || sheet !== 'half' || ctx?.kind !== 'spot' || $('#panel').style.height || Date.now() - halfAt > 1500) return;
+  const st = $('#stage').style, now = parseFloat(st.getPropertyValue('--sheet-h')) || 0, want = sheetPx('half');
+  if (Math.abs(want - now) < 3) return;
+  st.setProperty('--sheet-h', `${want}px`); st.setProperty('--map-b', `${want}px`);
+  setTimeout(() => { map?.resize(); placeLayers(); spotInView(); }, 280);
+}
+if ('ResizeObserver' in window) new ResizeObserver(() => refitHalf()).observe($('#ctx'));
 function renderTab() {
   if (tab === 'spots') { renderPrompt(); renderLists(); renderTable(); }
   else if (tab === 'conditions') renderConditions();
@@ -1775,7 +1855,7 @@ function renderPrompt() {
   // aside until there is room again (red team P16, P28).
   const short = () => $('#mapwrap').classList.toggle('short', !wide() && $('#mapwrap').clientHeight < 340);
   short();
-  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitAdvPill(); capAdv(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 
@@ -2049,6 +2129,8 @@ window.nvrSpotScreen = () => { const p = ctx?.kind === 'spot' && placeById(ctx.i
 window.nvrLayerOrder = () => map?.getStyle().layers.map(l => l.id);
 // For the tests: move the map to a centre.
 window.nvrFly = c => map?.jumpTo({ center: c });
+// For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
+window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
 function maybeTour() {
   if (QS.get('tour') === '0') return;
@@ -2149,7 +2231,7 @@ async function start() {
     refreshAges();
     for (const m of markers) { const el = m.getElement(), t = el.dataset.measuredMk; if (t) el.textContent = el.textContent.replace(/[^·]*$/, ` ${measured(t)}`); }
     if (hourStart() !== lastHour) { lastHour = hourStart(); buildTimeline(); renderBar(); refreshMap(); fc.setTime(barAt()); renderPanel(); }
-    // A warning that ends leaves the pill, the Report, the grade flags in
+    // A warning that ends leaves the warnings bar and screen, the Report, the grade flags in
     // the lists and an open spot's "Working against it" together (red team
     // P2, plan 1c), keeping the reader's place in the sheet.
     if (Date.now() - lastCheck >= 300000) {

@@ -157,7 +157,7 @@ with Play on a 360 px phone), it moves to a row of its own under the label,
 and (i) keeps the top right corner. A forecast's issue time also names its day when it is
 not today. When the report is not today's, its tide times and sunrise and
 sunset name their day. Warnings that have ended drop off on load and every
-five minutes, from the pill, the Report, the flags in the lists and an open
+five minutes, from the warnings bar and screen, the Report, the flags in the lists and an open
 spot's "Working against it" together. An hour ahead, a Conditions card's
 detail shows the forecast for that hour and no station measurements. If the report, ratings and forecast carry different update ids, the
 page says which part is from which update. `npm run test:evening` checks
@@ -171,7 +171,7 @@ under the gold, and the forecast's numbers keep off the dots and off the
 landmark, city and town names (a name wins over a number). The heat is
 warm gold from its faintest edge, so it reads over the blue wave colour as
 well as over the dark water; the waves still show between the spots.
-Expanded, each warning names its whole area, on a second line if needed. Two small keys
+Two small keys
 sit at the top: the Hot Map switch (Corey, 15 Dec 2026: "keep the button
 there but make it a toggle on and off"), with the Poor to Prime key, and the
 wave-height key. The switch reads "Hot Map" beside a small track and knob:
@@ -179,25 +179,38 @@ gold with the knob right when on, grey with the knob left when off. It keeps
 its place, size, words and full contrast either way; off, only the key's
 dots dim. It is a `role="switch"` with `aria-checked`, has a white focus
 ring, and its tap area reaches 44 px tall. The tour's second card names it. Tap a dot for the spot, the water for the
-forecast at the bar's hour; a double tap only zooms. Warnings open folded in
-one pill line that names the kind ("Small Craft Advisory in force · Show"),
-or the most serious kind and how many other warnings, each warning counted
-once ("Gale Warning and 7 more warnings in force"; where that does not fit
-one line, "Gale Warning and 7 more warnings", then "Gale Warning + 7 more",
-checked again when the map changes size); nothing else stacks under it on load (a late update is said on the
-time bar line). Opened, warnings with the same event and the same end time
-are one line naming every part of the Bay they cover, in the order Upper,
-Middle, Lower Bay, Tidal Potomac ("Small Craft Advisory until Tue 6 pm ·
-Upper, Middle and Lower Bay, Tidal Potomac"), with one Details listing each
-Weather Service area and its link (`when.js` `alertGroups`). A line whose
-warnings name parts of the Bay for some and not for others counts the
-others ("Upper Bay + 1 other area"), never leaving one out. The open list,
-pill included and measured from the top of the map, takes at most a third
-of the map, scrolls inside itself with "More" at its foot while lines are
-below, and Less stays on the pill above it. Each line keeps its full
-height: Details opened inside the list stays on its yellow line (the list
-scrolls rather than squashing it) and the opened line comes to the top of
-the list. The
+forecast at the bar's hour; a double tap only zooms.
+
+**Weather warnings: one bar, one screen** (Corey, 16 Dec 2026: "I want one
+warning at a time ... one bar at the top of the screen for weather
+warnings"). One bar at the top of the map, never more than one line (28 px
+tall) and never opening in place. It names one warning: the most serious in
+force for the water under the centre of the map (a Warning before a Watch
+before an Advisory, then the Weather Service's severity, then the earliest
+end), with its part of the Bay and end, and how many other warnings are in
+force anywhere: "Gale Warning · Middle Bay · until Tue 6 am +7 more" (the
+day only when it is not today). Each warning counts once: the same kind
+and area reissued is one (`when.js` `alertsInForce`). Where that does not
+fit, "+7", then the part of the Bay, then the end time step out. When no
+warning covers the water in view but some are in force elsewhere, the bar
+is dark and says "No warning here · 3 elsewhere on the Bay", so it never
+hides that warnings exist; with none in force there is no bar. The water in
+view is the Weather Service marine zone under the map's centre, from the
+zones' official shapes (`marine-zones.json` `shapes`, simplified to about
+100 m by `node tools/build-marine-zones.mjs --cached` from the copy kept in
+`config/nws-marine-zones.json`); a centre on land takes the zone whose edge
+is within 5 miles, else the part of the Bay most places in view are in. The
+bar follows the map as it moves and the five-minute check, when ended
+warnings drop off. A tap on it opens "Weather warnings today": on a phone a
+full-height screen over the map, on a wide screen a panel over the side
+list with the map still in view. It lists every warning in force, one line
+per kind and end time naming every part of the Bay it covers (`when.js`
+`alertGroups`, `groupArea`), the ones for the water in view first and
+marked, each with Details giving every Weather Service area, its headline
+and its link; then "Not for navigation". Close (×), Escape and the phone's
+Back close it, focus stays inside while it is open and goes back to the
+bar, and the map under it never moves. The first-visit tour still opens on
+top; after Skip only the bar shows. The
 Report and the flag beside a spot's grade still name each warning for that
 spot's own zone. The first-visit tour is
 three cards with Skip on each, shown once per device; a visitor from a social
@@ -275,6 +288,10 @@ and when it goes idle (a drag pan does not always end in a 'moveend'), and
 after the sheet or a control finishes sliding. A wave number never
 covers a station label shown, so every label's time and age reads whole. On a short phone the spot card's head is more
 compact, so the first "Working for it" reason shows on first open.
+A spot's card that grows just after the sheet opens (its wind flag comes a
+moment later with its hourly forecast) has its half height worked out again
+within a second and a half of opening, so the reasons stay in view; later
+re-draws never move the sheet.
 The gold heat and glow are drawn by `site/map/hotgl.js`, and the forecast streaks and arrows by `fcgl.js`. Both
 are clipped to the same water outline (`water.png`, read through
 `watermask.js`), so no gold, arrow or streak spills onto land. The navy water

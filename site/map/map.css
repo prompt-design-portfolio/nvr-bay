@@ -92,28 +92,55 @@ td button { background: none; border: 0; color: var(--gold); text-decoration: un
 /* Over the map: banners, the note, the legend bar and Layers at the top. */
 .top-dock { position: absolute; top: 8px; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); z-index: 3; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
 .top-dock > * { pointer-events: auto; }
-#banners, #note, .adv-list { display: flex; flex-direction: column; gap: 6px; }
-.adv-list[hidden] { display: none; }
+#banners, #note { display: flex; flex-direction: column; gap: 6px; }
 #banners:empty, #note:empty { display: none; }
 .pill { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 6px 4px 12px; border-radius: 16px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
 .pill .tx { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pill.open { border-radius: 12px; align-items: flex-start; flex-wrap: wrap; } .pill.open .tx { white-space: normal; overflow: visible; }
 .pill button, .pill a.more { flex: none; min-height: 28px; padding: 0 10px; border-radius: 14px; border: 0; font-weight: 700; font-size: 12px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
-.pill.adv { background: var(--gold); color: var(--black); } .pill.adv button, .pill.adv a.more { background: var(--black); color: var(--gold); } .pill.adv .full { flex-basis: 100%; font-weight: 500; } .pill.adv .full a { color: var(--black); font-weight: 700; }
+.pill.adv { background: var(--gold); color: var(--black); } .pill.adv button, .pill.adv a.more { background: var(--black); color: var(--gold); }
 .pill.info { background: rgba(14,14,14,.92); color: var(--white); border: 1px solid var(--seam); } .pill.info button { background: var(--seam); color: var(--white); }
 .pill .x { width: 28px; padding: 0; font-size: 16px; line-height: 1; justify-content: center; }
-.pill.adv.mini { align-self: flex-start; min-height: 28px; padding: 2px 4px 2px 10px; font-size: 12px; font-weight: 800; }
-/* The expanded warnings name their area in full: the text wraps to a second line rather than cutting the area off (360 px, "· Lowe"). */
-.adv-list .pill { border-radius: 12px; } .adv-list .pill .tx { white-space: normal; overflow: visible; line-height: 1.25; padding: 2px 0; }
-/* Open, the list scrolls inside itself, at most about a third of the map
-   (max-height set by the page: capAdv), with "More" at its foot while lines
-   are below. No background of its own (see the note on P32 below). */
-.adv-list { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 1px; }
-/* Each line keeps its full height, Details included: the list scrolls rather
-   than squashing a line so its words spill over the map (round five). */
-.adv-list > * { flex-shrink: 0; }
-.adv-list.more::after { content: 'More \25BE'; position: sticky; bottom: 0; flex: none; align-self: center; margin-top: -30px; min-height: 24px; padding: 0 12px; display: flex; align-items: center; border-radius: 12px; background: linear-gradient(var(--black), var(--black)); color: var(--gold); font-size: 12px; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,.6); pointer-events: none; }
-.pill.adv .full .area { margin-top: 2px; }
+/* The one warnings bar (Corey, 16 Dec 2026): one line at every size, at
+   most 36 px tall, never opening in place; a tap opens the warnings screen.
+   Gold for a warning over the water in view, dark for "no warning here"
+   while some are in force elsewhere. Its tap area reaches 44 px (::before). */
+.warnbar { position: relative; align-self: flex-start; max-width: 100%; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border-radius: 14px; border: 0; font: 800 12px 'Hanken Grotesk', system-ui, sans-serif; text-align: left; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.5); white-space: nowrap; }
+.warnbar::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; bottom: -6px; }
+.warnbar .tx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.warnbar .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.warnbar .more { flex: none; padding: 1px 7px; border-radius: 10px; font-weight: 800; font-size: 11px; }
+.warnbar .more[hidden] { display: none; }
+.warnbar .chev { flex: none; font-size: 18px; line-height: 1; margin-top: -2px; }
+.warnbar.warn { background: var(--gold); color: var(--black); } .warnbar.warn .dot { background: var(--black); } .warnbar.warn .more { background: var(--black); color: var(--gold); }
+.warnbar.calm { background: rgba(0,0,0,.88); color: var(--white); border: 1px solid var(--seam); font-weight: 700; } .warnbar.calm .dot { background: var(--gold); } .warnbar.calm .chev { color: var(--gold); }
+.warnbar:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+/* The warnings screen: over everything on a phone, full height; on a wide
+   screen a panel over the side list, so the map stays in view. It scrolls
+   inside itself; the map under it never moves. Painted with a one-colour
+   gradient over the map (see the note on P32 below). */
+.warn-screen { position: fixed; inset: 0; z-index: 45; display: flex; background: linear-gradient(var(--coal), var(--coal)); }
+.warn-screen[hidden] { display: none; }
+.warn-in { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: calc(10px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+.warn-hd { position: sticky; top: calc(-10px - env(safe-area-inset-top)); display: flex; align-items: center; gap: 8px; margin: -10px -14px 0; padding: 10px 6px 8px 14px; background: var(--coal); border-bottom: 1px solid var(--seam); z-index: 1; }
+.warn-hd h2 { flex: 1; margin: 0; font-size: 15px; }
+.warn-x { flex: none; width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--seam); background: var(--black); color: var(--white); font-size: 24px; line-height: 1; cursor: pointer; }
+.warn-list { list-style: none; margin: 8px 0; padding: 0; }
+.wg { border: 1px solid var(--seam); border-left: 4px solid var(--w-good); border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; background: var(--black); }
+.wg.w2 { border-left-color: var(--gold); } .wg.w3 { border-left-color: var(--alert); }
+.wg.here { border-top-color: var(--gold); border-right-color: var(--gold); border-bottom-color: var(--gold); }
+.wg p { margin: 2px 0; }
+.wg .wt { font-size: 15px; } .wg .wt strong { color: var(--gold); }
+.wg .wa { font-size: 14px; }
+.wg .wh { font-size: 12px; font-weight: 800; color: var(--gold); text-transform: uppercase; letter-spacing: .04em; }
+.wg .wmore { min-height: 36px; margin-top: 4px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font-weight: 700; font-size: 13px; cursor: pointer; }
+.wg .wdet { margin-top: 6px; font-size: 14px; color: #d0d0d0; }
+.wg .wdet[hidden] { display: none; }
+.wg .wdet .head { color: var(--ash); }
+.warn-foot { font-size: 13px; color: var(--ash); }
+.warn-foot strong { color: var(--white); }
+@media (min-width: 768px) {
+  .warn-screen { position: absolute; inset: 0 auto 0 0; width: 360px; z-index: 6; border-right: 1px solid var(--gold); box-shadow: 8px 0 24px rgba(0,0,0,.5); }
+}
 .tools, .keys { display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none; } .tools > *, .keys > * { pointer-events: auto; }
 /* The Hot Map's on/off switch carries its own key (red team P6): the gold
    heat and dots stay on over a forecast layer until the visitor turns them off. */

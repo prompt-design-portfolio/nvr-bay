@@ -73,7 +73,7 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     assert.ok(join.y > map.y + map.h * 0.6 && join.x >= 0 && join.x + join.w <= w, 'the sign-up box is at the bottom of the map, on screen');
     assert.ok(await page.isVisible('#joinbar-email') && await page.isVisible('#joinbar button'), 'it has an email field and a Join button');
     assert.equal(await page.$$eval('#peek .adv', e => e.filter(x => !/not read/.test(x.textContent)).length), 0, 'an advisory is not repeated in the bottom line');
-    if (await page.$('#banners .pill.adv')) assert.ok((await box(page, '#banners .pill.adv')).y < map.y + map.h * 0.3, 'the advisory stays at the top');
+    if (await page.$('#warn-bar')) assert.ok((await box(page, '#warn-bar')).y < map.y + map.h * 0.3, 'the warnings bar stays at the top');
     // The sheet opens to half with the map still visible above it, and a spot tapped there flies the map and closes it.
     await page.click('#sheet-head'); await page.waitForTimeout(400);
     assert.equal(await page.$eval('#panel', el => el.dataset.state), 'half');
@@ -101,14 +101,15 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     const temps = data.regions.flatMap(r => r.stations).map(s => s.readings.water_temperature).filter(r => r?.ok).map(r => `${r.value.toFixed(1)}°F`);
     const t = /Water (\d+\.\d°F)/.exec(peek);
     assert.ok(t && temps.includes(t[1]), `the summary's water temperature is a station's own reading (${peek})`);
-    // An advisory in force is the pill at the top of the map (never hidden), and is not repeated in the bottom line.
-    // Warnings load folded in one pill (red team P7); Show lists them.
-    const live = (data.alerts || []).filter(a => a.regions.includes('middle') && Date.parse(a.until || a.ends || a.expires) > Date.now());
+    // A warning in force is the one bar at the top of the map (never hidden);
+    // its screen lists every one, and none is repeated in the bottom line.
+    const live = (data.alerts || []).filter(a => Date.parse(a.until || a.ends || a.expires) > Date.now());
     if (live.length) {
-      assert.match(await page.innerText('#banners .pill.adv.mini'), / in force|\+ \d+ more/, 'one pill at the top');
-      await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
-      const top = await page.innerText('#banners');
-      for (const a of live) { assert.ok(top.includes(a.event), 'an advisory for the part in view is listed under the pill'); assert.ok(!peek.includes(a.event), 'and not repeated in the summary'); }
+      assert.ok(await page.isVisible('#warn-bar'), 'one bar at the top');
+      await page.click('#warn-bar'); await page.waitForTimeout(300);
+      const top = await page.innerText('#warn-screen');
+      for (const a of live) { assert.ok(top.includes(a.event), 'every warning is on the warnings screen'); assert.ok(!peek.includes(a.event), 'and not repeated in the summary'); }
+      await page.click('#warn-x'); await page.waitForTimeout(200);
     }
     await page.click('#sheet-head'); await page.waitForTimeout(350);
     for (const tab of ['spots', 'conditions', 'report', 'about']) {
@@ -326,32 +327,23 @@ test('the store page says how the sign-up went, inside the map', async () => {
   }
 });
 
-// Weather warnings load folded into one pill at the top on every visit (red
-// team P7); one tap shows them, Less folds them again.
-test('weather warnings load folded in one pill at the top; Show and Less', async () => {
+// Weather warnings: one bar at the top on every visit, never more than one
+// line (Corey, 16 Dec 2026); a tap opens the screen with all of them.
+test('weather warnings: one bar at the top, one line; a tap opens the warnings screen and Close comes back', async () => {
   const { ctx, page } = await open(390, 844);
-  if (!await page.$('#banners .pill.adv.mini')) { assert.equal(await page.$$eval('#banners .pill.adv', e => e.filter(x => !x.querySelector('.more')).length), 0, 'no warning bar without the pill'); await ctx.close(); return; } // no warnings in force in today's data
-  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), 0, 'nothing but the one pill on arrival');
   const report = await page.evaluate(async () => (await (await fetch('../data/latest.json')).json()).alerts || []);
   const live = report.filter(a => Date.parse(a.until || a.ends || a.expires) > Date.now());
-  const chip = await page.innerText('#banners .pill.adv.mini');
-  // One line per event and end time; the pill names the kind, or the most
-  // serious kind and how many other kinds (Corey, 15 Dec 2026).
-  const groups = new Set(live.map(a => `${a.event}|${Date.parse(a.until || a.ends || a.expires)}`)), kinds = [...new Set(live.map(a => a.event))];
-  const n = groups.size;
-  assert.ok(kinds.some(k => chip.startsWith(k)), `the pill names a kind in force (${chip})`);
-  assert.match(chip, kinds.length === 1 ? /^[\w ]+ in force\s*Show$/ : new RegExp(`\\+ ${kinds.length - 1} more( in force)?\\s*Show$`));
-  const map = await box(page, '#map'), c = await box(page, '#banners .pill.adv.mini');
-  assert.ok(c.y < map.y + map.h * 0.3 && c.h <= 34, 'a small pill at the top');
-  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
-  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), n, 'one tap shows them all');
-  assert.equal(await page.getAttribute('#banners .pill.adv.mini button', 'aria-expanded'), 'true');
-  assert.match(await page.innerText('#banners .pill.adv.mini button'), /Less/);
-  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
-  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), 0, 'Less folds them');
-  await page.click('#banners .pill.adv.mini button'); await page.waitForTimeout(200);
+  if (!live.length) { assert.equal(await page.$('#warn-bar'), null, 'no bar with no warning in force'); assert.equal(await page.$$eval('#banners .pill.adv:not(.unread)', e => e.length), 0); await ctx.close(); return; } // none in force in today's data
+  const map = await box(page, '#map'), c = await box(page, '#warn-bar');
+  assert.ok(c.y < map.y + map.h * 0.3 && c.h <= 36, 'one small bar at the top');
+  assert.equal(await page.$$eval('#banners > *', e => e.filter(x => /warn|adv/.test(x.className)).length), 1, 'one bar, no other warning line');
+  await page.click('#warn-bar'); await page.waitForTimeout(300);
+  assert.ok(await page.isVisible('#warn-screen'), 'the warnings screen opens');
+  assert.equal(await page.$$eval('#warn-list > li', e => e.length), new Set(live.map(a => `${a.event}|${Date.parse(a.until || a.ends || a.expires)}`)).size, 'one line per kind and end');
+  await page.click('#warn-x'); await page.waitForTimeout(300);
+  assert.equal(await page.isVisible('#warn-screen'), false, 'Close shuts it');
   await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(500);
-  assert.equal(await page.$$eval('#banners .pill.adv:not(.mini)', e => e.length), 0, 'folded again on the next visit');
+  assert.equal(await page.isVisible('#warn-screen'), false, 'closed on the next visit');
   await ctx.close();
 });
 
