@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fmtTime } from './time.mjs';
+import { isCancel } from '../site/when.js';
 
 const GOLD = '#EBB92A', BLACK = '#0B0B0C', WHITE = '#FFFFFF', GREY = '#B8B8B8';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -52,8 +53,9 @@ export function cardSvg(report, { address = '' } = {}) {
     parts.push(`<rect x="72" y="${y}" width="936" height="80" rx="14" fill="${GOLD}"/>`);
     T(100, y + 52, 'Advisories could not be read: check weather.gov', { size: 30, fill: BLACK, weight: 700 });
     y += 110;
-  } else if (report.alerts.length) {
-    const ev = [...new Set(report.alerts.map(a => a.event))];
+  } else if (report.alerts.some(a => !isCancel(a))) {
+    // A Weather Service cancellation is not a warning in effect.
+    const ev = [...new Set(report.alerts.filter(a => !isCancel(a)).map(a => a.event))];
     const lines = wrap(`${ev.join(' · ')} in effect. Check weather.gov.`, 50);
     const h = 30 + lines.length * 44;
     parts.push(`<rect x="72" y="${y}" width="936" height="${h}" rx="14" fill="${GOLD}"/>`);
@@ -61,7 +63,7 @@ export function cardSvg(report, { address = '' } = {}) {
     y += h + 30;
   } else y += 20;
   // Four regions.
-  const rowH = report.alerts?.length ? 196 : 210;
+  const rowH = report.alerts?.some(a => !isCancel(a)) ? 196 : 210;
   for (const r of report.regions) {
     const c = cardLines(r);
     parts.push(`<line x1="72" y1="${y}" x2="1008" y2="${y}" stroke="#2A2A2D" stroke-width="2"/>`);

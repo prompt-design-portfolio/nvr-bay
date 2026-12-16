@@ -5,10 +5,12 @@ species from today's conditions and the place's charted structure. A script
 (`src/hotmap.mjs`, scoring in `site/map/score.js`) reads these files every
 morning. No AI is involved.
 
-**Status today: version 0.5, approved on 15 December 2026.** James approved
-version 0.4 (with Corey) that day; Corey decided the partial rule that makes
-0.5 the same day (`reviewed_by: [Corey]`, `review_note`). Version 0.3 was
-approved by NVR on 13 December 2026.
+**Status today: version 0.6, approved (`reviewed_by: [Corey]`).** Partial
+ratings as a fallback below measured places are Corey's decision of 15
+December 2026; 0.6 (16 December 2026) implements it with the hour cap by part
+of the Bay and the list order below (`review_note`). James approved version
+0.4 (with Corey) on 15 December 2026; Corey decided the partial rule that
+made 0.5 the same day. Version 0.3 was approved by NVR on 13 December 2026.
 0.4 changed two things after the 14 December red team found almost every
 spot rated Prime: every factor a species uses is needed for a full rating
 (`not_rated_without`), and the words are set by the day's spread
@@ -73,7 +75,8 @@ were checked against the National Weather Service's published criteria on
   salinity where used, tide, current). A place with all of them, close
   enough and for that hour, gets a full rating. The code requires every such
   factor the file uses even if this list were shorter.
-- `partial` (since 0.5; owner decision, Corey, 15 Dec 2026): a place
+- `partial` (since 0.5; owner decision, Corey, 15 Dec 2026; hour cap by
+  part of the Bay since 0.6, 16 Dec 2026): a place
   missing one or more of those factors is rated on the factors it has
   (structure, light, the predictions and any measured reading close
   enough): the weighted mean of those alone. Nothing missing is given a
@@ -84,11 +87,19 @@ were checked against the National Weather Service's published criteria on
   with no full-data place-hour at all, the partial place-hours set the cut
   points (`cuts_from: partial`), still held at the cap. A partial rating
   is also never better than the best word any full-data place of that
-  species has at that hour (`score.js` `hourCaps` and `gradeAt`): partial
-  ratings are a fallback so the map is never empty, never a way to beat
-  measured places (Corey's intent: "always go for the highest probability
-  areas if there is truly no data to work with"). With no full-data place
-  at that hour, the cap alone holds. In every list every full-data place
+  species has at that hour in the place's own part of the Bay (Upper,
+  Middle, Lower Bay or Tidal Potomac, as `places.json` and the ratings
+  file's `rg` give it); when that part has no full-data place that hour,
+  the best full-data word anywhere on the Bay that hour; with none at all,
+  the cap alone (Good) holds (`score.js` `hourCaps`, `capFor` and
+  `gradeAt`; the build and the page run the same code). Partial ratings
+  are a fallback so the map is never empty, never a way to beat measured
+  places (Corey's intent: "always go for the highest probability areas if
+  there is truly no data to work with"). Per part of the Bay because the
+  lists can be filtered by part: with one cap for the whole Bay, the
+  Potomac's blue catfish list led with measured Poor places while 86
+  partial places there were Good and glowed brightest on the map (10 am,
+  14 Dec 2026). In every list every full-data place
   comes first, then the partial ones; within each, the better word, then
   the higher score (`score.js` `rankKey`), then the distance; for
   full-data places that is plain score order. The ratings file marks each
@@ -100,8 +111,11 @@ were checked against the National Weather Service's published criteria on
   light", or which reading was set aside and why), draws its dot a little
   fainter with a grey ring and its gold at 70%. The gold heat is scaled
   to the best word present at the hour shown (`hotgl.js` `heatWeight`):
-  that word glows as Prime would, so the map glows on a cold day too; the
-  key says "Glow shows the best places this hour, not a grade". A file without `partial`
+  that word glows as Prime would and the next word down as Very good, so
+  the map glows on a cold day too; every word two or more below the best
+  keeps its own weight (Good faint, Fair and Poor none), so the map still
+  picks out the best places. The key says "Glow shows the best places this
+  hour, not a grade". A file without `partial`
   rates no place partially: a place missing data is "not rated today".
   Restricted areas are never rated (they are not in `places.json`); a fish
   outside its months stays "Not rated yet", and the striped bass calendar

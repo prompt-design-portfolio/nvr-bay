@@ -66,13 +66,40 @@ export const plainAges = text => String(text).replace(MARKED, (_, t) => measured
 // P2: warnings already over were shown as in force). The same warning for
 // the same area is shown once, also when the Weather Service reissues it
 // with a new end time: the latest end is kept, with that issue's words.
+//
+// The Weather Service's own message types (CAP messageType) are followed:
+// a cancellation ('Cancel', or words saying the warning "has been
+// cancelled", as the 15 Dec 2026 records say) is never shown as in force,
+// and takes away the messages it names (refs), or, when it names none, the
+// earlier issue of the same warning for the same area with the same end.
+// An 'Update' replaces the messages it names, or, when it names none, the
+// earlier issue of the same warning for the same area, whatever their end.
+const CANCELLED = /\b(?:has|have) been cancell?ed\b|\bis (?:now )?cancell?ed\b/i;
+export const isCancel = a => a?.messageType === 'Cancel' || CANCELLED.test(`${a?.headline || ''}\n${a?.description || ''}`);
+const keyOf = a => [a.event, a.area || [...(a.regions || [])].sort().join(',')].join('|');
+const endOf = a => a.until || a.ends || a.expires || null;
+const sentAt = a => (a.sent ? Date.parse(a.sent) : -Infinity);
 export function alertsInForce(alerts, now = Date.now()) {
   if (!alerts) return alerts;
+  // Oldest message first, so a later Update or Cancel acts on the earlier ones.
+  const list = alerts.map((a, n) => ({ a, n })).sort((x, y) => sentAt(x.a) - sentAt(y.a) || x.n - y.n).map(x => x.a);
+  const gone = new Set(), idsOf = a => [a.id, ...(a.ids || [])].filter(Boolean);
+  const live = [];
+  for (const a of list) {
+    const refs = a.refs || a.references || [];
+    const cancel = isCancel(a), update = !cancel && a.messageType === 'Update';
+    if (cancel || update) {
+      if (refs.length) for (const r of refs) gone.add(r);
+      else for (const b of live) if (keyOf(b) === keyOf(a) && sentAt(b) <= sentAt(a) && (update || endOf(b) === endOf(a))) gone.add(b);
+    }
+    if (!cancel) live.push(a);
+  }
   const out = new Map();
-  for (const a of alerts) {
-    const until = a.until || a.ends || a.expires || null;
+  for (const a of live) {
+    if (gone.has(a) || idsOf(a).some(id => gone.has(id))) continue;
+    const until = endOf(a);
     if (until && Date.parse(until) <= now) continue;
-    const key = [a.event, a.area || [...(a.regions || [])].sort().join(',')].join('|');
+    const key = keyOf(a);
     const had = out.get(key);
     const zones = [...new Set([...(had?.zones || []), ...(a.zones || [])])], regions = [...new Set([...(had?.regions || []), ...(a.regions || [])])];
     if (had && !(until && (!had.until || Date.parse(until) > Date.parse(had.until)))) { had.zones = zones; had.regions = regions; continue; }
@@ -134,19 +161,39 @@ export function groupArea(g) {
 // the part of the Bay in view: a Warning before a Watch before an Advisory,
 // then the Weather Service's severity, then the earliest end.
 //
-// `here` is where the visitor is looking: the marine zone under the centre
-// of the map (zoneUnder) and its part of the Bay. A warning covers it when
-// its zones include that zone; a warning kept without zones (an older
-// report) covers it when its parts of the Bay include that part.
-export const coversHere = (a, here) => !!here && (here.zone && a.zones?.length ? a.zones.includes(here.zone) : (a.regions || []).includes(here.part));
+// `here` is where the visitor is looking, as the page itself names it: the
+// part of the Bay its summary line and spot card show (regionView), with
+// that part's Weather Service marine zones (config/stations.json regions,
+// as marine-zones.json `part` lists them), so the bar never names another
+// part of the Bay than the page below it (16 Dec 2026: Prison Point, a
+// Lower Bay place in zone ANZ542, read "Middle Bay" over a "Lower Bay"
+// card). A warning covers it when its zones include one of those zones; a
+// warning kept without zones covers it when its parts of the Bay include
+// that part. (`here` may also be one zone, { zone, part }: zoneUnder.)
+const hereZones = here => here?.zones || (here?.zone ? [here.zone] : []);
+export const coversHere = (a, here) => {
+  if (!here) return false;
+  const zs = hereZones(here);
+  return zs.length && a.zones?.length ? a.zones.some(z => zs.includes(z)) : (a.regions || []).includes(here.part);
+};
+// The part of the Bay `part` as the bar's `here`: its zones from
+// marine-zones.json's `part`, plus `also` (the zone of a place open on the
+// page, so the bar agrees with that place's own warning flag).
+export function regionView(mz, part, also = []) {
+  if (!part) return null;
+  const zones = Object.entries(mz?.part || {}).filter(([, p]) => p === part).map(([z]) => z);
+  return { part, zones: [...new Set([...zones, ...also.filter(Boolean)])], zone: null, name: REGION_NAME[part] || part };
+}
 const byRank = (a, b) => alertRank(b) - alertRank(a) || (a.until ? Date.parse(a.until) : Infinity) - (b.until ? Date.parse(b.until) : Infinity);
 export const warningsHere = (alerts, here) => (alerts || []).filter(a => coversHere(a, here)).sort(byRank);
 // "until 6 pm", or "until Tue 6 pm" when it ends on another day.
 export const untilShort = (a, now = Date.now()) => (a.until ? `until ${ymd(a.until) === ymd(now) ? '' : `${weekday(a.until)} `}${clock(a.until)}` : 'end not given');
 export const partName = part => REGION_NAME[part] || null;
-// The bar's words, from warnings already through alertsInForce. Each
-// warning counts once (the same kind, end and area shown once by
-// alertsInForce), so "+3" is three other warnings in force anywhere.
+// The bar's words, from warnings already through alertsInForce. "+N" is the
+// number of OTHER lines the warnings screen lists (alertGroups: one line per
+// kind and end time), so "+1 more" opens a screen of two lines (16 Dec
+// 2026: "+7 more" opened a screen of two). The calm bar counts the same
+// lines ("No warning here · 2 elsewhere").
 // `fit` shortens it for a narrow screen, 0 the longest: 1 shortens "+3
 // more" to "+3", 2 drops the part of the Bay, 3 drops the end time too.
 // Returns null when no warning is in force (no bar at all). With `here`
@@ -155,15 +202,16 @@ export const partName = part => REGION_NAME[part] || null;
 export function warnBar(alerts, here, now = Date.now(), fit = 0) {
   if (!alerts?.length) return null;
   const mine = here ? warningsHere(alerts, here) : [...alerts].sort(byRank), top = mine[0] || null;
-  const n = alerts.length - (top ? 1 : 0);
+  const lines = alertGroups(alerts).length;
+  const n = lines - (top ? 1 : 0);
   const more = n ? (fit >= 1 ? `+${n}` : `+${n} more`) : '';
   if (!top) {
     const text = fit >= 2 ? `${n} warning${n > 1 ? 's' : ''} elsewhere` : fit >= 1 ? `No warning here · ${n} elsewhere` : `No warning here · ${n} elsewhere on the Bay`;
-    return { kind: 'calm', text, more: '', top: null, n };
+    return { kind: 'calm', text, more: '', top: null, n, lines };
   }
   const where = partName(here?.part);
   const text = [top.event, fit < 2 && where ? where : null, fit < 3 ? untilShort(top, now) : null].filter(Boolean).join(' · ');
-  return { kind: 'warn', text, more, top, n };
+  return { kind: 'warn', text, more, top, n, lines };
 }
 
 // The zone under a point ([lng, lat]) from marine-zones.json's simplified

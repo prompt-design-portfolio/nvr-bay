@@ -3,9 +3,9 @@
 // (score.js). Every measured number comes from the day's report
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
-import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, peakOf, hourCaps, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
+import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, peakOf, hourCaps, capFor, capsFor, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
 import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
-import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, zoneUnder, partName, updateLine, LATE, runName } from '../when.js';
+import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, regionView, partName, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
@@ -113,13 +113,21 @@ const ctxFor = (p, rs, i) => contextFrom(report, R, p, rs, dayAt(i));
 const cutAt = i => R.cuts?.[dayAt(i)] || null;
 // A partial rating (Corey, 15 Dec 2026: score.js gradeAt) is held at the
 // rules' cap, and never above the best word a place with its full data has
-// at that hour (capAt, score.js hourCaps), and labelled "Partial" wherever
-// it shows.
+// at that hour in its own part of the Bay, else anywhere on the Bay (capAt,
+// score.js hourCaps and capFor: the same code as the build), and labelled
+// "Partial" wherever it shows.
 const capsOf = new WeakMap();
-const capAt = i => { if (!capsOf.has(R)) capsOf.set(R, hourCaps(R.spots, R.hours.length, cutAt, rules)); return capsOf.get(R)[i] ?? null; };
-const wordOf = (s, i = hour, part = false) => (s == null ? null : gradeAt(s, rules, cutAt(i), part, part ? capAt(i) : null));
-// Whether a place (or zone) is rated partially at hour i.
-const partAt = (x, i = hour) => !!(i != null && x?.pa?.[i]);
+// A rated place's or zone's part of the Bay: its `rg` in the ratings file,
+// else (a file from before 16 Dec 2026) places.json's.
+const regionOfRating = x => x?.rg ?? placeById(x?.id)?.region ?? indexOf(places.zones).get(x?.id)?.region ?? null;
+const capsNow = () => { if (!capsOf.has(R)) capsOf.set(R, hourCaps(R.spots, R.hours.length, cutAt, rules, 1, regionOfRating)); return capsOf.get(R); };
+const capAt = (i, rg = null) => capFor(capsNow(), i, rg);
+// `part` is false for a full rating, or the place's part of the Bay (partAt)
+// for a partial one, so its word is held at that part's hour cap.
+const wordOf = (s, i = hour, part = false) => (s == null ? null : gradeAt(s, rules, cutAt(i), !!part, part ? capAt(i, typeof part === 'string' ? part : null) : null));
+// Whether a place (or zone) is rated partially at hour i: its part of the
+// Bay when it is (so wordOf caps it there), else false.
+const partAt = (x, i = hour) => (i != null && x?.pa?.[i] ? (regionOfRating(x) || true) : false);
 // Grade as a number for the map's colours: 5 Prime down to 1 Poor, 0 none.
 const gradeNum = (s, i = hour, part = false) => { const w = wordOf(s, i, part); return w ? PILLS[w] : 0; };
 // Five pills for Prime, four Very good, three Good, two Fair, one Poor.
@@ -827,7 +835,7 @@ function spotRow(id, i = hour, extra = null) {
 function bestOf(rs, i = hour) {
   if (i == null) return null;
   const d = Math.floor(i / 18) * 18;
-  return { bw: bestWindow(R.hours, rs.sc, rules, d, d + 18, cutAt(d), rs.pa, R.hours.map((_, k) => capAt(k))), dayIso: R.hours[d] };
+  return { bw: bestWindow(R.hours, rs.sc, rules, d, d + 18, cutAt(d), rs.pa, capsFor(capsNow(), regionOfRating(rs))), dayIso: R.hours[d] };
 }
 function windowText(b, withWord = false) {
   if (!b) return null;
@@ -848,7 +856,7 @@ function changeLine(rs) {
   // Yesterday's word is the one the update worked out with yesterday's own
   // hour caps (ydw); older files without it grade the kept score.
   if (rs?.yd == null || rs.peak == null || (R.grade_spread && !R.yd_cut && !rs.ydw)) return null;
-  const pk = peakOf(rs.sc, rs.pa, rules, 0, Math.min(18, R.hours.length), cutAt(0), R.hours.map((_, k) => capAt(k)));
+  const pk = peakOf(rs.sc, rs.pa, rules, 0, Math.min(18, R.hours.length), cutAt(0), capsFor(capsNow(), regionOfRating(rs)));
   if (!pk) return null;
   const a = rs.ydw || gradeAt(rs.yd, rules, R.yd_cut || null, !!rs.ydp), b = pk.word;
   const say = (w, p) => `${WORD_LABEL[w]}${p ? ' (partial)' : ''}`, ya = say(a, !!rs.ydp), tb = say(b, pk.partial);
@@ -915,7 +923,7 @@ function renderCtx() {
   box.append(h('p.sub', `${TYPE[p.type]} · ${REGION[p.region]}${dm ? ` · ${dm} from you` : ''} · ${rules.name} · ${fmtDay(barAt())} ${fmtTime(barAt())}${ti > 0 ? ' (forecast)' : ' (now)'}`), ...(s != null ? [meter(s, i, part)] : []));
   // A partial rating says so first, with what it lacks and what it rests on.
   if (part) {
-    box.append(h('p.partial-note', ...withAges(h, `${partialLine(p, rs, i)}. A partial rating is never better than ${WORD_LABEL[R.partial?.cap || 'good']}, nor better than the best place with its full data this hour. Places rated on partial data come after every place with its full data.`)));
+    box.append(h('p.partial-note', ...withAges(h, `${partialLine(p, rs, i)}. A partial rating is never better than ${WORD_LABEL[R.partial?.cap || 'good']}, nor better than the best place with its full data in the ${REGION[p.region] || 'same part of the Bay'} this hour (on the whole Bay when it has none). Places rated on partial data come after every place with its full data.`)));
     if (lacksTemperature(scoreAt(p, rules, ctxFor(p, rs, i), Date.parse(R.hours[i])).partial)) box.append(h('p.sub', TEMP_NOTE));
   }
   if (!rs) box.append(h('p', `${rules.name} is not rated in this part of the Bay in our rules.`));
@@ -1262,26 +1270,29 @@ function pill(kind, text, ...extra) { return h(`div.pill.${kind}`, h('span.tx', 
 // screen."
 //
 // The bar is one line, never more, and never opens in place. It names the
-// most serious warning in force for the marine zone under the centre of the
-// map ("Gale Warning · Upper Bay · until 6 pm") and how many others are in
-// force anywhere ("+3 more"); when none covers the water in view but some
-// are in force elsewhere it says so, calmly ("No warning here · 3
+// most serious warning in force for the part of the Bay the page shows
+// ("Gale Warning · Upper Bay · until 6 pm") and how many other lines the
+// warnings screen lists ("+1 more"); when none covers the water in view but
+// some are in force elsewhere it says so, calmly ("No warning here · 2
 // elsewhere on the Bay"), so it never hides that warnings exist. No bar at
 // all when none is in force. It follows the map (moveend) and the
 // five-minute check, which drops warnings that have ended (when.js
 // alertsInForce: red team P2). The wording shortens to fit its one line:
 // "+3", then without the part of the Bay, then the warning's name alone.
 //
-// Where the visitor is looking: the Weather Service marine zone under the
-// map's centre (marine-zones.json shapes; a centre on land takes the zone
-// whose edge is within 5 miles), else the part of the Bay most of the
-// places in view are in.
+// Where the visitor is looking, as the page itself names it (16 Dec 2026):
+// the part of the Bay of the place open on the page, else the part of the
+// Bay the summary line names (inView: the chosen part, else the part most
+// of the places in view are in), with that part's Weather Service marine
+// zones (when.js regionView). A place open on the page adds its own zone,
+// so the bar agrees with the warning flag beside its grade.
 function warnHere() {
-  if (!map?.getCenter) return null;
-  const c = map.getCenter(), z = zoneUnder(MZ, [c.lng, c.lat]);
-  return z || { zone: null, part: inView(), name: null };
+  if (!map?.getCenter || !places) return null;
+  const id = ctx?.kind === 'spot' ? ctx.id : null;
+  const p = id ? placeById(id) || indexOf(places.zones).get(id) : null;
+  return regionView(MZ, p?.region || inView(), p && MZ?.place?.[p.id] ? [MZ.place[p.id]] : []);
 }
-let warnHereNow = null;
+let warnHereNow = null, lastWarnHere = null;
 function renderWarnBar() {
   const b = $('#banners'); if (!b || !report) return;
   const alerts = alertsInForce(report.alerts);
@@ -1293,14 +1304,25 @@ function renderWarnBar() {
   if (!bar) {
     bar = h('button', { type: 'button', id: 'warn-bar', class: 'warnbar', 'aria-haspopup': 'dialog', 'aria-controls': 'warn-screen' },
       h('span.dot', { 'aria-hidden': 'true' }), h('span.tx'), h('span.more'), h('span.chev', { 'aria-hidden': 'true' }, '\u203a'));
-    bar.addEventListener('click', () => openWarnScreen());
+    // The bar opens the screen, and closes it when it is already open.
+    bar.addEventListener('click', () => ($('#warn-screen').hidden ? openWarnScreen() : closeWarnScreen()));
     b.prepend(bar);
   }
   fitWarnBar(alerts, here);
   if ($('#warn-screen') && !$('#warn-screen').hidden) renderWarnScreen();
 }
-// The longest wording that fits the bar's one line; checked again when the
-// map changes size (a phone turned on its side).
+// The longest wording that fits the bar's one line, strictly: the text's
+// own width (to the sub-pixel) within its box, so an ellipsis never shows
+// (16 Dec 2026: a 1 px overflow passed and cut "until Tue 6 p…" at 390 px).
+// Checked again when the map changes size (a phone turned on its side) and
+// once the page's fonts have loaded.
+function textFits(tx) {
+  if (tx.scrollWidth > tx.clientWidth) return false;
+  const r = document.createRange(); r.selectNodeContents(tx);
+  const box = tx.getBoundingClientRect(), cs = getComputedStyle(tx);
+  const inner = box.width - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+  return r.getBoundingClientRect().width <= inner + 0.01;
+}
 function fitWarnBar(alerts = alertsInForce(report?.alerts), here = warnHereNow) {
   const bar = $('#warn-bar'); if (!bar || !alerts?.length) return;
   const tx = bar.querySelector('.tx'), more = bar.querySelector('.more');
@@ -1308,13 +1330,14 @@ function fitWarnBar(alerts = alertsInForce(report?.alerts), here = warnHereNow) 
   for (let fit = 0; fit <= 3; fit++) {
     w = warnBar(alerts, here, Date.now(), fit);
     tx.textContent = w.text; more.textContent = w.more; more.hidden = !w.more;
-    if (tx.scrollWidth <= tx.clientWidth + 1) break;
+    if (textFits(tx)) break;
   }
   bar.className = `warnbar ${w.kind}`;
-  const n = w.n, others = n ? ` ${n} other warning${n > 1 ? 's' : ''} in force.` : '';
-  const said = w.kind === 'warn' ? `Weather warning for the water in view: ${warnBar(alerts, here, Date.now(), 0).text}.${others}` : `No weather warning for the water in view.${others.replace(' in force', ' in force elsewhere on the Bay')}`;
+  const n = w.n, others = n ? ` ${n} other warning${n > 1 ? 's' : ''} on the list.` : '';
+  const said = w.kind === 'warn' ? `Weather warning for the water in view: ${warnBar(alerts, here, Date.now(), 0).text}.${others}` : `No weather warning for the water in view.${n ? ` ${n} warning${n > 1 ? 's' : ''} in force elsewhere on the Bay.` : ''}`;
   bar.setAttribute('aria-label', `${said} Open the list of weather warnings today.`);
 }
+document.fonts?.ready?.then(() => fitWarnBar());
 
 // The warnings screen: every warning in force, one line per kind and end
 // time naming all its areas (when.js alertGroups and groupArea), the ones
@@ -1330,8 +1353,9 @@ function renderWarnScreen() {
   const order = [...first, ...groups.filter(g => !first.includes(g))];
   const open = new Set([...list.querySelectorAll('.wg[data-open]')].map(e => e.dataset.key));
   const where = here?.part ? partName(here.part) : null;
+  // The count is the screen's own lines, the same count as the bar's "+N".
   $('#warn-sub').textContent = !alerts.length ? 'No National Weather Service warning is in force for the Maryland Bay or tidal Potomac now.'
-    : `${alerts.length} in force from the National Weather Service${where ? `. ${first.length ? 'First, the ones for the water in view' : 'None for the water in view'} (${here.zone ? `${here.name}, ${where}` : where})` : ''}.`;
+    : `${groups.length} warning${groups.length > 1 ? 's' : ''} in force from the National Weather Service${where ? `. ${first.length ? `First, ${first.length > 1 ? 'the ones' : 'the one'} for the water in view` : 'None for the water in view'} (${where})` : ''}.`;
   list.replaceChildren(...order.map(g => {
     const key = `${g.event}|${g.until || ''}`, isOpen = open.has(key), inView = first.includes(g);
     const heads = [...new Set(g.alerts.map(a => a.headline).filter(Boolean))];
@@ -1367,6 +1391,15 @@ function closeWarnScreen(fromHistory = false) {
   back?.focus?.({ preventScroll: true });
 }
 $('#warn-x').addEventListener('click', () => closeWarnScreen());
+// On a wide screen the panel leaves the map in view; it is a dialog all the
+// same (focus stays inside it), so a press anywhere outside it, on the map
+// or another control, closes it first, as Escape does (16 Dec 2026: the
+// map stayed clickable under an open dialog). The bar itself toggles it.
+document.addEventListener('pointerdown', e => {
+  const el = $('#warn-screen');
+  if (!el || el.hidden || el.contains(e.target) || e.target.closest?.('#warn-bar')) return;
+  closeWarnScreen();
+}, true);
 $('#warn-screen').addEventListener('click', e => { if (e.target.id === 'warn-screen') closeWarnScreen(); });
 $('#warn-screen').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeWarnScreen(); return; }
@@ -1494,6 +1527,9 @@ function renderPeek() {
   } else if (ctx?.kind === 'station') { const n = stationView(ctx.id, ctx.key)[0]?.textContent; pk.replaceChildren(n || 'Station', open); }
   else pk.replaceChildren(...summary(), open);
   fitClosed();
+  // The warnings bar names the same part of the Bay as the line above.
+  const wh = JSON.stringify(warnHere());
+  if (wh !== lastWarnHere) { lastWarnHere = wh; renderWarnBar(); }
 }
 // Closed, the sheet is as tall as its summary line needs: on a narrow phone
 // the line takes two or three rows rather than cut off a time (red team P1).
@@ -2132,6 +2168,14 @@ window.nvrDotPoint = () => {
 };
 window.nvrHot = () => hot.stats();
 // For the tests: how many places are rated at the bar's hour, and how many of them partially.
+// For the tests: the best word (5 Prime to 1 Poor) of the full-data and the
+// partial places of a part of the Bay at the hour shown, as the dots show them.
+window.nvrBestIn = rg => {
+  if (!R || hour == null) return null;
+  const out = { full: 0, partial: 0 };
+  for (const s of R.spots) { if (s.sc[hour] == null || placeById(s.id)?.region !== rg) continue; const k = partAt(s) ? 'partial' : 'full'; out[k] = Math.max(out[k], gradeNum(s.sc[hour], hour, partAt(s))); }
+  return out;
+};
 window.nvrRated = () => (R && hour != null ? { rated: R.spots.filter(s => s.sc[hour] != null).length, partial: R.spots.filter(s => s.sc[hour] != null && partAt(s)).length } : null);
 // For the tests: the gold heat alone on or off (the dots stay), and the map's layer order.
 window.nvrHeatOnly = on => hot.setVisible(on);

@@ -12,12 +12,15 @@
 //     little stronger than MapLibre's, so the heat reads over the blue wave
 //     colour as well as over dark water (checkers, 15 Dec 2026).
 //   - the heat is scaled to the best word present at the hour shown, for
-//     the fish shown: that word draws at Prime strength, the next word down
-//     at Very good strength, and so on (`top`, `heatWeight`). So on a cold
-//     day, when the best place is only Fair, the best places still glow
-//     (Corey, 15 Dec 2026: "there always needs to be a hot map"). The key says so:
-//     "Glow shows the best places this hour, not a grade". The dots and the
-//     glow discs below keep their true word's colour.
+//     the fish shown: that word draws at Prime strength and the next word
+//     down at Very good strength (`top`, `heatWeight`); every word two or
+//     more below the best keeps its own weight (Good faint, Fair and Poor
+//     none). So on a cold day, when the best place is only Fair, the best
+//     places still glow (Corey, 15 Dec 2026: "there always needs to be a hot
+//     map"), and the map still picks them out rather than glowing
+//     everywhere (16 Dec 2026). The key says so: "Glow shows the best places
+//     this hour, not a grade". The dots and the glow discs below keep their
+//     true word's colour.
 //   - the glow: from zoom 8.5, a soft disc in the spot's own colour round
 //     each Very good and Prime spot (the big places first, all from 10.5),
 //     clipped to the water the same way.
@@ -32,9 +35,13 @@ const lerp = (z, stops) => { if (z <= stops[0][0]) return stops[0][1]; for (let 
 // The heatmap's settings: radius, strength and fade by zoom, and the colour ramp.
 const WEIGHT = { 1: 0, 2: 0, 3: 0.15, 4: 0.45, 5: 1 };
 // The heat weight of a word g (5 Prime to 1 Poor) when the best word present
-// is `top`: the best word draws as Prime would, each word below one step
-// weaker, as on a day with Prime.
-export const heatWeight = (g, top) => WEIGHT[Math.min(5, g + 5 - Math.max(1, Math.min(5, top)))] || 0;
+// is `top`: the best word draws as Prime would, the next word down as Very
+// good would, and every word below that keeps its own weight. With Prime
+// present this is the plain weight of each word.
+export const heatWeight = (g, top) => {
+  const t = Math.max(1, Math.min(5, top));
+  return g >= t ? WEIGHT[5] : g === t - 1 ? WEIGHT[4] : WEIGHT[g] || 0;
+};
 const PARTIAL_FADE = 0.7;
 const RADIUS = [[6, 8], [11, 20]], INTENSITY = [[6, 0.7], [11, 1.1]], OPACITY = [[9, 0.95], [11, 0]];
 const RAMP = [[0, [0, 0, 0, 0]], [0.06, [214, 150, 20, 0.42]], [0.3, [238, 180, 36, 0.72]], [0.65, [250, 214, 100, 0.9]], [1, [255, 241, 184, 0.95]]];

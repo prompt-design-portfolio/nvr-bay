@@ -135,8 +135,9 @@ test('the time bar: one hour per step with thumb-sized buttons, day marks, keybo
 test('warnings: only those in force, each with its area; one that ends drops off while the page is open', async () => {
   const { ctx, page } = await open('2026-12-15T17:52:00-05:00');
   // One bar (Corey, 16 Dec 2026): the advisory for the water in view, and
-  // how many others; today, so no day name.
-  assert.match(await text(page, '#warn-bar'), /^Small Craft Advisory · (Upper|Middle|Lower) Bay · until 6 pm \+3 more ›$/, 'four advisories to 6 pm: one named, three more');
+  // how many other lines the screen lists; today, so no day name. The four
+  // advisories end at the same time: one line, so no "+N".
+  assert.match(await text(page, '#warn-bar'), /^Small Craft Advisory · (Upper Bay|Middle Bay|Lower Bay|Tidal Potomac) · until 6 pm ›$/, 'four advisories to 6 pm, one line on the screen');
   await page.click('#warn-bar'); await page.waitForTimeout(300);
   // The same event and end: one line naming every part of the Bay, in Bay order.
   assert.deepEqual(await page.$$eval('#warn-list > li', e => e.map(x => `${x.querySelector('.wt').innerText} · ${x.querySelector('.wa').innerText}`)), ['Small Craft Advisory until Tue 6 pm · Upper, Middle and Lower Bay, Tidal Potomac']);
@@ -400,7 +401,7 @@ test('an ended warning leaves the flags and the open spot with the bar; a reissu
   try {
     const { ctx, page } = await open('2026-12-14T20:30:00-05:00', '?tour=0&waves=0#spot=thomas-point-shoal-shoal&species=striped-bass', { width: 1440, height: 900 });
     await toNow(page);
-    assert.match(await text(page, '#warn-bar'), /^Gale Warning · (Upper|Middle|Lower) Bay · until 8:40 pm \+4 more ›$/, 'the gale first, and how many other warnings (the reissue counted once)');
+    assert.match(await text(page, '#warn-bar'), /^Gale Warning · Middle Bay · until 8:40 pm \+2 more ›$/, 'the gale first, named for the open place\'s part of the Bay, and the screen\'s two other lines (the reissue is its own line)');
     await page.click('#warn-bar'); await page.waitForTimeout(300);
     assert.deepEqual(await page.$$eval('#warn-list > li', e => e.map(x => `${x.querySelector('.wt').innerText} · ${x.querySelector('.wa').innerText}`)), ['Gale Warning until Mon 8:40 pm · Upper, Middle and Lower Bay, Tidal Potomac', 'Small Craft Advisory until Tue 6 pm · Upper and Middle Bay, Tidal Potomac', 'Small Craft Advisory until Tue 9 pm · Lower Bay'], 'the reissue counts once, with its later end kept');
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
@@ -767,12 +768,14 @@ function withWarnings(n) {
 const GROUPS = { 1: 1, 4: 1, 8: 4, 12: 4 }, ENDED = /Mon (8|9) pm/;
 async function barGeom(page) {
   return page.evaluate(() => {
+    // Strict (16 Dec 2026: a 1 px overflow passed and showed "until Tue 6 p…"): the text's own width within its box.
+    const fitsStrict = tx => { if (tx.scrollWidth > tx.clientWidth) return false; const g = document.createRange(); g.selectNodeContents(tx); return g.getBoundingClientRect().width <= tx.getBoundingClientRect().width + 0.01; };
     const r = e => { const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom, h: q.height }; };
     const bar = document.getElementById('warn-bar'), tx = bar?.querySelector('.tx');
     const others = ['#heat-btn', '#layers-btn', '.keys > *', '#note > *', '#fc-still'].flatMap(s => [...document.querySelectorAll(s)]).filter(e => !e.hidden && e.offsetParent && getComputedStyle(e).visibility !== 'hidden').map(e => ({ id: e.id || e.className, ...r(e) }));
     return {
       kids: [...document.getElementById('banners').children].filter(e => !e.hidden).map(e => e.className),
-      text: bar?.innerText.replace(/\s+/g, ' ').trim(), bar: bar && r(bar), cut: tx && tx.scrollWidth > tx.clientWidth + 1, txh: tx && tx.getBoundingClientRect().height,
+      text: bar?.innerText.replace(/\s+/g, ' ').trim(), bar: bar && r(bar), cut: tx && !fitsStrict(tx), txh: tx && tx.getBoundingClientRect().height,
       map: r(document.getElementById('map')), others,
     };
   });
@@ -798,7 +801,7 @@ for (const n of [1, 4, 8, 12]) for (const [w, hgt, q] of [[360, 740, ''], [390, 
         assert.ok(g.bar.t >= g.map.t && g.bar.b <= g.map.t + 60 && g.bar.l >= g.map.l && g.bar.r <= g.map.r, `${when}: at the top of the map, inside it`);
         for (const o of g.others) assert.ok(!overlaps(g.bar, o), `${when}: the bar does not overlap ${o.id}`);
         // The Upper Bay has no warning when only the one Lower Bay advisory is in force.
-        assert.match(g.text, n === 1 ? /^(No warning here · 1 elsewhere( on the Bay)?|1 warning elsewhere) ›$/ : n === 4 ? /^Small Craft Advisory( · Middle Bay)?( · until Tue 6 pm)? \+3( more)? ›$/ : n === 8 ? /^Gale Warning( · Middle Bay)?( · until Tue 6 am)? \+7( more)? ›$/ : /^Gale Warning( · Middle Bay)?( · until Tue 6 am)? \+11( more)? ›$/, `${when}: ${g.text}`);
+        assert.match(g.text, n === 1 ? /^(No warning here · 1 elsewhere( on the Bay)?|1 warning elsewhere) ›$/ : n === 4 ? /^Small Craft Advisory( · Middle Bay)?( · until Tue 6 pm)? ›$/ : /^Gale Warning( · Middle Bay)?( · until Tue 6 am)? \+3( more)? ›$/, `${when}: ${g.text}`);
         return g;
       };
       await calm('first visit');
@@ -847,19 +850,27 @@ for (const [w, hgt] of [[390, 844], [360, 740], [1440, 900]]) test(`live-site ca
   serve.latest = withWarnings(8);
   try {
     const { ctx, page } = await open(W.AT, '?tour=0', { width: w, height: hgt });
-    for (const [part, x] of Object.entries(W.CENTRES)) {
-      await page.evaluate(c => window.nvrJump(c, 9.5), x.c); await page.waitForTimeout(700);
+    for (const [part, c] of Object.entries(W.CENTRES)) {
+      await page.evaluate(c => window.nvrJump(c, 9.5), c.c); await page.waitForTimeout(700);
       const g = await barGeom(page);
+      // The bar names the part of the Bay the line under the map names (16
+      // Dec 2026); on a phone, at the Upper Bay centre, most places in view
+      // are Middle Bay ones, and the page says so.
+      const named = await page.$eval('#peek .where', e => e.textContent);
+      const x = Object.values(W.CENTRES).find(y => y.part === named);
+      assert.ok(x, `${part}: ${named}`);
+      if (w >= 768) assert.equal(x, c, `${part}: on a wide screen the centre's own part of the Bay`);
       const [event, where, until] = x.live.split(' · ');
-      if (w >= 390) assert.equal(g.text, `${x.live} +7 more ›`, part);
-      else assert.match(g.text, new RegExp(`^${event}( · ${where})?( · ${until})? \\+7( more)? ›$`), `${part}: ${g.text}`);
+      // "+3": the warnings screen's other three lines (16 Dec 2026).
+      if (w >= 390) assert.equal(g.text, `${x.live} +3 more ›`, part);
+      else assert.match(g.text, new RegExp(`^${event}( · ${where})?( · ${until})? \\+3( more)? ›$`), `${part}: ${g.text}`);
       assert.ok(g.bar.h <= 36 && !g.cut && g.txh <= 20, `${part}: one line`);
-      assert.match(await page.getAttribute('#warn-bar', 'aria-label'), new RegExp(`^Weather warning for the water in view: ${x.live}\\. 7 other warnings in force\\.`));
+      assert.match(await page.getAttribute('#warn-bar', 'aria-label'), new RegExp(`^Weather warning for the water in view: ${x.live}\\. 3 other warnings on the list\\.`));
       const view = await page.evaluate(() => window.nvrView());
       await page.click('#warn-bar'); await page.waitForTimeout(400);
       const first = await page.$eval('#warn-list > li', li => ({ t: li.querySelector('.wt').innerText, here: li.classList.contains('here') }));
       assert.ok(first.here && first.t.startsWith(`${event} ${until}`), `${part}: the first line is the bar's warning (${first.t})`);
-      assert.match(await text(page, '#warn-sub'), new RegExp(`8 in force .*${where}`), `${part}: the screen says which water is in view`);
+      assert.match(await text(page, '#warn-sub'), new RegExp(`^4 warnings in force .*${where}`), `${part}: the screen says which water is in view`);
       if (part === 'potomac') { await page.goBack(); await page.waitForTimeout(400); assert.equal(await page.isVisible('#warn-screen'), false, 'Back closes it'); }
       else { await page.keyboard.press('Escape'); await page.waitForTimeout(300); assert.equal(await page.isVisible('#warn-screen'), false, 'Escape closes it'); }
       assert.deepEqual(await page.evaluate(() => window.nvrView()), view, `${part}: the same map view after closing`);
@@ -876,11 +887,11 @@ test('live-site case: at the five-minute check an ended warning leaves the bar a
   try {
     const { ctx, page } = await open('2026-12-15T05:50:00-05:00', '?tour=0', { width: 390, height: 844 });
     await page.evaluate(c => window.nvrJump(c, 9.5), W.CENTRES.middle.c); await page.waitForTimeout(700);
-    assert.equal(await text(page, '#warn-bar'), 'Gale Warning · Middle Bay · until 6 am +7 more ›');
+    assert.equal(await text(page, '#warn-bar'), 'Gale Warning · Middle Bay · until 6 am +3 more ›');
     await page.click('#warn-bar'); await page.waitForTimeout(300);
     assert.equal(await page.$$eval('#warn-list > li', e => e.length), 4);
     await page.clock.fastForward('15:00'); await page.waitForTimeout(800);
-    assert.equal(await text(page, '#warn-bar'), 'Small Craft Advisory · Middle Bay · until 6 pm +5 more ›', 'the gale has ended');
+    assert.equal(await text(page, '#warn-bar'), 'Small Craft Advisory · Middle Bay · until 6 pm +2 more ›', 'the gale has ended');
     const lines = await page.$$eval('#warn-list > li .wt', e => e.map(x => x.innerText));
     assert.equal(lines.length, 3, lines.join('; '));
     assert.ok(!lines.some(t => t.startsWith('Gale Warning')), 'and it has left the screen');
@@ -1017,7 +1028,7 @@ test('14 Dec 10 am: full-data places first, partial never above them, and the he
     // A partial largemouth bass card: the note, and the best window's word marked partial.
     const { ctx, page } = await open('2026-12-14T10:00:00-05:00', '?tour=0&waves=0#spot=fells-point-point&species=largemouth-bass', { width: 1440, height: 900 });
     await page.waitForSelector('#ctx .partial-note', { timeout: 20000 });
-    assert.match(await text(page, '#ctx .partial-note'), /A partial rating is never better than Good, nor better than the best place with its full data this hour\. Places rated on partial data come after every place with its full data\.$/);
+    assert.match(await text(page, '#ctx .partial-note'), /A partial rating is never better than Good, nor better than the best place with its full data in the Upper Bay this hour \(on the whole Bay when it has none\)\. Places rated on partial data come after every place with its full data\.$/);
     const strong = await page.$$eval('#ctx p strong', ps => ps.map(p => p.textContent));
     const win = strong.find(x => /^(Best window|In its best window)/.test(x));
     if (win && /, (Good|Fair|Poor)/.test(win)) assert.match(win, /, (Good|Fair|Poor) \(partial\)/, win);
@@ -1032,4 +1043,154 @@ test('a species out of its months: the time bar and the list say why there is no
   assert.equal(await page.$eval('#t-note', e => e.hidden), false);
   assert.match(await text(page, '#t-note'), /Not rated yet: NVR doesn.t rate cobia in December/);
   await ctx.close();
+});
+
+// 16 Dec 2026, after the last check. The bar's words fit strictly (a 1 px
+// overflow had cut "until Tue 6 p…" at 390 px), name the part of the Bay
+// the page shows below them, and "+N" is the number of other lines on the
+// warnings screen. With the live site's own file of 15 Dec 9 am (four
+// cancellations, two warnings in force) and the site's own 14 Dec data at
+// 10 am, at every width, in each part of the Bay.
+const SIZES = [[360, 740, ''], [375, 812, ''], [390, 844, ''], [412, 915, ''], [390, 580, ''], [1440, 900, ''], [360, 740, '&embed=store']];
+for (const [name, at, setup] of [
+  ['live file of 15 Dec 9 am', W.AT15, () => { const rep = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, 'latest.json.gz')))); rep.alerts = W.LIVE15; serve.latest = rep; }],
+  ['site\'s own 14 Dec data at 10 am', '2026-12-14T10:00:00-05:00', () => { serve.site = true; }],
+]) test(`warnings bar, ${name}: never cut off, the page's own part of the Bay, "+N" the screen's other lines`, async () => {
+  setup();
+  try {
+    for (const [w, hgt, q] of SIZES) {
+      const { ctx, page } = await open(at, `?tour=0&waves=0${q}#species=largemouth-bass`, { width: w, height: hgt });
+      for (const [part, x] of Object.entries(W.CENTRES)) {
+        await page.evaluate(c => window.nvrJump(c, 9.5), x.c); await page.waitForTimeout(700);
+        const g = await barGeom(page), tag = `${w}x${hgt}${q} ${part}`;
+        assert.ok(g.text, `${tag}: a bar`);
+        assert.ok(!g.cut, `${tag}: the bar's words fit, no ellipsis (${g.text})`);
+        assert.ok(!g.text.includes('…'), `${tag}: ${g.text}`);
+        // The part of the Bay the bar names is the one the line below names.
+        const where = await page.$eval('#peek .where', e => e.textContent).catch(() => null);
+        const named = /· (Upper Bay|Middle Bay|Lower Bay|Tidal Potomac) ·/.exec(g.text)?.[1];
+        if (named && where) assert.equal(named, where, `${tag}: bar ${g.text}, page ${where}`);
+        // "+N": the screen lists N other lines (the calm bar: N lines elsewhere).
+        const n = Number(/\+(\d+)/.exec(g.text)?.[1] || /(\d+) (?:warnings? )?elsewhere/.exec(g.text)?.[1] || 0);
+        await page.click('#warn-bar'); await page.waitForTimeout(350);
+        const lines = await page.$$eval('#warn-list > li', e => e.length);
+        assert.equal(lines, /elsewhere/.test(g.text) ? n : n + 1, `${tag}: ${g.text} over a screen of ${lines} lines`);
+        assert.match(await text(page, '#warn-sub'), new RegExp(`^${lines} warnings? in force`));
+        if (name.startsWith('live')) {
+          assert.equal(lines, 2, 'the cancellations are not listed');
+          assert.doesNotMatch(await text(page, '#warn-screen'), /cancell?ed/i);
+          assert.match(g.text, /^Gale Watch( · (Upper Bay|Middle Bay|Lower Bay|Tidal Potomac))?( · until Wed 6 pm)? \+1( more)? ›$/, tag);
+        }
+        await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+      }
+      if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `bar-${name.split(' ')[0]}-${w}x${hgt}${q ? '-embed' : ''}.png`) }).catch(() => {});
+      assert.deepEqual(page.errors, []);
+      await ctx.close();
+    }
+  } finally { serve.latest = null; serve.site = false; }
+});
+
+// Prison Point is a Lower Bay place in the Weather Service's zone ANZ542,
+// which config/stations.json puts in the Middle Bay. The bar named "Middle
+// Bay" over its "Lower Bay" card. It now names the part of the Bay the page
+// shows, and with the place open it also takes the place's own zone, so it
+// agrees with the flag beside its grade.
+test('Prison Point: the bar names the part of the Bay its card and the line below name', async () => {
+  const rep = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, 'latest.json.gz'))));
+  rep.alerts = [
+    { event: 'Gale Warning', headline: 'Gale Warning (test) for ANZ542', severity: 'Moderate', area: 'Patuxent River to Broomes Island MD', zones: ['ANZ542'], ends: '2026-12-15T18:00:00-05:00', until: '2026-12-15T18:00:00-05:00', regions: ['middle'], link: 'https://forecast.weather.gov/shmrn.php?mz=anz542' },
+    { event: 'Small Craft Advisory', headline: 'Small Craft Advisory (test) for the Lower Bay', severity: 'Minor', area: 'Chesapeake Bay from Drum Point MD to Smith Point VA', zones: ['ANZ534', 'ANZ543'], ends: '2026-12-15T18:00:00-05:00', until: '2026-12-15T18:00:00-05:00', regions: ['lower'], link: 'https://forecast.weather.gov/shmrn.php?mz=anz534' },
+  ];
+  serve.latest = rep;
+  try {
+    for (const [w, hgt] of [[390, 844], [1440, 900]]) {
+      const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0#spot=prison-point-point&species=striped-bass', { width: w, height: hgt });
+      await page.waitForSelector('#ctx .head', { timeout: 20000 }); await page.waitForTimeout(600);
+      assert.match(await text(page, '#ctx p.sub'), /· Lower Bay ·/);
+      const bar = await text(page, '#warn-bar');
+      assert.match(bar, /^Gale Warning · Lower Bay · until Tue 6 pm \+1 more ›$/, `the place's own zone's warning, named Lower Bay as its card is: ${bar}`);
+      assert.doesNotMatch(bar, /Middle Bay/);
+      // Back on the map, centred on Prison Point: the bar and the line below name the same part of the Bay.
+      await page.click('[data-back]'); await page.waitForTimeout(400);
+      await page.evaluate(() => window.nvrJump([-76.6066, 38.4482], 11)); await page.waitForTimeout(800);
+      const where = await page.$eval('#peek .where', e => e.textContent);
+      const b2 = await text(page, '#warn-bar');
+      if (/· (Upper Bay|Middle Bay|Lower Bay|Tidal Potomac) ·/.test(b2)) assert.ok(b2.includes(`· ${where} ·`), `bar ${b2}, line below ${where}`);
+      else assert.match(b2, /^No warning here/);
+      assert.deepEqual(page.errors, []);
+      await ctx.close();
+    }
+  } finally { serve.latest = null; }
+});
+
+// The warnings panel on a wide screen is a dialog beside the map: a press
+// on the map, or on the bar, while it is open closes it (16 Dec 2026: the
+// map stayed clickable under it). On a phone it is the whole screen.
+test('desktop warnings panel: a click on the map or on the bar closes it', async () => {
+  serve.latest = withWarnings(8);
+  try {
+    const { ctx, page } = await open(W.AT, '?tour=0', { width: 1440, height: 900 });
+    await page.click('#warn-bar'); await page.waitForTimeout(400);
+    assert.equal(await page.isVisible('#warn-screen'), true);
+    assert.equal(await page.getAttribute('#warn-screen', 'aria-modal'), 'true');
+    const m = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.right - 200, y: r.top + r.height / 2 }; });
+    await page.mouse.click(m.x, m.y); await page.waitForTimeout(400);
+    assert.equal(await page.isVisible('#warn-screen'), false, 'a click on the map closes it');
+    assert.ok(!(await page.evaluate(() => document.getElementById('warn-screen').contains(document.activeElement))), 'focus is not held in a closed panel');
+    await page.click('#warn-bar'); await page.waitForTimeout(400);
+    assert.equal(await page.isVisible('#warn-screen'), true, 'the bar opens it');
+    await page.click('#warn-bar'); await page.waitForTimeout(400);
+    assert.equal(await page.isVisible('#warn-screen'), false, 'the bar closes it again');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'warn-bar', 'focus back on the bar');
+    // A click inside the panel keeps it open.
+    await page.click('#warn-bar'); await page.waitForTimeout(400);
+    await page.click('#warn-list .wmore'); await page.waitForTimeout(200);
+    assert.equal(await page.isVisible('#warn-screen'), true, 'Details keeps it open');
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  } finally { serve.latest = null; }
+});
+
+// 16 Dec 2026: the hour cap for partial ratings is per part of the Bay, so
+// a part's list leads with its best word, and no partial place there glows
+// above it (blue catfish, Potomac and Lower Bay, 10 am 14 Dec: the lists
+// led with Poor while 86 and 168 partial Good places were brightest). And
+// the heat: words two or more below the hour's best keep their own weight.
+test('14 Dec 10 am: each part of the Bay\'s list leads with its best word, and no partial dot there is brighter', async () => {
+  serve.site = true;
+  try {
+    for (const sp of ['blue-catfish', 'channel-catfish', 'largemouth-bass', 'white-perch', 'striped-bass']) {
+      const { ctx, page } = await open('2026-12-14T10:00:00-05:00', `?tour=0&waves=0#species=${sp}`, { width: 1440, height: 900 });
+      await page.evaluate(() => document.getElementById('tab-spots').click()); await page.waitForTimeout(400);
+      const words = ['POOR', 'FAIR', 'GOOD', 'VERY GOOD', 'PRIME'];
+      for (const rg of ['upper', 'middle', 'lower', 'potomac']) {
+        const best = await page.evaluate(r => window.nvrBestIn(r), rg);
+        if (!best.full && !best.partial) continue;
+        await page.click(`#region-chips [data-region="${rg}"]`); await page.waitForTimeout(500);
+        const first = await page.$eval('#top li button[data-spot] .word', e => e.innerText.replace(/\s+/g, ' ').trim().toUpperCase()).catch(() => null);
+        assert.ok(first, `${sp} ${rg}: a list`);
+        const w = words.indexOf(first.replace(/ · PARTIAL$/, '')) + 1;
+        if (best.full) {
+          assert.equal(w, best.full, `${sp} ${rg}: the list leads with the best full-data word (${first})`);
+          assert.ok(best.partial <= best.full, `${sp} ${rg}: no partial dot brighter than the measured places (${JSON.stringify(best)})`);
+        }
+      }
+      await page.click('#region-chips [data-region="all"]'); await page.waitForTimeout(300);
+      assert.deepEqual(page.errors, []);
+      await ctx.close();
+    }
+    // Blue catfish in the Potomac and the Lower Bay: Poor, like their measured places.
+    const { ctx, page } = await open('2026-12-14T10:00:00-05:00', '?tour=0&waves=0#species=blue-catfish', { width: 1440, height: 900 });
+    for (const rg of ['potomac', 'lower']) assert.deepEqual(await page.evaluate(r => window.nvrBestIn(r), rg), { full: 1, partial: 1 }, rg);
+    await ctx.close();
+    // The heat: channel catfish's best word is Good, so its Poor places have no heat; striped bass as before.
+    for (const [sp, top] of [['channel-catfish', 3], ['striped-bass', 5]]) {
+      const { ctx: c2, page: p2 } = await open('2026-12-14T10:00:00-05:00', `?tour=0&waves=0#species=${sp}`, { width: 1440, height: 900 });
+      await p2.waitForFunction(() => window.nvrHot && window.nvrHot().drawn > 0, null, { timeout: 20000 });
+      const hot = await p2.evaluate(() => window.nvrHot());
+      assert.equal(hot.top, top, sp);
+      assert.ok(hot.heat > 0 && hot.heat < hot.points, `${sp}: the heat picks out the best places (${hot.heat} of ${hot.points})`);
+      await c2.close();
+    }
+  } finally { serve.site = false; }
 });

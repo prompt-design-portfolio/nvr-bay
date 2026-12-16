@@ -1,16 +1,16 @@
-# NVR Hot Map rules: Channel catfish. Version 0.5 (approved by Corey, 15 Dec 2026: the partial rule;
-# version 0.4 was approved by Corey and James on 15 Dec 2026, 0.3 by NVR on 13 Dec 2026).
+# NVR Hot Map rules: Channel catfish. Version 0.6 (Corey's partial rule of 15 Dec 2026, with the hour cap by part
+# of the Bay that implements it, 16 Dec 2026; version 0.4 was approved by Corey and James on 15 Dec 2026, 0.3 by NVR on 13 Dec 2026).
 # How to read this file: docs in rules/README.md. "basis: source" rests on a
 # published agency page that was opened and read on the date given.
 # "basis: judgement" is NVR's own base setting, labelled as such on the map.
 # Edit the numbers, raise the version, and both owners approve it.
 species: channel-catfish
 name: Channel catfish
-version: '0.5'
+version: '0.6'
 status: approved
 reviewed_by: [Corey]
-review_note: James approved version 0.4 (15 Dec 2026). Corey decided the partial rule below on 15 Dec 2026.
-updated: '2026-12-15'
+review_note: "Partial ratings as a fallback below measured places: Corey's decision of 15 Dec 2026; the per-region hour cap and list order implement it (16 Dec 2026). James approved 0.4."
+updated: '2026-12-16'
 in_season:
   months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
   basis: judgement
@@ -119,7 +119,8 @@ partial:
   # reading close enough); nothing missing is given a value. Its word comes from
   # the day's spread, which only places with full data set, and is never better
   # than `cap`, nor than the best word any place with full data has at that
-  # hour (score.js gradeAt and hourCaps). In every list it comes after every
+  # hour in its own part of the Bay; with none there that hour, on the whole
+  # Bay (since 0.6; score.js gradeAt, hourCaps and capFor). In every list it comes after every
   # place with full data, and it is labelled "Partial" wherever it shows.
   cap: good
   basis: judgement

@@ -46,3 +46,25 @@ export const CENTRES = {
   lower: { c: [-76.25, 38.15], zone: 'ANZ534', part: 'Lower Bay', live: 'Gale Warning · Lower Bay · until Tue 6 am' },
   potomac: { c: [-77.05, 38.38], zone: 'ANZ536', part: 'Tidal Potomac', live: 'Gale Warning · Tidal Potomac · until Tue 6 am' },
 };
+
+// LIVE15 is the live site's own file at 9 am on Tue 15 Dec 2026, as the
+// Weather Service gave it (copied unchanged from the page's latest.json):
+// twelve records, four of them "The Small Craft Advisory has been
+// cancelled." Two warnings are in force (Gale Watch to Wed 6 pm, Small
+// Craft Advisory to Wed 11 am), each for all four parts of the Bay: two
+// lines on the warnings screen.
+export const AT15 = '2026-12-15T09:00:00-05:00';
+export const LIVE15 = [
+  {"event": "Small Craft Advisory", "headline": "The Small Craft Advisory has been cancelled.", "severity": "Minor", "ends": "2026-12-15T18:00:00-05:00", "regions": ["lower"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz534"},
+  {"event": "Small Craft Advisory", "headline": "Small Craft Advisory issued December 15 at 5:48AM EST until December 16 at 11:00AM EST by NWS Baltimore MD/Washington DC", "severity": "Minor", "ends": "2026-12-16T11:00:00-05:00", "regions": ["lower"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz534"},
+  {"event": "Gale Watch", "headline": "Gale Watch issued December 15 at 5:48AM EST until December 16 at 6:00PM EST by NWS Baltimore MD/Washington DC", "severity": "Moderate", "ends": "2026-12-16T18:00:00-05:00", "regions": ["lower"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz534"},
+  {"event": "Small Craft Advisory", "headline": "Small Craft Advisory issued December 15 at 5:48AM EST until December 16 at 11:00AM EST by NWS Baltimore MD/Washington DC", "severity": "Minor", "ends": "2026-12-16T11:00:00-05:00", "regions": ["middle", "potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz532"},
+  {"event": "Small Craft Advisory", "headline": "The Small Craft Advisory has been cancelled.", "severity": "Minor", "ends": "2026-12-15T18:00:00-05:00", "regions": ["middle", "potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz532"},
+  {"event": "Gale Watch", "headline": "Gale Watch issued December 15 at 5:48AM EST until December 16 at 6:00PM EST by NWS Baltimore MD/Washington DC", "severity": "Moderate", "ends": "2026-12-16T18:00:00-05:00", "regions": ["middle", "potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz532"},
+  {"event": "Small Craft Advisory", "headline": "Small Craft Advisory issued December 15 at 5:48AM EST until December 16 at 11:00AM EST by NWS Baltimore MD/Washington DC", "severity": "Minor", "ends": "2026-12-16T11:00:00-05:00", "regions": ["upper", "potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz530"},
+  {"event": "Small Craft Advisory", "headline": "The Small Craft Advisory has been cancelled.", "severity": "Minor", "ends": "2026-12-15T18:00:00-05:00", "regions": ["upper", "potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz530"},
+  {"event": "Gale Watch", "headline": "Gale Watch issued December 15 at 5:48AM EST until December 16 at 6:00PM EST by NWS Baltimore MD/Washington DC", "severity": "Moderate", "ends": "2026-12-16T18:00:00-05:00", "regions": ["upper", "potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz530"},
+  {"event": "Gale Watch", "headline": "Gale Watch issued December 15 at 5:48AM EST until December 16 at 6:00PM EST by NWS Baltimore MD/Washington DC", "severity": "Moderate", "ends": "2026-12-16T18:00:00-05:00", "regions": ["potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz536"},
+  {"event": "Small Craft Advisory", "headline": "The Small Craft Advisory has been cancelled.", "severity": "Minor", "ends": "2026-12-15T18:00:00-05:00", "regions": ["potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz536"},
+  {"event": "Small Craft Advisory", "headline": "Small Craft Advisory issued December 15 at 5:48AM EST until December 16 at 11:00AM EST by NWS Baltimore MD/Washington DC", "severity": "Minor", "ends": "2026-12-16T11:00:00-05:00", "regions": ["potomac"], "link": "https://forecast.weather.gov/shmrn.php?mz=anz536"},
+];

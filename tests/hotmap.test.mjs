@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import YAML from 'yaml';
 const require = createRequire(import.meta.url);
 import { buildRatings, loadRules, hoursFor, tideEvents, currentEvents } from '../src/hotmap.mjs';
-import { band, word, grade, gradeAt, rankKey, compareRank, partialText, conditionFlags, cutPoints, required, NEEDS_DATA, PILLS, bestWindow, scoreAt, contextFrom, hourCaps, peakOf, currentStage, tideStage, explain } from '../site/map/score.js';
+import { band, word, grade, gradeAt, rankKey, compareRank, partialText, conditionFlags, cutPoints, required, NEEDS_DATA, PILLS, bestWindow, scoreAt, contextFrom, hourCaps, capFor, capsFor, peakOf, currentStage, tideStage, explain } from '../site/map/score.js';
 import { summary, peakWords, yesterdayWords } from '../src/hotmap.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -167,8 +167,42 @@ test('a partial rating is never better than the best full-data word at that hour
   assert.equal(gradeAt(0.99, rules, cut, false, 'poor'), grade(0.99, rules, cut), 'a full rating is never capped');
   // hourCaps: the best word of a full-data place at each hour; partial hours and gaps are ignored.
   const spots = [{ sc: [0.95, 0.65, null, 0.99], pa: [0, 0, 0, 1] }, { sc: [0.5, 0.75, null, 0.99], pa: [0, 1, 0, 1] }];
-  assert.deepEqual(hourCaps(spots, 4, () => cut, rules), [grade(0.95, rules, cut), grade(0.65, rules, cut), null, null]);
+  assert.deepEqual(hourCaps(spots, 4, () => cut, rules).map(c => c.all), [grade(0.95, rules, cut), grade(0.65, rules, cut), null, null]);
   assert.deepEqual(hourCaps([{ sc: [95, 65], pa: [0, 0] }], 2, () => cut, rules, 100), hourCaps([{ sc: [0.95, 0.65], pa: [0, 0] }], 2, () => cut, rules));
+});
+
+// 16 Dec 2026: with one cap for the whole Bay, a region's list led with its
+// measured Poor places while its partial places were Good and glowed
+// brightest there (blue catfish, Potomac, 10 am 14 Dec). The cap is now the
+// best full-data word in the place's own part of the Bay that hour; with
+// none there, the best on the Bay; with none at all, Good.
+test('the hour cap is per part of the Bay: a partial place is never above the measured places of its own part', () => {
+  const rules = rulesOf('blue-catfish');
+  const cut = { prime: 0.9, very_good: 0.8, good: 0.7, fair: 0.6 };
+  const spots = [
+    { id: 'p-full', rg: 'potomac', sc: [0.5, null], pa: [0, 0] },
+    { id: 'p-part', rg: 'potomac', sc: [0.99, 0.99], pa: [1, 1] },
+    { id: 'm-full', rg: 'middle', sc: [0.75, 0.75], pa: [0, 0] },
+    { id: 'u-part', rg: 'upper', sc: [0.99, 0.99], pa: [1, 1] },
+  ];
+  const caps = hourCaps(spots, 2, () => cut, rules);
+  assert.deepEqual(caps[0], { all: grade(0.75, rules, cut), by: { potomac: grade(0.5, rules, cut), middle: grade(0.75, rules, cut) } });
+  // Hour 0: the Potomac's partial place is held at the Potomac's own measured word.
+  assert.equal(gradeAt(0.99, rules, cut, true, capFor(caps, 0, 'potomac')), grade(0.5, rules, cut));
+  // The upper Bay has no measured place: the best on the Bay holds.
+  assert.equal(capFor(caps, 0, 'upper'), grade(0.75, rules, cut));
+  // Hour 1: the Potomac's measured place has no rating, so the Bay-wide best.
+  assert.equal(capFor(caps, 1, 'potomac'), grade(0.75, rules, cut));
+  // No full-data place at all: null, the rules' cap (Good) alone.
+  const none = hourCaps([{ rg: 'upper', sc: [0.99], pa: [1] }], 1, () => cut, rules);
+  assert.equal(capFor(none, 0, 'upper'), null);
+  assert.equal(gradeAt(0.99, rules, cut, true, capFor(none, 0, 'upper')), 'good');
+  // A place's caps for peakOf and bestWindow; a place with no region: the Bay-wide one.
+  assert.deepEqual(capsFor(caps, 'potomac'), [grade(0.5, rules, cut), grade(0.75, rules, cut)]);
+  assert.deepEqual(capsFor(caps, null), [grade(0.75, rules, cut), grade(0.75, rules, cut)]);
+  // An older file without rg: the region comes from regionOf.
+  const old = hourCaps(spots.map(({ rg, ...x }) => x), 2, () => cut, rules, 1, s => spots.find(y => y.id === s.id).rg);
+  assert.deepEqual(old, caps);
 });
 
 test('14 Dec, the cold-day case: no partial place ranks above a full-data one, at any hour, for any fish in season', async () => {
@@ -185,21 +219,28 @@ test('14 Dec, the cold-day case: no partial place ranks above a full-data one, a
     const r = JSON.parse(JSON.stringify(all[sp])), rules = rulesOf(sp);
     const cutAt = i => { const c = r.cuts[Object.keys(r.cuts)[Math.floor(i / 18)]]; return c && Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v == null ? null : v / 100])); };
     const caps = hourCaps(r.spots, r.hours.length, cutAt, rules, 100);
+    for (const s of r.spots) assert.ok(['upper', 'middle', 'lower', 'potomac'].includes(s.rg), `${sp}: ${s.id} keeps its part of the Bay`);
     for (let i = 0; i < r.hours.length; i++) {
       const rated = r.spots.filter(s => s.sc[i] != null);
-      const full = rated.filter(s => !s.pa?.[i]).map(s => gradeAt(s.sc[i] / 100, rules, cutAt(i), false));
-      const part = rated.filter(s => s.pa?.[i]).map(s => gradeAt(s.sc[i] / 100, rules, cutAt(i), true, caps[i]));
-      const bestFull = Math.max(0, ...full.map(w => ix[w]));
-      for (const w of part) assert.ok(ix[w] <= (bestFull || ix.good), `${sp} hour ${i}: partial ${w} above the best full-data word`);
-      // The list: every full-data place before any partial one.
-      const keys = rated.map(s => rankKey(s.sc[i] / 100, rules, cutAt(i), !!s.pa?.[i], caps[i])).sort(compareRank);
-      assert.ok(keys.findIndex(k => k[0] === 0) < 0 || keys.slice(keys.findIndex(k => k[0] === 0)).every(k => k[0] === 0), `${sp} hour ${i}: a partial place listed above a full one`);
+      const bestFull = rg => Math.max(0, ...rated.filter(s => !s.pa?.[i] && (rg == null || s.rg === rg)).map(s => ix[gradeAt(s.sc[i] / 100, rules, cutAt(i), false)]));
+      for (const s of rated.filter(x => x.pa?.[i])) {
+        // Never above the measured places of its own part of the Bay, else of the Bay, else Good.
+        const w = gradeAt(s.sc[i] / 100, rules, cutAt(i), true, capFor(caps, i, s.rg));
+        assert.ok(ix[w] <= (bestFull(s.rg) || bestFull(null) || ix.good), `${sp} hour ${i}: partial ${w} at ${s.id} above the best full-data word`);
+      }
+      // The list, of the whole Bay and of each part: every full-data place before any partial one.
+      for (const rg of [null, 'upper', 'middle', 'lower', 'potomac']) {
+        const keys = rated.filter(s => rg == null || s.rg === rg).map(s => rankKey(s.sc[i] / 100, rules, cutAt(i), !!s.pa?.[i], capFor(caps, i, s.rg))).sort(compareRank);
+        assert.ok(keys.findIndex(k => k[0] === 0) < 0 || keys.slice(keys.findIndex(k => k[0] === 0)).every(k => k[0] === 0), `${sp} hour ${i}: a partial place listed above a full one`);
+        // And a region's list never leads with a word below a partial one's: the top word of a part of the Bay is a full-data place's.
+        if (keys.length && keys.some(k => k[0] === 1)) assert.ok(keys.every(k => k[1] <= keys[0][1]), `${sp} hour ${i} ${rg}: a partial place has a better word than the list's first`);
+      }
     }
     if (sp === 'largemouth-bass') {
       // 10 am: every full-data place is Fair or Poor, so no partial place is Good (387 were before).
       const i = r.hours.indexOf('2026-12-14T15:00:00.000Z');
-      assert.equal(caps[i], 'fair');
-      assert.equal(r.spots.filter(s => s.sc[i] != null && s.pa?.[i] && gradeAt(s.sc[i] / 100, rules, cutAt(i), true, caps[i]) === 'good').length, 0);
+      assert.equal(caps[i].all, 'fair');
+      assert.equal(r.spots.filter(s => s.sc[i] != null && s.pa?.[i] && gradeAt(s.sc[i] / 100, rules, cutAt(i), true, capFor(caps, i, s.rg)) === 'good').length, 0);
       // Before this rule 387 of them were Good: the cap is what changed.
       assert.ok(r.spots.filter(s => s.sc[i] != null && s.pa?.[i] && gradeAt(s.sc[i] / 100, rules, cutAt(i), true) === 'good').length > 300);
     }
@@ -276,8 +317,10 @@ test('wind, gust and wave flags say which number was reached and whose it is', (
 test('the gold heat is scaled to the best word present: it glows on a cold day, as it would with Prime', async () => {
   const { heatWeight } = await import('../site/map/hotgl.js');
   assert.deepEqual([5, 4, 3, 2, 1].map(g => heatWeight(g, 5)), [1, 0.45, 0.15, 0, 0], 'a day with Prime: as before');
-  assert.deepEqual([2, 1].map(g => heatWeight(g, 2)), [1, 0.45], 'best Fair: Fair glows as Prime would');
-  assert.deepEqual([3, 2, 1].map(g => heatWeight(g, 3)), [1, 0.45, 0.15]);
+  assert.deepEqual([2, 1].map(g => heatWeight(g, 2)), [1, 0.45], 'best Fair: Fair glows as Prime would, Poor as Very good');
+  // 16 Dec 2026: two or more words below the best keep their own weight, so the map still picks out the best places.
+  assert.deepEqual([3, 2, 1].map(g => heatWeight(g, 3)), [1, 0.45, 0], 'best Good: Fair as Very good, Poor no heat');
+  assert.deepEqual([4, 3, 2, 1].map(g => heatWeight(g, 4)), [1, 0.45, 0, 0], 'best Very good: Good as Very good, Fair and Poor none');
   assert.equal(heatWeight(1, 1), 1);
 });
 
@@ -483,8 +526,8 @@ test('the wind, wave and warning settings say whose number each is, are approved
   for (const [id, z] of Object.entries(mz.place)) { assert.ok(spots.has(id), id); assert.ok(ids.has(z), z); }
   for (const [id, mi] of Object.entries(mz.near)) assert.ok(mz.place[id] && mi <= 5, id);
   for (const r of RULES) {
-    assert.equal(r.status, 'approved', r.species); assert.deepEqual(r.reviewed_by, ['Corey'], r.species); assert.equal(r.version, '0.5', r.species);
-    assert.match(r.review_note, /James approved version 0\.4/); assert.equal(r.partial.cap, 'good', r.species); assert.equal(r.partial.basis, 'judgement', r.species);
+    assert.equal(r.status, 'approved', r.species); assert.deepEqual(r.reviewed_by, ['Corey'], r.species); assert.equal(r.version, '0.6', r.species);
+    assert.equal(r.review_note, "Partial ratings as a fallback below measured places: Corey's decision of 15 Dec 2026; the per-region hour cap and list order implement it (16 Dec 2026). James approved 0.4.", r.species); assert.equal(r.partial.cap, 'good', r.species); assert.equal(r.partial.basis, 'judgement', r.species);
   }
 });
 
@@ -509,6 +552,46 @@ test('warnings in force: an ended one is dropped, and a reissue for the same are
   const one = list.find(a => a.zones.includes('ANZ531'));
   assert.equal(one.until, '2026-12-15T21:00:00-05:00');
   assert.equal(one.headline, 'reissue', 'with the latest issue\'s own words');
+});
+
+// 16 Dec 2026: the live file of 15 Dec held "The Small Craft Advisory has
+// been cancelled." records. A cancellation is never in force, and an
+// Update replaces the message it names.
+test('warnings in force: a cancellation is dropped, and an Update replaces the earlier issue', async () => {
+  const { alertsInForce, isCancel } = await import('../site/when.js');
+  const now = Date.parse('2026-12-15T09:00:00-05:00');
+  const sca = { id: 'a1', event: 'Small Craft Advisory', area: 'Chesapeake Bay from Drum Point MD to Smith Point VA', zones: ['ANZ534'], regions: ['lower'], until: '2026-12-15T18:00:00-05:00', sent: '2026-12-14T21:22:00-05:00', messageType: 'Alert', headline: 'issued' };
+  // A cancellation on its own: nothing in force (the old code counted it).
+  assert.deepEqual(alertsInForce([{ ...sca, id: 'c1', messageType: 'Cancel', headline: 'The Small Craft Advisory has been cancelled.' }], now), []);
+  // By words only (the 15 Dec records carry no message type).
+  const words = { event: 'Small Craft Advisory', headline: 'The Small Craft Advisory has been cancelled.', regions: ['lower'], ends: '2026-12-15T18:00:00-05:00' };
+  assert.equal(isCancel(words), true);
+  assert.equal(isCancel({ headline: 'x', description: 'The Gale Warning is cancelled.' }), true);
+  assert.equal(isCancel(sca), false);
+  assert.deepEqual(alertsInForce([words], now), []);
+  // A cancellation takes away the message it names, and only that one.
+  const other = { ...sca, id: 'a2', area: 'Tidal Potomac from Indian Head to Cobb Island MD', zones: ['ANZ536'], regions: ['potomac'] };
+  const c = { ...sca, id: 'c1', messageType: 'Cancel', headline: 'The Small Craft Advisory has been cancelled.', refs: ['a1'], sent: '2026-12-15T05:48:00-05:00' };
+  assert.deepEqual(alertsInForce([sca, other, c], now).map(a => a.id), ['a2']);
+  // Without refs, it takes away the earlier issue for the same area and end, never a later issue.
+  const later = { ...sca, id: 'a3', until: '2026-12-16T11:00:00-05:00', sent: '2026-12-15T05:48:00-05:00' };
+  assert.deepEqual(alertsInForce([sca, { ...c, refs: [] }, later], now).map(a => a.id), ['a3']);
+  // An Update replaces the message it names, even with an earlier end.
+  const upd = { ...sca, id: 'u1', messageType: 'Update', until: '2026-12-15T12:00:00-05:00', sent: '2026-12-15T04:00:00-05:00', refs: ['a1'], headline: 'updated' };
+  const got = alertsInForce([upd, sca], now);
+  assert.equal(got.length, 1); assert.equal(got[0].id, 'u1'); assert.equal(got[0].until, '2026-12-15T12:00:00-05:00');
+  // Without refs, the earlier issue for the same area.
+  assert.deepEqual(alertsInForce([sca, { ...upd, refs: [] }], now).map(a => [a.id, a.until]), [['u1', '2026-12-15T12:00:00-05:00']]);
+  // An Update that ends before now: nothing left in force.
+  assert.deepEqual(alertsInForce([sca, { ...upd, until: '2026-12-15T08:00:00-05:00' }], now), []);
+  // The real file of 15 Dec 2026 9 am: the four cancellations are gone; two warnings left (two lines).
+  const { alertGroups } = await import('../site/when.js');
+  const { LIVE15 } = await import('./warn-cases.mjs');
+  assert.equal(LIVE15.filter(isCancel).length, 4);
+  const live = alertsInForce(LIVE15, now);
+  assert.ok(live.every(a => !isCancel(a)));
+  assert.equal(live.length, 8);
+  assert.deepEqual(alertGroups(live).map(g => g.event), ['Gale Watch', 'Small Craft Advisory']);
 });
 
 // Corey, 15 Dec 2026: many warnings filled the screen. The same event with
@@ -565,19 +648,21 @@ test('the warnings bar: the zone under the map centre, the most serious warning 
   assert.equal(alertGroups(live).length, 4, 'four lines on the warnings screen');
   for (const [part, x] of Object.entries(CENTRES)) {
     const here = zoneUnder(mz, x.c), b = warnBar(live, here, now);
-    assert.equal(b.kind, 'warn'); assert.equal(b.text, x.live, part); assert.equal(b.more, '+7 more');
+    assert.equal(b.kind, 'warn'); assert.equal(b.text, x.live, part); assert.equal(b.more, '+3 more', 'the other three lines of the warnings screen');
     for (const a of warningsHere(live, here)) assert.ok(a.zones.includes(x.zone), `${part}: ${a.event} covers ${x.zone}`);
   }
   // Shorter forms for a narrow screen: "+7", no part of the Bay, no end.
   const up = zoneUnder(mz, CENTRES.upper.c);
   assert.deepEqual([1, 2, 3].map(f => { const b = warnBar(live, up, now, f); return `${b.text} ${b.more}`; }),
-    ['Gale Watch · Upper Bay · until Wed 6 am +7', 'Gale Watch · until Wed 6 am +7', 'Gale Watch +7']);
+    ['Gale Watch · Upper Bay · until Wed 6 am +3', 'Gale Watch · until Wed 6 am +3', 'Gale Watch +3']);
   // The same day: no day name.
   assert.equal(warnBar(live, CENTRES.middle && zoneUnder(mz, CENTRES.middle.c), Date.parse('2026-12-15T01:00:00-05:00')).text, 'Gale Warning · Middle Bay · until 6 am');
-  // Twelve in force: each counted once, after the same kind and area reissued is one.
+  // Twelve in force (the same kind and area reissued is one), on four lines
+  // of the warnings screen: "+3 more", the screen's other three lines.
   const twelve = alertsInForce([...TWELVE, { ...TWELVE[0], headline: 'reissued' }], now);
   assert.equal(twelve.length, 12);
-  assert.equal(warnBar(twelve, up, now).more, '+11 more');
+  assert.equal(alertGroups(twelve).length, 4);
+  assert.equal(warnBar(twelve, up, now).more, '+3 more');
   // Nothing for the water in view, some elsewhere: a calm bar that says so.
   const one = alertsInForce([warning('Small Craft Advisory', 'LP', '2026-12-15T18:00:00-05:00', 'Minor')], now);
   const calm = warnBar(one, up, now);
@@ -593,4 +678,47 @@ test('the warnings bar: the zone under the map centre, the most serious warning 
   // A Warning before a Watch before an Advisory, then the earliest end.
   const rank = warningsHere(alertsInForce(TWELVE, now), zoneUnder(mz, [-76.3, 38.9])).map(a => a.event);
   assert.deepEqual(rank, ['Gale Warning', 'Gale Watch', 'Dense Fog Advisory', 'Small Craft Advisory'], 'Eastern Bay');
+});
+
+// 16 Dec 2026: the bar named the zone's part of the Bay (Prison Point, a
+// Lower Bay place in zone ANZ542: "Middle Bay") while the page said "Lower
+// Bay". The bar now takes the part of the Bay the page names, with its
+// zones from config/stations.json, and "+N" counts the warnings screen's
+// other lines.
+test('the warnings bar names the part of the Bay the page shows, from that part\'s zones; +N is the screen\'s other lines', async () => {
+  const { regionView, warnBar, alertsInForce, alertGroups, coversHere } = await import('../site/when.js');
+  const fs = await import('node:fs');
+  const mz = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/marine-zones.json'), 'utf8'));
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/stations.json'), 'utf8'));
+  // The page's parts of the Bay have exactly the configured zones.
+  for (const r of cfg.regions) assert.deepEqual(regionView(mz, r.id).zones.sort(), [...r.zones].sort(), r.id);
+  const pl = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/places.json'), 'utf8'));
+  const pp = pl.spots.find(p => p.name === 'Prison Point');
+  assert.equal(pp.region, 'lower'); assert.equal(mz.place[pp.id], 'ANZ542'); assert.equal(mz.part.ANZ542, 'middle');
+  const now = Date.parse('2026-12-15T09:00:00-05:00');
+  const mid = { event: 'Gale Warning', severity: 'Moderate', zones: ['ANZ542'], regions: ['middle'], until: '2026-12-15T18:00:00-05:00' };
+  const low = { event: 'Small Craft Advisory', severity: 'Minor', zones: ['ANZ534', 'ANZ543'], regions: ['lower'], until: '2026-12-15T18:00:00-05:00' };
+  const alerts = alertsInForce([mid, low], now);
+  // The Lower Bay in view: the Lower Bay's warning, named Lower Bay; never "Middle Bay".
+  const lower = regionView(mz, 'lower');
+  assert.equal(warnBar(alerts, lower, now).text, 'Small Craft Advisory · Lower Bay · until 6 pm');
+  assert.equal(warnBar(alerts, lower, now).more, '+1 more');
+  // Prison Point open (Lower Bay, its own zone ANZ542): its own zone's warning, still named Lower Bay, as its card says.
+  const open = regionView(mz, pp.region, [mz.place[pp.id]]);
+  assert.equal(warnBar(alerts, open, now).text, 'Gale Warning · Lower Bay · until 6 pm');
+  assert.equal(coversHere(mid, lower), false);
+  // Warnings kept without zones (the live file of 15 Dec): by their parts of the Bay.
+  assert.equal(coversHere({ event: 'X', regions: ['lower'] }, lower), true);
+  // The live file of 15 Dec 9 am: Gale Watch shown, the screen has two lines, so "+1 more".
+  const { LIVE15 } = await import('./warn-cases.mjs');
+  const live = alertsInForce(LIVE15, now);
+  assert.equal(alertGroups(live).length, 2);
+  for (const part of ['upper', 'middle', 'lower', 'potomac']) {
+    const b = warnBar(live, regionView(mz, part), now);
+    assert.equal(b.text, `Gale Watch · ${{ upper: 'Upper Bay', middle: 'Middle Bay', lower: 'Lower Bay', potomac: 'Tidal Potomac' }[part]} · until Wed 6 pm`);
+    assert.equal(b.more, '+1 more');
+  }
+  // The calm bar counts the same lines.
+  const onlyLower = alertsInForce([low, { ...low, event: 'Gale Watch', severity: 'Moderate' }], now);
+  assert.equal(warnBar(onlyLower, regionView(mz, 'upper'), now).text, 'No warning here · 2 elsewhere on the Bay');
 });

@@ -3,6 +3,7 @@
 // rockfish word or hashtag appears, apart from the season line itself.
 import crypto from 'node:crypto';
 import { FOOTER } from './words.mjs';
+import { isCancel } from '../site/when.js';
 
 const TAGS_ALWAYS = ['#ChesapeakeBay', '#MarylandFishing', '#NVRBaits', '#BayReport'];
 const TAG_ROCKFISH = '#Rockfish';
@@ -16,7 +17,7 @@ export function hashtags(report) {
 // on nvrbaits.com is open to the public (config page_address).
 export function caption(report, { address = '' } = {}) {
   const out = [report.title + '.'];
-  for (const a of report.alerts || []) out.push(`⚠️ ${a.headline}`);
+  for (const a of (report.alerts || []).filter(x => !isCancel(x))) out.push(`⚠️ ${a.headline}`); // a cancellation is not a warning
   if (!report.alerts) out.push('⚠️ The Weather Service advisories could not be read: check weather.gov before you go.');
   out.push('');
   for (const r of report.regions) {

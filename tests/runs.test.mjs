@@ -195,6 +195,21 @@ test('exact repeats are one warning; the same event for different areas stays se
   assert.ok(merged.zones.includes('ANZ999'));
 });
 
+test('the Weather Service\'s message type and the messages it replaces are kept; a cancellation is its own record', () => {
+  const body = JSON.parse(EVENING['nws:alerts'].body);
+  const cancel = structuredClone(body.features[0]);
+  cancel.properties.id += '.cancel'; cancel.properties.messageType = 'Cancel';
+  cancel.properties.headline = 'The Small Craft Advisory has been cancelled.';
+  cancel.properties.references = [{ identifier: body.features[0].properties.id }];
+  body.features.push(cancel);
+  const { alerts } = nwsAlerts({ status: 200, body: JSON.stringify(body) });
+  assert.equal(alerts.length, 5, 'the cancellation is not merged into the warning it cancels');
+  const c = alerts.find(a => a.messageType === 'Cancel');
+  assert.deepEqual(c.refs, [body.features[0].properties.id]);
+  const r = build({ raw: { ...structuredClone(EVENING), 'nws:alerts': { status: 200, body: JSON.stringify(body) } }, config, calendar: { periods: [] }, now: EVENING_NOW });
+  assert.ok(r.alerts.some(a => a.messageType === 'Cancel' && a.refs.length === 1), 'the report keeps them for the page');
+});
+
 test('a warning that has ended is not in force: the morning\'s gale is gone by the evening', () => {
   const raw = DEC14();
   const morning = build({ raw: structuredClone(raw), config, calendar: { periods: [] }, now: new Date('2026-12-14T12:18:06Z') });

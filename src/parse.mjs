@@ -141,7 +141,11 @@ export function nwsForecast(raw) {
 // the event ends; `expires` is only when this issue of the message expires
 // (on 14 Dec 2026 a Small Craft Advisory expired 5:30 am but ended 6 pm), so
 // an alert is over at `ends`, or at `expires` when the Weather Service gives
-// no end. Exact repeats (same event, same end, same area) are one alert.
+// no end. Exact repeats (same event, same end, same area, same message
+// type) are one alert. The message type ('Alert', 'Update' or 'Cancel')
+// and the ids of the messages it replaces or cancels (refs) are kept, so
+// the page never shows a cancelled warning as in force (when.js
+// alertsInForce).
 export function nwsAlerts(raw) {
   const { data, error } = json(raw);
   if (error) return { error };
@@ -153,9 +157,10 @@ export function nwsAlerts(raw) {
       area: p.areaDesc || null,
       zones: (p.affectedZones || []).map(z => z.split('/').pop()),
       ends: p.ends || null, expires: p.expires || null, until: p.ends || p.expires || null, sent: p.sent,
+      messageType: p.messageType || null, refs: (p.references || []).map(r => r.identifier).filter(Boolean),
     };
-    const same = out.find(o => o.event === a.event && o.until === a.until && o.area === a.area);
-    if (same) { same.ids.push(a.id); for (const z of a.zones) if (!same.zones.includes(z)) same.zones.push(z); continue; }
+    const same = out.find(o => o.event === a.event && o.until === a.until && o.area === a.area && o.messageType === a.messageType);
+    if (same) { same.ids.push(a.id); for (const z of a.zones) if (!same.zones.includes(z)) same.zones.push(z); for (const r of a.refs) if (!same.refs.includes(r)) same.refs.push(r); continue; }
     out.push({ ...a, ids: [a.id] });
   }
   return { alerts: out };

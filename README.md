@@ -43,6 +43,12 @@ published by NVR Baits.
   ended (or expired, when it has no end) is not shown as in force; repeats
   of the same warning for the same area are shown once, also when the
   Weather Service reissues it with a new end time (the later end is kept).
+  The Weather Service's message type and the messages it names are kept
+  (`messageType`, `refs`): a cancellation ('Cancel', or words saying the
+  warning "has been cancelled", as the 15 Dec 2026 records say) is never
+  shown as in force and takes away the warning it cancels; an 'Update'
+  replaces the earlier issue (`when.js` `alertsInForce`, 16 Dec 2026). The
+  card and caption leave cancellations out too.
 - The marine forecast is whatever api.weather.gov serves for each zone at the
   time of the update, labelled with its own issue time.
 - The striped bass line comes only from `season/striped-bass.json` (read from
@@ -92,14 +98,22 @@ measurement and never a promise of fish, and the page says so.
   owners approve the rules.
 
 **Always a Hot Map** (Corey, 15 Dec 2026: "there always needs to be a hot
-map and areas showing"; rules version 0.5). A place missing some of the
+map and areas showing"; rules version 0.6). A place missing some of the
 data its species uses (most often a measured water temperature in winter,
 or a current prediction) gets a partial rating from the factors it has;
 nothing missing is filled in. Only full-data places set the day's spread,
 so they are graded exactly as before; a partial rating is graded against
 it and held at Good at most, and never above the best word any full-data
-place of that fish has at that hour (`score.js` `hourCaps`; with no
-full-data place that hour, Good is the cap). Partial ratings are a
+place of that fish has at that hour in the place's own part of the Bay
+(Upper, Middle, Lower Bay or Tidal Potomac); with no full-data place there
+that hour, the best full-data word on the whole Bay; with none at all, Good
+(`score.js` `hourCaps` and `capFor`, used by the build and the page
+alike; since 16 Dec 2026, rules 0.6). Per part of the Bay because the lists
+can be filtered by part: with one cap for the whole Bay, at 10 am on 14 Dec
+the Potomac's blue catfish list led with measured Poor places while 86
+partial places there were Good and glowed brightest; now those 86 are Poor
+like the Potomac's measured places, and the lists, dots and heat agree.
+The ratings file keeps each place's part of the Bay (`rg`). Partial ratings are a
 fallback so the map is never empty, not a way to beat measured places
 (Corey: "always go for the highest probability areas if there is truly no
 data to work with"): on the cold 14 Dec, at 10 am, 387 largemouth bass
@@ -113,8 +127,10 @@ its dot is fainter with a grey ring and its gold is fainter.
 
 **The gold heat glows on cold days too.** The gold heat is scaled to the
 best word any place has at the hour shown, for the fish shown: that word
-glows as Prime would, the next one down as Very good would, and so on
-(`hotgl.js` `heatWeight`). The key says "Glow shows the best places this
+glows as Prime would and the next one down as Very good would; every word
+two or more below the best keeps its own weight (Good faint, Fair and Poor
+none), so the map still picks out the best places (`hotgl.js`
+`heatWeight`, 16 Dec 2026). The key says "Glow shows the best places this
 hour, not a grade"; the dots keep their real word's colour. The archive's
 daily peaks (`hot/peaks.json.gz`) now also keep each place's best word
 (`words`), so "Yesterday X, today Y" uses the word the page showed;
@@ -204,25 +220,32 @@ forecast at the bar's hour; a double tap only zooms.
 warning at a time ... one bar at the top of the screen for weather
 warnings"). One bar at the top of the map, never more than one line (28 px
 tall) and never opening in place. It names one warning: the most serious in
-force for the water under the centre of the map (a Warning before a Watch
+force for the part of the Bay the page shows (a Warning before a Watch
 before an Advisory, then the Weather Service's severity, then the earliest
-end), with its part of the Bay and end, and how many other warnings are in
-force anywhere: "Gale Warning · Middle Bay · until Tue 6 am +7 more" (the
-day only when it is not today). Each warning counts once: the same kind
-and area reissued is one (`when.js` `alertsInForce`). Where that does not
-fit, "+7", then the part of the Bay, then the end time step out. When no
-warning covers the water in view but some are in force elsewhere, the bar
-is dark and says "No warning here · 3 elsewhere on the Bay", so it never
-hides that warnings exist; with none in force there is no bar. The water in
-view is the Weather Service marine zone under the map's centre, from the
-zones' official shapes (`marine-zones.json` `shapes`, simplified to about
-100 m by `node tools/build-marine-zones.mjs --cached` from the copy kept in
-`config/nws-marine-zones.json`); a centre on land takes the zone whose edge
-is within 5 miles, else the part of the Bay most places in view are in. The
-bar follows the map as it moves and the five-minute check, when ended
-warnings drop off. A tap on it opens "Weather warnings today": on a phone a
-full-height screen over the map, on a wide screen a panel over the side
-list with the map still in view. It lists every warning in force, one line
+end), with that part of the Bay and the end, and how many other lines the
+warnings screen lists: "Gale Watch · Middle Bay · until Wed 6 pm +1 more"
+opens a screen of two lines (the day only when it is not today; 16 Dec
+2026: "+7 more" had opened a screen of two). Where that does not fit,
+"+1", then the part of the Bay, then the end time step out; the fit is
+strict, the text's own width within its box, so the words are never cut
+off with "…" (checked at 360, 375, 390, 412, 390 x 580, 1440 and in the
+store). When no warning covers the water in view but some are in force
+elsewhere, the bar is dark and says "No warning here · 2 elsewhere on the
+Bay" (the same count of lines), so it never hides that warnings exist; with
+none in force there is no bar. The part of the Bay is the one the page
+itself names (16 Dec 2026): the part of the place open on the page, else
+the part the line under the map names (the chosen part, else the part
+most places in view are in), with that part's Weather Service marine zones
+from `config/stations.json` (as `marine-zones.json` `part` lists them;
+`when.js` `regionView`). A place open on the page adds its own zone, so the
+bar agrees with the flag beside its grade: Prison Point, a Lower Bay place
+in zone ANZ542, reads "Lower Bay" on its card and on the bar. The
+bar follows the map as it moves, the open place and the five-minute
+check, when ended warnings drop off. A tap on it opens "Weather warnings
+today": on a phone a full-height screen over the map, on a wide screen a
+panel over the side list with the map still in view. On a wide screen a
+press on the map or on the bar while it is open closes it, as Escape
+does (it stays a dialog: focus stays inside while it is open). It lists every warning in force, one line
 per kind and end time naming every part of the Bay it covers (`when.js`
 `alertGroups`, `groupArea`), the ones for the water in view first and
 marked, each with Details giving every Weather Service area, its headline

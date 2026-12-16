@@ -92,6 +92,9 @@ export function build({ raw, config, calendar, now, previous = null }) {
   const alerts = al.error ? null : al.alerts.filter(a => !P.alertOver(a, now)).map(a => ({
     event: a.event, headline: a.headline, severity: a.severity,
     area: a.area, zones: a.zones, ends: a.ends, expires: a.expires, until: a.until, sent: a.sent,
+    // The Weather Service's message type and which messages it replaces or
+    // cancels (when.js alertsInForce drops cancellations).
+    ids: a.ids, messageType: a.messageType, refs: a.refs,
     regions: config.regions.filter(r => r.zones.some(z => a.zones.includes(z))).map(r => r.id),
     link: zonePage(config.regions.find(r => r.zones.some(z => a.zones.includes(z)))?.zones.find(z => a.zones.includes(z)) || config.regions[0].forecast_zone),
   }));

@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { scoreAt, bestWindow, grade, gradeAt, cutPoints, required, bayMiddle, contextFrom, partialCap, hourCaps, peakOf, PILLS } from '../site/map/score.js';
+import { scoreAt, bestWindow, grade, gradeAt, cutPoints, required, bayMiddle, contextFrom, partialCap, hourCaps, capsFor, peakOf, PILLS } from '../site/map/score.js';
 import { seasonFor } from './season.mjs';
 import { sunTimes } from './sun.mjs';
 import { mdDate, mdMidnight, addDays, coopsTime, fromCoops } from './time.mjs';
@@ -157,7 +157,9 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
       }
       const y = yesterday[rules.species]?.spots?.find(s => s.id === p.id);
       spots.push({
-        id: p.id, sc, ...refs,
+        // rg: the place's part of the Bay, for the hour cap of partial
+        // ratings (score.js hourCaps, by part of the Bay since 16 Dec 2026).
+        id: p.id, rg: p.region, sc, ...refs,
         // pa: 1 for each hour rated partially (missing some data, see
         // score.js gradeAt), written only when there is one.
         ...(pa.some(Boolean) ? { pa } : {}),
@@ -184,13 +186,15 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
     }
     const today = [0, PER_DAY];
     // Each hour's cap for partial ratings: the best word a full-data place
-    // has then (score.js hourCaps; none: the rules' cap alone).
+    // has then in the place's own part of the Bay, else anywhere on the Bay
+    // (score.js hourCaps and capFor; none: the rules' cap alone).
     const caps = hourCaps(spots, hours.length, i => cuts[dayOf(i)], rules);
     for (const s of spots) {
       // The day's peak: the best hour by rankKey, so the best hour with full
       // data, else the best partial hour (pp: 1).
-      const pk = peakOf(s.sc, s.pa, rules, ...today, cuts[day], caps);
-      s.best = bestWindow(hours, s.sc, rules, ...today, cuts[day], s.pa, caps);
+      const mine = capsFor(caps, s.rg);
+      const pk = peakOf(s.sc, s.pa, rules, ...today, cuts[day], mine);
+      s.best = bestWindow(hours, s.sc, rules, ...today, cuts[day], s.pa, mine);
       s.peak = pk ? pk.score : null;
       if (pk?.partial) s.pp = 1;
     }
@@ -203,7 +207,7 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
       // none has full data, its best partial member (and is partial).
       const pa = hours.map((_, i) => (members.some(m => m.sc[i] != null && !m.pa?.[i]) ? 0 : members.some(m => m.sc[i] != null) ? 1 : 0));
       const sc = hours.map((_, i) => { const v = members.filter(m => m.sc[i] != null && !!m.pa?.[i] === !!pa[i]).map(m => m.sc[i]); return v.length ? Math.max(...v) : null; });
-      return { id: z.id, spots: members.map(m => m.id), sc: sc.map(pct), ...(pa.some(Boolean) ? { pa } : {}) };
+      return { id: z.id, rg: z.region, spots: members.map(m => m.id), sc: sc.map(pct), ...(pa.some(Boolean) ? { pa } : {}) };
     }).filter(Boolean);
     // Scores are written as whole numbers out of 100 (the page divides by
     // 100); a third of the size of the file.
@@ -232,7 +236,8 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
 
 // Each place's best word on a ratings file's first day (its own day): the
 // best hour by rankKey, graded with that day's cut points and the hour caps
-// for partial ratings. { id: word }.
+// for partial ratings (by the place's part of the Bay, its `rg`; a file
+// from before 16 Dec 2026 has none, so the Bay-wide cap). { id: word }.
 export function peakWords(r, rules) {
   const k = r.scale || 1, per = Math.min(r.hours.length, LAST_HOUR - FIRST_HOUR + 1);
   const dayOfI = i => addDays(r.day, Math.floor(i / per));
@@ -240,7 +245,7 @@ export function peakWords(r, rules) {
   const caps = hourCaps(r.spots, r.hours.length, cutAt, rules, k);
   const out = {};
   for (const s of r.spots) {
-    const pk = peakOf(s.sc.map(v => (v == null ? null : v / k)), s.pa, rules, 0, per, cutAt(0), caps);
+    const pk = peakOf(s.sc.map(v => (v == null ? null : v / k)), s.pa, rules, 0, per, cutAt(0), capsFor(caps, s.rg));
     if (pk) out[s.id] = pk.word;
   }
   return out;

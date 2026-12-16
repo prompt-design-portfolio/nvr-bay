@@ -74,12 +74,16 @@ export const PILLS = { prime: 5, very_good: 4, good: 3, fair: 2, poor: 1 };
 // probability areas if there is truly no data to work with"). So its word is
 // graded against the day's spread like any other, then held at the lower of
 // the rules' `partial.cap` (Good) and `hourCap`, the best word any place with
-// its full data has for that species at that hour (hourCaps). With no
-// full-data place that hour, the cap alone holds. Missing data can never lift
-// a place to Very good or Prime (the 14 Dec Fells Point case), nor above the
-// places that were measured (the 14 Dec cold-day case: 387 partial Good
-// largemouth bass places against no full-data Good). Rules without a
-// `partial` section rate no place partially.
+// its full data has for that species at that hour in the place's own part
+// of the Bay (hourCaps, capFor; 16 Dec 2026: a Bay-wide cap let partial
+// Good places in the Potomac glow above the Potomac's measured Poor ones
+// while its list led with Poor). When the place's part of the Bay has no
+// full-data place that hour, the best full-data word anywhere on the Bay
+// holds; with none at all, the rules' cap alone (Good). Missing data can
+// never lift a place to Very good or Prime (the 14 Dec Fells Point case),
+// nor above the measured places around it (the 14 Dec cold-day case: 387
+// partial Good largemouth bass places against no full-data Good). Rules
+// without a `partial` section rate no place partially.
 export const partialCap = rules => (rules.partial ? rules.partial.cap || 'good' : null);
 const wordIx = k => WORDS.findIndex(([x]) => x === k);
 export function gradeAt(score, rules, cut, partial = false, hourCap = null) {
@@ -88,26 +92,45 @@ export function gradeAt(score, rules, cut, partial = false, hourCap = null) {
   if (!w || !cap) return w;
   return WORDS[Math.max(wordIx(w), wordIx(cap), hourCap ? wordIx(hourCap) : 0)][0];
 }
-// The best word a place with its full data has at each hour: the hour cap
-// for partial ratings (gradeAt). `spots` are a ratings file's places ({ sc,
-// pa }), `n` the number of hours, `cutAt(i)` that hour's day's cut points on
-// the scores' own scale divided by `k` (k = 100 for scores out of 100).
-// null where no place has full data that hour.
-export function hourCaps(spots, n, cutAt, rules, k = 1) {
+// The best word a place with its full data has at each hour, for each part
+// of the Bay and for the whole Bay: the hour caps for partial ratings
+// (gradeAt, through capFor). `spots` are a ratings file's places ({ sc, pa,
+// rg }), `n` the number of hours, `cutAt(i)` that hour's day's cut points,
+// with the scores' own scale divided by `k` (k = 100 for scores out of
+// 100), and `regionOf(spot)` the place's part of the Bay (its `rg`, written
+// by the build since 16 Dec 2026; the page looks older files' places up in
+// places.json). Each hour is { all, by: { region: word } }; `all` is null
+// where no place has full data that hour. The build (src/hotmap.mjs) and
+// the page (map.js capAt) both use this, so the lists, dots and heat agree.
+export function hourCaps(spots, n, cutAt, rules, k = 1, regionOf = s => s.rg ?? null) {
   const out = [];
+  const rg = spots.map(s => regionOf(s));
   for (let i = 0; i < n; i++) {
-    let best = null;
-    for (const s of spots) {
+    let all = null; const by = {};
+    spots.forEach((s, j) => {
       const v = s.sc[i];
-      if (v == null || s.pa?.[i]) continue;
+      if (v == null || s.pa?.[i]) return;
       const w = grade(v / k, rules, cutAt(i));
-      if (w && (best == null || wordIx(w) < wordIx(best))) best = w;
-      if (best === 'prime') break;
-    }
-    out.push(best);
+      if (!w) return;
+      if (all == null || wordIx(w) < wordIx(all)) all = w;
+      const r = rg[j];
+      if (r != null && (by[r] == null || wordIx(w) < wordIx(by[r]))) by[r] = w;
+    });
+    out.push({ all, by });
   }
   return out;
 }
+// The cap for a partial place at hour i in part of the Bay `region`: the
+// best full-data word there that hour, else anywhere on the Bay that hour,
+// else null (the rules' cap alone).
+export function capFor(caps, i, region) {
+  const c = caps?.[i];
+  if (c == null) return null;
+  if (typeof c === 'string') return c;
+  return (region != null && c.by?.[region]) || c.all || null;
+}
+// One place's caps for every hour (for peakOf and bestWindow).
+export const capsFor = (caps, region) => (caps || []).map((_, i) => capFor(caps, i, region));
 // The order of rated places for an hour (Corey's intent above): every
 // place with its full data first, then the partial ones; within each, the
 // better word first, then the higher score. For places with full data this
@@ -122,7 +145,7 @@ export function compareRank(a, b) {
 }
 // A place's best hour between `from` and `to` by rankKey (an hour with full
 // data before any partial one): { i, score, partial, word }, or null when
-// it has no rating then. `caps` are the hour caps (hourCaps).
+// it has no rating then. `caps` are the place's own hour caps (capsFor).
 export function peakOf(scores, pa, rules, from, to, cut, caps = null) {
   let bi = -1, bk = null;
   for (let i = from; i < to; i++) {
@@ -318,7 +341,7 @@ export const partialText = (why, basis) => `Partial: ${why}. Rated on ${basis}`;
 // hours, containing the best hour, within 0.03 of it. Null when nothing rates
 // Fair or better. `cut` is that day's cut points (see grade).
 // `pa` marks the partial hours (1) and `caps` holds each hour's cap for them
-// (hourCaps); the best hour is the best by rankKey, so an hour with full
+// (the place's own, capsFor); the best hour is the best by rankKey, so an hour with full
 // data beats a partial one, and the window only spans hours of the same kind.
 export function bestWindow(hours, scores, rules, from = 0, to = hours.length, cut = null, pa = null, caps = null) {
   const part = i => !!pa?.[i];
