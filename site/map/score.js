@@ -69,29 +69,70 @@ export const PILLS = { prime: 5, very_good: 4, good: 3, fair: 2, poor: 1 };
 // Partial ratings (owner decision, Corey, 15 Dec 2026: "there always needs
 // to be a hot map"). A place missing some of the data its species uses is
 // rated on the factors it does have (scoreAt); nothing missing is given a
-// value. Its word is graded against the day's spread like any other, then
-// held at the rules' `partial.cap` (Good) at most, so missing data can never
-// lift a place to Very good or Prime (the 14 Dec Fells Point case). Rules
-// without a `partial` section rate no place partially.
+// value. Partial ratings are a fallback so the map is never empty, never a
+// way to beat a measured place (Corey: "always go for the highest
+// probability areas if there is truly no data to work with"). So its word is
+// graded against the day's spread like any other, then held at the lower of
+// the rules' `partial.cap` (Good) and `hourCap`, the best word any place with
+// its full data has for that species at that hour (hourCaps). With no
+// full-data place that hour, the cap alone holds. Missing data can never lift
+// a place to Very good or Prime (the 14 Dec Fells Point case), nor above the
+// places that were measured (the 14 Dec cold-day case: 387 partial Good
+// largemouth bass places against no full-data Good). Rules without a
+// `partial` section rate no place partially.
 export const partialCap = rules => (rules.partial ? rules.partial.cap || 'good' : null);
-export function gradeAt(score, rules, cut, partial = false) {
+const wordIx = k => WORDS.findIndex(([x]) => x === k);
+export function gradeAt(score, rules, cut, partial = false, hourCap = null) {
   const w = grade(score, rules, cut);
   const cap = partial ? partialCap(rules) : null;
   if (!w || !cap) return w;
-  const ix = k => WORDS.findIndex(([x]) => x === k);
-  return WORDS[Math.max(ix(w), ix(cap))][0];
+  return WORDS[Math.max(wordIx(w), wordIx(cap), hourCap ? wordIx(hourCap) : 0)][0];
 }
-// The order of rated places for an hour: the better word first; within a
-// word every place with its full data before any partial one; then the
-// higher score. For places with full data this is plain score order (the
-// word only rises with the score).
-export function rankKey(score, rules, cut, partial = false) {
-  const w = gradeAt(score, rules, cut, partial);
-  return [w ? PILLS[w] : 0, partial ? 0 : 1, score ?? -1];
+// The best word a place with its full data has at each hour: the hour cap
+// for partial ratings (gradeAt). `spots` are a ratings file's places ({ sc,
+// pa }), `n` the number of hours, `cutAt(i)` that hour's day's cut points on
+// the scores' own scale divided by `k` (k = 100 for scores out of 100).
+// null where no place has full data that hour.
+export function hourCaps(spots, n, cutAt, rules, k = 1) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    let best = null;
+    for (const s of spots) {
+      const v = s.sc[i];
+      if (v == null || s.pa?.[i]) continue;
+      const w = grade(v / k, rules, cutAt(i));
+      if (w && (best == null || wordIx(w) < wordIx(best))) best = w;
+      if (best === 'prime') break;
+    }
+    out.push(best);
+  }
+  return out;
+}
+// The order of rated places for an hour (Corey's intent above): every
+// place with its full data first, then the partial ones; within each, the
+// better word first, then the higher score. For places with full data this
+// is plain score order (the word only rises with the score).
+export function rankKey(score, rules, cut, partial = false, hourCap = null) {
+  const w = gradeAt(score, rules, cut, partial, hourCap);
+  return [partial ? 0 : 1, w ? PILLS[w] : 0, score ?? -1];
 }
 export function compareRank(a, b) {
   for (let k = 0; k < 3; k++) if (a[k] !== b[k]) return b[k] - a[k];
   return 0;
+}
+// A place's best hour between `from` and `to` by rankKey (an hour with full
+// data before any partial one): { i, score, partial, word }, or null when
+// it has no rating then. `caps` are the hour caps (hourCaps).
+export function peakOf(scores, pa, rules, from, to, cut, caps = null) {
+  let bi = -1, bk = null;
+  for (let i = from; i < to; i++) {
+    if (scores[i] == null) continue;
+    const k = rankKey(scores[i], rules, cut, !!pa?.[i], caps?.[i]);
+    if (bi < 0 || compareRank(k, bk) < 0) { bi = i; bk = k; }
+  }
+  if (bi < 0) return null;
+  const p = !!pa?.[bi];
+  return { i: bi, score: scores[bi], partial: p, word: gradeAt(scores[bi], rules, cut, p, caps?.[bi]) };
 }
 
 // Every factor a species' rules use that needs data is required: a place
@@ -276,19 +317,18 @@ export const partialText = (why, basis) => `Partial: ${why}. Rated on ${basis}`;
 // The hours of a run of days where a place rates highest: the longest run of
 // hours, containing the best hour, within 0.03 of it. Null when nothing rates
 // Fair or better. `cut` is that day's cut points (see grade).
-// `pa` marks the partial hours (1); the best hour is the best by rankKey,
-// so an hour with full data beats a partial one of the same word, and the
-// window only spans hours of the same kind.
-export function bestWindow(hours, scores, rules, from = 0, to = hours.length, cut = null, pa = null) {
+// `pa` marks the partial hours (1) and `caps` holds each hour's cap for them
+// (hourCaps); the best hour is the best by rankKey, so an hour with full
+// data beats a partial one, and the window only spans hours of the same kind.
+export function bestWindow(hours, scores, rules, from = 0, to = hours.length, cut = null, pa = null, caps = null) {
   const part = i => !!pa?.[i];
-  let bi = -1;
-  for (let i = from; i < to; i++) if (scores[i] != null && (bi < 0 || compareRank(rankKey(scores[i], rules, cut, part(i)), rankKey(scores[bi], rules, cut, part(bi))) < 0)) bi = i;
-  if (bi < 0 || gradeAt(scores[bi], rules, cut, part(bi)) === 'poor') return null;
-  const top = scores[bi], p = part(bi);
+  const pk = peakOf(scores, pa, rules, from, to, cut, caps);
+  if (!pk || pk.word === 'poor') return null;
+  const bi = pk.i, top = pk.score, p = pk.partial;
   let a = bi, b = bi;
   while (a - 1 >= from && scores[a - 1] != null && part(a - 1) === p && scores[a - 1] >= top - 0.03) a--;
   while (b + 1 < to && scores[b + 1] != null && part(b + 1) === p && scores[b + 1] >= top - 0.03) b++;
-  return { from: hours[a], to: new Date(Date.parse(hours[b]) + 3600000).toISOString(), score: top, word: gradeAt(top, rules, cut, p), ...(p ? { partial: true } : {}) };
+  return { from: hours[a], to: new Date(Date.parse(hours[b]) + 3600000).toISOString(), score: top, word: pk.word, ...(p ? { partial: true } : {}) };
 }
 
 // Plain words for what helps and what hurts, from the same parts.
@@ -395,11 +435,14 @@ export function contextFrom(report, ratings, spot, rs, day, bayMid = bayMiddle(r
 export function conditionFlags(r, cond, sp = kn => `${Math.round(kn)} kn`) {
   const out = [];
   if (!r || !cond) return out;
+  // The setting in knots, as published, and in the visitor's unit beside it
+  // when that is not knots: "18 kn ≈ 21 mph" (never a line in two units).
+  const kn = x => { const v = sp(x), k = `${x} kn`; return v === k ? k : `${k} ≈ ${v}`; };
   const w = cond.strong_wind, g = cond.gusts || (cond.strong_wind?.gust_kn != null ? { gust_kn: cond.strong_wind.gust_kn } : null), v = cond.waves;
   if (w?.wind_kn != null && r.wspd != null && r.wspd >= w.wind_kn)
-    out.push({ kind: 'wind', flag: `Strong wind: ${sp(r.wspd)}`, line: `Strong wind: forecast ${sp(r.wspd)} (NWS small craft range starts at ${w.wind_kn} kn)` });
+    out.push({ kind: 'wind', flag: `Strong wind: ${sp(r.wspd)}`, line: `Strong wind: forecast ${sp(r.wspd)} (NWS small craft range starts at ${kn(w.wind_kn)})` });
   if (g?.gust_kn != null && r.gust != null && r.gust >= g.gust_kn)
-    out.push({ kind: 'gust', flag: `Gusts ${sp(r.gust)}`, line: `Gusts: forecast ${sp(r.gust)} (NVR's own setting, ${g.gust_kn} kn; the Weather Service publishes no gust number for this)` });
+    out.push({ kind: 'gust', flag: `Gusts ${sp(r.gust)}`, line: `Gusts: forecast ${sp(r.gust)} (NVR's own setting, ${kn(g.gust_kn)}; the Weather Service publishes no gust number for this)` });
   if (v?.waves_ft != null && r.wave != null && r.wave >= v.waves_ft)
     out.push({ kind: 'waves', flag: `Waves ${v.waves_ft} ft+`, line: `Waves ${v.waves_ft} ft+: forecast ${r.wave.toFixed(1)} ft (the Weather Service's Wakefield office uses ${v.waves_ft} ft for a Small Craft Advisory on the Bay)` });
   return out;

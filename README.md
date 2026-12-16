@@ -97,10 +97,29 @@ data its species uses (most often a measured water temperature in winter,
 or a current prediction) gets a partial rating from the factors it has;
 nothing missing is filled in. Only full-data places set the day's spread,
 so they are graded exactly as before; a partial rating is graded against
-it and held at Good at most, and in every list it comes after every
-full-data place of the same word. It reads "Partial" beside its word, its
-list line and card say what is missing and what it rests on, its dot is
-fainter with a grey ring and its gold is fainter. Where nothing at all is
+it and held at Good at most, and never above the best word any full-data
+place of that fish has at that hour (`score.js` `hourCaps`; with no
+full-data place that hour, Good is the cap). Partial ratings are a
+fallback so the map is never empty, not a way to beat measured places
+(Corey: "always go for the highest probability areas if there is truly no
+data to work with"): on the cold 14 Dec, at 10 am, 387 largemouth bass
+places were partial Good while no full-data place was better than Fair;
+now they are Fair at most. In every list all full-data places come first
+(by word, then score, then distance), then the partial ones in the same
+order. It reads "Partial" beside its word, and "(partial)" after the word
+in "Best window ..., Good (partial)" and "Yesterday Good (partial), today
+Fair"; its list line and card say what is missing and what it rests on,
+its dot is fainter with a grey ring and its gold is fainter.
+
+**The gold heat glows on cold days too.** The gold heat is scaled to the
+best word any place has at the hour shown, for the fish shown: that word
+glows as Prime would, the next one down as Very good would, and so on
+(`hotgl.js` `heatWeight`). The key says "Glow shows the best places this
+hour, not a grade"; the dots keep their real word's colour. The archive's
+daily peaks (`hot/peaks.json.gz`) now also keep each place's best word
+(`words`), so "Yesterday X, today Y" uses the word the page showed;
+for days kept before, a partial word is held at the best full-data word
+of that day. Where nothing at all is
 rated for the hour (out of NVR's months, the striped bass season closed),
 the list and the time bar say why. Details in `rules/README.md`.
 

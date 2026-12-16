@@ -3,7 +3,7 @@
 // (score.js). Every measured number comes from the day's report
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
-import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
+import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, peakOf, hourCaps, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
 import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
 import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, zoneUnder, partName, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
@@ -112,8 +112,12 @@ const ctxFor = (p, rs, i) => contextFrom(report, R, p, rs, dayAt(i));
 // grade). Every word, colour and pill on the page comes from here.
 const cutAt = i => R.cuts?.[dayAt(i)] || null;
 // A partial rating (Corey, 15 Dec 2026: score.js gradeAt) is held at the
-// rules' cap and labelled "Partial" wherever it shows.
-const wordOf = (s, i = hour, part = false) => (s == null ? null : gradeAt(s, rules, cutAt(i), part));
+// rules' cap, and never above the best word a place with its full data has
+// at that hour (capAt, score.js hourCaps), and labelled "Partial" wherever
+// it shows.
+const capsOf = new WeakMap();
+const capAt = i => { if (!capsOf.has(R)) capsOf.set(R, hourCaps(R.spots, R.hours.length, cutAt, rules)); return capsOf.get(R)[i] ?? null; };
+const wordOf = (s, i = hour, part = false) => (s == null ? null : gradeAt(s, rules, cutAt(i), part, part ? capAt(i) : null));
 // Whether a place (or zone) is rated partially at hour i.
 const partAt = (x, i = hour) => !!(i != null && x?.pa?.[i]);
 // Grade as a number for the map's colours: 5 Prime down to 1 Poor, 0 none.
@@ -195,7 +199,8 @@ const COLORS = ['step', ['get', 'g'], '#3a3a3a', 2, '#6b5418', 3, '#b8860b', 4, 
 const TOP_DOTS = 25;
 function spotsGeo() {
   const byId = new Map(R.spots.map(s => [s.id, s]));
-  const rk = s => [gradeNum(s.sc[hour], hour, partAt(s)), partAt(s) ? 0 : 1, s.sc[hour]];
+  // Every place with its full data before any partial one, then the word, then the score (score.js rankKey).
+  const rk = s => [partAt(s) ? 0 : 1, gradeNum(s.sc[hour], hour, partAt(s)), s.sc[hour]];
   const top = new Set(R.spots.filter(s => s.sc[hour] != null).map(s => [s, rk(s)]).sort(([a, x], [b, y]) => y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || (a.id < b.id ? -1 : 1)).slice(0, TOP_DOTS).map(([s]) => s.id));
   return { type: 'FeatureCollection', features: places.spots.map(p => {
     const r = byId.get(p.id), s = r?.sc[hour];
@@ -822,13 +827,14 @@ function spotRow(id, i = hour, extra = null) {
 function bestOf(rs, i = hour) {
   if (i == null) return null;
   const d = Math.floor(i / 18) * 18;
-  return { bw: bestWindow(R.hours, rs.sc, rules, d, d + 18, cutAt(d), rs.pa), dayIso: R.hours[d] };
+  return { bw: bestWindow(R.hours, rs.sc, rules, d, d + 18, cutAt(d), rs.pa, R.hours.map((_, k) => capAt(k))), dayIso: R.hours[d] };
 }
 function windowText(b, withWord = false) {
   if (!b) return null;
   const { bw, dayIso } = b, today = YMD_F.format(new Date(dayIso)) === mdToday();
   if (!bw) return `Nothing rated Fair or better ${today ? 'today' : `on ${fmtDay(dayIso)}`}`;
-  const now = Date.now(), a = Date.parse(bw.from), z = Date.parse(bw.to), w = withWord ? `, ${WORD_LABEL[bw.word]}` : '';
+  // A partial word says so: "Best window ..., Good (partial)".
+  const now = Date.now(), a = Date.parse(bw.from), z = Date.parse(bw.to), w = withWord ? `, ${WORD_LABEL[bw.word]}${bw.partial ? ' (partial)' : ''}` : '';
   if (now >= z) return `Best window was ${today ? '' : `${fmtDay(bw.from)} `}${span2(bw.from, bw.to)}${w}`;
   if (now >= a) return `In its best window now, until ${fmtTime(bw.to)}${w}`;
   if (!today) return `Best window ${fmtDay(bw.from)}: ${span2(bw.from, bw.to)}${w}`;
@@ -838,9 +844,15 @@ function windowText(b, withWord = false) {
 function changeLine(rs) {
   // Yesterday's best is named with yesterday's grades; without them (days
   // kept before grades by the day's spread) nothing is said.
-  if (rs?.yd == null || rs.peak == null || (R.grade_spread && !R.yd_cut)) return null;
-  const a = gradeAt(rs.yd, rules, R.yd_cut || null, !!rs.ydp), b = wordOf(rs.peak, 0, !!rs.pp);
-  return a === b ? `Same as yesterday (${WORD_LABEL[b]})` : `Yesterday ${WORD_LABEL[a]}, today ${WORD_LABEL[b]}`;
+  // A partial word says so ("Yesterday Good (partial), today Fair").
+  // Yesterday's word is the one the update worked out with yesterday's own
+  // hour caps (ydw); older files without it grade the kept score.
+  if (rs?.yd == null || rs.peak == null || (R.grade_spread && !R.yd_cut && !rs.ydw)) return null;
+  const pk = peakOf(rs.sc, rs.pa, rules, 0, Math.min(18, R.hours.length), cutAt(0), R.hours.map((_, k) => capAt(k)));
+  if (!pk) return null;
+  const a = rs.ydw || gradeAt(rs.yd, rules, R.yd_cut || null, !!rs.ydp), b = pk.word;
+  const say = (w, p) => `${WORD_LABEL[w]}${p ? ' (partial)' : ''}`, ya = say(a, !!rs.ydp), tb = say(b, pk.partial);
+  return ya === tb ? `Same as yesterday (${tb})` : `Yesterday ${ya}, today ${tb}`;
 }
 function renderLists() {
   const top = $('#top'); top.replaceChildren();
@@ -903,7 +915,7 @@ function renderCtx() {
   box.append(h('p.sub', `${TYPE[p.type]} · ${REGION[p.region]}${dm ? ` · ${dm} from you` : ''} · ${rules.name} · ${fmtDay(barAt())} ${fmtTime(barAt())}${ti > 0 ? ' (forecast)' : ' (now)'}`), ...(s != null ? [meter(s, i, part)] : []));
   // A partial rating says so first, with what it lacks and what it rests on.
   if (part) {
-    box.append(h('p.partial-note', ...withAges(h, `${partialLine(p, rs, i)}. A partial rating is never better than ${WORD_LABEL[R.partial?.cap || 'good']}, and every place with its full data comes first in the lists.`)));
+    box.append(h('p.partial-note', ...withAges(h, `${partialLine(p, rs, i)}. A partial rating is never better than ${WORD_LABEL[R.partial?.cap || 'good']}, nor better than the best place with its full data this hour. Places rated on partial data come after every place with its full data.`)));
     if (lacksTemperature(scoreAt(p, rules, ctxFor(p, rs, i), Date.parse(R.hours[i])).partial)) box.append(h('p.sub', TEMP_NOTE));
   }
   if (!rs) box.append(h('p', `${rules.name} is not rated in this part of the Bay in our rules.`));

@@ -82,9 +82,15 @@ were checked against the National Weather Service's published criteria on
   is graded exactly as without partial ratings. A partial rating is graded
   against those cut points and then held at `cap` (Good) at most. On a day
   with no full-data place-hour at all, the partial place-hours set the cut
-  points (`cuts_from: partial`), still held at the cap. In every list a
-  better word comes first, then within a word every full-data place before
-  any partial one, then the higher score (`score.js` `rankKey`); for
+  points (`cuts_from: partial`), still held at the cap. A partial rating
+  is also never better than the best word any full-data place of that
+  species has at that hour (`score.js` `hourCaps` and `gradeAt`): partial
+  ratings are a fallback so the map is never empty, never a way to beat
+  measured places (Corey's intent: "always go for the highest probability
+  areas if there is truly no data to work with"). With no full-data place
+  at that hour, the cap alone holds. In every list every full-data place
+  comes first, then the partial ones; within each, the better word, then
+  the higher score (`score.js` `rankKey`), then the distance; for
   full-data places that is plain score order. The ratings file marks each
   partial hour in `pa` (1) and keeps the reason in `nr`; a zone takes its
   best full-data member and is partial only when none has full data. The
@@ -92,7 +98,10 @@ were checked against the National Weather Service's published criteria on
   it rests on in the list line and the card ("Partial: no measured water
   temperature within 15 miles. Rated on structure, tide, current and
   light", or which reading was set aside and why), draws its dot a little
-  fainter with a grey ring and its gold at 70%. A file without `partial`
+  fainter with a grey ring and its gold at 70%. The gold heat is scaled
+  to the best word present at the hour shown (`hotgl.js` `heatWeight`):
+  that word glows as Prime would, so the map glows on a cold day too; the
+  key says "Glow shows the best places this hour, not a grade". A file without `partial`
   rates no place partially: a place missing data is "not rated today".
   Restricted areas are never rated (they are not in `places.json`); a fish
   outside its months stays "Not rated yet", and the striped bass calendar

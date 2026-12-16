@@ -10,8 +10,8 @@ import { createRequire } from 'node:module';
 import YAML from 'yaml';
 const require = createRequire(import.meta.url);
 import { buildRatings, loadRules, hoursFor, tideEvents, currentEvents } from '../src/hotmap.mjs';
-import { band, word, grade, gradeAt, rankKey, compareRank, partialText, conditionFlags, cutPoints, required, NEEDS_DATA, PILLS, bestWindow, scoreAt, contextFrom, currentStage, tideStage, explain } from '../site/map/score.js';
-import { summary } from '../src/hotmap.mjs';
+import { band, word, grade, gradeAt, rankKey, compareRank, partialText, conditionFlags, cutPoints, required, NEEDS_DATA, PILLS, bestWindow, scoreAt, contextFrom, hourCaps, peakOf, currentStage, tideStage, explain } from '../site/map/score.js';
+import { summary, peakWords, yesterdayWords } from '../src/hotmap.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RULES = loadRules(path.join(ROOT, 'rules'));
@@ -149,21 +149,85 @@ test('a partial rating is graded against the day\'s spread, then held at the cap
   for (const x of [0.1, 0.5, 0.66, 0.76, 0.88, 0.95, 1]) assert.equal(gradeAt(x, rules, cut, false), grade(x, rules, cut));
   const noRule = rulesOf('striped-bass'); delete noRule.partial;
   assert.equal(gradeAt(0.99, noRule, cut, true), 'prime', 'no partial rule, no cap');
-  // Ranking: the better word first; within a word full data before partial; then score.
+  // Ranking: every place with full data first, then the partial ones; within each the better word, then score.
   const cut2 = { prime: 0.95, very_good: 0.9, good: 0.8, fair: 0.7 };
-  const items = [['full good', 0.82, false], ['partial good 0.99', 0.99, true], ['full very good', 0.91, false], ['partial good 0.81', 0.81, true], ['full fair', 0.72, false], ['full prime', 0.97, false], ['partial poor', 0.65, true]];
+  const items = [['full good', 0.82, false], ['partial good 0.99', 0.99, true], ['full very good', 0.91, false], ['partial good 0.81', 0.81, true], ['full fair', 0.72, false], ['full prime', 0.97, false], ['partial poor', 0.65, true], ['full poor', 0.5, false]];
   const order = [...items].sort((a, b) => compareRank(rankKey(a[1], rules, cut2, a[2]), rankKey(b[1], rules, cut2, b[2]))).map(x => x[0]);
-  assert.deepEqual(order, ['full prime', 'full very good', 'full good', 'partial good 0.99', 'partial good 0.81', 'full fair', 'partial poor']);
+  assert.deepEqual(order, ['full prime', 'full very good', 'full good', 'full fair', 'full poor', 'partial good 0.99', 'partial good 0.81', 'partial poor']);
 });
 
-test('the page\'s list order: better word, full before partial of the same word, then score, then distance', async () => {
+test('a partial rating is never better than the best full-data word at that hour; with no full-data place, Good holds', () => {
+  const rules = rulesOf('largemouth-bass');
+  const cut = { prime: 0.9, very_good: 0.8, good: 0.7, fair: 0.6 };
+  assert.equal(gradeAt(0.99, rules, cut, true, 'fair'), 'fair', 'held at the best full-data word');
+  assert.equal(gradeAt(0.99, rules, cut, true, 'poor'), 'poor');
+  assert.equal(gradeAt(0.99, rules, cut, true, 'prime'), 'good', 'the cap still holds');
+  assert.equal(gradeAt(0.99, rules, cut, true, null), 'good', 'no full-data place that hour: Good, as before');
+  assert.equal(gradeAt(0.65, rules, cut, true, 'good'), 'fair', 'below both, the spread decides');
+  assert.equal(gradeAt(0.99, rules, cut, false, 'poor'), grade(0.99, rules, cut), 'a full rating is never capped');
+  // hourCaps: the best word of a full-data place at each hour; partial hours and gaps are ignored.
+  const spots = [{ sc: [0.95, 0.65, null, 0.99], pa: [0, 0, 0, 1] }, { sc: [0.5, 0.75, null, 0.99], pa: [0, 1, 0, 1] }];
+  assert.deepEqual(hourCaps(spots, 4, () => cut, rules), [grade(0.95, rules, cut), grade(0.65, rules, cut), null, null]);
+  assert.deepEqual(hourCaps([{ sc: [95, 65], pa: [0, 0] }], 2, () => cut, rules, 100), hourCaps([{ sc: [0.95, 0.65], pa: [0, 0] }], 2, () => cut, rules));
+});
+
+test('14 Dec, the cold-day case: no partial place ranks above a full-data one, at any hour, for any fish in season', async () => {
+  const zlib = await import('node:zlib'), fs = await import('node:fs');
+  const dir = path.join(ROOT, 'archive/2026/12/14');
+  const rep = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
+  const raw14 = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, 'raw.json.gz'))));
+  const allPlaces = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/places.json'), 'utf8'));
+  const cal = JSON.parse(fs.readFileSync(path.join(ROOT, 'season/striped-bass.json'), 'utf8'));
+  const SP = ['striped-bass', 'white-perch', 'blue-catfish', 'channel-catfish', 'largemouth-bass'];
+  const all = buildRatings({ rulesList: SP.map(rulesOf), places: allPlaces, report: rep, raw: raw14, calendar: rep.season?.calendar || cal, now: new Date(rep.generated_at) });
+  const ix = { prime: 5, very_good: 4, good: 3, fair: 2, poor: 1 };
+  for (const sp of SP) {
+    const r = JSON.parse(JSON.stringify(all[sp])), rules = rulesOf(sp);
+    const cutAt = i => { const c = r.cuts[Object.keys(r.cuts)[Math.floor(i / 18)]]; return c && Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v == null ? null : v / 100])); };
+    const caps = hourCaps(r.spots, r.hours.length, cutAt, rules, 100);
+    for (let i = 0; i < r.hours.length; i++) {
+      const rated = r.spots.filter(s => s.sc[i] != null);
+      const full = rated.filter(s => !s.pa?.[i]).map(s => gradeAt(s.sc[i] / 100, rules, cutAt(i), false));
+      const part = rated.filter(s => s.pa?.[i]).map(s => gradeAt(s.sc[i] / 100, rules, cutAt(i), true, caps[i]));
+      const bestFull = Math.max(0, ...full.map(w => ix[w]));
+      for (const w of part) assert.ok(ix[w] <= (bestFull || ix.good), `${sp} hour ${i}: partial ${w} above the best full-data word`);
+      // The list: every full-data place before any partial one.
+      const keys = rated.map(s => rankKey(s.sc[i] / 100, rules, cutAt(i), !!s.pa?.[i], caps[i])).sort(compareRank);
+      assert.ok(keys.findIndex(k => k[0] === 0) < 0 || keys.slice(keys.findIndex(k => k[0] === 0)).every(k => k[0] === 0), `${sp} hour ${i}: a partial place listed above a full one`);
+    }
+    if (sp === 'largemouth-bass') {
+      // 10 am: every full-data place is Fair or Poor, so no partial place is Good (387 were before).
+      const i = r.hours.indexOf('2026-12-14T15:00:00.000Z');
+      assert.equal(caps[i], 'fair');
+      assert.equal(r.spots.filter(s => s.sc[i] != null && s.pa?.[i] && gradeAt(s.sc[i] / 100, rules, cutAt(i), true, caps[i]) === 'good').length, 0);
+      // Before this rule 387 of them were Good: the cap is what changed.
+      assert.ok(r.spots.filter(s => s.sc[i] != null && s.pa?.[i] && gradeAt(s.sc[i] / 100, rules, cutAt(i), true) === 'good').length > 300);
+    }
+    // The index's best word for the day comes from the full-data places when there are any.
+    const sm = summary(r, rules), pw = peakWords(r, rules);
+    const fullBest = r.spots.filter(s => s.peak != null && !s.pp).map(s => pw[s.id]).sort((a, b) => ix[b] - ix[a])[0];
+    if (fullBest) assert.equal(sm.top_word, fullBest, sp);
+  }
+});
+
+test('yesterday\'s word: the one kept that day, else a partial peak held at that day\'s best full-data word', () => {
+  const rules = rulesOf('largemouth-bass');
+  const cut = { prime: 90, very_good: 80, good: 70, fair: 60 };
+  const y = { cut, spots: [{ id: 'a', peak: 65 }, { id: 'b', peak: 99, pp: 1 }, { id: 'c', peak: 99, pp: 1, w: 'poor' }] };
+  assert.deepEqual(yesterdayWords(y, rules), { a: grade(0.65, rules, { prime: 0.9, very_good: 0.8, good: 0.7, fair: 0.6 }), b: 'fair', c: 'poor' });
+  assert.deepEqual(yesterdayWords({ cut: null, spots: [{ id: 'a', peak: 65 }] }, rules), {}, 'no cut points kept: nothing said');
+});
+
+test('the page\'s list order: every full-data place first, then the partial ones, each by word, score, then distance', async () => {
   const { compareBy } = await import('../site/map/order.js');
   const items = [{ name: 'Partial high', s: 0.99, w: 3, pt: true, d: 1 }, { name: 'Full good', s: 0.72, w: 3, d: 9 }, { name: 'Full prime', s: 0.95, w: 5, d: 20 }, { name: 'Full fair', s: 0.65, w: 2, d: 0.5 }, { name: 'Partial good near', s: 0.75, w: 3, pt: true, d: 0.2 }, { name: 'None', s: null, w: 0, d: 0.1 }];
-  assert.deepEqual([...items].sort(compareBy('best')).map(x => x.name), ['Full prime', 'Full good', 'Partial high', 'Partial good near', 'Full fair', 'None']);
+  assert.deepEqual([...items].sort(compareBy('best')).map(x => x.name), ['Full prime', 'Full good', 'Full fair', 'Partial high', 'Partial good near', 'None']);
+  const tie = [{ name: 'Far', s: 0.7, w: 2, pt: true, d: 9 }, { name: 'Near', s: 0.7, w: 2, pt: true, d: 1 }];
+  assert.deepEqual([...tie].sort(compareBy('best')).map(x => x.name), ['Near', 'Far'], 'partial ones: same order, distance breaks a tie');
   assert.deepEqual([...items].sort(compareBy('near')).map(x => x.name), ['None', 'Partial good near', 'Full fair', 'Partial high', 'Full good', 'Full prime']);
 });
 
-test('best window: a full-data hour beats a partial hour of the same word, and a window spans one kind', () => {
+test('best window: a full-data hour beats a partial hour, and a window spans one kind; a partial window takes the hour cap', () => {
   const rules = rulesOf('striped-bass'), hours = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(2026, 11, 13, 11 + i)).toISOString());
   const cut = { prime: 0.95, very_good: 0.9, good: 0.75, fair: 0.6 };
   const bw = bestWindow(hours, [0.99, 0.98, 0.80, 0.79, 0.5, null], rules, 0, 6, cut, [1, 1, 0, 0, 0, 0]);
@@ -171,6 +235,8 @@ test('best window: a full-data hour beats a partial hour of the same word, and a
   const only = bestWindow(hours, [0.99, 0.98, null, null, null, null], rules, 0, 6, cut, [1, 1, 0, 0, 0, 0]);
   assert.equal(only.word, 'good'); assert.equal(only.partial, true); assert.equal(only.to, hours[2]);
   assert.equal(bestWindow(hours, [0.99, 0.98, 0.80, 0.79, 0.5, null], rules, 0, 6, cut).from, hours[0], 'no partial hours: the best score, as before');
+  const capped = bestWindow(hours, [0.99, 0.98, null, null, null, null], rules, 0, 6, cut, [1, 1, 0, 0, 0, 0], ['fair', 'fair', null, null, null, null]);
+  assert.equal(capped.word, 'fair'); assert.equal(capped.partial, true);
 });
 
 test('a day with no full-data place-hour takes its cut points from the partial ones; zones prefer full-data members', () => {
@@ -200,6 +266,19 @@ test('wind, gust and wave flags say which number was reached and whose it is', (
   assert.deepEqual(g.map(x => x.flag), ['Gusts 26 kn']); assert.match(g[0].line, /NVR's own setting, 25 kn/);
   assert.equal(conditionFlags({ wspd: 20, gust: 30, wave: 5 }, c).length, 3);
   assert.deepEqual(conditionFlags(null, c), []);
+  // In mph the setting is given in both, never a line in two units with no conversion.
+  const mph = kn => `${Math.round(kn * 1.15078)} mph`;
+  assert.deepEqual(conditionFlags({ wspd: 18.3, gust: 26, wave: null }, c, mph).map(x => x.line), [
+    'Strong wind: forecast 21 mph (NWS small craft range starts at 18 kn ≈ 21 mph)',
+    'Gusts: forecast 30 mph (NVR\'s own setting, 25 kn ≈ 29 mph; the Weather Service publishes no gust number for this)']);
+});
+
+test('the gold heat is scaled to the best word present: it glows on a cold day, as it would with Prime', async () => {
+  const { heatWeight } = await import('../site/map/hotgl.js');
+  assert.deepEqual([5, 4, 3, 2, 1].map(g => heatWeight(g, 5)), [1, 0.45, 0.15, 0, 0], 'a day with Prime: as before');
+  assert.deepEqual([2, 1].map(g => heatWeight(g, 2)), [1, 0.45], 'best Fair: Fair glows as Prime would');
+  assert.deepEqual([3, 2, 1].map(g => heatWeight(g, 3)), [1, 0.45, 0.15]);
+  assert.equal(heatWeight(1, 1), 1);
 });
 
 test('water outside a species\' limit rates Poor with the reason', () => {

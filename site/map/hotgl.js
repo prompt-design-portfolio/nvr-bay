@@ -11,6 +11,13 @@
 //     already a clear amber (not the old dark brown), and the bumps are a
 //     little stronger than MapLibre's, so the heat reads over the blue wave
 //     colour as well as over dark water (checkers, 15 Dec 2026).
+//   - the heat is scaled to the best word present at the hour shown, for
+//     the fish shown: that word draws at Prime strength, the next word down
+//     at Very good strength, and so on (`top`, `heatWeight`). So on a cold
+//     day, when the best place is only Fair, the best places still glow
+//     (Corey, 15 Dec 2026: "there always needs to be a hot map"). The key says so:
+//     "Glow shows the best places this hour, not a grade". The dots and the
+//     glow discs below keep their true word's colour.
 //   - the glow: from zoom 8.5, a soft disc in the spot's own colour round
 //     each Very good and Prime spot (the big places first, all from 10.5),
 //     clipped to the water the same way.
@@ -23,7 +30,11 @@ const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math
 const lerp = (z, stops) => { if (z <= stops[0][0]) return stops[0][1]; for (let i = 1; i < stops.length; i++) if (z <= stops[i][0]) { const [z0, a] = stops[i - 1], [z1, b] = stops[i]; return a + (b - a) * (z - z0) / (z1 - z0); } return stops[stops.length - 1][1]; };
 
 // The heatmap's settings: radius, strength and fade by zoom, and the colour ramp.
-const WEIGHT = { 2: 0, 3: 0.15, 4: 0.45, 5: 1 };
+const WEIGHT = { 1: 0, 2: 0, 3: 0.15, 4: 0.45, 5: 1 };
+// The heat weight of a word g (5 Prime to 1 Poor) when the best word present
+// is `top`: the best word draws as Prime would, each word below one step
+// weaker, as on a day with Prime.
+export const heatWeight = (g, top) => WEIGHT[Math.min(5, g + 5 - Math.max(1, Math.min(5, top)))] || 0;
 const PARTIAL_FADE = 0.7;
 const RADIUS = [[6, 8], [11, 20]], INTENSITY = [[6, 0.7], [11, 1.1]], OPACITY = [[9, 0.95], [11, 0]];
 const RAMP = [[0, [0, 0, 0, 0]], [0.06, [214, 150, 20, 0.42]], [0.3, [238, 180, 36, 0.72]], [0.65, [250, 214, 100, 0.9]], [1, [255, 241, 184, 0.95]]];
@@ -92,6 +103,7 @@ export function createHotGl({ getMap }) {
   let gl = null, ok = true, inst = null, on = true;
   let heatP, compP, glowP, cornerBuf, ptBuf, glowBuf, compBuf, lutTex = null, waterTex = null, fbo = null, fboTex = null, fboW = 0, fboH = 0;
   let pts = [];               // [{lon, lat, g, big}] rated spots
+  let top = 5;                // the best word among them
   let npre = 0, ndraw = 0;
   let heatData = null, glowData = null, nHeat = 0, nGlow = 0, ref = null, dirty = true, glowBig = null;
 
@@ -140,10 +152,10 @@ export function createHotGl({ getMap }) {
     if (!pts.length) { nHeat = nGlow = 0; dirty = false; return; }
     const cx = pts.reduce((a, p) => a + merX(p.lon), 0) / pts.length, cy = pts.reduce((a, p) => a + merY(p.lat), 0) / pts.length;
     ref = [cx, cy];
-    const hs = pts.filter(p => WEIGHT[p.g] > 0), gs = pts.filter(p => p.g >= 4);
+    const hs = pts.filter(p => heatWeight(p.g, top) > 0), gs = pts.filter(p => p.g >= 4);
     // A partial rating (some data missing, held at Good) is drawn a little
     // fainter than a full one of the same word.
-    heatData = new Float32Array(hs.length * 3); hs.forEach((p, i) => heatData.set([merX(p.lon) - cx, merY(p.lat) - cy, WEIGHT[p.g] * (p.pa ? PARTIAL_FADE : 1)], i * 3));
+    heatData = new Float32Array(hs.length * 3); hs.forEach((p, i) => heatData.set([merX(p.lon) - cx, merY(p.lat) - cy, heatWeight(p.g, top) * (p.pa ? PARTIAL_FADE : 1)], i * 3));
     glowData = new Float32Array(gs.length * 8); glowBig = gs.map(p => !!p.big);
     // The big places first, so below zoom 10.5 only the first ones are drawn.
     const order = gs.map((p, i) => i).sort((a, b) => glowBig[b] - glowBig[a]);
@@ -259,10 +271,11 @@ export function createHotGl({ getMap }) {
   return {
     layer,
     // The rated spots for the hour shown: [{lon, lat, g (word 0-5), big, pa (1: partial)}].
-    setPoints(list) { pts = list.filter(p => p.g >= 2); dirty = true; getMap()?.triggerRepaint(); },
+    // The heat is scaled to the best word among them (heatWeight).
+    setPoints(list) { pts = list.filter(p => p.g >= 1); top = Math.max(1, ...pts.map(p => p.g)); dirty = true; getMap()?.triggerRepaint(); },
     setVisible(v) { on = v; getMap()?.triggerRepaint(); },
     supported: () => ok,
     // For the tests: what was drawn last.
-    stats: () => ({ ok, on, points: pts.length, partial: pts.filter(p => p.pa).length, heat: nHeat, glow: nGlow, zoom: zoom(), fbo: !!fbo, pre: npre, drawn: ndraw }),
+    stats: () => ({ ok, on, points: pts.length, top, partial: pts.filter(p => p.pa).length, heat: nHeat, glow: nGlow, zoom: zoom(), fbo: !!fbo, pre: npre, drawn: ndraw }),
   };
 }

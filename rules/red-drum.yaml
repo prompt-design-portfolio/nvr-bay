@@ -116,8 +116,9 @@ partial:
   # has (structure, light, the tide and current predictions and any measured
   # reading close enough); nothing missing is given a value. Its word comes from
   # the day's spread, which only places with full data set, and is never better
-  # than `cap`. In every list it comes after every place with full data of the
-  # same word, and it is labelled "Partial" wherever it shows.
+  # than `cap`, nor than the best word any place with full data has at that
+  # hour (score.js gradeAt and hourCaps). In every list it comes after every
+  # place with full data, and it is labelled "Partial" wherever it shows.
   cap: good
   basis: judgement
   note: 'Owner decision, Corey, 15 Dec 2026: "there always needs to be a hot map and areas showing even if

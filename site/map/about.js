@@ -49,7 +49,7 @@ function rulesCard(r) {
   const gs = r.grade_spread;
   return h('section.card', h('h2', `${r.name} rules`), h('p.sub', `Version ${r.version} \u00b7 ${status(r.status)}${r.updated ? ` \u00b7 updated ${r.updated}` : ''}`),
     r.not_rated_without?.length ? h('p', r.partial
-      ? `Needed for a full rating: ${r.not_rated_without.map(k => NEED[k] || words(k)).join(', ')}. Without any one, a place gets a partial rating from the factors it has (nothing missing is filled in): never better than ${WORDL[r.partial.cap] || r.partial.cap}, labelled “Partial”, and listed after every place with full data of the same word.`
+      ? `Needed for a full rating: ${r.not_rated_without.map(k => NEED[k] || words(k)).join(', ')}. Without any one, a place gets a partial rating from the factors it has (nothing missing is filled in): never better than ${WORDL[r.partial.cap] || r.partial.cap} nor than the best place with its full data at that hour, labelled “Partial”. Places rated on partial data come after every place with its full data.`
       : `Needed to be rated: ${r.not_rated_without.map(k => NEED[k] || words(k)).join(', ')}. Without any one, a place is not rated today.`) : null,
     r.partial ? basis(r.partial) : null,
     r.words ? h('p', `Scale: ${WORDN.map(([k, n]) => `${n} from ${r.words[k]}`).join(', ')}; below ${r.words.fair} is Poor.${gs ? ` By the day\u2019s spread: Prime at most the top ${gs.prime}% of the day\u2019s rated place-hours, Very good the next ${gs.very_good}%, Good the next ${gs.good}%, Fair the next ${gs.fair}%, the rest Poor; a place takes the lower of the two words.` : ''}`) : null,

@@ -11,12 +11,16 @@
 //
 // With partial ratings (Corey, 15 Dec 2026) items also carry w, the word
 // as pills (5 Prime to 1 Poor), and pt, true for a partial rating: then
-// "by score" is the better word first, every place with its full data
-// before a partial one of the same word, then the higher score. For places
+// "by score" puts every place with its full data first, then the partial
+// ones, then any place not rated (Corey's intent, 15 Dec 2026: "always go
+// for the highest probability areas if there is truly no data to work
+// with": a partial rating is a fallback, never ahead of a measured place);
+// within each, the better word first, then the higher score. For places
 // with full data that is the same order as by score alone.
+const group = x => (x.s == null ? 2 : x.pt ? 1 : 0);
 export function compareBy(mode) {
   return (a, b) => {
-    const s = ((b.w ?? 0) - (a.w ?? 0)) || ((a.pt ? 1 : 0) - (b.pt ? 1 : 0)) || ((b.s ?? -1) - (a.s ?? -1));
+    const s = (group(a) - group(b)) || ((b.w ?? 0) - (a.w ?? 0)) || ((b.s ?? -1) - (a.s ?? -1));
     const d = a.d != null && b.d != null ? a.d - b.d : a.d != null ? -1 : b.d != null ? 1 : 0;
     return (mode === 'near' ? d || s : s || d) || a.name.localeCompare(b.name);
   };

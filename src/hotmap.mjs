@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { scoreAt, bestWindow, gradeAt, cutPoints, required, bayMiddle, contextFrom, partialCap, rankKey, compareRank } from '../site/map/score.js';
+import { scoreAt, bestWindow, grade, gradeAt, cutPoints, required, bayMiddle, contextFrom, partialCap, hourCaps, peakOf, PILLS } from '../site/map/score.js';
 import { seasonFor } from './season.mjs';
 import { sunTimes } from './sun.mjs';
 import { mdDate, mdMidnight, addDays, coopsTime, fromCoops } from './time.mjs';
@@ -131,6 +131,8 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
       gate[dd] = { in_season: rules.in_season.months.includes(month), peak: (rules.in_season.peak_months || []).includes(month), regions: regionStatus };
     }
     const rated = st => st === 'open' || st === 'catch-and-release';
+    // Yesterday's best word for each place, for "Yesterday Good, today Fair".
+    const ydWords = yesterday[rules.species] ? yesterdayWords(yesterday[rules.species], rules) : {};
     const spots = [];
     for (const p of places.spots) {
       if (!rules.regions.includes(p.region)) continue;
@@ -161,6 +163,7 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
         ...(pa.some(Boolean) ? { pa } : {}),
         ...(notes.size ? { nr: [...notes][0] } : {}),
         ...(y && y.peak != null ? { yd: y.peak, ...(y.pp ? { ydp: 1 } : {}) } : {}),
+        ...(y && ydWords[p.id] ? { ydw: ydWords[p.id] } : {}),
       });
     }
     // The day's cut points (score.js cutPoints), from every rated
@@ -180,16 +183,16 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
       cuts[dd] = cutPoints(fullHrs.length ? fullHrs : partHrs, rules);
     }
     const today = [0, PER_DAY];
+    // Each hour's cap for partial ratings: the best word a full-data place
+    // has then (score.js hourCaps; none: the rules' cap alone).
+    const caps = hourCaps(spots, hours.length, i => cuts[dayOf(i)], rules);
     for (const s of spots) {
-      // The day's peak: the best hour with full data, else the best partial
-      // hour (pp: 1).
-      const idx = [];
-      for (let i = today[0]; i < today[1]; i++) if (s.sc[i] != null) idx.push(i);
-      const full = idx.filter(i => !s.pa?.[i]), use = full.length ? full : idx;
-      const peak = Math.max(-1, ...use.map(i => s.sc[i]));
-      s.best = bestWindow(hours, s.sc, rules, ...today, cuts[day], s.pa);
-      s.peak = peak < 0 ? null : peak;
-      if (s.peak != null && !full.length) s.pp = 1;
+      // The day's peak: the best hour by rankKey, so the best hour with full
+      // data, else the best partial hour (pp: 1).
+      const pk = peakOf(s.sc, s.pa, rules, ...today, cuts[day], caps);
+      s.best = bestWindow(hours, s.sc, rules, ...today, cuts[day], s.pa, caps);
+      s.peak = pk ? pk.score : null;
+      if (pk?.partial) s.pp = 1;
     }
     const byId = new Map(spots.map(s => [s.id, s]));
     const pct = v => (v == null ? null : Math.round(v * 100));
@@ -227,20 +230,54 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
   return out;
 }
 
+// Each place's best word on a ratings file's first day (its own day): the
+// best hour by rankKey, graded with that day's cut points and the hour caps
+// for partial ratings. { id: word }.
+export function peakWords(r, rules) {
+  const k = r.scale || 1, per = Math.min(r.hours.length, LAST_HOUR - FIRST_HOUR + 1);
+  const dayOfI = i => addDays(r.day, Math.floor(i / per));
+  const cutAt = i => cutOf(r, dayOfI(i));
+  const caps = hourCaps(r.spots, r.hours.length, cutAt, rules, k);
+  const out = {};
+  for (const s of r.spots) {
+    const pk = peakOf(s.sc.map(v => (v == null ? null : v / k)), s.pa, rules, 0, per, cutAt(0), caps);
+    if (pk) out[s.id] = pk.word;
+  }
+  return out;
+}
+
+// Yesterday's best word for each place from the archive's peaks: the word
+// kept that day (`w`, since 16 Dec 2026), else, for a day kept before, its
+// peak graded with that day's cut points, a partial one held at the cap and
+// at the best word any place with full data had that day (the hourly caps
+// were not kept). Nothing without that day's cut points. { id: word }.
+export function yesterdayWords(y, rules) {
+  const out = {};
+  const cut = y.cut ? Object.fromEntries(Object.entries(y.cut).map(([k, v]) => [k, v == null ? null : v / 100])) : null;
+  let dayBest = null;
+  if (cut) for (const s of y.spots) if (!s.pp && s.peak != null) { const w = grade(s.peak / 100, rules, cut); if (w && (!dayBest || PILLS[w] > PILLS[dayBest])) dayBest = w; }
+  for (const s of y.spots) {
+    if (s.w) out[s.id] = s.w;
+    else if (cut && s.peak != null) out[s.id] = gradeAt(s.peak / 100, rules, cut, !!s.pp, s.pp ? dayBest : null);
+  }
+  return out;
+}
+
 // For the index: each species' state today in one line.
 export function summary(r, rules) {
   const g = r.gate[r.day];
   const rated = r.spots.filter(s => s.peak != null);
-  const cut = cutOf(r, r.day);
-  const key = s => rankKey(s.peak / 100, rules, cut, !!s.pp);
-  const top = [...rated].sort((a, b) => compareRank(key(a), key(b)) || a.id.localeCompare(b.id))[0];
-  const wordOf = s => gradeAt(s.peak / 100, rules, cut, !!s.pp);
-  const words = {}; for (const s of rated) { const w = wordOf(s); words[w] = (words[w] || 0) + 1; }
+  const pw = peakWords(r, rules);
+  const order = { prime: 5, very_good: 4, good: 3, fair: 2, poor: 1 };
+  // The best word of a place with its full data, else the best partial one.
+  const full = rated.filter(s => !s.pp), pool = full.length ? full : rated;
+  const top = pool.map(s => pw[s.id]).filter(Boolean).sort((a, b) => order[b] - order[a])[0] || null;
+  const words = {}; for (const s of rated) { const w = pw[s.id]; if (w) words[w] = (words[w] || 0) + 1; }
   return {
     species: r.species, name: r.name, rules_version: r.rules_version, rules_status: r.rules_status,
     in_season: g.in_season, peak_season: g.peak,
     regions: Object.fromEntries(Object.entries(g.regions).map(([k, v]) => [k, v.status])),
-    rated: rated.length, partial: rated.filter(s => s.pp).length, top_word: top ? wordOf(top) : null, peaks_by_word: words,
+    rated: rated.length, partial: rated.filter(s => s.pp).length, top_word: top, peaks_by_word: words,
   };
 }
 

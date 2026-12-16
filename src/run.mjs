@@ -23,7 +23,7 @@ import { plan, fetchAll } from './sources.mjs';
 import { build } from './report.mjs';
 import { caption, fingerprint } from './caption.mjs';
 import { cardSvg, renderPng } from './card.mjs';
-import { loadRules, predictionPlan, buildRatings, summary } from './hotmap.mjs';
+import { loadRules, predictionPlan, buildRatings, summary, peakWords } from './hotmap.mjs';
 import { slotFor, dayDir, runDir, isArchived, archivedRuns, latestRun, readGz, mdMinutes } from './runs.mjs';
 import { measured } from './buoys.mjs';
 
@@ -51,13 +51,17 @@ export function previousRatings(root, day) {
   // have none, and the page then says nothing about the change.
   // `partial`: the places whose best that day was a partial rating (since
   // version 0.5), so their word is held at the cap as it was that day.
-  return Object.fromEntries(Object.entries(file.species).map(([sp, m]) => { const pp = new Set(file.partial?.[sp] || []); return [sp, { spots: Object.entries(m).map(([id, peak]) => ({ id, peak, ...(pp.has(id) ? { pp: 1 } : {}) })), cut: file.cuts?.[sp] || null }]; }));
+  // `words`: each place's best word that day as the page showed it, with
+  // that day's hour caps for partial ratings (since 16 Dec 2026); days kept
+  // before have none (hotmap.mjs yesterdayWords).
+  return Object.fromEntries(Object.entries(file.species).map(([sp, m]) => { const pp = new Set(file.partial?.[sp] || []), w = file.words?.[sp] || {}; return [sp, { spots: Object.entries(m).map(([id, peak]) => ({ id, peak, ...(pp.has(id) ? { pp: 1 } : {}), ...(w[id] ? { w: w[id] } : {}) })), cut: file.cuts?.[sp] || null }]; }));
 }
-function peaksOf(ratings) {
+function peaksOf(ratings, rulesList = []) {
   return { format: 'nvr-hot-map-peaks/1', species: Object.fromEntries(Object.entries(ratings).map(([sp, r]) => [sp, Object.fromEntries(r.spots.filter(s => s.peak != null).map(s => [s.id, s.peak]))])),
     rules: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.rules_version])),
     cuts: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.cuts?.[r.day] || null])),
-    partial: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.spots.filter(s => s.pp && s.peak != null).map(s => s.id)])) };
+    partial: Object.fromEntries(Object.values(ratings).map(r => [r.species, r.spots.filter(s => s.pp && s.peak != null).map(s => s.id)])),
+    words: Object.fromEntries(Object.values(ratings).map(r => { const rules = rulesList.find(x => x.species === r.species); return [r.species, rules ? peakWords(r, rules) : {}]; })) };
 }
 
 // The season calendar an update used. Kept in its report, so the ratings
@@ -165,7 +169,7 @@ export async function runDay({ root = ROOT, raw, now, run = slotFor(now), write 
       once(dir, 'caption.txt', cap);
       once(dir, 'card.svg', svg);
       if (image) once(dir, 'card.png', image);
-      if (ratings) once(dir, path.join('hot', 'peaks.json.gz'), zlib.gzipSync(JSON.stringify(peaksOf(ratings))));
+      if (ratings) once(dir, path.join('hot', 'peaks.json.gz'), zlib.gzipSync(JSON.stringify(peaksOf(ratings, rulesList))));
     } else {
       once(rd, 'raw.json.gz', zlib.gzipSync(JSON.stringify(raw)));
       once(rd, 'report.json', JSON.stringify(withoutSeries(report), null, 1));

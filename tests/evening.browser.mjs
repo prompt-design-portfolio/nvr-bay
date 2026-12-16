@@ -983,6 +983,49 @@ test('a Hot Map shows for every species in season, and partial ratings are label
   await ctx.close();
 });
 
+// The cold-day case (14 Dec 2026, 10 am, the site's own ratings): partial
+// places come after every full-data place, are never above the best
+// full-data word that hour (largemouth bass: Fair, where 387 partial places
+// were Good), and the gold heat still glows, scaled to the best word present.
+test('14 Dec 10 am: full-data places first, partial never above them, and the heat glows for catfish and largemouth bass', async () => {
+  serve.site = true;
+  try {
+    for (const sp of ['largemouth-bass', 'channel-catfish', 'blue-catfish']) {
+      const { ctx, page } = await open('2026-12-14T10:00:00-05:00', `?tour=0&waves=0#species=${sp}`, { width: 1440, height: 900 });
+      await page.waitForFunction(() => window.nvrHot && window.nvrHot().drawn > 0, null, { timeout: 20000 });
+      const hot = await page.evaluate(() => window.nvrHot());
+      assert.ok(hot.heat > 0, `${sp}: gold heat drawn (${JSON.stringify(hot)})`);
+      await page.evaluate(() => document.getElementById('tab-spots').click()); await page.waitForTimeout(400);
+      const rows = await page.$$eval('#top li button[data-spot]', bs => bs.map(b => b.querySelector('.word')?.innerText.replace(/\s+/g, ' ').trim().toUpperCase()));
+      assert.equal(rows.length, 10, sp);
+      const words = ['POOR', 'FAIR', 'GOOD', 'VERY GOOD', 'PRIME'], w = x => words.indexOf(x.replace(/ · PARTIAL$/, ''));
+      const firstPartial = rows.findIndex(x => / · PARTIAL$/.test(x));
+      if (firstPartial >= 0) assert.ok(rows.slice(firstPartial).every(x => / · PARTIAL$/.test(x)), `${sp}: a full-data place after a partial one: ${rows}`);
+      const full = rows.filter(x => !/PARTIAL/.test(x)).map(w);
+      // The heat's best word is the best word on the map at that hour.
+      assert.equal(hot.top, Math.max(...rows.map(w)) + 1, `${sp}: heat scaled to the best word (${rows})`);
+      if (sp === 'largemouth-bass') {
+        assert.deepEqual([...new Set(rows)], ['FAIR'], `largemouth bass at 10 am: the measured places are Fair at best, and lead (${rows})`);
+        assert.ok(full.length === 10);
+        const all = await page.evaluate(() => window.nvrRated());
+        assert.ok(all.partial > 300, `most places are partial (${JSON.stringify(all)})`);
+      }
+      assert.match(await page.$eval('#glow-key', e => e.textContent), /^Glow shows the best places this hour, not a grade\./);
+      assert.deepEqual(page.errors, []);
+      await ctx.close();
+    }
+    // A partial largemouth bass card: the note, and the best window's word marked partial.
+    const { ctx, page } = await open('2026-12-14T10:00:00-05:00', '?tour=0&waves=0#spot=fells-point-point&species=largemouth-bass', { width: 1440, height: 900 });
+    await page.waitForSelector('#ctx .partial-note', { timeout: 20000 });
+    assert.match(await text(page, '#ctx .partial-note'), /A partial rating is never better than Good, nor better than the best place with its full data this hour\. Places rated on partial data come after every place with its full data\.$/);
+    const strong = await page.$$eval('#ctx p strong', ps => ps.map(p => p.textContent));
+    const win = strong.find(x => /^(Best window|In its best window)/.test(x));
+    if (win && /, (Good|Fair|Poor)/.test(win)) assert.match(win, /, (Good|Fair|Poor) \(partial\)/, win);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  } finally { serve.site = false; }
+});
+
 // A species with nothing rated at the hour says why on the time bar, never an empty map without a reason.
 test('a species out of its months: the time bar and the list say why there is no Hot Map', async () => {
   const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0&waves=0#species=cobia', { width: 1440, height: 900 });
