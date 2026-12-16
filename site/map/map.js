@@ -2090,8 +2090,8 @@ const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('ven
 const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 5;
 const TOUR = [
   { at: ['#joinbar'], title: 'Built for this water.', ask: true,
-    text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free.',
-    more: `Our first bait is coming, and its design stays under wraps until launch. Founding 1,000: ${OFFER}.` },
+    text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free. If it earns a place in your mornings, we hope our baits earn a place in your tackle box.',
+    more: 'Our first drop is coming. The first 1,000 on the list get in a week early.' },
   { at: ['#heat-btn', '#mapwrap'], title: 'Gold is where it lines up',
     text: () => `Gold glow and dots are where conditions and structure line up best for your fish at the hour shown; brighter is better.${wavesOn() ? ' The blue wash is the wave forecast: paler means higher waves.' : ''} The Hot Map switch, top left, turns the gold off and on. Tap a dot to see why, or the water for its forecast.` },
   { at: ['#timebar', '#slider'], title: 'The time bar and the Report', last: true,

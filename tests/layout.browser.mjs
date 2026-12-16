@@ -417,8 +417,10 @@ test('first visit: three tour cards with Skip on each; Show me the map closes it
   assert.match(first, /1 of 3/);
   assert.match(first, /Built for this water\./i);
   assert.match(first, /it’s yours, free/);
-  // One offer wording everywhere (Corey, 15 Dec 2026, plan 4d).
-  assert.match(first, /Founding 1,000: one week early \+ 15% off your first order\./);
+  // Corey's own wording for the first card, put back on 16 Dec 2026.
+  assert.match(first, /we hope our baits earn a place in your tackle box\./);
+  assert.match(first, /Our first drop is coming\. The first 1,000 on the list get in a week early\./);
+  assert.doesNotMatch(first, /15% off/, 'the 15% stays in the sign-up panel');
   assert.doesNotMatch(first, /24 hours/, 'the full terms stay in the sign-up panel');
   assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Skip', 'Join the list', 'How it works', 'Show me the map']);
   assert.equal(await page.$eval('#tour button.gold', b => b.textContent.trim()), 'Show me the map', 'Show me the map is the gold main button');
@@ -429,7 +431,8 @@ test('first visit: three tour cards with Skip on each; Show me the map closes it
     assert.doesNotMatch(t, /15% off|founding 1,000/i, `the offer is not repeated (card ${i})`); }
   assert.match(seen[1], /gold/i); assert.match(seen[1], /dot/i); assert.match(seen[1], /wave forecast/i, 'the second card says what the gold and the wave colour mean'); assert.match(seen[1], /tap/i);
   assert.match(seen[2], /bar/i); assert.match(seen[2], /Report/);
-  for (const t of seen) assert.ok(t.split(/\s+/).length < 75, `each card is short (${t.split(/\s+/).length} words)`);
+  // The first card is Corey's own words (16 Dec 2026), so it may run a little longer; the rest stay short.
+  seen.forEach((t, i) => assert.ok(t.split(/\s+/).length < (i === 0 ? 85 : 75), `card ${i + 1} is short (${t.split(/\s+/).length} words)`));
   await page.click('#tour button.gold'); await page.waitForTimeout(200);
   assert.equal(await page.$('#tour'), null, 'Done closes it');
   await page.reload(); await page.waitForSelector('body[data-map-ready]'); await page.waitForTimeout(2500);
