@@ -1,7 +1,7 @@
 {
   "_about": "Striped bass season calendar. Each morning the Bay report job reads Maryland DNR's regulations page (src/dnr-season.mjs, a script, no AI) and fills in the periods DNR gives for all areas of the Maryland Bay; rules that vary by area (spring) and the Potomac mainstem (PRFC) are left out. Owners may add periods in NVR HQ. The report shows only the status and DNR's link; a day with no entry, or with entries that disagree, says to check Maryland DNR.",
-  "checked_by": null,
-  "checked_at": null,
+  "checked_by": "Corey",
+  "checked_at": "2026-12-17T01:09:26.403Z",
   "periods": [
     {
       "from": "2026-01-01",
@@ -15,7 +15,9 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
+      "added_at": "2026-12-14T09:21:13-05:00",
+      "checked_by": "Corey",
+      "checked_at": "2026-12-17T01:09:26.403Z"
     },
     {
       "from": "2026-06-01",
@@ -29,7 +31,9 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
+      "added_at": "2026-12-14T09:21:13-05:00",
+      "checked_by": "Corey",
+      "checked_at": "2026-12-17T01:09:26.403Z"
     },
     {
       "from": "2026-08-01",
@@ -43,7 +47,9 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
+      "added_at": "2026-12-14T09:21:13-05:00",
+      "checked_by": "Corey",
+      "checked_at": "2026-12-17T01:09:26.403Z"
     },
     {
       "from": "2026-09-01",
@@ -57,7 +63,9 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
+      "added_at": "2026-12-14T09:21:13-05:00",
+      "checked_by": "Corey",
+      "checked_at": "2026-12-17T01:09:26.403Z"
     },
     {
       "from": "2026-12-06",
@@ -71,7 +79,9 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
+      "added_at": "2026-12-14T09:21:13-05:00",
+      "checked_by": "Corey",
+      "checked_at": "2026-12-17T01:09:26.403Z"
     }
   ],
   "auto": {
