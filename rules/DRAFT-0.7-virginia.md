@@ -28,11 +28,21 @@ Tick or change each line, then both of you say yes.
      autumn. Add September to November in Virginia? Yes / no.
    - Everything else keeps its Maryland months.
 3. **Speckled trout in Virginia.** VMRC closed recreational harvest from
-   1 April to 30 June 2026. The map has no season calendar for speckled
+   1 April to 30 June 2026 (confirmed by VMRC's 2026 regulation card, dated
+   May 2026: "Closed 4/1 – 6/30"; Corey sent the link on 17 Dec 2026:
+   https://webapps.mrc.virginia.gov/public/reports/FinfishRegCardMay2026.pdf). The map has no season calendar for speckled
    trout, so today it would rate them in those months. **Question:** give
    speckled trout a Virginia season calendar like striped bass (you enter
    the periods), or leave April to June unrated in Virginia, or keep as
    proposed? Whether VMRC repeats the closure in 2027 is not known.
+3b. **Cobia in Virginia.** The same card gives VMRC's cobia season as
+   15 June to 20 September. The map rates cobia June to September, so in
+   Virginia it would rate them on 1 to 14 June and 21 to 30 September, when
+   the season is closed. **Question:** leave cobia unrated in Virginia
+   outside 15 June to 20 September (by date, not month), give cobia a
+   Virginia season calendar you enter, or keep June to September?
+   (The card gives no striped bass dates; it says "See Regulations", so
+   the striped bass periods still come from VMRC's regulation pages.)
 4. **Which fish are rated in which part of Virginia (D11).** Proposed:
 
    | Fish | Va. North | Bay Mouth | York | James | Agency |
