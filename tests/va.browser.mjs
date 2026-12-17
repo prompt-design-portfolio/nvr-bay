@@ -275,18 +275,15 @@ test('preview: a spot in the Regulated Navigation Area says so, with its CFR sec
   await ctx.close();
 });
 
-test('preview: hidden reefs never appear', { skip }, async () => {
+test('preview: the reefs named only by VMRC are shown and found by name (owners, 17 Dec 2026)', { skip }, async () => {
   const { ctx, page } = await open(PRE_URL, mapQ('#region=bay-mouth'), { species: 'white-perch' });
-  const hidden = VA_PLACES.hidden || [];
-  assert.ok(hidden.some(x => x.name === 'Bluefish Rock Reef'), 'the places file keeps Bluefish Rock hidden (D9)');
+  assert.deepEqual(VA_PLACES.hidden || [], [], 'nothing hidden');
   for (const q of ['Bluefish Rock', 'Cabbage Patch', 'Asphalt Pile']) {
     const hits = await find(page, q);
-    assert.ok(!hits.some(x => x.spot), `no spot for "${q}"`);
+    assert.ok(hits.some(x => x.spot), `a spot for "${q}"`);
   }
   const shown = await page.evaluate(() => window.nvrGroup().spots);
   assert.equal(shown, VA_PLACES.spots.length);
-  const listed = await page.evaluate(() => [...document.querySelectorAll('#list-body [data-spot]')].map(b => b.dataset.spot));
-  for (const x of hidden) assert.ok(!listed.includes(x.id), `${x.name} is not listed`);
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
@@ -355,7 +352,7 @@ test('preview: the report page and How it works show Virginia when it is listed'
   ({ ctx, page } = await open(PRE_URL, 'map/about.html', { ready: 'none' }));
   await page.waitForSelector('#group-va h3', { timeout: 30000 });
   const about = await page.$eval('#group-va', e => e.innerText);
-  for (const x of ['NOAA Electronic Navigational Charts', 'Geographic Names', 'Chesapeake Bay Operational Forecast System', 'Nearshore Wave Prediction System', 'Virginia Marine Resources Commission', 'Potomac River Fisheries Commission', 'Virginia Department of Wildlife Resources', '33 CFR 334.220', 'Nandua-Pungoteague', 'Bluefish Rock Reef', 'proposed, not approved']) assert.ok(about.includes(x), `About names ${x}`);
+  for (const x of ['NOAA Electronic Navigational Charts', 'Geographic Names', 'Chesapeake Bay Operational Forecast System', 'Nearshore Wave Prediction System', 'Virginia Marine Resources Commission', 'Potomac River Fisheries Commission', 'Virginia Department of Wildlife Resources', '33 CFR 334.220', 'Nandua-Pungoteague', 'Bluefish Rock', 'public artificial reef layer', 'proposed, not approved']) assert.ok(about.includes(x), `About names ${x}`);
   assert.ok(await page.isVisible('text=Not for navigation'));
   assert.deepEqual(page.errors, []);
   await ctx.close();

@@ -139,9 +139,10 @@ async function groupSection(g) {
   }
   if (about?.not_excluded?.length) out.push(h('h3', 'Not left out, with a line on the spots inside'), h('ul.rules-f', ...about.not_excluded.map(x => h('li', h('strong', x.name), ` · ${x.cfr}`, h('p.sub', x.why)))));
   for (const x of about?.not_drawn || []) out.push(h('p.sub', `${x.name} (${x.cfr}): ${x.why.replace(/ The page's About says so in one line\.$/, '')} Keep clear of them as the Coast Guard requires.`));
-  // Reefs (D9).
+  // Reefs: where their positions and names come from (D9; owners, 17 Dec 2026).
   const hidden = places?.hidden || [];
-  if (hidden.length) out.push(h('h3', 'Reefs'), h('p', `Reef positions are NOAA's charted fish havens. ${hidden.length} reefs named only by the Virginia Marine Resources Commission are not shown or rated yet: ${hidden.map(x => x.name).join(', ')}. ${about?.reefs || ''}`.trim()));
+  if (hidden.length) out.push(h('h3', 'Reefs'), h('p', `Reef positions are NOAA's charted fish havens. ${hidden.length} reefs named only by the Virginia Marine Resources Commission are not shown or rated yet: ${hidden.map(x => x.name).join(', ')}.`));
+  else if (about?.reefs) out.push(h('h3', 'Reefs'), h('p', about.reefs));
   out.push(h('p.sub', 'A place\u2019s warnings come from the Weather Service marine zone it is in, or the nearest zone within 5 miles, as on Maryland\u2019s map. A place farther from every zone says no marine warnings are issued there.'));
   sec.replaceChildren(...out.filter(Boolean));
 }

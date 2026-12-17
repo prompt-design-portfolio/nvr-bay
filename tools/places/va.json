@@ -13,9 +13,9 @@
     "islands": { "match": "^(North|South) Thimble Island$", "why": "the Chesapeake Bay Bridge-Tunnel's islands, named on the chart" }
   },
   "reefs": {
-    "_about": "D9: reef positions come from NOAA's chart (fish havens, CATOBS 5). The chart names seven reefs in Virginia's Bay; two of them (Nandua-Pungoteague, Occohannock) are inside the 334.220 firing range and are left out by config/exclusions/va.json (D3). Eleven more reefs are named only on VMRC's reef layer, which states no licence: they are kept with the chart's position of the matching fish haven, but hidden and not rated until an owner has checked VMRC's terms. Their names and the positions used to find the chart's fish haven were read from VMRC's public layer on 17 Dec 2026.",
+    "_about": "D9: reef positions come from NOAA's chart (fish havens, CATOBS 5). The chart names seven reefs in Virginia's Bay; two of them (Nandua-Pungoteague, Occohannock) are inside the 334.220 firing range and are left out by config/exclusions/va.json (D3). Eleven more reefs are named only on VMRC's reef layer, which states no licence: they are shown at the chart's position of the matching fish haven. VMRC's layer states no licence; the owners chose to use the names, credited to VMRC (Corey, 17 Dec 2026). Their names and the positions used to find the chart's fish haven were read from VMRC's public layer on 17 Dec 2026.",
     "vmrc_layer": "https://services8.arcgis.com/Ao3AyntnGHbbMN6D/arcgis/rest/services/reefs_261116/FeatureServer/3",
-    "vmrc_hidden": "D9: VMRC terms not yet checked",
+    "vmrc_hidden": null,
     "match_within_m": 800,
     "vmrc_only": [
       { "name": "Asphalt Pile Reef", "vmrc_at": [-76.2223, 37.7476] },
@@ -37,6 +37,6 @@
     { "name": "NOAA CO-OPS tide and current prediction stations", "link": "https://tidesandcurrents.noaa.gov" },
     { "name": "National Weather Service marine zones", "link": "https://api.weather.gov/zones/marine/ANZ630" },
     { "name": "eCFR, 33 CFR parts 162, 165 and 334 (restricted, security and danger areas)", "link": "https://www.ecfr.gov/current/title-33" },
-    { "name": "Virginia Marine Resources Commission, artificial reef names (hidden: no licence stated, D9)", "link": "https://services8.arcgis.com/Ao3AyntnGHbbMN6D/arcgis/rest/services/reefs_261116/FeatureServer/3" }
+    { "name": "Virginia Marine Resources Commission, artificial reef names (public layer; no licence stated; used by the owners' choice, 17 Dec 2026)", "terms": "None stated", "link": "https://services8.arcgis.com/Ao3AyntnGHbbMN6D/arcgis/rest/services/reefs_261116/FeatureServer/3" }
   ]
 }

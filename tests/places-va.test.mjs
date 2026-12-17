@@ -129,18 +129,14 @@ test(`the built places (${what}): none in an excluded area, reefs per D9, bridge
     assert.ok(!all.some(s => s.name === n), n);
     assert.equal(built.dropped.places.find(d => d.name === n)?.exclusion, '334.220', n);
   }
-  // D9: the chart's named reefs shown; the eleven VMRC-only names kept hidden, never in spots.
-  const reefs = built.spots.filter(s => s.type === 'reef').map(s => s.name.replace(/ \(.*\)$/, '')).sort();
-  assert.deepEqual(reefs, ['Anglers Artificial Fishing Reef', 'Cherrystone Reef', 'Gwynn Island Artificial Fishing Reef', 'Nassawadox Artificial Fishing Reef', 'Northern Neck Artificial Fishing Reef']);
+  // D9, then the owners' choice of 17 Dec 2026: the chart's named reefs and
+  // the eleven named only by VMRC are all shown, each at the chart's
+  // position of its fish haven and credited to VMRC's layer.
+  const reefs = built.spots.filter(s => s.type === 'reef').map(s => s.name.replace(/ \(.*\)$/, ''));
   const vmrc = readJson('tools/places/va.json').reefs.vmrc_only.map(r => r.name);
   assert.equal(vmrc.length, 11);
-  for (const n of vmrc) {
-    assert.ok(!built.spots.some(s => s.name.startsWith(n)), `${n} is not shown`);
-    const h = built.hidden.find(s => s.name === n) || built.dropped.places.find(d => d.name === n);
-    assert.ok(h, `${n} is kept in the file`);
-    if (built.hidden.includes(h)) assert.match(h.hidden, /D9/);
-  }
-  assert.ok(built.hidden.every(s => s.hidden), 'every hidden place says why');
+  assert.deepEqual(reefs.sort(), ['Anglers Artificial Fishing Reef', 'Cherrystone Reef', 'Gwynn Island Artificial Fishing Reef', 'Nassawadox Artificial Fishing Reef', 'Northern Neck Artificial Fishing Reef', ...vmrc].sort());
+  assert.deepEqual(built.hidden, [], 'nothing hidden');
   // Bridges: one per CBBT trestle or island, none for the whole bridge; no rail or city bridge on the Elizabeth; no unnamed one.
   const names = built.spots.map(s => s.name);
   assert.ok(!names.includes('Chesapeake Bay Bridge-Tunnel') && !names.some(n => /Bridge - Tunnel/.test(n)));
@@ -148,7 +144,7 @@ test(`the built places (${what}): none in an excluded area, reefs per D9, bridge
   for (const s of built.spots.filter(s => s.type === 'bridge')) assert.ok(s.name && s.name.trim().length > 3);
   // Spots in the RNA keep a note pointing at its warning line.
   for (const s of all.filter(s => s.notes)) for (const n of s.notes) assert.ok(n in built.warnings || config.not_excluded.some(e => e.id === n && !e.warning), `${s.name}: ${n}`);
-  assert.ok(built.hidden.find(s => s.name === 'Bluefish Rock Reef')?.notes?.includes('165.501'), 'Bluefish Rock is in the RNA and kept');
+  assert.ok(built.spots.find(s => s.name === 'Bluefish Rock Reef')?.notes?.includes('165.501'), 'Bluefish Rock is in the RNA and shown with its note');
 });
 
 test(`the built places (${what}): on the Bay side, in Virginia water, below each river's edge`, () => {

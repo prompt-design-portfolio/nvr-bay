@@ -34,7 +34,7 @@ export function buildPreview(root = ROOT) {
   }
   writeRegionsIndex(path.join(out, 'data', 'regions.json'), regionsIndex(root, groups));
   // Each other group's own lines for the How it works page (site/map/about.js):
-  // its excluded areas, whose rules its water follows, and the reefs not shown.
+  // its excluded areas, whose rules its water follows, and where its reef names come from.
   for (const g of groups) if (g.id !== 'md') writeGroupAbout(root, g, path.join(out, 'map', `about-${g.id}.json`));
   return { out, groups: groups.map(g => g.id), missing };
 }
@@ -55,7 +55,7 @@ export function groupAbout(root, g) {
     not_drawn: (ex.not_drawn || []).map(x => pick(x, ['name', 'cfr', 'why'])),
     // Every agency other than Maryland DNR (Maryland's own page names DNR).
     agencies: Object.fromEntries(Object.entries(ag).filter(([id]) => id !== 'md-dnr').map(([id, x]) => [id, pick(x, ['name', 'full_name', 'link', 'also', 'covers', 'link_checked'])])),
-    reefs: 'They are shown once an owner has checked the terms of VMRC\u2019s reef layer, which states no licence (owners\u2019 decision D9).',
+    reefs: 'Reef positions are NOAA\u2019s charted fish havens. The names of eleven of them come from the Virginia Marine Resources Commission\u2019s public artificial reef layer (VMRC), which states no licence; the owners chose to use them with this credit (17 Dec 2026): Asphalt Pile, Back River, Bluefish Rock, Cabbage Patch, East Ocean View, Mobjack Bay, Newport News Middle Ground, Poquoson, The Cell, Windmill Point and York Spit.',
   };
 }
 export function writeGroupAbout(root, g, file) {
