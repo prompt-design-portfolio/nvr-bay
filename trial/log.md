@@ -115,3 +115,31 @@ shows the water levels.
 - **Pattern so far:** four mornings running, no run started in the 3:35 to
   5:05 am window. Twice a hand start was needed (14 and 16 Dec); once a late
   run came at 7:11 am (15 Dec).
+
+## 17 Dec 2026 (daily check, 7:19 am)
+
+- **Scheduled runs:** GitHub started neither of this morning's two (due
+  4:30 and 5:00 am Maryland time; 09:30 and 10:00 UTC) by 7:19 am. Today's
+  report was built at 6:54 am by a run started by hand at 6:53 am (11:53
+  UTC) from the owners' GitHub account, not by this check, so this check
+  did not start one.
+- **Every Bay report run since midnight Maryland time (actual starts):**
+  12:43 am, 1:38 am and 2:18 am (05:43, 06:38 and 07:18 UTC), all scheduled,
+  about five hours late for last night's 7:45 and 8:15 pm slots, all
+  succeeded; and 6:53 am (11:53 UTC), started by hand, succeeded. Last
+  night's 10:33 pm run (03:33 UTC, 16 Dec) failed in the forecast tests
+  ("KeyError: 'places'" in test_frames_and_tables_hold_the_same_values).
+  The same tests pass now on main and in the four runs since; the cause was
+  not found from the log.
+- **Compared with NOAA:** 36 NOAA tides-and-currents values (water
+  temperature, wind, pressure, water level), all the same as the source.
+  No mismatches.
+- **Not compared by the tool:** the NOAA buoy (NDBC) values; links listed for
+  a check by eye.
+- **Not reporting:** Patapsco, Susquehanna and Upper Potomac buoys (all
+  readings; out for winter); Thomas Point Light water temperature; Lewisetta
+  salinity; Annapolis buoy waves (new today); dissolved oxygen and turbidity
+  at the Annapolis, Gooses Reef and Potomac river-mouth buoys.
+- **Pattern so far:** five mornings running, no scheduled run started in the
+  early-morning window. Each day the report was built only by a hand start
+  or a late run.
