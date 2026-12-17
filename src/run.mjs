@@ -21,6 +21,7 @@
 // public writes only under preview/site/ (src/groups.mjs outPaths), and
 // is used with --no-archive or --record; the scheduled job runs only the
 // public groups (node src/groups.mjs --public).
+import { writeGroupAbout } from './about-group.mjs';
 import fs from 'node:fs';
 import YAML from 'yaml';
 import path from 'node:path';
@@ -218,6 +219,8 @@ export async function runDay({ root = ROOT, raw, now, run = slotFor(now), write 
   // until Virginia is switched on). A preview writes its own
   // (tools/preview.mjs).
   if (group.public === true) writeRegionsIndex(path.join(root, 'site', 'data', 'regions.json'), regionsIndex(root, listGroups(root).filter(g => g.public === true)));
+  // Another public group's lines for the How it works page (site/map/about.js).
+  if (group.public === true && gid !== 'md') writeGroupAbout(root, group, path.join(root, 'site', 'map', `about-${gid}.json`));
   return { report, dir: first ? dir : runDir(root, run, gid), ratings, run, first, group: gid, raw };
 }
 

@@ -87,15 +87,19 @@ import crypto from 'node:crypto';
 import { regionsIndex } from '../src/run.mjs';
 import { listGroups } from '../src/groups.mjs';
 export const REGIONS_JSON_SHA = 'a9cc6a01ae2fc3d068c0b02925bee83d818a45ea44cfb8e9ee4176287249dd17';
-test('the page\u2019s regions list (site/data/regions.json) names Maryland only, with today\u2019s names', () => {
+test('the page\u2019s regions list (site/data/regions.json): Maryland\u2019s entry exactly as pinned, then Virginia (public from 17 Dec 2026)', () => {
   const ROOT = path.resolve(HERE, '..', '..', '..');
-  const idx = regionsIndex(ROOT, listGroups(ROOT).filter(g => g.public === true));
-  assert.deepEqual(idx.groups.map(g => g.id), ['md']);
-  assert.deepEqual(idx.groups[0].regions.map(r => [r.id, r.name, r.short]), [['upper', 'Upper Bay', 'Upper'], ['middle', 'Middle Bay', 'Middle'], ['lower', 'Lower Bay', 'Lower'], ['potomac', 'Tidal Potomac', 'Potomac']]);
-  assert.equal(idx.groups[0].default_region, 'middle');
-  assert.ok(!/place_agency|"va"|vmrc|virginia/i.test(JSON.stringify(idx)), 'nothing of Virginia');
+  const groups = listGroups(ROOT);
+  // Maryland alone gives the list pinned before Virginia: Maryland's part is unchanged.
+  const mdOnly = regionsIndex(ROOT, groups.filter(g => g.id === 'md'));
+  assert.deepEqual(mdOnly.groups[0].regions.map(r => [r.id, r.name, r.short]), [['upper', 'Upper Bay', 'Upper'], ['middle', 'Middle Bay', 'Middle'], ['lower', 'Lower Bay', 'Lower'], ['potomac', 'Tidal Potomac', 'Potomac']]);
+  assert.equal(mdOnly.groups[0].default_region, 'middle');
+  assert.equal(crypto.createHash('sha256').update(JSON.stringify(mdOnly, null, 1) + '\n').digest('hex'), REGIONS_JSON_SHA);
+  // The published list: the public groups, Maryland first with the same entry.
+  const idx = regionsIndex(ROOT, groups.filter(g => g.public === true));
+  assert.deepEqual(idx.groups.map(g => g.id), ['md', 'va']);
+  assert.deepEqual(idx.groups[0], mdOnly.groups[0]);
   const text = JSON.stringify(idx, null, 1) + '\n';
-  assert.equal(crypto.createHash('sha256').update(text).digest('hex'), REGIONS_JSON_SHA);
   const file = path.join(ROOT, 'site', 'data', 'regions.json');
-  if (fs.existsSync(file)) assert.equal(fs.readFileSync(file, 'utf8'), text, 'the file in site/ is the one pinned');
+  if (fs.existsSync(file)) assert.equal(fs.readFileSync(file, 'utf8'), text, 'the file in site/ is the one the update writes');
 });

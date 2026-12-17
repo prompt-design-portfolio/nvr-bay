@@ -774,8 +774,18 @@ for (const [w, h] of SIZES5) test(`${w} x ${h}: every region chip is in view and
   if (w < 768) { await page.evaluate(() => document.querySelector('#top li button').click()); await page.waitForTimeout(300); await page.evaluate(() => document.querySelector('[data-back]').click()); await raise(page); await page.waitForTimeout(500); }
   const chips = await page.$$eval('#region-chips button', e => e.map(x => { const r = x.getBoundingClientRect(); return { t: x.textContent, x: r.x, r: r.right, y: r.y + r.height / 2, top: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === x }; }));
   const row = await box(page, '#region-chips');
-  assert.deepEqual(chips.map(c => c.t), ['All', 'Upper', 'Middle', 'Lower', 'Potomac']);
-  for (const c of chips) { assert.ok(c.x >= row.x - 0.5 && c.r <= row.r + 0.5, `${c.t} is inside its row`); assert.ok(c.top, `${c.t} is not covered`); }
+  // Maryland's chips first, as always, then the other public groups' (Virginia
+  // from 17 Dec 2026). Maryland's are in view and uncovered when the page
+  // opens; on a phone the others follow in the row, which scrolls.
+  const md = ['All', 'Upper', 'Middle', 'Lower', 'Potomac'];
+  assert.deepEqual(chips.slice(0, 5).map(c => c.t), md);
+  for (const c of chips.slice(0, 5)) { assert.ok(c.x >= row.x - 0.5 && c.r <= row.r + 0.5, `${c.t} is inside its row`); assert.ok(c.top, `${c.t} is not covered`); }
+  for (const c of chips.slice(5)) if (c.x >= row.x - 0.5 && c.r <= row.r + 0.5) assert.ok(c.top, `${c.t} is not covered`);
+  // Every other chip can be scrolled into view, uncovered.
+  for (const t of chips.slice(5).map(c => c.t)) {
+    const ok = await page.$$eval('#region-chips button', (e, t) => { const x = e.find(b => b.textContent === t); x.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = x.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === x; }, t);
+    assert.ok(ok, `${t} can be scrolled into view, uncovered`);
+  }
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });

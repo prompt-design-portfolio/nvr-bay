@@ -1,7 +1,6 @@
-# NVR Hot Map rules for the Virginia Chesapeake: version 0.7-va, PROPOSED.
-# Not approved: both owners approve it in rules/DRAFT-0.7-virginia.md first.
-# Virginia is off for the public (config/groups/va.json public: false) until
-# then, so nothing here rates anything on the public map.
+# NVR Hot Map rules for the Virginia Chesapeake: version 0.7-va, APPROVED
+# by Corey and James on 17 Dec 2026, as proposed in rules/DRAFT-0.7-virginia.md
+# (the draft's recommended answers). Virginia is public from that day.
 #
 # How it works (src/hotmap.mjs loadRules): each species keeps its Maryland
 # file's numbers (rules/<species>.yaml, version 0.6, approved) and takes
@@ -16,10 +15,10 @@
 # water, labelled as such, until a Virginia source is read.
 group: va
 version: 0.7-va
-status: proposed
-reviewed_by: []
+status: approved
+reviewed_by: [Corey, James]
 updated: '2026-12-17'
-review_note: 'Proposed for Stage 1 (owners'' plan of 17 Dec 2026, sections 4 and 5). Needs both Corey and James (D12); see rules/DRAFT-0.7-virginia.md.'
+review_note: 'Approved as proposed by Corey and James, 17 Dec 2026 (D12): the current settings, with the draft''s recommended answers; see rules/DRAFT-0.7-virginia.md.'
 basis_note: 'Maryland DNR source, used for Virginia water (D10). No Virginia (VMRC, Virginia DWR or VIMS) page has been read for these numbers yet.'
 
 species:

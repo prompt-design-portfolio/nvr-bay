@@ -1,8 +1,8 @@
 {
-  "_about": "Stage 1: the Virginia Chesapeake, from the Maryland line to the Bay mouth, the Bay side of the Eastern Shore and the tidal James, York, Rappahannock and Piankatank as far as wind, waves (NWS Sterling NWPS) and the Bay model (CBOFS) all reach (owners' approved plan, 17 Dec 2026; NVRBaits docs/plan-2026-12-17-hot-map-virginia-stage1.md). OFF for the public (public: false) until both owners approve: the scheduled job does not build it and nothing of it is written under site/. Every station below was checked live on 17 Dec 2026 (CO-OPS datagetter latest, NDBC realtime2, USGS latest-continuous). No numbers are averaged across stations; a station that is not reporting is shown as not reporting.",
+  "_about": "Stage 1: the Virginia Chesapeake, from the Maryland line to the Bay mouth, the Bay side of the Eastern Shore and the tidal James, York, Rappahannock and Piankatank as far as wind, waves (NWS Sterling NWPS) and the Bay model (CBOFS) all reach (owners' approved plan, 17 Dec 2026; NVRBaits docs/plan-2026-12-17-hot-map-virginia-stage1.md). Public from 17 Dec 2026 (both owners approved Stage 1 and rules 0.7): the scheduled job builds it after Maryland, into site/. Every station below was checked live on 17 Dec 2026 (CO-OPS datagetter latest, NDBC realtime2, USGS latest-continuous). No numbers are averaged across stations; a station that is not reporting is shown as not reporting.",
   "id": "va",
   "name": "Virginia Chesapeake",
-  "public": false,
+  "public": true,
   "default_region": "bay-mouth",
   "files": {
     "report": "data/latest-va.json",

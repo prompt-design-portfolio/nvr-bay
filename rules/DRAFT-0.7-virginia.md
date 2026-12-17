@@ -1,10 +1,9 @@
 # Draft rules 0.7 for the Virginia Chesapeake: for Corey and James
 
-**Status: proposed. Nothing in Virginia rates on the public map until both of
-you approve this (decision D12).** Virginia is also switched off for the
-public (`config/groups/va.json`, `public: false`), so the map you see today
-does not change. Written 17 Dec 2026 from the Stage 1 plan you approved
-(sections 3 to 5).
+**Status: approved as proposed by Corey and James on 17 Dec 2026 (D12).**
+They approved the current settings: every question below is answered with
+its recommendation, as written in `rules/groups/va/overlay.yaml`. Virginia
+went public the same day. A later change is a new version, approved again.
 
 The rules live in `rules/groups/va/overlay.yaml`. It keeps every Maryland
 number and changes only what is listed below, for Virginia water only.

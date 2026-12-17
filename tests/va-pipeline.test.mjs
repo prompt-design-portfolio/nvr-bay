@@ -39,6 +39,14 @@ const tempRoot = (extra = []) => {
   for (const d of ['config', 'season', 'fonts', 'rules', ...extra]) fs.cpSync(path.join(ROOT, d), path.join(root, d), { recursive: true });
   return root;
 };
+// The same with Virginia switched off, as it was before 17 Dec 2026: what a
+// group that is not public does (builds only into preview/site/).
+const previewRoot = (extra = []) => {
+  const root = tempRoot(extra);
+  const file = path.join(root, 'config/groups/va.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), public: false }));
+  return root;
+};
 const filesUnder = dir => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).filter(f => fs.statSync(path.join(dir, f)).isFile()).sort() : []);
 
 test('the recording is a whole Virginia update: every request the plan makes, and the places\u2019 predictions', () => {
@@ -164,7 +172,7 @@ test('the Tidal Potomac is PRFC\u2019s in the report and in the ratings\u2019 ga
   assert.deepEqual(gate.potomac, { status: 'no-targeting', line: 'Striped bass: no targeting allowed.', link: PRFC });
 });
 
-test('Maryland reads its rules files exactly; Virginia\u2019s overlay is version 0.7-va, proposed, and changes only what it names', () => {
+test('Maryland reads its rules files exactly; Virginia\u2019s overlay is version 0.7-va, approved by both owners, and changes only what it names', () => {
   const base = loadRules(path.join(ROOT, 'rules'));
   assert.deepEqual(loadRules(path.join(ROOT, 'rules'), 'md'), base);
   const v = loadRules(path.join(ROOT, 'rules'), 'va');
@@ -172,8 +180,8 @@ test('Maryland reads its rules files exactly; Virginia\u2019s overlay is version
   const by = Object.fromEntries(v.map(r => [r.species, r]));
   for (const r of v) {
     assert.equal(r.version, '0.7-va');
-    assert.equal(r.status, 'proposed');
-    assert.deepEqual(r.reviewed_by, []);
+    assert.equal(r.status, 'approved');
+    assert.deepEqual(r.reviewed_by, ['Corey', 'James']);
     assert.equal(r.base_version, base.find(b => b.species === r.species).version);
     assert.ok(r.regions.every(id => ['va-north', 'bay-mouth', 'york', 'james'].includes(id)), `${r.species} names Virginia parts only`);
     assert.match(r.overlay.basis_note, /Maryland DNR source, used for Virginia water \(D10\)/);
@@ -192,8 +200,8 @@ test('Maryland reads its rules files exactly; Virginia\u2019s overlay is version
   assert.deepEqual(by['black-drum'].in_season, base.find(b => b.species === 'black-drum').in_season, 'black drum months: the owners\u2019 question, unchanged');
 });
 
-test('a Virginia preview run writes only under preview/site/: no card, no caption, no post, nothing in site/ or the archive', async () => {
-  const root = tempRoot();
+test('a group that is not public (Virginia before 17 Dec) writes only under preview/site/: no card, no caption, no post, nothing in site/ or the archive', async () => {
+  const root = previewRoot();
   const out = await runDay({ root, raw: raw(), now: NOW, archive: false, png: false, group: 'va' });
   assert.equal(out.report.regions.length, 4);
   assert.equal(out.report.card, undefined);
@@ -220,22 +228,28 @@ test('once public, Virginia archives under groups/va/ with no card or caption, a
   assert.ok(isArchived(root, out.run, 'va'));
   assert.ok(!isArchived(root, out.run), 'Maryland\u2019s update is still due');
   assert.deepEqual(archivedRuns(root), []);
-  assert.deepEqual(filesUnder(path.join(root, 'site')), ['data/latest-va.json', 'data/regions.json']);
+  assert.deepEqual(filesUnder(path.join(root, 'site')), ['data/latest-va.json', 'data/regions.json', 'map/about-va.json']);
+  const about = JSON.parse(fs.readFileSync(path.join(root, 'site/map/about-va.json'), 'utf8'));
+  assert.ok(about.excluded.some(x => x.id === '334.220') && /VMRC/.test(about.reefs), 'the How it works lines are written with the update');
   const idx = JSON.parse(fs.readFileSync(path.join(root, 'site/data/regions.json'), 'utf8'));
   assert.deepEqual(idx.groups.map(g => g.id), ['md', 'va']);
   assert.equal((await runDay({ root, raw: raw(), now: NOW, png: false, group: 'va' })).already, true);
 });
 
-test('Maryland\u2019s own update writes site/data/regions.json (Maryland only), so the published page finds it', async () => {
+test('Maryland\u2019s own update writes site/data/regions.json (the public groups: Maryland, then Virginia), so the published page finds it', async () => {
   const root = tempRoot();
   const mdRaw = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ROOT, 'tests/fixtures/2026-12-13T0549Z-raw.json.gz'))));
   await runDay({ root, raw: mdRaw, now: new Date('2026-12-13T05:49:06Z'), archive: false, png: false });
   const file = path.join(root, 'site/data/regions.json');
   assert.ok(fs.existsSync(file), 'written by the Maryland run');
-  const want = JSON.stringify(regionsIndex(ROOT, [loadGroup(ROOT, 'md').group]), null, 1) + '\n';
+  const want = JSON.stringify(regionsIndex(ROOT, [loadGroup(ROOT, 'md').group, loadGroup(ROOT, 'va').group]), null, 1) + '\n';
   assert.equal(fs.readFileSync(file, 'utf8'), want);
-  assert.deepEqual(JSON.parse(want).groups.map(g => g.id), ['md']);
-  assert.ok(!fs.existsSync(path.join(root, 'preview')), 'nothing of Virginia');
+  assert.deepEqual(JSON.parse(want).groups.map(g => g.id), ['md', 'va']);
+  assert.ok(!fs.existsSync(path.join(root, 'preview')), 'nothing written to the preview');
+  // With Virginia off, Maryland's run lists Maryland alone, as before.
+  const off = previewRoot();
+  await runDay({ root: off, raw: mdRaw, now: new Date('2026-12-13T05:49:06Z'), archive: false, png: false });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(off, 'site/data/regions.json'), 'utf8')).groups.map(g => g.id), ['md']);
 });
 
 test('the page\u2019s regions list names the public groups only (Maryland alone today); the preview\u2019s names both', () => {
@@ -248,7 +262,7 @@ test('the page\u2019s regions list names the public groups only (Maryland alone 
   assert.equal(idx.groups[0].files.report, 'data/latest.json');
   assert.deepEqual(Object.keys(idx.agencies).sort(), ['md-dnr', 'prfc']);
   assert.ok(!JSON.stringify(idx).includes('_about'));
-  const root = tempRoot();
+  const root = previewRoot();
   fs.mkdirSync(path.join(root, 'site/data'), { recursive: true });
   fs.writeFileSync(path.join(root, 'site/data/latest.json'), '{}');
   const p = buildPreview(root);
@@ -262,13 +276,13 @@ test('the page\u2019s regions list names the public groups only (Maryland alone 
   assert.ok(p.missing.some(m => m.startsWith('va report')));
 });
 
-test('Virginia\u2019s ratings: its own places only, its own rules (0.7-va, proposed), into preview/site/ only', async () => {
-  const root = withPlaces(tempRoot());
+test('Virginia\u2019s ratings: its own places only, its own rules (0.7-va, approved), into preview/site/ while not public', async () => {
+  const root = withPlaces(previewRoot());
   const out = await runDay({ root, raw: raw(), now: NOW, archive: false, png: false, group: 'va' });
   const VA = ['va-north', 'bay-mouth', 'york', 'james'];
   for (const [sp, r] of Object.entries(out.ratings)) {
     assert.equal(r.rules_version, '0.7-va', sp);
-    assert.equal(r.rules_status, 'proposed', sp);
+    assert.equal(r.rules_status, 'approved', sp);
     assert.ok(r.spots.every(x => VA.includes(x.rg)), `${sp}: Virginia places only`);
     assert.deepEqual(Object.keys(r.gate[r.day].regions), VA);
   }

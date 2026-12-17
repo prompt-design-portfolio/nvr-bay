@@ -34,9 +34,11 @@ test('Maryland writes where it always has', () => {
   assert.equal(p.forecast, path.join(ROOT, 'site', 'map', 'fc'));
 });
 
-test('Virginia loads four regions, is not public, and builds only into preview/', () => {
-  const { group, config } = loadGroup(ROOT, 'va');
-  assert.equal(group.public, false);
+test('Virginia loads four regions, is public (17 Dec 2026), and builds into site/; not public, only into preview/', () => {
+  const { group: live, config } = loadGroup(ROOT, 'va');
+  assert.equal(live.public, true);
+  for (const [k, abs] of Object.entries(outPaths(ROOT, live))) assert.equal(abs, path.join(ROOT, 'site', live.files[k]), k);
+  const group = { ...live, public: false };
   assert.deepEqual(config.regions.map(r => r.id), ['va-north', 'bay-mouth', 'york', 'james']);
   for (const r of config.regions) assert.equal(r.agency, 'vmrc');
   assert.deepEqual(config.fresh_minutes, stations.fresh_minutes);
@@ -51,10 +53,10 @@ test('Virginia loads four regions, is not public, and builds only into preview/'
   assert.equal(p.report, path.join(ROOT, 'preview', 'site', 'data', 'latest-va.json'));
 });
 
-test('the job builds only the public groups (Virginia is off)', () => {
+test('the job builds only the public groups (Maryland, then Virginia)', () => {
   assert.deepEqual(listGroups(ROOT).map(g => g.id).slice(0, 1), ['md']);
   const out = execFileSync(process.execPath, [path.join(ROOT, 'src', 'groups.mjs'), '--public'], { encoding: 'utf8' });
-  assert.deepEqual(out.trim().split('\n'), ['md']);
+  assert.deepEqual(out.trim().split('\n'), ['md', 'va']);
 });
 
 test('a region may be given as the path of its own file', () => {

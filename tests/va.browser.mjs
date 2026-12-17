@@ -73,9 +73,12 @@ const PRE_OVER = VA_BUILT ? {
 } : {};
 // The third is the preview with data/regions.json answering slowly.
 const SLOW_REGIONS = 2500;
-const servers = [serveDir(SITE), serveDir(PREVIEW, PRE_OVER), serveDir(PREVIEW, PRE_OVER, { '/data/regions.json': SLOW_REGIONS })];
+// The fourth is the published page with a regions list naming Maryland
+// alone, as before Virginia went public (17 Dec 2026).
+const MD_ONLY_REGIONS = () => { const r = readJson(path.join(SITE, 'data/regions.json')); return { ...r, groups: r.groups.filter(g => g.id === 'md'), agencies: Object.fromEntries(Object.entries(r.agencies).filter(([a]) => a === 'md-dnr' || a === 'prfc')) }; };
+const servers = [serveDir(SITE), serveDir(PREVIEW, PRE_OVER), serveDir(PREVIEW, PRE_OVER, { '/data/regions.json': SLOW_REGIONS }), serveDir(SITE, { '/data/regions.json': MD_ONLY_REGIONS })];
 for (const s of servers) await new Promise(r => s.listen(0, r));
-const [SITE_URL, PRE_URL, SLOW_URL] = servers.map(s => `http://localhost:${s.address().port}/`);
+const [SITE_URL, PRE_URL, SLOW_URL, MD_ONLY_URL] = servers.map(s => `http://localhost:${s.address().port}/`);
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 after(async () => { await browser.close(); for (const s of servers) s.close(); });
 
@@ -115,8 +118,8 @@ async function openSpot(page, id) {
 }
 const VA_WORDS = /Va\. North|Virginia|Bay Mouth|York River|James|VMRC|Wakefield/;
 
-test('published page (Maryland only): no Virginia chip, dot, search hit or Conditions card', async () => {
-  const { ctx, page } = await open(SITE_URL, mapQ());
+test('the page with a Maryland-only regions list (as before 17 Dec): no Virginia chip, dot, search hit or Conditions card', async () => {
+  const { ctx, page } = await open(MD_ONLY_URL, mapQ());
   assert.deepEqual(await page.$$eval('#region-chips button', e => e.map(x => x.textContent)), ['All', 'Upper', 'Middle', 'Lower', 'Potomac']);
   const g = await group(page);
   assert.equal(g.id, 'md');
@@ -137,7 +140,7 @@ test('published page (Maryland only): no Virginia chip, dot, search hit or Condi
   assert.deepEqual(page.errors, []);
   await ctx.close();
   // How it works: no Virginia section.
-  const a = await open(SITE_URL, 'map/about.html', { ready: 'none' });
+  const a = await open(MD_ONLY_URL, 'map/about.html', { ready: 'none' });
   await a.page.waitForSelector('#rules li', { timeout: 30000 });
   assert.equal(await a.page.$$eval('.group-about', e => e.length), 0);
   await a.ctx.close();
@@ -352,7 +355,8 @@ test('preview: the report page and How it works show Virginia when it is listed'
   ({ ctx, page } = await open(PRE_URL, 'map/about.html', { ready: 'none' }));
   await page.waitForSelector('#group-va h3', { timeout: 30000 });
   const about = await page.$eval('#group-va', e => e.innerText);
-  for (const x of ['NOAA Electronic Navigational Charts', 'Geographic Names', 'Chesapeake Bay Operational Forecast System', 'Nearshore Wave Prediction System', 'Virginia Marine Resources Commission', 'Potomac River Fisheries Commission', 'Virginia Department of Wildlife Resources', '33 CFR 334.220', 'Nandua-Pungoteague', 'Bluefish Rock', 'public artificial reef layer', 'proposed, not approved']) assert.ok(about.includes(x), `About names ${x}`);
+  for (const x of ['NOAA Electronic Navigational Charts', 'Geographic Names', 'Chesapeake Bay Operational Forecast System', 'Nearshore Wave Prediction System', 'Virginia Marine Resources Commission', 'Potomac River Fisheries Commission', 'Virginia Department of Wildlife Resources', '33 CFR 334.220', 'Nandua-Pungoteague', 'Bluefish Rock', 'public artificial reef layer', 'Rules 0.7-va']) assert.ok(about.includes(x), `About names ${x}`);
+  assert.ok(!about.includes('proposed, not approved'), 'the rules are shown as approved');
   assert.ok(await page.isVisible('text=Not for navigation'));
   assert.deepEqual(page.errors, []);
   await ctx.close();

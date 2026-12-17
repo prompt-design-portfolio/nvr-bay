@@ -55,7 +55,7 @@ test('the publish job rebuilds every public group\u2019s ratings and keeps each 
 test('the workflows\u2019 helper names each group\u2019s forecast folder', () => {
   const p = (g, f) => execFileSync(process.execPath, [path.join(ROOT, 'src', 'groups.mjs'), '--path', g, f], { encoding: 'utf8' }).trim();
   assert.equal(p('md', 'forecast'), 'site/map/fc');
-  assert.equal(p('va', 'forecast'), 'preview/site/map/fc-va');
+  assert.equal(p('va', 'forecast'), 'site/map/fc-va');
 });
 
 test('a group\u2019s generated files under site/ are never committed', () => {

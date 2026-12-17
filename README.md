@@ -389,12 +389,14 @@ and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit
 shows Top spots in 0.9 s from the phone's saved copy. First visit downloads
 about 940 KB including map tiles and fonts.
 
-## Virginia (Stage 1: built, not public)
+## Virginia (Stage 1: public from 17 Dec 2026)
 
 The owners approved adding the Virginia part of the Chesapeake on
-17 Dec 2026. It is built as a separate **group** and is **off for the
-public** (`config/groups/va.json`, `public: false`) until both owners
-approve its rules and the preview.
+17 Dec 2026. It is built as a separate **group** and went **public** the same
+day (`config/groups/va.json`, `public: true`), after both owners approved its
+rules (version 0.7-va). Its map files (`site/map/*-va.*`) are kept in git as
+Maryland's are; its report, ratings and forecast are built by the scheduled
+job after Maryland's.
 
 - **Groups.** A group is one state's water: its own regions, stations,
   places, rules, report and files (`config/groups/<id>.json`, read by
@@ -405,7 +407,8 @@ approve its rules and the preview.
 - **Off means off.** A group that is not public writes only under
   `preview/site/` (not kept in git, never published) and is never archived.
   The scheduled job runs Maryland first, exactly as before, then every other
-  public group (none today).
+  public group (Virginia). Setting `public: false` again takes a group off
+  the page at the next update.
 - **Graded on its own.** Each group has its own report and ratings run, so
   Virginia can never move Maryland's cut points, partial caps, Bay median
   temperature or nearest stations. `tests/golden-md.test.mjs` rebuilds seven
