@@ -15,9 +15,7 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00",
-      "checked_by": "Corey",
-      "checked_at": "2026-12-17T01:09:36.286Z"
+      "added_at": "2026-12-14T09:21:13-05:00"
     },
     {
       "from": "2026-06-01",
@@ -31,9 +29,7 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00",
-      "checked_by": "Corey",
-      "checked_at": "2026-12-17T01:09:36.286Z"
+      "added_at": "2026-12-14T09:21:13-05:00"
     },
     {
       "from": "2026-08-01",
@@ -47,9 +43,7 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00",
-      "checked_by": "Corey",
-      "checked_at": "2026-12-17T01:09:36.286Z"
+      "added_at": "2026-12-14T09:21:13-05:00"
     },
     {
       "from": "2026-09-01",
@@ -63,9 +57,7 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00",
-      "checked_by": "Corey",
-      "checked_at": "2026-12-17T01:09:36.286Z"
+      "added_at": "2026-12-14T09:21:13-05:00"
     },
     {
       "from": "2026-12-06",
@@ -79,16 +71,14 @@
       "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
       "auto": true,
       "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00",
-      "checked_by": "Corey",
-      "checked_at": "2026-12-17T01:09:36.286Z"
+      "added_at": "2026-12-14T09:21:13-05:00"
     }
   ],
   "auto": {
-    "checked_at": "2026-12-16T00:58:51-05:00",
+    "checked_at": "2026-12-17T00:43:48-05:00",
     "ok": true,
     "note": "5 whole-Bay periods for 2026 read from DNR’s page.",
     "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
-    "last_ok_at": "2026-12-16T00:58:51-05:00"
+    "last_ok_at": "2026-12-17T00:43:48-05:00"
   }
 }
