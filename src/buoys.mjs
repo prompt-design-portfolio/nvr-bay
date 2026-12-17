@@ -9,11 +9,13 @@
 // nothing estimated, nothing fetched here.
 //
 //   node src/buoys.mjs [--out site/map/fc]     from the latest archived update
+//   node src/buoys.mjs --group <id> --out dir   another group's (its own archive)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { latestRun, readGz, slotFor } from './runs.mjs';
 import { stationReadings, judge } from './report.mjs';
+import { loadGroup, outPaths } from './groups.mjs';
 import { ndbcRows } from './parse.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -60,10 +62,12 @@ export function measured(config, raw, now, run = null) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const i = process.argv.indexOf('--out');
-  const out = i > 0 ? process.argv[i + 1] : path.join(ROOT, 'site', 'map', 'fc');
-  const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'stations.json'), 'utf8'));
-  const run = latestRun(ROOT);
+  const i = process.argv.indexOf('--out'), gi = process.argv.indexOf('--group');
+  const group = gi > 0 ? process.argv[gi + 1] : 'md';
+  const loaded = group === 'md' ? null : loadGroup(ROOT, group);
+  const out = i > 0 ? process.argv[i + 1] : loaded ? outPaths(ROOT, loaded.group).forecast : path.join(ROOT, 'site', 'map', 'fc');
+  const config = loaded ? loaded.config : JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'stations.json'), 'utf8'));
+  const run = latestRun(ROOT, group);
   if (!run) { console.error('measured: no update in the archive.'); process.exit(1); }
   const report = JSON.parse(fs.readFileSync(run.report, 'utf8'));
   const raw = readGz(run.raw);

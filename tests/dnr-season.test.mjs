@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDnr, merge, AUTO_BY, DNR_PAGE } from '../src/dnr-season.mjs';
-import { seasonFor, calendarAge, autoReadFlag } from '../src/season.mjs';
+import { seasonFor, calendarAge, calendarAgeByAgency, autoReadFlag, LINES, linesFor } from '../src/season.mjs';
 
 const HTML = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'dnr-sb-reg-maps-2026-12-14.html'), 'utf8');
 const NOW = new Date('2026-12-14T15:00:00Z');
@@ -30,6 +30,9 @@ test('today (14 Dec 2026) reads catch and release in the Maryland Bay; the Potom
   const { calendar } = merge({ periods: [] }, parseDnr(HTML), NOW);
   for (const r of ['upper', 'middle', 'lower']) assert.equal(seasonFor(calendar, '2026-12-14', r, LINKS).status, 'catch-and-release');
   assert.equal(seasonFor(calendar, '2026-12-14', 'potomac', LINKS).status, 'unknown', 'the Potomac mainstem is PRFC’s');
+  // D8 (owners, 17 Dec 2026): the Potomac follows PRFC, so DNR's periods never cover it and its line names PRFC.
+  const pot = seasonFor(calendar, '2026-12-14', 'potomac', LINKS, 'prfc');
+  assert.deepEqual([pot.status, pot.line, pot.link], ['unknown', 'Striped bass: check PRFC\u2019s current rules.', 'https://prfc.us/fishing_potomac.html']);
   assert.equal(seasonFor(calendar, '2026-04-15', 'middle', LINKS).status, 'unknown', 'spring rules vary by area, so not filled in');
   assert.equal(seasonFor(calendar, '2026-08-10', 'lower', LINKS).status, 'no-targeting');
   assert.equal(calendar.auto.ok, true);
@@ -133,4 +136,59 @@ test('times are Maryland time, and the file is saved at most once a day unless s
   assert.equal(later.write, false, 'the same day, nothing new');
   assert.equal(merge(first.calendar, parseDnr(HTML), new Date('2026-12-15T09:35:00Z')).write, true, 'a new Maryland day is recorded');
   assert.equal(merge(first.calendar, { error: 'x' }, new Date('2026-12-15T04:35:00Z')).write, true, 'a failure is recorded');
+});
+
+// Season by agency (owners' Stage 1 plan, 17 Dec 2026): Maryland DNR's
+// wording is exactly as before; VMRC's and PRFC's periods are the owners'
+// own and the automatic read never touches them.
+test('Maryland DNR\u2019s wording is unchanged; other agencies are named in theirs', () => {
+  assert.equal(linesFor('md-dnr'), LINES);
+  assert.equal(LINES.open, 'Striped bass: open season under Maryland DNR rules.');
+  assert.equal(LINES.unknown, 'Striped bass: check Maryland DNR\u2019s current rules.');
+  assert.equal(linesFor('vmrc').open, 'Striped bass: open season under VMRC rules.');
+  assert.equal(linesFor('prfc').open, 'Striped bass: open season under PRFC rules.');
+  assert.equal(linesFor('vmrc').unknown, 'Striped bass: check VMRC\u2019s current rules.');
+  assert.equal(linesFor('vmrc')['catch-and-release'], LINES['catch-and-release']);
+  assert.throws(() => linesFor('nobody'), /Unknown agency/);
+});
+
+test('a period covers only its own agency\u2019s parts of the Bay; no regions means all of that agency\u2019s, never everywhere', () => {
+  const cal = { periods: [
+    { from: '2026-12-01', to: '2026-12-31', status: 'catch-and-release' },
+    { from: '2026-12-01', to: '2026-12-31', status: 'open', agency: 'vmrc' },
+    { from: '2026-12-10', to: '2026-12-31', status: 'no-targeting', agency: 'prfc', regions: ['potomac'] }] };
+  assert.equal(seasonFor(cal, '2026-12-14', 'middle', LINKS).status, 'catch-and-release');
+  assert.equal(seasonFor(cal, '2026-12-14', 'middle', LINKS).link, DNR_PAGE);
+  const va = seasonFor(cal, '2026-12-14', 'york', LINKS, 'vmrc');
+  assert.deepEqual([va.status, va.line, va.link], ['open', 'Striped bass: open season under VMRC rules.', 'https://mrc.virginia.gov/regulations/swrecfishingrules.shtm']);
+  assert.equal(seasonFor(cal, '2026-12-14', 'potomac', LINKS, 'prfc').status, 'no-targeting');
+  assert.equal(seasonFor(cal, '2026-12-05', 'potomac', LINKS, 'prfc').status, 'unknown', 'Maryland DNR\u2019s whole-Bay period does not reach the Potomac');
+  // A period an owner gave a source link for keeps it.
+  assert.equal(seasonFor({ periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'open', agency: 'prfc', source: 'https://prfc.us/Commission_Orders_and_Policies.html' }] }, '2026-12-14', 'potomac', LINKS, 'prfc').link, 'https://prfc.us/Commission_Orders_and_Policies.html');
+});
+
+test('the automatic read keeps VMRC\u2019s and PRFC\u2019s periods exactly and fills only Maryland DNR\u2019s parts of the Bay', () => {
+  const owners = [
+    { from: '2026-05-16', to: '2026-06-15', status: 'open', agency: 'vmrc', added_by: 'Corey' },
+    { from: '2026-01-01', to: '2026-05-15', status: 'catch-and-release', agency: 'prfc', regions: ['potomac'], added_by: 'James' },
+    // Even one marked automatic: only Maryland DNR's automatic periods are replaced.
+    { from: '2026-10-04', to: '2026-12-31', status: 'open', agency: 'vmrc', auto: true }];
+  const { calendar } = merge({ periods: structuredClone(owners) }, parseDnr(HTML), NOW);
+  for (const p of owners) assert.ok(calendar.periods.some(q => JSON.stringify(q) === JSON.stringify(p)), `${p.agency} ${p.from} kept`);
+  const dnr = calendar.periods.filter(p => p.auto && !p.agency);
+  assert.equal(dnr.length, 5);
+  for (const p of dnr) assert.ok(p.regions.every(r => ['upper', 'middle', 'lower'].includes(r)));
+  // The parts of the Bay given as Maryland DNR's are the only ones filled in.
+  const narrow = merge({ periods: [] }, parseDnr(HTML), NOW, ['middle']).calendar;
+  assert.ok(narrow.periods.every(p => JSON.stringify(p.regions) === '["middle"]'));
+});
+
+test('each agency has its own "checked" stamp; Maryland DNR\u2019s is calendarAge exactly', () => {
+  const cal = merge({ periods: [], checked_by: 'Corey', checked_at: '2026-12-10T18:00:00-05:00' }, parseDnr(HTML), NOW).calendar;
+  assert.deepEqual(calendarAgeByAgency(cal, NOW, 'md-dnr'), calendarAge(cal, NOW));
+  assert.deepEqual(calendarAgeByAgency(cal, NOW, 'vmrc'), { checked_at: null, by: null, stale: true, empty: true });
+  const withVa = { ...cal, periods: [...cal.periods, { from: '2026-10-04', to: '2026-12-31', status: 'open', agency: 'vmrc' }], checked_by_agency: { vmrc: { at: '2026-12-12T09:00:00-05:00', by: 'James' } } };
+  assert.deepEqual(calendarAgeByAgency(withVa, NOW, 'vmrc'), { checked_at: '2026-12-12T09:00:00-05:00', by: 'James', stale: false, empty: false });
+  assert.equal(calendarAgeByAgency(withVa, new Date('2027-03-01T12:00:00Z'), 'vmrc').stale, true, 'older than 60 days');
+  assert.equal(autoReadFlag(withVa), null, 'only Maryland DNR\u2019s page is read automatically');
 });

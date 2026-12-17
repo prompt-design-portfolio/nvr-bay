@@ -8,8 +8,10 @@
 // and streaks on water to begin with; the exact clipping is done on the GPU.
 // Until the picture has arrived every point counts as water.
 
-import { WATER } from './water.js';
+import { WATER as MD_WATER } from './water.js';
 
+// Maryland's outline (water.js) until another group's is chosen (setWater).
+let WATER = { ...MD_WATER }, ver = 0;
 let img = null, small = null;
 const SHRINK = 3;   // about 400 m a pixel: enough to keep streaks off land
 
@@ -49,3 +51,17 @@ uniform vec4 u_wbox;   // lon0, lat1, lon span, lat span
 vec2 waterAt(vec2 ll) { return vec2((ll.x - u_wbox.x) / u_wbox.z, (u_wbox.y - ll.y) / u_wbox.w); }
 vec2 llOfMerc(vec2 m) { float k = 3.14159265 * (1.0 - 2.0 * m.y); float s = 0.5 * (exp(k) - exp(-k)); return vec2(m.x * 360.0 - 180.0, degrees(atan(s))); }`;
 export const WBOX = [WATER.lon0, WATER.lat1, WATER.lon1 - WATER.lon0, WATER.lat1 - WATER.lat0];
+
+// Another group's outline ({ src, lon0, lon1, lat0, lat1 }, from its own
+// water-<group>.js): the picture is loaded again, and the drawings that
+// keep a copy of it (hotgl.js, fcgl.js) see waterVersion() change.
+export function setWater(w) {
+  if (!w?.src || (w.src === WATER.src && w.lon0 === WATER.lon0 && w.lat1 === WATER.lat1)) return false;
+  WATER = { ...w };
+  WBOX.splice(0, 4, WATER.lon0, WATER.lat1, WATER.lon1 - WATER.lon0, WATER.lat1 - WATER.lat0);
+  img = null; small = null; ver++;
+  return true;
+}
+export const waterVersion = () => ver;
+// The outline's box now in use: { src, lon0, lon1, lat0, lat1 }.
+export const waterBox = () => WATER;

@@ -1,0 +1,42 @@
+{
+  "_about": "How Virginia's places are built from official data (tools/build-places.mjs --group va; owners' approved Stage 1 plan, 17 Dec 2026, section 2). Read with config/groups/va.json (box, edge, mouth line, regions) and config/exclusions/va.json (where no spot may be).",
+  "gnis": { "states": ["VA"], "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/DomesticNames_{STATE}_Text.zip", "classes": ["Bar"] },
+  "shoal_names": "\\b(shoal|shoals|knoll|bar|lump|lumps|rock|rocks|reef|flats|rips|ledge|bank|middle ground|middle grounds|spit|hole)$|\\bhorseshoe\\b",
+  "bridges": {
+    "_about": "Bridges are the chart's named bridges. A bridge with no name on the chart is left out (the Tappahannock, Benjamin Harrison and Varina-Enon sites have none in any official file read). The Chesapeake Bay Bridge-Tunnel gets one spot per trestle and island, not one for the whole bridge; the chart spells it two ways, so the spellings are made the same first. Rail and city bridges on the Elizabeth are left out (plan section 2).",
+    "same_spelling": [{ "match": "\\s+-\\s+", "to": "-" }],
+    "leave_out": [
+      { "match": "^Chesapeake Bay Bridge-Tunnel$", "why": "the whole Bridge-Tunnel: one spot per trestle and island instead" },
+      { "match": "^(North & PBL Railroad Bridge|Norfolk Southern Bridge|Norfolk Southern Railway Bridge)$", "why": "a rail bridge on the Elizabeth" },
+      { "match": "^(Jordan Fixed Bridge|Churchland Bridge|West Norfolk Bridge|Campostella Fixed Bridge|Lafayette River Bridges|Hodges Ferry Bridge)$", "why": "a city bridge on the Elizabeth" }
+    ],
+    "islands": { "match": "^(North|South) Thimble Island$", "why": "the Chesapeake Bay Bridge-Tunnel's islands, named on the chart" }
+  },
+  "reefs": {
+    "_about": "D9: reef positions come from NOAA's chart (fish havens, CATOBS 5). The chart names seven reefs in Virginia's Bay; two of them (Nandua-Pungoteague, Occohannock) are inside the 334.220 firing range and are left out by config/exclusions/va.json (D3). Eleven more reefs are named only on VMRC's reef layer, which states no licence: they are kept with the chart's position of the matching fish haven, but hidden and not rated until an owner has checked VMRC's terms. Their names and the positions used to find the chart's fish haven were read from VMRC's public layer on 17 Dec 2026.",
+    "vmrc_layer": "https://services8.arcgis.com/Ao3AyntnGHbbMN6D/arcgis/rest/services/reefs_261116/FeatureServer/3",
+    "vmrc_hidden": "D9: VMRC terms not yet checked",
+    "match_within_m": 800,
+    "vmrc_only": [
+      { "name": "Asphalt Pile Reef", "vmrc_at": [-76.2223, 37.7476] },
+      { "name": "Back River Reef", "vmrc_at": [-76.2317, 37.1367] },
+      { "name": "Bluefish Rock Reef", "vmrc_at": [-76.1892, 37.0500] },
+      { "name": "Cabbage Patch Reef", "vmrc_at": [-76.0511, 37.1696] },
+      { "name": "East Ocean View Reef", "vmrc_at": [-76.2031, 36.9419] },
+      { "name": "Mobjack Bay Reef", "vmrc_at": [-76.3293, 37.3001] },
+      { "name": "Newport News Middle Ground Reef", "vmrc_at": [-76.3907, 36.9452] },
+      { "name": "Poquoson Reef", "vmrc_at": [-76.3396, 37.2169] },
+      { "name": "The Cell Reef", "vmrc_at": [-76.0580, 37.4006] },
+      { "name": "Windmill Point Reef", "vmrc_at": [-76.2372, 37.6200] },
+      { "name": "York Spit Reef", "vmrc_at": [-76.2306, 37.2388] }
+    ]
+  },
+  "sources": [
+    { "name": "NOAA Electronic Navigational Charts (Virginia set)", "link": "https://charts.noaa.gov/ENCs/ENCs.shtml", "terms": "https://charts.noaa.gov/ENCs/ENC_Agreement.shtml" },
+    { "name": "USGS Geographic Names Information System, Domestic Names for Virginia", "link": "https://prd-tnm.s3.amazonaws.com/StagedProducts/GeographicNames/DomesticNames/", "terms": "No constraints stated; acknowledgment of the U.S. Geological Survey appreciated" },
+    { "name": "NOAA CO-OPS tide and current prediction stations", "link": "https://tidesandcurrents.noaa.gov" },
+    { "name": "National Weather Service marine zones", "link": "https://api.weather.gov/zones/marine/ANZ630" },
+    { "name": "eCFR, 33 CFR parts 162, 165 and 334 (restricted, security and danger areas)", "link": "https://www.ecfr.gov/current/title-33" },
+    { "name": "Virginia Marine Resources Commission, artificial reef names (hidden: no licence stated, D9)", "link": "https://services8.arcgis.com/Ao3AyntnGHbbMN6D/arcgis/rest/services/reefs_261116/FeatureServer/3" }
+  ]
+}

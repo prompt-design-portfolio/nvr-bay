@@ -13,9 +13,22 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="preload" href="ratings/index.json" as="fetch" crossorigin>
-<link rel="preload" href="../data/latest.json" as="fetch" crossorigin>
-<link rel="preload" href="places.json" as="fetch" crossorigin>
+<script>
+// Maryland's first files, asked for while the page loads, unless this visit
+// opens on another group's water: a #region= or ?region= link to a part of
+// the Bay that is not Maryland's, or a group kept on this device (the same
+// test as map.js openingGroup).
+(function () {
+  var md = ['upper', 'middle', 'lower', 'potomac'], get = function (k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  var r = new URLSearchParams(location.hash.slice(1)).get('region') || new URLSearchParams(location.search).get('region');
+  var v = get('nvr-hot-view') || {}, k = get('nvr-hot-region') || 'all';
+  var other = r && md.indexOf(r) >= 0 ? false : r && r !== 'all' ? true : v.group ? v.group !== 'md' : k !== 'all' && md.indexOf(k) < 0;
+  if (other) return;
+  ['ratings/index.json', '../data/latest.json', 'places.json'].forEach(function (f) {
+    var l = document.createElement('link'); l.rel = 'preload'; l.href = f; l.as = 'fetch'; l.crossOrigin = 'anonymous'; document.head.appendChild(l);
+  });
+})();
+</script>
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="map.css">
 </head>

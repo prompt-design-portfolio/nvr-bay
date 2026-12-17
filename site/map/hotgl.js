@@ -26,7 +26,7 @@
 //     clipped to the water the same way.
 // Nothing here is a value: the dots, lists and words carry the ratings.
 
-import { waterImage, GLSL_WATER, WBOX } from './watermask.js';
+import { waterImage, waterVersion, GLSL_WATER, WBOX } from './watermask.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -130,9 +130,13 @@ export function createHotGl({ getMap }) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return t;
   }
+  let waterVer = -1;
   function water() {
+    // Another group's outline was chosen: its picture replaces this copy.
+    if (waterTex && waterVer !== waterVersion()) { gl.deleteTexture(waterTex); waterTex = null; }
     if (waterTex) return waterTex;
     const img = waterImage(); if (!img.complete || !img.naturalWidth) return null;
+    waterVer = waterVersion();
     return (waterTex = tex(0, 0, img, gl.LINEAR, gl.LUMINANCE));
   }
   function lut() {
@@ -156,7 +160,7 @@ export function createHotGl({ getMap }) {
   }
   // Positions are kept relative to the middle of the spots, for precision when zoomed in.
   function build() {
-    if (!pts.length) { nHeat = nGlow = 0; dirty = false; return; }
+    if (!pts.length) { nHeat = nGlow = 0; glowBig = []; dirty = false; return; }
     const cx = pts.reduce((a, p) => a + merX(p.lon), 0) / pts.length, cy = pts.reduce((a, p) => a + merY(p.lat), 0) / pts.length;
     ref = [cx, cy];
     const hs = pts.filter(p => heatWeight(p.g, top) > 0), gs = pts.filter(p => p.g >= 4);

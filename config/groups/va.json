@@ -1,0 +1,416 @@
+{
+  "_about": "Stage 1: the Virginia Chesapeake, from the Maryland line to the Bay mouth, the Bay side of the Eastern Shore and the tidal James, York, Rappahannock and Piankatank as far as wind, waves (NWS Sterling NWPS) and the Bay model (CBOFS) all reach (owners' approved plan, 17 Dec 2026; NVRBaits docs/plan-2026-12-17-hot-map-virginia-stage1.md). OFF for the public (public: false) until both owners approve: the scheduled job does not build it and nothing of it is written under site/. Every station below was checked live on 17 Dec 2026 (CO-OPS datagetter latest, NDBC realtime2, USGS latest-continuous). No numbers are averaged across stations; a station that is not reporting is shown as not reporting.",
+  "id": "va",
+  "name": "Virginia Chesapeake",
+  "public": false,
+  "default_region": "bay-mouth",
+  "files": {
+    "report": "data/latest-va.json",
+    "places": "map/places-va.json",
+    "ratings": "map/ratings/va",
+    "rules": "map/rules/va",
+    "forecast": "map/fc-va",
+    "tiles": "map/bay-va.pmtiles",
+    "water": "map/water-va.png",
+    "water_fill": "map/water-fill-va.png",
+    "labels": "map/labels-va.json",
+    "zones": "map/marine-zones-va.json"
+  },
+  "charts": {
+    "enc": "https://charts.noaa.gov/ENCs/VA_ENCs.zip",
+    "box": [
+      -77.45,
+      36.8,
+      -75.55,
+      38.05
+    ]
+  },
+  "forecast": {
+    "grid": {
+      "lat1": 38.1,
+      "lat0": 36.8,
+      "lon0": -77.45,
+      "lon1": -75.55,
+      "step": 0.01
+    },
+    "nwps_office": "lwx",
+    "check_buoys": [
+      "44058",
+      "44072",
+      "44087"
+    ]
+  },
+  "map": {
+    "first_view": [
+      [
+        -76.95,
+        36.85
+      ],
+      [
+        -75.7,
+        38.0
+      ]
+    ],
+    "max_bounds": [
+      [
+        -78.0,
+        36.5
+      ],
+      [
+        -75.0,
+        38.4
+      ]
+    ],
+    "water_mask": {
+      "lon0": -78.0,
+      "lon1": -75.0,
+      "lat0": 36.5,
+      "lat1": 38.4,
+      "w": 2160,
+      "h": 1752
+    },
+    "labels_box": [
+      -78.0,
+      36.5,
+      -75.0,
+      38.4
+    ],
+    "places_box": [
+      -77.45,
+      36.8,
+      -75.55,
+      38.05
+    ],
+    "bay_mouth_line": {
+      "_about": "The Bay mouth, Fishermans Island to Cape Henry: water east of this line, and water reached only through it, is the Atlantic and out of Stage 1 (owners' scope, 17 Dec 2026).",
+      "from": [
+        -75.97,
+        37.1
+      ],
+      "to": [
+        -76.005,
+        36.925
+      ]
+    }
+  },
+  "edge": {
+    "_about": "The real edge (plan section 1, measured 17 Dec 2026 on CBOFS t06z, NWPS LWX t09z, NDFD): no spot above where wind, Sterling's waves and the Bay model all exist. Points are [lon, lat] limits up each river; a place upstream of its river's limit is left out.",
+    "rappahannock": [
+      -76.905,
+      37.985
+    ],
+    "york": [
+      -76.79,
+      37.52
+    ],
+    "james": [
+      -76.98,
+      37.25
+    ],
+    "chickahominy": [
+      -76.875,
+      37.255
+    ],
+    "nansemond": [
+      -76.5,
+      36.89
+    ],
+    "elizabeth": [
+      -76.34,
+      36.87
+    ],
+    "piankatank": [
+      -76.52,
+      37.55
+    ]
+  },
+  "regions": [
+    {
+      "id": "va-north",
+      "name": "Virginia Bay North",
+      "short": "Va. North",
+      "agency": "vmrc",
+      "zones": [
+        "ANZ630",
+        "ANZ631",
+        "ANZ635"
+      ],
+      "forecast_zone": "ANZ630",
+      "stations": [
+        {
+          "id": "8636580",
+          "name": "Windmill Point",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_level"
+          ]
+        },
+        {
+          "id": "8632837",
+          "name": "Rappahannock Light",
+          "source": "coops",
+          "products": [
+            "wind",
+            "air_pressure"
+          ]
+        },
+        {
+          "id": "44058",
+          "name": "Stingray Point buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity"
+          ],
+          "lat": 37.567,
+          "lon": -76.257,
+          "position_source": "NDBC station page, read 17 Dec 2026"
+        },
+        {
+          "id": "8635750",
+          "name": "Lewisetta",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "water_level"
+          ],
+          "shared_with": "md (Tidal Potomac)",
+          "why": "Plan section 5 rule 2: Virginia places near the Maryland line may use Lewisetta and the Potomac-mouth buoy. Salinity left out: CO-OPS answered \"No data was found\" and the conductivity sensor was flagged suspect from 27 Nov 2026 (checked 17 Dec 2026)."
+        },
+        {
+          "id": "44042",
+          "name": "Potomac buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity",
+            "oxygen",
+            "turbidity"
+          ],
+          "lat": 38.033,
+          "lon": -76.335,
+          "position_source": "NDBC station page, read 13 Dec 2026 (config/stations.json)",
+          "shared_with": "md"
+        }
+      ],
+      "rivers": [
+        {
+          "id": "USGS-01668000",
+          "name": "Rappahannock River near Fredericksburg"
+        }
+      ]
+    },
+    {
+      "id": "bay-mouth",
+      "name": "Bay Mouth",
+      "short": "Bay Mouth",
+      "agency": "vmrc",
+      "zones": [
+        "ANZ632",
+        "ANZ634"
+      ],
+      "forecast_zone": "ANZ632",
+      "stations": [
+        {
+          "id": "8632200",
+          "name": "Kiptopeke",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "salinity",
+            "water_level"
+          ]
+        },
+        {
+          "id": "8638901",
+          "name": "CBBT, Chesapeake Channel",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "wind",
+            "air_pressure",
+            "water_level"
+          ]
+        },
+        {
+          "id": "44072",
+          "name": "York Spit buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity"
+          ],
+          "lat": 37.201,
+          "lon": -76.266,
+          "position_source": "NDBC station page, read 17 Dec 2026"
+        },
+        {
+          "id": "44087",
+          "name": "Thimble Shoal buoy",
+          "source": "ndbc",
+          "optional": true,
+          "products": [
+            "water_temperature",
+            "waves"
+          ],
+          "lat": 37.043,
+          "lon": -76.129,
+          "position_source": "NDBC station page, read 17 Dec 2026"
+        },
+        {
+          "id": "44064",
+          "name": "First Landing buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity"
+          ],
+          "lat": 36.998,
+          "lon": -76.087,
+          "position_source": "NDBC station page, read 17 Dec 2026; no data for 45 days on 17 Dec 2026"
+        }
+      ]
+    },
+    {
+      "id": "york",
+      "name": "York River",
+      "short": "York",
+      "agency": "vmrc",
+      "zones": [
+        "ANZ636"
+      ],
+      "forecast_zone": "ANZ636",
+      "stations": [
+        {
+          "id": "8637689",
+          "name": "Yorktown",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "salinity",
+            "water_level"
+          ]
+        },
+        {
+          "id": "TCSV2",
+          "name": "Taskinas Creek (Chesapeake Bay NERR)",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "no_txt": true,
+          "products": [
+            "water_temperature",
+            "salinity"
+          ],
+          "lat": 37.415,
+          "lon": -76.714,
+          "position_source": "NDBC station page, read 17 Dec 2026"
+        }
+      ],
+      "rivers": [
+        {
+          "id": "USGS-01673000",
+          "name": "Pamunkey River near Hanover"
+        },
+        {
+          "id": "USGS-01674500",
+          "name": "Mattaponi River near Beulahville"
+        }
+      ]
+    },
+    {
+      "id": "james",
+      "name": "James & Hampton Roads",
+      "short": "James",
+      "agency": "vmrc",
+      "zones": [
+        "ANZ637",
+        "ANZ639"
+      ],
+      "forecast_zone": "ANZ639",
+      "stations": [
+        {
+          "id": "8638610",
+          "name": "Sewells Point",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "air_pressure",
+            "salinity",
+            "water_level"
+          ]
+        },
+        {
+          "id": "8639348",
+          "name": "Money Point",
+          "source": "coops",
+          "tide": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "air_pressure",
+            "salinity",
+            "water_level"
+          ]
+        },
+        {
+          "id": "44041",
+          "name": "Jamestown buoy",
+          "source": "ndbc",
+          "optional": true,
+          "ocean": true,
+          "products": [
+            "water_temperature",
+            "wind",
+            "waves",
+            "salinity"
+          ],
+          "lat": 37.211,
+          "lon": -76.787,
+          "position_source": "NDBC station page, read 17 Dec 2026; no data for 45 days on 17 Dec 2026"
+        }
+      ],
+      "rivers": [
+        {
+          "id": "USGS-02037500",
+          "name": "James River near Richmond"
+        },
+        {
+          "id": "USGS-02041650",
+          "name": "Appomattox River at Matoaca"
+        },
+        {
+          "id": "USGS-02042500",
+          "name": "Chickahominy River near Providence Forge"
+        }
+      ]
+    }
+  ]
+}

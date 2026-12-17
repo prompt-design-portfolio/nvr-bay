@@ -98,10 +98,12 @@ export function createForecast(deps) {
 
   // ---------- loading ----------
   const getJson = async url => { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
-  const loadMeta = () => (metaP ||= getJson('fc/meta.json').then(m => { meta = m; return m; }).catch(e => { metaP = null; throw e; }));
-  const loadMeasured = () => (measuredP ||= getJson('fc/measured.json').then(m => (measured = m)).catch(() => (measured = null)));
-  const loadIndex = () => (indexP ||= getJson('fc/tables/index.json').then(x => (index = x)));
-  const loadTile = key => (tiles[key] ||= getJson(`fc/tables/${key}.json`));
+  // The forecast's folder: Maryland's fc/, or the group shown's own (fc-va/).
+  const base = () => deps.base?.() || 'fc';
+  const loadMeta = () => (metaP ||= getJson(`${base()}/meta.json`).then(m => { meta = m; return m; }).catch(e => { metaP = null; throw e; }));
+  const loadMeasured = () => (measuredP ||= getJson(`${base()}/measured.json`).then(m => (measured = m)).catch(() => (measured = null)));
+  const loadIndex = () => (indexP ||= getJson(`${base()}/tables/index.json`).then(x => (index = x)));
+  const loadTile = key => (tiles[key] ||= getJson(`${base()}/tables/${key}.json`));
   const hourIso = k => new Date(Date.parse(meta.base) + k * 3600000).toISOString();
   const kOf = t => Math.round((t - Date.parse(meta.base)) / 3600000);
   const lay = name => meta?.layers?.[name];
@@ -118,7 +120,7 @@ export function createForecast(deps) {
   async function loadFrame(name, k) {
     const key = `${name}/${k}`;
     if (!frames[key]) frames[key] = (async () => {
-      const res = await fetch(`fc/${name}/${String(k).padStart(2, '0')}.png`);
+      const res = await fetch(`${base()}/${name}/${String(k).padStart(2, '0')}.png`);
       if (!res.ok) throw new Error(key);
       const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
@@ -161,7 +163,7 @@ export function createForecast(deps) {
     if (!map.getLayer('fc-gl')) map.addLayer(glw.layer, map.getLayer('land4') ? 'land4' : undefined);
     attached = map; map.on('move', placeBubbles);
     // The names settle a moment after the map stops; place the numbers again then.
-    map.on('moveend', placeLater); map.on('sourcedata', e => { if (e.isSourceLoaded && (e.sourceId === 'names' || e.sourceId === 'landmarks')) placeLater(); });
+    map.on('moveend', placeLater); map.on('sourcedata', e => { if (e.isSourceLoaded && (/^names(-|$)/.test(e.sourceId) || e.sourceId === 'landmarks')) placeLater(); });
     return true;
   }
   // East and north parts of each square's flow, with its strength, for the
@@ -674,9 +676,21 @@ export function createForecast(deps) {
     return box;
   }
   function clearBand() { bandRows = null; renderBand(); }
+  // Another group's forecast (the page swapped its dataset): everything
+  // loaded from the old folder is dropped. The layer shown is switched off;
+  // the page switches it on again over the new folder.
+  async function reset() {
+    const was = active;
+    if (was) await setLayer(was, false);
+    meta = null; metaP = null; measured = null; measuredP = null; index = null; indexP = null; cur = null; bandRows = null;
+    for (const k of Object.keys(tiles)) delete tiles[k];
+    for (const k of Object.keys(frames)) delete frames[k];
+    prefetching = null;
+    return was;
+  }
   // Frame timings, for the tests that measure how smoothly the layer draws.
   window.nvrForecastStats = { get: () => glw.stats(), reset: () => glw.resetStats(), holdMoving: on => glw.holdMoving(on) };
-  return { setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, active: () => active, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
+  return { reset, setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, active: () => active, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
     // For the page's time bar: does the shown layer have a frame for hour t;
     // the forecast's run id and when it was made; the last hour it covers.
     hasFrame: t => !!active && exactFrame(LAYER_OF[active], t) != null, meta: () => meta, lastHour,

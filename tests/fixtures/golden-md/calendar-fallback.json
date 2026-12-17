@@ -1,0 +1,84 @@
+{
+ "_about": "Striped bass season calendar. Each morning the Bay report job reads Maryland DNR's regulations page (src/dnr-season.mjs, a script, no AI) and fills in the periods DNR gives for all areas of the Maryland Bay; rules that vary by area (spring) and the Potomac mainstem (PRFC) are left out. Owners may add periods in NVR HQ. The report shows only the status and DNR's link; a day with no entry, or with entries that disagree, says to check Maryland DNR.",
+ "checked_by": "Corey",
+ "checked_at": "2026-12-17T01:09:36.286Z",
+ "periods": [
+  {
+   "from": "2026-01-01",
+   "to": "2026-02-28",
+   "status": "catch-and-release",
+   "regions": [
+    "upper",
+    "middle",
+    "lower"
+   ],
+   "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+   "auto": true,
+   "added_by": "Maryland DNR page (automatic)",
+   "added_at": "2026-12-14T09:21:13-05:00"
+  },
+  {
+   "from": "2026-06-01",
+   "to": "2026-07-31",
+   "status": "open",
+   "regions": [
+    "upper",
+    "middle",
+    "lower"
+   ],
+   "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+   "auto": true,
+   "added_by": "Maryland DNR page (automatic)",
+   "added_at": "2026-12-14T09:21:13-05:00"
+  },
+  {
+   "from": "2026-08-01",
+   "to": "2026-08-31",
+   "status": "no-targeting",
+   "regions": [
+    "upper",
+    "middle",
+    "lower"
+   ],
+   "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+   "auto": true,
+   "added_by": "Maryland DNR page (automatic)",
+   "added_at": "2026-12-14T09:21:13-05:00"
+  },
+  {
+   "from": "2026-09-01",
+   "to": "2026-12-05",
+   "status": "open",
+   "regions": [
+    "upper",
+    "middle",
+    "lower"
+   ],
+   "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+   "auto": true,
+   "added_by": "Maryland DNR page (automatic)",
+   "added_at": "2026-12-14T09:21:13-05:00"
+  },
+  {
+   "from": "2026-12-06",
+   "to": "2026-12-31",
+   "status": "catch-and-release",
+   "regions": [
+    "upper",
+    "middle",
+    "lower"
+   ],
+   "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+   "auto": true,
+   "added_by": "Maryland DNR page (automatic)",
+   "added_at": "2026-12-14T09:21:13-05:00"
+  }
+ ],
+ "auto": {
+  "checked_at": "2026-12-17T00:43:48-05:00",
+  "ok": true,
+  "note": "5 whole-Bay periods for 2026 read from DNR’s page.",
+  "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+  "last_ok_at": "2026-12-17T00:43:48-05:00"
+ }
+}

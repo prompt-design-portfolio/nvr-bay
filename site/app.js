@@ -4,6 +4,7 @@
 // ago each reading was measured.
 import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName, ymd, weekday } from './when.js';
 import { withTerms, initGlossary } from './glossary.js';
+import { loadRegions, groupById, groupOf, firstGroup, groups as allGroups, agencyOf, agencyName, agencyLink, agencyIds, agencyIn } from './regions.js';
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
   // The second argument is attributes only when it is a plain object.
@@ -24,7 +25,7 @@ const issued = iso => `${ymd(iso) === ymd(Date.now()) ? '' : `${weekday(iso)} `}
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 const KIND = { water_temperature: 'Water temperature', wind: 'Wind', air_pressure: 'Pressure', salinity: 'Salinity', water_level: 'Water level', waves: 'Waves', oxygen: 'Dissolved oxygen', turbidity: 'Turbidity' };
 
-let report, regionId = new URLSearchParams(location.search).get('region') || localStorage.getItem('bay-region') || 'middle';
+let report, regionId = new URLSearchParams(location.search).get('region') || localStorage.getItem('bay-region') || firstGroup().default_region || 'middle';
 
 function value(kind, r) {
   if (!r?.ok) return h('span.nr', r?.text || 'not reporting');
@@ -70,6 +71,9 @@ function riverLine(v) {
   if (!v?.ok) return h('span.nr', v.text);
   return [link(v.link, `${v.name}: ${Number(v.value).toLocaleString('en-US', { maximumFractionDigits: 0 })} cubic feet a second`), ', ', measuredEl(h, v.at), v.provisional ? ' (provisional)' : ''];
 }
+// A part of the Bay's river gauges: every one in `rivers` (a part with
+// several rivers), else its one `river`.
+export const riversOf = r => (Array.isArray(r?.rivers) && r.rivers.length ? r.rivers.filter(Boolean) : r?.river ? [r.river] : []);
 export { measuredLine, levelLine, riverLine };
 
 // A line chart of [iso, value] points, with a tap-to-read readout.
@@ -116,8 +120,15 @@ function tideNow(td) {
 // Warnings still in force now (an ended one is dropped while the page is
 // open), each with the area it covers.
 export function alertCards(rep = report, now = Date.now()) {
-  if (!rep.alerts) return [h('div.alert', 'The Weather Service advisories could not be read at this update. ', link('https://www.weather.gov/lwx/', 'Check weather.gov'), ' before you go.')];
+  if (!rep.alerts) return [h('div.alert', 'The Weather Service advisories could not be read at this update. ', link(nwsLink(rep), 'Check weather.gov'), ' before you go.')];
   return alertsInForce(rep.alerts, now).map(a => h('div.alert', { role: 'alert' }, h('strong', `${a.event} ${alertUntil(a)}`), h('div', alertArea(a)), h('div.sub', a.headline, ' ', link(a.link, 'Details at weather.gov'))));
+}
+// Where to read the warnings when they could not be read: the Weather
+// Service office for Maryland's water (Sterling), else the first marine
+// zone forecast the report names (another group's own office).
+export function nwsLink(rep = report) {
+  if (!rep?.group || rep.group === 'md') return 'https://www.weather.gov/lwx/';
+  return rep.regions?.map(r => r.forecast?.link).find(Boolean) || 'https://www.weather.gov/';
 }
 function renderAlerts() { $('#alerts').replaceChildren(...alertCards()); }
 
@@ -157,7 +168,7 @@ export function regionCards(r, rep = report) {
     r.lines.forecast_wind ? h('p.line', r.lines.forecast_wind, h('span.sub', ` (National Weather Service${r.forecast?.updated ? `, issued ${issued(r.forecast.updated)}` : ''})`)) : null,
     h('p.line', 'Measured: ', measuredLine(r, 'wind')),
     ...['waves', 'salinity', 'oxygen', 'turbidity'].map(k => (measuredLine(r, k)?.[0] ? h('p.line', measuredLine(r, k)) : null)),
-    r.river ? h('p.line', riverLine(r.river)) : null,
+    ...riversOf(r).map(v => h('p.line', riverLine(v))),
     h('p.sub', `${onDay}${r.lines.sun}. Moon: ${report.moon.text}.`)));
   // Tide chart.
   if (td?.tide.curve?.length) {
@@ -200,13 +211,38 @@ const DNR_RULES = 'Maryland DNR\u2019s current rules';
 // Reports from before 15 Dec 2026 said "check Maryland DNR for current
 // rules"; they are shown in the one wording too.
 const OLD_UNKNOWN = /check Maryland DNR for current rules/;
+//
+// Any other agency's line (PRFC, VMRC: src/season.mjs linesFor) links its
+// own words the same way: "check VMRC’s current rules", "open season under
+// PRFC rules". Maryland DNR's open and closed lines keep their link after
+// the line, as always.
+const OTHER_WORDS = /check (.+?)\u2019s current rules|under (.+?) rules/;
 export function seasonLine(line, href, prefix = '') {
   if (!line) return null;
   line = line.replace(OLD_UNKNOWN, `check ${DNR_RULES}`);
   if (!href) return h('p.line', prefix, line);
   const k = line.indexOf(DNR_RULES);
   if (k >= 0) return h('p.line', prefix, line.slice(0, k), link(href, DNR_RULES), line.slice(k + DNR_RULES.length));
-  return h('p.line', prefix, line, ' ', link(href, 'Maryland DNR'));
+  const m = OTHER_WORDS.exec(line);
+  if (m && (m[1] || m[2]) !== 'Maryland DNR') {
+    const words = m[0].replace(/^check /, '');
+    const j = line.indexOf(words);
+    return h('p.line', prefix, line.slice(0, j), link(href, words), line.slice(j + words.length));
+  }
+  return h('p.line', prefix, line, ' ', link(href, linkLabel(line, href)));
+}
+// The words of a season link with no agency's words to carry it: the
+// agency the line names, else the one whose site the link is on. Never
+// "Maryland DNR" for another agency's link.
+function linkLabel(line, href) {
+  const named = agencyIn(line);
+  if (named) return agencyName(named);
+  let host = '';
+  try { host = new URL(href).hostname; } catch { /* not a full address */ }
+  const site = u => { try { return new URL(u).hostname; } catch { return null; } };
+  const own = agencyIds().find(id => site(agencyLink(id)) === host);
+  if (own) return agencyName(own);
+  return /(^|\.)maryland\.gov$/.test(host) ? 'Maryland DNR' : 'current rules';
 }
 // The update's striped bass lines by day, from the Hot Map's ratings index
 // (`season`, written with the ratings from the same calendar), when the index
@@ -237,9 +273,16 @@ export function seasonParts(rep = report, byDay = null) {
   }
   const L = report.links;
   const month = Number(report.day.slice(5, 7));
-  s.append(h('p.sub', 'From Maryland DNR: ', link(L.dnr_regulations, 'current rules'), ' · ', link(L.dnr_catch_and_release, 'catch and release'),
+  // Maryland DNR's links where a part of the Bay follows Maryland DNR;
+  // each other agency's own rules page for its parts (plan section 3).
+  const ags = agenciesOf(report);
+  if (ags.includes('md-dnr')) s.append(h('p.sub', 'From Maryland DNR: ', link(L.dnr_regulations, 'current rules'), ' · ', link(L.dnr_catch_and_release, 'catch and release'),
     month >= 5 && month <= 9 ? [' · ', link(L.dnr_advisory, 'striped bass advisory'), ' · ', link(L.dnr_habitat, 'habitat conditions')] : null,
     ' · ', link(L.dnr_fishing_report, 'DNR fishing report'), ' · ', link(L.dnr_click_before_you_cast, 'Click Before You Cast')));
+  for (const a of ags.filter(x => x !== 'md-dnr')) {
+    const href = agencyLink(a) || L?.agencies?.[a];
+    if (href && agencyName(a)) s.append(h('p.sub', `From ${agencyName(a)}: `, link(href, 'current rules')));
+  }
   return s.list;
 }
 
@@ -248,7 +291,7 @@ export function seasonParts(rep = report, byDay = null) {
 // of its own and never retells one.
 export function dnrReportCard(rep = report) {
   const href = rep?.links?.dnr_fishing_report;
-  if (!href) return null;
+  if (!href || !agenciesOf(rep).includes('md-dnr')) return null;
   return h('section.card.dnr', { 'data-dnr-report': '' }, h('h2', 'Fishing report'),
     h('p', h('a.btn-line', { href, target: '_blank', rel: 'noopener' }, 'Maryland DNR\u2019s fishing report \u203a')),
     h('p.sub', 'Written by Maryland DNR, on their site. NVR does not write fishing reports: this Report is measurements, predictions and forecasts.'));
@@ -261,27 +304,50 @@ export function waterParts(rep = report) {
   report = rep;
   const L = report.links;
   const off = (report.optional_buoys || []).filter(b => !b.reporting.length).map(b => b.name);
+  // Eyes on the Bay is Maryland DNR's, for Maryland's water only.
+  const md = agenciesOf(report).includes('md-dnr');
   return [h('h2', 'Water quality'),
     report.regions.some(r => r.lines.oxygen || r.lines.turbidity) ? null : h('p.line', 'Dissolved oxygen and clarity: no NOAA buoy is reporting them right now.'),
     off.length ? h('p.sub', `Not reporting (several buoys are taken out for winter): ${off.join(', ')}.`) : null,
-    h('p.sub', 'From Maryland DNR: ', link(L.eotb_gauges, 'Eyes on the Bay real-time data gauges'), ' · ', link(L.eotb_satellite, 'Eyes on the Bay Satellite Maps'), '. Maryland DNR, eyesonthebay.net.')].filter(Boolean);
+    md ? h('p.sub', 'From Maryland DNR: ', link(L.eotb_gauges, 'Eyes on the Bay real-time data gauges'), ' · ', link(L.eotb_satellite, 'Eyes on the Bay Satellite Maps'), '. Maryland DNR, eyesonthebay.net.') : null].filter(Boolean);
+}
+// The agencies whose rules a report's parts of the Bay follow, in order.
+// A report without a group is Maryland's.
+export function agenciesOf(rep = report) {
+  return [...new Set((rep?.regions || []).map(r => agencyOf(r.id) || ((rep?.group || 'md') === 'md' ? 'md-dnr' : null)).filter(Boolean))];
 }
 export { chart, value, time, day, KIND };
 
 // "Mon 14 Dec · Updated 7:45 pm, next update 4:30 am".
 export const reportWhen = (rep = report, now = Date.now()) => `${rep.title.replace('Chesapeake Bay report, ', '')} · ${updateLine(rep, now)}`;
 export { runName };
+// Which group's report this page shows: ?group=<id>, or the group of
+// ?region=<id>, else the first listed (Maryland's). Without
+// data/regions.json, Maryland's as always.
+let group = null, regionsP = null;
 async function load() {
   try {
-    const res = await fetch(document.body.dataset.report || 'data/latest.json', { cache: 'no-store' });
+    const fixed = document.body.dataset.report;
+    if (!fixed) {
+      // Maryland's report opens at once (its list is built in); the file
+      // only adds the other groups. A link naming another group waits for it.
+      const qs = new URLSearchParams(location.search);
+      regionsP = loadRegions('data/regions.json');
+      if ((qs.get('group') && !groupById(qs.get('group'))) || (qs.get('region') && !groupOf(qs.get('region')))) await regionsP;
+      group = groupById(qs.get('group')) || groupById(groupOf(qs.get('region'))) || firstGroup();
+      if (group.id !== firstGroup().id && groupOf(regionId) !== group.id) regionId = group.default_region || group.regions[0].id;
+      if (groupOf(regionId) && groupOf(regionId) !== group.id) regionId = group.default_region || group.regions[0].id;
+    }
+    const res = await fetch(fixed || group.files.report || 'data/latest.json', { cache: 'no-store' });
     report = await res.json();
     // The striped bass lines by day, the same the Hot Map's spot cards show.
-    if (!document.body.dataset.report) mapIndex = await fetch('map/ratings/index.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (!fixed) mapIndex = await fetch(`${group.files.ratings || 'map/ratings'}/index.json`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
   } catch {
     $('#when').textContent = 'The report could not be loaded. Try again in a moment.';
     return;
   }
   showReport(report);
+  regionsP?.then(() => { if (report) renderGroups(); });
   // While the page stays open: ages every minute; warnings that have ended
   // and the update line every five minutes.
   setInterval(() => refreshAges(), 60000);
@@ -290,11 +356,23 @@ async function load() {
 // The Hot Map page shows this report under the map and loads it itself, so
 // it can share the copy it already has.
 if (document.body.dataset.reportManual == null) load();
+// With more than one group listed: a link to each group's report, and the
+// report's own title (Virginia's report is "Virginia Chesapeake report").
+function renderGroups() {
+  const t = String(report.title || '').split(',')[0];
+  const h1 = document.querySelector('header h1');
+  if (h1 && t && report.group && report.group !== 'md') { h1.textContent = t; document.title = `${t} · NVR Baits`; }
+  const nav = $('#groups'); if (!nav) return;
+  const gs = allGroups();
+  nav.hidden = gs.length < 2;
+  nav.replaceChildren(...(gs.length < 2 ? [] : gs.map(g => h('a', { href: `?group=${encodeURIComponent(g.id)}`, 'aria-current': g.id === (report.group || 'md') ? 'page' : null }, g.name))));
+}
 export function showReport(r) {
   report = r;
   initGlossary(h);
   $('#when').textContent = reportWhen();
   $('#credits').textContent = report.credits;
+  renderGroups();
   if (!report.regions.some(x => x.id === regionId)) regionId = report.regions[0].id;
   renderAlerts(); renderRegions(); renderRegion(); renderSeason(); renderWater();
   const d = $('#dnr'), card = dnrReportCard(report); if (d && card) d.replaceWith(card);

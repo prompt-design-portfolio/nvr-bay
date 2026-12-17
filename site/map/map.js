@@ -4,13 +4,15 @@
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
 import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, peakOf, hourCaps, capFor, capsFor, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
-import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine } from '../app.js';
+import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine, riversOf, nwsLink } from '../app.js';
 import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, regionView, partName, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
-import { WATER_FILL } from './water.js';
+import { WATER, WATER_FILL } from './water.js';
+import { setWater, waterImage } from './watermask.js';
 import { createHotGl } from './hotgl.js';
+import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
 const TZ = 'America/New_York';
 // On nvrbaits.com the map runs inside the store's page with ?embed=store: the
@@ -59,8 +61,10 @@ const span2 = (a, b) => { const x = fmtTime(a), y = fmtTime(b); return x.slice(-
 const HOUR_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' });
 const mdHour = t => Number(HOUR_F.format(new Date(t))) % 24;
 const TYPE = { bridge: 'Bridge', reef: 'Artificial reef', ground: 'Fishing ground', shoal: 'Shoal', point: 'Point', creek: 'Creek mouth' };
-const REGION = { upper: 'Upper Bay', middle: 'Middle Bay', lower: 'Lower Bay', potomac: 'Tidal Potomac' };
-const SHORT = { upper: 'Upper', middle: 'Middle', lower: 'Lower', potomac: 'Potomac' };
+// Each part of the Bay's name and chip label, from data/regions.json
+// (../regions.js; Maryland's four when the file is missing).
+const REGION = new Proxy({}, { get: (_, id) => (typeof id === 'string' ? regionName(id) : undefined) });
+const SHORT = new Proxy({}, { get: (_, id) => (typeof id === 'string' ? regionShort(id) : undefined) });
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
@@ -85,9 +89,41 @@ let places, index, report, rules, R, map, hour = null, selected = null, species 
 let tab = store.get('nvr-hot-tab', 'spots'), region = store.get('nvr-hot-region', 'all'), ctx = null, cond = null, showAll = false;
 const TABS = ['spots', 'conditions', 'report', 'about'];
 if (!TABS.includes(tab)) tab = 'spots';
-if (region !== 'all' && !REGION[region]) region = 'all';
 const mine = new Set(store.get('nvr-hot-mine', []));
+// Ratings and rules kept while the page is open, by group and species.
 const cache = { ratings: {}, rules: {} };
+// The group shown (one state's dataset at a time: data/regions.json), and
+// its files as the page asks for them: a group's paths are under site/, and
+// this page is site/map/.
+let GROUP = null;
+const sitePath = p => (String(p).startsWith('map/') ? String(p).slice(4) : `../${p}`);
+const gfile = (k, g = GROUP) => sitePath(g.files[k]);
+// Every group takes a place's marine zone by the same 5-mile rule (zoneOf).
+// A place beyond it is said to have no zone: Maryland's card words it as
+// always; every other group's card says no marine warnings are issued there.
+const strictZones = (g = GROUP) => !!g && g.id !== 'md';
+// Map layer and source ids per group: Maryland's as always ("bay",
+// "deep4"), another group's with its id after ("bay-va", "deep4-va").
+const SUF = g => (g.id === 'md' ? '' : `-${g.id}`);
+const ALLG = ids => ids.flatMap(id => allGroups().map(g => `${id}${SUF(g)}`));
+// The map may be moved over every listed group's limits. Another group's
+// are widened (half a degree, a degree to the south) so a part of the Bay at its edge can still be
+// framed above the sheet on a phone (fitRegion); Maryland's are as always.
+const MAX_BOUNDS = () => { const b = allGroups().map(g => g.map?.max_bounds && (g.id === 'md' ? g.map.max_bounds : [[g.map.max_bounds[0][0] - 0.5, g.map.max_bounds[0][1] - 1], [g.map.max_bounds[1][0] + 0.5, g.map.max_bounds[1][1] + 0.5]])).filter(Boolean); return b.length ? [[Math.min(...b.map(x => x[0][0])), Math.min(...b.map(x => x[0][1]))], [Math.max(...b.map(x => x[1][0])), Math.max(...b.map(x => x[1][1]))]] : [[-78.2, 37.4], [-75.0, 40.1]]; };
+// Where a group's map opens (and "All" fits).
+const groupView = (g = GROUP) => g?.map?.first_view || [[-77.35, 37.9], [-75.85, 39.62]];
+// The group's water outline (water.png) and its fill over the satellite
+// picture (water-fill.png): Maryland's from water.js, another group's from
+// its own water-<group>.js beside its pictures.
+let GW = { water: WATER, fill: WATER_FILL };
+async function groupWater(g) {
+  const png = g.files.water;
+  if (!png || g.id === 'md' || /(^|\/)water\.png$/.test(png)) return { water: WATER, fill: WATER_FILL };
+  const mod = await import(new URL(gfile('water', g).replace(/\.png$/, '.js'), location.href).href);
+  return { water: mod.WATER, fill: mod.WATER_FILL };
+}
+// A #region=<id> (or ?region=<id>) link opens on that part of the Bay.
+const LINK_REGION = HASH.get('region') || QS.get('region') || null;
 let stale = null; // set when a copy saved on this phone is shown
 let firstNote = null; // set when striped bass are not rated today, to say why
 
@@ -153,18 +189,22 @@ const notYetText = i => `${NOT_YET}: ${notYetWhy(rules.name, dayAt(i), rules.in_
 // The striped bass line for a day and part of the Bay, from the one source
 // the Report reads too (the ratings index's `season`, red team P35); the
 // species' own gate where the index has none.
-function seasonGate(d, region) {
-  const g = R?.gate[d]?.regions[region];
+// `key` is a place's season key: its rating's `sa` where it has one (a
+// Tidal Potomac place in Virginia water follows VMRC: "potomac@vmrc",
+// src/hotmap.mjs), else its part of the Bay.
+function seasonGate(d, key) {
+  const g = R?.gate[d]?.regions[key];
   if (!g?.link) return g;
-  return seasonByDay(report, index)?.[d]?.[region] || g;
+  return seasonByDay(report, index)?.[d]?.[key] || g;
 }
+const seasonKey = p => rateById(p.id)?.sa || p.region;
 // Why a place has no rating at this hour, in plain words.
 function gateReason(p, i) {
   const day = dayAt(i);
   const g = R.gate[day];
   if (!g) return null;
   if (!g.in_season) return notYetText(i);
-  const rg = seasonGate(day, p.region);
+  const rg = seasonGate(day, seasonKey(p));
   if (rg && rg.status !== 'open' && rg.status !== 'catch-and-release') return rg.line;
   return null;
 }
@@ -283,55 +323,100 @@ const userLayer = (id, on) => { const r = setLayer(id, on); saveView({ layers: L
 // The Hot Map switch: the gold heat, zone glow and spot dots, on or off.
 let heatOn = saved.heat !== false;
 
+// The map's background and chart layers, in drawing order. A layer on the
+// "bay" (chart) or "names" source is drawn once per group on the map, with
+// the group's id after its own ("deep4-va" on "bay-va").
+const CHART_LAYERS = () => [
+  // Land, and everything outside NOAA's charts, is one dark grey, so the
+  // edges of the chart sheets do not show. Water is black, a shade
+  // lighter where it is shallow (under 6 ft and under 16 ft charted).
+  { id: 'land', type: 'background', paint: { 'background-color': '#2b2e31' } },
+  { id: 'base-img', type: 'raster', source: 'usgsImg', layout: { visibility: base === 'sat' ? 'visible' : 'none' }, paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.92, 'raster-fade-duration': 150 } },
+  { id: 'base-fill', type: 'raster', source: 'waterfill', layout: { visibility: base === 'topo' ? 'none' : 'visible' }, paint: { 'raster-fade-duration': 0 } },
+  { id: 'base-topo', type: 'raster', source: 'usgsTopo', layout: { visibility: base === 'topo' ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 150 } },
+  { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
+  { id: 'deep5', type: 'fill', source: 'bay', 'source-layer': 'depth5', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
+  { id: 'contour', type: 'line', source: 'bay', 'source-layer': 'contour', paint: { 'line-color': '#fff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.05, 13, 0.18], 'line-width': 0.6 } },
+  { id: 'land4', type: 'fill', source: 'bay', 'source-layer': 'land4', paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
+  { id: 'land5', type: 'fill', source: 'bay', 'source-layer': 'land5', paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
+  { id: 'shore4', type: 'line', source: 'bay', 'source-layer': 'coast4', maxzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.9] } },
+  { id: 'shore5', type: 'line', source: 'bay', 'source-layer': 'coast5', minzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.65, 'line-width': 1 } },
+  { id: 'piers', type: 'line', source: 'bay', 'source-layer': 'piers', minzoom: 12, paint: { 'line-color': '#fff', 'line-opacity': 0.4, 'line-width': 0.8 } },
+  { id: 'restricted', type: 'line', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'line-color': '#ff6b5e', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [2, 2] } },
+  { id: 'restricted-fill', type: 'fill', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'fill-color': '#ff6b5e', 'fill-opacity': 0.05 } },
+  // Place names from USGS GNIS: cities far out, then rivers, towns and
+  // waters, then islands and small places close in. White on a dark halo.
+  ...NAME_TIERS.map(([tier, minzoom, size, font]) => ({ id: `names-${tier}`, type: 'symbol', source: 'names', minzoom, filter: ['==', ['get', 'kind'], tier],
+    layout: { 'text-field': ['get', 'name'], 'text-font': [font], 'text-size': size, 'text-max-width': 8, 'text-padding': 4, 'symbol-sort-key': ['get', 'tier'] },
+    paint: { 'text-color': tier === 'water' || tier === 'river' ? '#cfe3f5' : '#fff', 'text-halo-color': 'rgba(0,0,0,.85)', 'text-halo-width': 1.4, 'text-opacity': 0.92 } })),
+];
+const MAP_GROUPS = new Set();
+const groupLayer = (d, g) => (d.source === 'bay' || d.source === 'names' ? [{ ...d, id: `${d.id}${SUF(g)}`, source: `${d.source}${SUF(g)}` }] : [d]);
+function chartSourcesFor(g) {
+  const out = [];
+  if (g.files.tiles) out.push([`bay${SUF(g)}`, { type: 'vector', url: `pmtiles://${new URL(gfile('tiles', g), location.href).href}`, attribution: `Charts: NOAA ENC · Places: NOAA, ${g.id === 'md' ? 'Maryland DNR (MD iMAP)' : 'USGS GNIS'} · Not for navigation` }]);
+  if (g.files.labels) out.push([`names${SUF(g)}`, { type: 'geojson', data: new URL(gfile('labels', g), location.href).href, attribution: 'Place names: USGS GNIS' }]);
+  return out;
+}
+// Another group's chart and names, added to the map when that group is
+// first shown: each layer goes just after the same layer of the groups
+// already drawn, so the drawing order is the same as Maryland's. The
+// background, layer and name settings chosen are then applied to it.
+function addGroupMap(g) {
+  if (!map || MAP_GROUPS.has(g.id)) return;
+  const add = () => {
+    if (MAP_GROUPS.has(g.id)) return;
+    for (const [id, src] of chartSourcesFor(g)) if (!map.getSource(id)) map.addSource(id, src);
+    MAP_GROUPS.add(g.id);
+    const order = map.getStyle().layers.map(l => l.id);
+    for (const d of CHART_LAYERS()) {
+      if (d.source !== 'bay' && d.source !== 'names') continue;
+      const src = `${d.source}${SUF(g)}`; if (!map.getSource(src)) continue;
+      const same = order.filter(id => id === d.id || allGroups().some(x => id === `${d.id}${SUF(x)}`));
+      const after = same.length ? order.indexOf(same[same.length - 1]) : -1;
+      const before = after >= 0 ? order[after + 1] : undefined;
+      const id = `${d.id}${SUF(g)}`;
+      map.addLayer({ ...d, id, source: src }, before);
+      order.splice(after >= 0 ? after + 1 : order.length, 0, id);
+    }
+    applyBase(base);
+    const r = LAYERS.find(l => l.id === 'restricted'); if (r) setLayer('restricted', r.on);
+    declutter();
+  };
+  try { add(); } catch { map.once('load', add); }
+}
+
 function initMap() {
   const protocol = new pmtiles.Protocol();
   maplibregl.addProtocol('pmtiles', protocol.tile);
-  const tiles = new URL('bay.pmtiles', location.href).href;
-  // Back where the visitor left it, unless a shared spot link says otherwise.
-  const at = !LINK_SPOT && Array.isArray(saved.center) && saved.center.length === 2 && saved.center.every(Number.isFinite) && Number.isFinite(saved.zoom) ? saved : null;
+  // Back where the visitor left it, unless a shared spot link or a #region= link says otherwise.
+  const at = !LINK_SPOT && !LINK_REGION && Array.isArray(saved.center) && saved.center.length === 2 && saved.center.every(Number.isFinite) && Number.isFinite(saved.zoom) ? saved : null;
+  // The group shown's chart and names are its own sources (Maryland's are
+  // "bay" and "names", as always), drawn with CHART_LAYERS. Another group's
+  // are added only once it is shown (addGroupMap), so a visitor never loads a
+  // group's tiles or labels they do not look at.
+  MAP_GROUPS.clear(); MAP_GROUPS.add(GROUP.id);
+  const sources = {
+    ...Object.fromEntries(chartSourcesFor(GROUP)),
+    // The background (owners, 14 Dec 2026): USGS The National Map, public
+    // domain, no key. Satellite first, the USGS topo map as the second
+    // choice, and our own chart if USGS does not answer.
+    usgsImg: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'], attribution: 'Imagery: USGS The National Map (USDA NAIP)' },
+    usgsTopo: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'], attribution: 'Map: USGS The National Map' },
+    // Water outside the fine charts in one navy, and a land colour where the
+    // satellite picture is black over land (tools/build-water-mask.mjs).
+    waterfill: { type: 'image', url: new URL(GW.fill.src, location.href).href, coordinates: GW.fill.coordinates },
+  };
+  const box = groupView(GROUP);
   map = new maplibregl.Map({
     container: 'map', attributionControl: false,
-    ...(at ? { center: at.center, zoom: at.zoom } : { bounds: [[-77.35, 37.9], [-75.85, 39.62]], fitBoundsOptions: { padding: 10 } }),
-    maxBounds: [[-78.2, 37.4], [-75.0, 40.1]], minZoom: 6.5, maxZoom: 15.5, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+    ...(at ? { center: at.center, zoom: at.zoom } : { bounds: box, fitBoundsOptions: { padding: 10 } }),
+    maxBounds: MAX_BOUNDS(), minZoom: 6.5, maxZoom: 15.5, dragRotate: false, pitchWithRotate: false, touchPitch: false,
     style: {
       version: 8,
-      sources: {
-        bay: { type: 'vector', url: `pmtiles://${tiles}`, attribution: 'Charts: NOAA ENC · Places: NOAA, Maryland DNR (MD iMAP) · Not for navigation' },
-        // The background (owners, 14 Dec 2026): USGS The National Map, public
-        // domain, no key. Satellite first, the USGS topo map as the second
-        // choice, and our own chart if USGS does not answer.
-        usgsImg: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'], attribution: 'Imagery: USGS The National Map (USDA NAIP)' },
-        usgsTopo: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'], attribution: 'Map: USGS The National Map' },
-        // Water outside the fine charts in one navy, and a land colour where the
-        // satellite picture is black over land (tools/build-water-mask.mjs).
-        waterfill: { type: 'image', url: new URL(WATER_FILL.src, location.href).href, coordinates: WATER_FILL.coordinates },
-        names: { type: 'geojson', data: new URL('labels.json', location.href).href, attribution: 'Place names: USGS GNIS' },
-      },
+      sources,
       glyphs: new URL('glyphs/', location.href).href + '{fontstack}/{range}.pbf',
-      layers: [
-        // Land, and everything outside NOAA's charts, is one dark grey, so the
-        // edges of the chart sheets do not show. Water is black, a shade
-        // lighter where it is shallow (under 6 ft and under 16 ft charted).
-        { id: 'land', type: 'background', paint: { 'background-color': '#2b2e31' } },
-        { id: 'base-img', type: 'raster', source: 'usgsImg', layout: { visibility: base === 'sat' ? 'visible' : 'none' }, paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.92, 'raster-fade-duration': 150 } },
-        { id: 'base-fill', type: 'raster', source: 'waterfill', layout: { visibility: base === 'topo' ? 'none' : 'visible' }, paint: { 'raster-fade-duration': 0 } },
-        { id: 'base-topo', type: 'raster', source: 'usgsTopo', layout: { visibility: base === 'topo' ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 150 } },
-        { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
-        { id: 'deep5', type: 'fill', source: 'bay', 'source-layer': 'depth5', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
-        { id: 'contour', type: 'line', source: 'bay', 'source-layer': 'contour', paint: { 'line-color': '#fff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.05, 13, 0.18], 'line-width': 0.6 } },
-        { id: 'land4', type: 'fill', source: 'bay', 'source-layer': 'land4', paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
-        { id: 'land5', type: 'fill', source: 'bay', 'source-layer': 'land5', paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
-        { id: 'shore4', type: 'line', source: 'bay', 'source-layer': 'coast4', maxzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.9] } },
-        { id: 'shore5', type: 'line', source: 'bay', 'source-layer': 'coast5', minzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.65, 'line-width': 1 } },
-        { id: 'piers', type: 'line', source: 'bay', 'source-layer': 'piers', minzoom: 12, paint: { 'line-color': '#fff', 'line-opacity': 0.4, 'line-width': 0.8 } },
-        { id: 'restricted', type: 'line', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'line-color': '#ff6b5e', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [2, 2] } },
-        { id: 'restricted-fill', type: 'fill', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'fill-color': '#ff6b5e', 'fill-opacity': 0.05 } },
-        // Place names from USGS GNIS: cities far out, then rivers, towns and
-        // waters, then islands and small places close in. White on a dark halo.
-        ...NAME_TIERS.map(([tier, minzoom, size, font]) => ({ id: `names-${tier}`, type: 'symbol', source: 'names', minzoom, filter: ['==', ['get', 'kind'], tier],
-          layout: { 'text-field': ['get', 'name'], 'text-font': [font], 'text-size': size, 'text-max-width': 8, 'text-padding': 4, 'symbol-sort-key': ['get', 'tier'] },
-          paint: { 'text-color': tier === 'water' || tier === 'river' ? '#cfe3f5' : '#fff', 'text-halo-color': 'rgba(0,0,0,.85)', 'text-halo-width': 1.4, 'text-opacity': 0.92 } })),
-      ],
+      layers: CHART_LAYERS().flatMap(d => groupLayer(d, GROUP)).filter(l => !l.source || l.source in sources),
     },
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
@@ -411,7 +496,7 @@ function initMap() {
       if (st) { openCtx({ kind: 'station', id: st.properties.id ?? null, key: st.properties.key ?? null }); return setSheet('half'); }
       const z = map.queryRenderedFeatures(e.point, { layers: ['zone-fill', 'zone-line'] })[0];
       if (z) { select(z.properties.id, { fly: false }); return setSheet('half'); }
-      const r = map.queryRenderedFeatures(e.point, { layers: ['restricted-fill'] })[0];
+      const r = map.queryRenderedFeatures(e.point, { layers: ALLG(['restricted-fill']).filter(id => map.getLayer(id)) })[0];
       if (r) return new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setDOMContent(h('div', h('strong', r.properties.OBJNAM || 'Restricted area'), h('p.sub', 'A restricted, security or military area on NOAA\'s chart. The map rates nothing inside it. Check the chart and the Coast Guard before you go near it.'))).addTo(map);
       // Anywhere else: the forecast for that point and hour.
       // On a phone the card floats across the map, with a gold ring at the
@@ -546,7 +631,7 @@ function setLayer(id, on) {
   // The moving forecast layers: one at a time.
   if (l.fc) { if (on) for (const x of LAYERS) if (x.fc && x !== l) x.on = false; return fc.setLayer(id, on); }
   if (!map?.getLayer) return;
-  const ids = id === 'restricted' ? ['restricted', 'restricted-fill'] : [`st-${id}`];
+  const ids = id === 'restricted' ? ALLG(['restricted', 'restricted-fill']) : [`st-${id}`];
   for (const x of ids) if (map.getLayer(x)) map.setLayoutProperty(x, 'visibility', on ? 'visible' : 'none');
   renderMarkers();
 }
@@ -734,7 +819,7 @@ const milesTo = (lat, lon) => {
 const zoneCentre = z => { const p = placeById(z.id); if (p) return [p.lat, p.lon]; const c = []; (function walk(x) { if (typeof x[0] === 'number') c.push(x); else x.forEach(walk); })(z.geometry.coordinates); return [c.reduce((a, x) => a + x[1], 0) / c.length, c.reduce((a, x) => a + x[0], 0) / c.length]; };
 // The distance a list is ordered by: from the visitor, else from the map's centre.
 // Before the map has drawn: where it will open (the remembered view, else the Bay's middle).
-const viewCentre = () => map?.getCenter() || (Array.isArray(saved.center) && saved.center.every(Number.isFinite) && !LINK_SPOT ? { lng: saved.center[0], lat: saved.center[1] } : { lng: (BAY[0][0] + BAY[1][0]) / 2, lat: (BAY[0][1] + BAY[1][1]) / 2 });
+const viewCentre = () => { const B = groupView(); return map?.getCenter() || (Array.isArray(saved.center) && saved.center.every(Number.isFinite) && !LINK_SPOT && !LINK_REGION ? { lng: saved.center[0], lat: saved.center[1] } : { lng: (B[0][0] + B[1][0]) / 2, lat: (B[0][1] + B[1][1]) / 2 }); };
 const centreMiles = (lat, lon) => { const c = viewCentre(); const r = Math.PI / 180, a = Math.sin((lat - c.lat) * r / 2) ** 2 + Math.cos(c.lat * r) * Math.cos(lat * r) * Math.sin((lon - c.lng) * r / 2) ** 2; return 2 * 3958.8 * Math.asin(Math.sqrt(a)); };
 const distOf = x => (x.d !== undefined ? x.d : (x.d = here ? milesTo(...x.at) : centreMiles(...x.at)));
 const byOrder = (a, b) => { distOf(a); distOf(b); return compareBy(sortBy === 'near' && here ? 'near' : 'best')(a, b); };
@@ -773,8 +858,20 @@ function resumeNear() {
 // (approved by both owners and checked against the Weather Service's
 // criteria, 15 Dec 2026).
 let COND = null, MZ = null;
+// A place's own marine zone, by marine-zones.json's rule for every group:
+// the zone it is in, else the zone whose edge is nearest, if within 5 miles
+// (tools/build-marine-zones.mjs NEAR_MILES). Null when no zone covers it.
+const zoneOf = id => MZ?.place?.[id] || null;
+// A place beyond every zone's near distance, in a group other than Maryland
+// (strictZones): its card says no marine warnings are issued there.
+const noZone = id => strictZones() && !!MZ && !zoneOf(id);
+const NO_ZONE = 'No Weather Service marine zone covers this water, so no marine warnings are issued here.';
+// The regulation lines for a place (places file `notes`, worded in its
+// `warnings`): a regulated area the place is in that is not a reason to
+// leave it out, such as the Hampton Roads Regulated Navigation Area.
+const ruleNotes = p => (p?.notes || []).map(n => places?.warnings?.[n]).filter(Boolean);
 function warningsFor(id, i = hour) {
-  const z = MZ?.place?.[id];
+  const z = zoneOf(id);
   if (!z || !report?.alerts || !R) return [];
   if (i == null) return [];
   const t = Math.max(Date.parse(R.hours[i]), Date.now());
@@ -926,14 +1023,18 @@ function renderCtx() {
     box.append(h('p.partial-note', ...withAges(h, `${partialLine(p, rs, i)}. A partial rating is never better than ${WORD_LABEL[R.partial?.cap || 'good']}, nor better than the best place with its full data in the ${REGION[p.region] || 'same part of the Bay'} this hour (on the whole Bay when it has none). Places rated on partial data come after every place with its full data.`)));
     if (lacksTemperature(scoreAt(p, rules, ctxFor(p, rs, i), Date.parse(R.hours[i])).partial)) box.append(h('p.sub', TEMP_NOTE));
   }
+  // Beyond every marine zone's near distance (strictZones) and the
+  // regulated areas the place is in: said on every card, rated or not.
+  if (noZone(p.id)) box.append(h('p.sub.nozone', NO_ZONE));
+  if (s == null && ruleNotes(p).length) box.append(h('ul.hurts.notes', ...ruleNotes(p).map(x => h('li', x))));
   if (!rs) box.append(h('p', `${rules.name} is not rated in this part of the Bay in our rules.`));
   else if (i == null) {
     const nx = nextRated();
     box.append(h('p', noRatingText()), nx != null ? h('p', h('button.back', { type: 'button', 'data-goto': String(nx) }, `Show ${fmtDay(TL[nx])} ${fmtTime(TL[nx])}`)) : null);
   } else if (s == null) {
     const why = gateReason(p, i);
-    const rg = seasonGate(dayAt(i), p.region);
-    // The striped bass season wording, the same as the Report's, with DNR's link.
+    const rg = seasonGate(dayAt(i), seasonKey(p));
+    // The striped bass season wording, the same as the Report's, with its agency's link.
     if (why && rg?.link && why === rg.line) box.append(seasonLine(rg.line, rg.link));
     else box.append(h('p', ...withAges(h, why || `Not rated today: ${notRatedText(p, rs) || 'not enough data close enough'}.`)));
     if (!why && lacksTemperature(rs.nr)) box.append(h('p.sub', TEMP_NOTE));
@@ -945,7 +1046,7 @@ function renderCtx() {
     // Warnings and the place's own wind and waves for this hour. They are
     // not part of the rating (no approved rule for them), and say so.
     const warn = warningsFor(p.id, i).map(a => `${a.event} in force${a.until ? ` until ${fmtDay(a.until)} ${fmtTime(a.until)}` : ''} (National Weather Service, ${zoneLine(p.id)}; not part of the rating)`);
-    const hurts = [...ex.hurts, ...warn];
+    const hurts = [...ex.hurts, ...warn, ...ruleNotes(p).map(x => `${x} Not part of the rating.`)];
     const againstHead = h('h2', 'Working against it'), againstList = h('ul.hurts', ...hurts.map(x => h('li', ...withTerms(h, withAges(h, x))))), windLine = h('p.sub.wind', { hidden: true });
     if (!hurts.length) { againstHead.hidden = true; againstList.hidden = true; }
     box.append(againstHead, againstList, windLine);
@@ -961,7 +1062,7 @@ function renderCtx() {
     }).catch(() => {});
     const day = dayAt(i);
     // The striped bass season wording, the same as the Report's (red team P35).
-    const rg = seasonGate(day, p.region);
+    const rg = seasonGate(day, seasonKey(p));
     if (rg?.line && rg.link) box.append(seasonLine(rg.line, rg.link));
   }
   if (rs && i != null) {
@@ -974,7 +1075,7 @@ function renderCtx() {
   if (p.tide_station) sources.push(h('li', `Tide: NOAA predictions for ${p.tide_station.name}, ${p.tide_station.miles} mi away${rs?.tide ? '' : ' (not available today)'}`));
   if (p.current_station) sources.push(h('li', `Current: NOAA predictions for ${p.current_station.name}, ${p.current_station.miles} mi away${rs?.cur ? '' : ' (not available today)'}`));
   else sources.push(h('li', `Current: no NOAA current prediction within ${rules.factors?.current?.max_miles ?? 8} miles`));
-  if (MZ) sources.push(h('li', MZ.place[p.id] ? `Warnings: National Weather Service, ${zoneLine(p.id)}` : 'Warnings: no Weather Service marine zone within 5 miles of this place, so none is shown; check the forecast for the nearest shore'));
+  if (MZ) sources.push(h('li', noZone(p.id) ? `Warnings: ${NO_ZONE}` : MZ.place[p.id] ? `Warnings: National Weather Service, ${zoneLine(p.id)}` : 'Warnings: no Weather Service marine zone within 5 miles of this place, so none is shown; check the forecast for the nearest shore'));
   sources.push(h('li', `Chart: ${p.depth_ft?.[0] != null ? `${p.depth_ft[0]}${p.depth_ft[1] != null ? `–${p.depth_ft[1]}` : '+'} ft charted depth` : 'depth not charted here'}${p.edge_ft ? `, ${p.edge_ft} ft change in charted depth within 300 m` : ''}. ${p.source}.`));
   box.append(h('h2', 'Where the numbers come from'), h('ul.sub', ...sources));
   box.append(fc.section(p.id));
@@ -999,7 +1100,7 @@ function openCtx(c) { ctx = c; selected = c.kind === 'spot' ? c.id : null; rende
 let gnis = null;
 const norm = t => String(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const ALIAS = new Map(LANDMARKS.flatMap(([id, name, more = []]) => [name, ...more].map(n => [norm(n), id])));
-const loadGnis = () => gnis || (gnis = fetch('labels.json').then(r => r.json()).then(j => j.features.map(f => ({ name: f.properties.name, kind: f.properties.kind, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }))).catch(() => []));
+const loadGnis = () => gnis || (gnis = fetch(gfile('labels')).then(r => r.json()).then(j => j.features.map(f => ({ name: f.properties.name, kind: f.properties.kind, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }))).catch(() => []));
 const miles = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 2 * 3958.8 * Math.asin(Math.sqrt(x)); };
 // Short forms, read both ways: "Pt" and "Pt." are Point; "St" and "St." are
 // Saint, as on every name on this map with one (St. Michaels, St. Charles).
@@ -1198,15 +1299,28 @@ function renderSpecies() {
   const s = index.species.find(x => x.species === species);
   $('#species-btn').textContent = s ? s.name.replace(/ \(.*\)/, '') : 'Species';
   $('#species-list').replaceChildren(...index.species.map(x => h('button', { type: 'button', 'data-species': x.species, 'aria-pressed': String(x.species === species) },
-    h('span', h('span.nm', x.name), h('div.st', !x.in_season ? `${NOT_YET}: ${notYetWhy(x.name, index.day)}` : x.rated ? `${x.rated} places rated today${x.partial ? ` (${x.partial} partial)` : ''}${x.top_word ? `, best ${WORD_LABEL[x.top_word]}` : ''}` : Object.values(x.regions).includes('unknown') ? 'Not rated: check Maryland DNR rules' : 'Not rated today')),
+    h('span', h('span.nm', x.name), h('div.st', !x.in_season ? `${NOT_YET}: ${notYetWhy(x.name, index.day)}` : x.rated ? `${x.rated} places rated today${x.partial ? ` (${x.partial} partial)` : ''}${x.top_word ? `, best ${WORD_LABEL[x.top_word]}` : ''}` : Object.values(x.regions).includes('unknown') ? `Not rated: check ${agencyList(Object.entries(x.regions).filter(([, v]) => v === 'unknown').map(([k]) => k))} rules` : 'Not rated today')),
     x.top_word ? h(`span.word.${x.top_word}`, WORD_LABEL[x.top_word]) : null)));
 }
+// "Maryland DNR", "Maryland DNR and PRFC": the agencies of these parts of
+// the Bay (or season keys), in order, each once.
+function agencyList(keys, own = false) {
+  // Maryland DNR's own wording keeps its plain apostrophe, as it always had.
+  const names = [...new Set(keys.map(k => agencyOf(k) || 'md-dnr'))].map(a => (own ? (a === 'md-dnr' ? 'Maryland DNR\'s' : possessive(a)) : agencyName(a))).filter(Boolean);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || (own ? 'Maryland DNR\'s' : 'Maryland DNR');
+}
+// The parts of the Bay whose striped bass rules are not entered for today
+// (a species' index entry), else every part of the group.
+const unknownParts = sp => { const u = Object.entries(sp?.regions || {}).filter(([, v]) => v === 'unknown').map(([k]) => k); return u.length ? u : GROUP.regions.map(r => r.id); };
+// The How it works page for the group shown, inside the store page too.
+const aboutQuery = () => { const q = new URLSearchParams(); if (EMBED) q.set('embed', 'store'); if (GROUP && GROUP.id !== firstGroup().id) q.set('group', GROUP.id); const t = q.toString(); return t ? `?${t}` : ''; };
 async function loadSpecies(sp) {
   species = sp; store.set('nvr-hot-species', sp);
-  [R, rules] = await Promise.all([cache.ratings[sp] ||= getJson(`ratings/${sp}.json`).then(normalise), cache.rules[sp] ||= getJson(`rules/${sp}.json`)]);
+  const k = `${GROUP.id}/${sp}`;
+  [R, rules] = await Promise.all([cache.ratings[k] ||= getJson(`${gfile('ratings')}/${sp}.json`).then(normalise), cache.rules[k] ||= getJson(`${gfile('rules')}/${sp}.json`)]);
   buildTimeline();
   $('#rules-version').textContent = `${rules.name} rules version ${rules.version} (${rules.status === 'base' ? 'base: set by NVR, not yet reviewed' : rules.status === 'proposed' ? 'proposed, waiting for both owners\' approval' : rules.status}${rules.reviewed_by?.length ? `, reviewed by ${rules.reviewed_by.join(' and ')}` : ''}).${rules.review_note ? ` ${rules.review_note}` : ''}`;
-  $('#rules-link').href = `about.html${EMBED ? '?embed=store' : ''}#rules-${sp}`;
+  $('#rules-link').href = `about.html${aboutQuery()}#rules-${sp}`;
   renderSpecies(); renderBar(); refreshMap(); if (report) { renderPanel(); renderBanners(); }
 }
 
@@ -1250,7 +1364,8 @@ async function share(id) {
   g.fillText('NVR\'s rating: a model, not a measurement. Not for navigation.', 72, 1220);
   g.fillStyle = '#ebb92a'; g.font = '700 32px "Hanken Grotesk"'; g.fillText('nvrbaits.com', 72, 1275);
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  const url = `https://nvrbaits.com/#spot=${encodeURIComponent(id)}&species=${species}`;
+  // Another group's spot carries its part of the Bay, so the link opens that group.
+  const url = `https://nvrbaits.com/#spot=${encodeURIComponent(id)}&species=${species}${GROUP.id !== firstGroup().id ? `&region=${encodeURIComponent(p.region)}` : ''}`;
   const file = new File([blob], `nvr-hot-map-${id}.png`, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: `${p.name}: NVR Hot Map`, text: url }); return; } catch { /* cancelled */ } }
   const a = h('a', { href: URL.createObjectURL(blob), download: file.name }); document.body.append(a); a.click(); a.remove();
@@ -1290,14 +1405,14 @@ function warnHere() {
   if (!map?.getCenter || !places) return null;
   const id = ctx?.kind === 'spot' ? ctx.id : null;
   const p = id ? placeById(id) || indexOf(places.zones).get(id) : null;
-  return regionView(MZ, p?.region || inView(), p && MZ?.place?.[p.id] ? [MZ.place[p.id]] : []);
+  return regionView(MZ, p?.region || inView(), p && zoneOf(p.id) ? [zoneOf(p.id)] : []);
 }
 let warnHereNow = null, lastWarnHere = null;
 function renderWarnBar() {
   const b = $('#banners'); if (!b || !report) return;
   const alerts = alertsInForce(report.alerts);
   let bar = $('#warn-bar');
-  if (!alerts) { bar?.remove(); if (!$('#banners .pill.adv.unread')) b.prepend(pill('adv.unread', 'The Weather Service warnings could not be read at this update.', h('a.more', { href: 'https://www.weather.gov/lwx/', target: '_blank', rel: 'noopener' }, 'Check'))); return; }
+  if (!alerts) { bar?.remove(); if (!$('#banners .pill.adv.unread')) b.prepend(pill('adv.unread', 'The Weather Service warnings could not be read at this update.', h('a.more', { href: nwsLink(report), target: '_blank', rel: 'noopener' }, 'Check'))); return; }
   $('#banners .pill.adv.unread')?.remove();
   const here = warnHere(); warnHereNow = here;
   if (!alerts.length) { bar?.remove(); if ($('#warn-screen') && !$('#warn-screen').hidden) renderWarnScreen(); return; }
@@ -1354,7 +1469,7 @@ function renderWarnScreen() {
   const open = new Set([...list.querySelectorAll('.wg[data-open]')].map(e => e.dataset.key));
   const where = here?.part ? partName(here.part) : null;
   // The count is the screen's own lines, the same count as the bar's "+N".
-  $('#warn-sub').textContent = !alerts.length ? 'No National Weather Service warning is in force for the Maryland Bay or tidal Potomac now.'
+  $('#warn-sub').textContent = !alerts.length ? `No National Weather Service warning is in force for the ${GROUP.id === 'md' ? 'Maryland Bay or tidal Potomac' : GROUP.name} now.`
     : `${groups.length} warning${groups.length > 1 ? 's' : ''} in force from the National Weather Service${where ? `. ${first.length ? `First, ${first.length > 1 ? 'the ones' : 'the one'} for the water in view` : 'None for the water in view'} (${where})` : ''}.`;
   list.replaceChildren(...order.map(g => {
     const key = `${g.event}|${g.until || ''}`, isOpen = open.has(key), inView = first.includes(g);
@@ -1419,7 +1534,7 @@ function renderBanners() {
   // from which update. An overdue update is said on the update line below.
   const mixed = partsNote(); if (mixed) b.append(pill('info', mixed));
   if (stale) b.append(pill('info', `No signal: showing the copy saved on this device (${stale}).`));
-  const why = firstNote ? (firstNote.in_season ? 'Striped bass are not rated today: the map follows Maryland DNR\'s season rules, and today\'s are not entered yet.' : `Striped bass: ${NOT_YET.toLowerCase()}. ${notYetWhy(firstNote.name, index.day)}`) : null;
+  const why = firstNote ? (firstNote.in_season ? `Striped bass are not rated today: the map follows ${agencyList(unknownParts(firstNote), true)} season rules, and today\'s are not entered yet.` : `Striped bass: ${NOT_YET.toLowerCase()}. ${notYetWhy(firstNote.name, index.day)}`) : null;
   const sn = $('#species-note'); sn.hidden = !why; sn.textContent = why || '';
   const n = $('#note'); n.replaceChildren();
   const key = `nvr-hot-note-${mdToday()}`;
@@ -1599,33 +1714,97 @@ function tideState(rr, t = ti === 0 ? Date.now() : barAt()) {
 }
 
 // ---------- the part of the Bay: chips, and which part is in view ----------
-const BAY = [[-77.35, 37.9], [-75.85, 39.62]];
 let lastView = null;
+// The part of the Bay a group opens on when nothing in view says otherwise.
+const homeRegion = () => GROUP.default_region || GROUP.regions[0].id;
 function inView() {
   if (region !== 'all') return region;
-  if (!map) return lastView || 'middle';
+  if (!map) return lastView || homeRegion();
   const b = map.getBounds(), n = {};
   for (const p of places.spots) if (b.contains([p.lon, p.lat])) n[p.region] = (n[p.region] || 0) + 1;
-  return Object.entries(n).sort((x, y) => y[1] - x[1])[0]?.[0] || 'middle';
+  return Object.entries(n).sort((x, y) => y[1] - x[1])[0]?.[0] || homeRegion();
 }
 function onMove() {
   // Without a shared position, ties in the lists go to the place nearest the
   // map's centre, so the lists follow the map.
   if (!here && !ctx && tab === 'spots' && R && places) { renderLists(); renderTable(); }
+  // The centre moved into another group's places and out of this one's:
+  // that group's dataset is shown.
+  if (map && !switching) {
+    const c = map.getCenter(), here = GROUP.map?.places_box;
+    if (!inBox(here, c.lng, c.lat)) { const g = allGroups().find(x => x.id !== GROUP.id && inBox(x.map?.places_box, c.lng, c.lat)); if (g) { switchGroup(g.id, { region: 'all', fit: false }); return; } }
+  }
   const v = inView(); if (v === lastView) return;
   lastView = v; renderPeek();
   if (!ctx && (tab === 'conditions' || tab === 'report')) renderTab();
 }
+// The part of the map that shows, in px from each edge of the map, as
+// spotInView takes it: below the keys at the top, above the time bar, and
+// left of the zoom buttons.
+function mapClear(join = true) {
+  const m = map.getContainer().getBoundingClientRect(), r = el => (el && el.offsetParent !== null ? el.getBoundingClientRect() : null);
+  const top = Math.max(...['.tools', '.keys'].map(x => r($(x))?.bottom ?? m.top)) - m.top;
+  const tb = r($('#timebar')), jb = r($('#joinbar')), ctl = r(document.querySelector('.maplibregl-ctrl-bottom-right'));
+  // The join bar sits over the map above the time bar when it shows.
+  const low = [tb?.height ? tb.top : null, join && jb?.height && jb.top > m.top + top ? jb.top : null].filter(v => v != null);
+  return { top: Math.max(0, top), bottom: low.length ? Math.max(0, m.bottom - Math.min(...low)) : 0, left: 0, right: ctl?.width ? Math.max(0, m.right - ctl.left) : 0 };
+}
+// Maryland's chips fit as they always have (24 px round its spots). Another
+// group's fit its spots into the part of the map that shows (mapClear), so
+// none sits under the keys, the time bar or the zoom buttons.
+let lastClear = null;
+function fitPad(px) {
+  if (GROUP?.id === 'md') return px;
+  const W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
+  // With the join bar showing too, a phone with the sheet half up and a
+  // banner or two can have under 100 px of map left: then the spots may
+  // sit behind the join bar rather than behind the sheet.
+  let c = mapClear();
+  if (H - c.top - c.bottom < 132) c = mapClear(false);
+  lastClear = c;
+  const pad = { top: c.top + 16, bottom: c.bottom + 16, left: c.left + 24, right: c.right + 16 };
+  // Too little map left between them (a short screen, or a day with more
+  // banners): narrow the margins evenly, so the spots still centre on the
+  // part that shows rather than under the sheet.
+  const fit = (a, b, room, min) => { const over = min - (room - a - b); if (over <= 0) return [a, b]; const k = Math.max(0, 1 - over / (a + b || 1)); return [a * k, b * k]; };
+  [pad.top, pad.bottom] = fit(pad.top, pad.bottom, H, 100);
+  [pad.left, pad.right] = fit(pad.left, pad.right, W, 120);
+  return pad;
+}
 function fitRegion(rg, animate = true) {
   if (!map) return;
-  if (rg === 'all') return map.fitBounds(BAY, { padding: 10, animate });
+  if (rg === 'all') return map.fitBounds(groupView(), { padding: fitPad(10), animate });
   let a = [180, 90, -180, -90];
   for (const p of places.spots) if (p.region === rg) a = [Math.min(a[0], p.lon), Math.min(a[1], p.lat), Math.max(a[2], p.lon), Math.max(a[3], p.lat)];
-  map.fitBounds([[a[0], a[1]], [a[2], a[3]]], { padding: 24, animate, maxZoom: 11 });
+  map.fitBounds([[a[0], a[1]], [a[2], a[3]]], { padding: fitPad(24), animate, maxZoom: 11 });
 }
+// The share of the chip row's width its fade covers (map.css).
+const CHIP_FADE = 0.14;
+// A chip for every part of the Bay listed, Maryland's first; "All" is
+// every part of the group shown. A part of another group loads that group.
 function renderChips() {
-  $('#region-chips').replaceChildren(...['all', ...Object.keys(REGION)].map(r => h('button', { type: 'button', 'data-region': r, 'aria-pressed': String(region === r), 'aria-label': r === 'all' ? 'All of the Bay' : REGION[r] }, r === 'all' ? 'All' : SHORT[r])));
+  const el = $('#region-chips');
+  el.replaceChildren(...['all', ...allRegions().map(r => r.id)].map(r => h('button', { type: 'button', 'data-region': r, 'aria-pressed': String(region === r), 'aria-label': r === 'all' ? (allGroups().length > 1 ? `All of the ${GROUP.name}` : 'All of the Bay') : REGION[r] }, r === 'all' ? 'All' : SHORT[r])));
+  chipsCue();
+  // The chosen chip stays in view on a row that scrolls, clear of the fade
+  // at its right edge (map.css: the last 14% of the row, unless the row is
+  // scrolled to its end, where there is none).
+  const on = el.querySelector('[aria-pressed="true"]');
+  if (on && el.scrollWidth > el.clientWidth) {
+    const a = on.offsetLeft - el.offsetLeft, b = a + on.offsetWidth, fade = el.clientWidth * CHIP_FADE + 8;
+    if (a < el.scrollLeft) el.scrollLeft = Math.max(0, a - 8);
+    else if (b > el.scrollLeft + el.clientWidth - fade) el.scrollLeft = Math.min(a - 8, b - el.clientWidth + fade);
+    chipsCue();
+  }
 }
+// A row wider than the screen fades at the edge that has more chips past it.
+function chipsCue() {
+  const el = $('#region-chips'), more = el.scrollWidth > el.clientWidth + 1;
+  el.classList.toggle('scrolls', more);
+  el.classList.toggle('at-end', more && el.scrollLeft + el.clientWidth >= el.scrollWidth - 2);
+}
+$('#region-chips').addEventListener('scroll', chipsCue, { passive: true });
+addEventListener('resize', () => chipsCue());
 
 // ---------- the panel: tabs, or something open in context ----------
 function renderPanel() {
@@ -1703,10 +1882,12 @@ function cardData(id, rr) {
   }
   if (id === 'forecast') return { big: '48 h', line: 'Wind, waves and currents, hour by hour, at each buoy' };
   if (id === 'river') {
-    const v = rr.river;
+    // A part with several rivers shows its first gauge reporting; the
+    // detail lists every one.
+    const all = riversOf(rr), v = all.find(x => x?.ok) || all[0], more = all.length > 1 ? ` · ${all.length - 1} more gauge${all.length > 2 ? 's' : ''}` : '';
     if (ti > 0) return { big: '—', line: `No river flow forecast for ${at}. Move the bar to Now for the latest reading.`, nr: true };
-    if (v?.ok) return { big: `${v.value.toLocaleString('en-US')} cfs`, line: [`${v.name}, `, whenEl(v.at), v.provisional ? ' · provisional' : ''] };
-    return { big: '—', line: v ? v.text : 'No USGS river gauge for this part of the Bay', nr: true };
+    if (v?.ok) return { big: `${v.value.toLocaleString('en-US')} cfs`, line: [`${v.name}, `, whenEl(v.at), v.provisional ? ' · provisional' : '', more] };
+    return { big: '—', line: v ? `${v.text}${more}` : 'No USGS river gauge for this part of the Bay', nr: true };
   }
   const day = YMD_F.format(new Date(t)), sun = R.sun?.[rr.id]?.[day] || (ti === 0 ? rr.sun : null);
   return { big: sun ? `${fmtTime(sun.rise).replace(/ am/, '')}–${fmtTime(sun.set).replace(/ pm/, '')}` : '—', line: `${sun ? `Sunrise and sunset${ti ? `, ${fmtDay(t)}` : ''}, ${sun.at}` : 'Sun times missing'} · ${report.moon?.text || 'moon missing'}` };
@@ -1755,8 +1936,9 @@ function renderConditions() {
     box.append(...rr.stations.filter(s => s.tide).map(s => h('div.row', h('span.k', link(s.link, s.name)), h('span.v', s.tide.ok ? s.tide.events.map(e => `${e.type === 'high' ? 'High' : 'Low'} ${fmtTime(e.at)}`).join(' · ') : h('span.nr', 'no prediction')))),
       levelLine(td) ? h('p.sub', levelLine(td)) : null, h('p.sub', 'NOAA predictions, in feet above mean lower low water. Current predictions are on the map under Layers.'));
   } else if (cond === 'river') {
-    box.append(rr.river ? h('p', rr.river.ok ? link(rr.river.link, rr.river.text) : h('span.nr', rr.river.text)) : h('p.nr', 'No USGS river gauge for this part of the Bay in the report.'),
-      ...report.regions.filter(x => x.id !== rr.id && x.river).map(x => h('p.sub', `${x.name}: `, x.river.ok ? link(x.river.link, x.river.text) : x.river.text)));
+    const own = riversOf(rr);
+    box.append(...(own.length ? own.map(v => h('p', v.ok ? link(v.link, v.text) : h('span.nr', v.text))) : [h('p.nr', 'No USGS river gauge for this part of the Bay in the report.')]),
+      ...report.regions.filter(x => x.id !== rr.id).flatMap(x => riversOf(x).map(v => h('p.sub', `${x.name}: `, v.ok ? link(v.link, v.text) : v.text))));
   } else {
     const days = R.sun?.[rr.id] || {};
     box.append(h('p', rr.lines.sun, '.'), h('p', `Moon: ${report.moon?.text || 'missing'}.`),
@@ -1781,7 +1963,12 @@ function renderReport() {
 }
 
 // ---------- About ----------
+const NOTICE = $('#notice')?.textContent || '';
 function renderAbout() {
+  const al = $('#about-link'); if (al) al.href = `about.html${aboutQuery()}`;
+  // Another group's water follows its own agencies' regulations.
+  const n = $('#notice');
+  if (n) n.textContent = GROUP.id === 'md' ? NOTICE : NOTICE.replace('Check Maryland\'s regulations', `Check ${agencyList(GROUP.regions.map(r => r.id))} regulations`);
   const ok = report.health.reduce((n, x) => n + x.ok, 0), bad = report.health.reduce((n, x) => n + x.failed, 0);
   $('#source-sum').textContent = `At the latest update ${ok} readings came in good and ${bad} did not, from ${report.health.length} sources. ${updateLine(report)}.`;
 }
@@ -1927,7 +2114,11 @@ document.addEventListener('click', e => {
   else if (t.hasAttribute('data-open-species')) { $('#species-sheet').hidden = false; $('#species-list button[aria-pressed="true"]')?.focus(); }
   else if (t.hasAttribute('data-close')) $('#species-sheet').hidden = true;
   else if (t.dataset.tab) { setTab(t.dataset.tab); if (t.hasAttribute('data-open') && sheet === 'closed') setSheet('half'); }
-  else if (t.dataset.region) { region = t.dataset.region; store.set('nvr-hot-region', region); ctx = null; selected = null; showAll = false; lastView = null; renderPanel(); refreshMap(); fitRegion(region); }
+  else if (t.dataset.region) {
+    const r = t.dataset.region;
+    if (r !== 'all' && groupOf(r) && groupOf(r) !== GROUP.id) { switchGroup(groupOf(r), { region: r, fit: true }); return; }
+    region = r; store.set('nvr-hot-region', region); ctx = null; selected = null; showAll = false; lastView = null; renderPanel(); refreshMap(); fitRegion(region);
+  }
   else if (t.dataset.card) { cond = cond === t.dataset.card ? null : t.dataset.card; const l = CARDS.find(c => c.id === cond)?.layer; if (l) Promise.resolve(userLayer(l, true)).then(syncTicks); syncTicks(); renderConditions(); }
   else if (t.hasAttribute('data-join')) { store.set('nvr-hot-prompt', { day: today, done: true }); openJoin(''); }
   else if (t.hasAttribute('data-showall')) { showAll = true; renderTable(); }
@@ -2004,7 +2195,9 @@ document.addEventListener('pointerdown', e => {
 addEventListener('keydown', e => { if (e.key === 'Escape' && layersOpen()) showLayers(false); });
 
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
-const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map, when: t => measured(t), whenEl, timeline: () => TL, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
+const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map,
+  // The group shown's forecast folder (Maryland's fc/).
+  base: () => (GROUP?.files.forecast ? gfile('forecast') : 'fc'), when: t => measured(t), whenEl, timeline: () => TL, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
   // Where the landmark, city and town names are on screen, so the numbers
@@ -2020,9 +2213,9 @@ function labelBoxes() {
   if (!map?.getLayer) return [];
   // Every name layer drawn: landmarks, cities, towns and small places, and
   // the waters, rivers and islands (a wave number sat on "Herring Bay").
-  const ids = ['names-landmark', ...NAME_TIERS.map(t => `names-${t[0]}`)].filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+  const ids = ['names-landmark', ...ALLG(NAME_TIERS.map(t => `names-${t[0]}`))].filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
   if (!ids.length) return [];
-  const z = map.getZoom(), seen = new Set(), out = [], SIZE = Object.fromEntries(NAME_TIERS.map(t => [`names-${t[0]}`, t[2]]));
+  const z = map.getZoom(), seen = new Set(), out = [], SIZE = Object.fromEntries(allGroups().flatMap(g => NAME_TIERS.map(t => [`names-${t[0]}${SUF(g)}`, t[2]])));
   for (const f of map.queryRenderedFeatures({ layers: ids })) {
     const name = String(f.properties.name || ''), key = `${f.layer.id}/${name}`;
     if (!name || seen.has(key)) continue; seen.add(key);
@@ -2046,7 +2239,7 @@ const BASE_KEY = 'nvr-hot-base', BASES = [['sat', 'Satellite'], ['topo', 'Map'],
 let base = ['sat', 'topo', 'chart'].includes(store.get(BASE_KEY)) ? store.get(BASE_KEY) : 'sat', baseFailed = false;
 function applyBase(b) {
   base = b; if (!map?.getLayer) return;
-  const vis = (ids, on) => { for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
+  const vis = (ids, on) => { for (const id of ALLG(ids)) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
   vis(['base-img'], b === 'sat'); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
   vis(['land4', 'land5'], b === 'chart');
   // Over the satellite, NOAA's coarse chart (band 4) is left out: it runs over
@@ -2054,7 +2247,7 @@ function applyBase(b) {
   vis(['deep4'], b === 'chart');
   vis(['deep5', 'contour', 'shore4', 'shore5'], b !== 'topo');
   vis(NAME_TIERS.map(t => `names-${t[0]}`), b !== 'topo');
-  for (const id of ['shore4', 'shore5']) map.setPaintProperty(id, 'line-opacity', b === 'sat' ? 0.35 : 0.6);
+  for (const id of ALLG(['shore4', 'shore5'])) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', b === 'sat' ? 0.35 : 0.6);
   for (const el of document.querySelectorAll('[data-base]')) el.checked = el.value === b;
 }
 function setBase(b) { store.set(BASE_KEY, b); applyBase(b); }
@@ -2182,12 +2375,22 @@ window.nvrHeatOnly = on => hot.setVisible(on);
 window.nvrLabelBoxes = () => labelBoxes();
 // For the tests: where the open spot is on screen (page coordinates).
 window.nvrSpotScreen = () => { const p = ctx?.kind === 'spot' && placeById(ctx.id); if (!p || !map) return null; const q = map.project([p.lon, p.lat]), r = map.getContainer().getBoundingClientRect(); return { x: r.x + q.x, y: r.y + q.y }; };
+// For the tests: how many of these [lon, lat] points are on the map where
+// it shows (mapClear), the map's centre, and the centre of the part that shows.
+window.nvrFrame = pts => {
+  if (!map) return null;
+  const c = lastClear ?? mapClear(), W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
+  const q = pts.map(p => map.project(p));
+  return { n: pts.length, clear: q.filter(p => p.x >= c.left && p.x <= W - c.right && p.y >= c.top && p.y <= H - c.bottom).length, onMap: q.filter(p => p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H).length, zoom: +map.getZoom().toFixed(2), center: [+map.getCenter().lng.toFixed(3), +map.getCenter().lat.toFixed(3)], seen: (u => [+u.lng.toFixed(3), +u.lat.toFixed(3)])(map.unproject([(c.left + W - c.right) / 2, (c.top + H - c.bottom) / 2])), c };
+};
 window.nvrLayerOrder = () => map?.getStyle().layers.map(l => l.id);
 // For the tests: move the map to a centre.
 window.nvrFly = c => map?.jumpTo({ center: c });
 // For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
 window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
+// For the tests: the group shown, its part of the Bay chosen, and how many spots it has.
+window.nvrGroup = () => (GROUP ? { id: GROUP.id, region, spots: places?.spots.length ?? 0, switching } : null);
 function maybeTour() {
   if (QS.get('tour') === '0') return;
   // From a social link: the landing card, once, and never the tour as well.
@@ -2210,24 +2413,117 @@ function maybeTour() {
   setTimeout(go, 1200);
 }
 
-async function start() {
-  try {
-    [index, report, places] = await Promise.all([getJson('ratings/index.json'), getJson('../data/latest.json'), getJson('places.json')]);
-    POS = await getJson('ratings/stations.json').catch(() => ({}));
-    // The wind and warning flags: optional, the ratings show without them.
-    [COND, MZ] = await Promise.all([getJson('rules/conditions.json').catch(() => null), getJson('marine-zones.json').catch(() => null)]);
-  } catch {
-    $('#banners').replaceChildren(pill('info', 'The Hot Map could not be loaded, and there is no copy saved on this device. Try again with a signal.'));
+// One group's files: its ratings index, report and places (the places it
+// keeps "hidden" are never read: places.spots only), its stations' positions,
+// and the wind and warning flags (optional: the ratings show without them).
+async function fetchGroup(g) {
+  const [ix, rep, pl] = await Promise.all([getJson(`${gfile('ratings', g)}/index.json`), getJson(gfile('report', g)), getJson(gfile('places', g))]);
+  pl.spots = (pl.spots || []).filter(x => !x.hidden); pl.zones = pl.zones || [];
+  const pos = await getJson(`${gfile('ratings', g)}/stations.json`).catch(() => ({}));
+  const [cond, mz] = await Promise.all([getJson(`${gfile('rules', g)}/conditions.json`).catch(() => null), g.files.zones ? getJson(gfile('zones', g)).catch(() => null) : null]);
+  return { ix, rep, pl, pos, cond, mz, water: await groupWater(g).catch(() => ({ water: WATER, fill: WATER_FILL })) };
+}
+function useGroup(g, d) {
+  GROUP = g; index = d.ix; report = d.rep; places = d.pl; POS = d.pos; COND = d.cond; MZ = d.mz; GW = d.water;
+  gnis = null; firstNote = null; dayAtMemo.clear();
+  if (setWater(GW.water) && map) waterImage().addEventListener('load', () => map?.triggerRepaint(), { once: true });
+  { const sb = index.species.find(x => x.species === 'striped-bass'); if (sb && !sb.rated) firstNote = sb; }
+  if (!index.species.some(x => x.species === species)) species = index.species.some(x => x.species === 'striped-bass') ? 'striped-bass' : index.species[0].species;
+}
+// Show another group's dataset: its spots, heat, lists, Conditions,
+// Report, warnings, forecast, tap card and search. `region` is the part of
+// the Bay chosen ('all' for all of the group); `fit` moves the map to it.
+let switching = false, switchSeq = 0;
+async function switchGroup(id, { region: rg = 'all', fit = true } = {}) {
+  const g = groupById(id); if (!g || g.id === GROUP?.id) return;
+  const seq = ++switchSeq; switching = true;
+  let d;
+  try { d = await fetchGroup(g); } catch {
+    if (seq === switchSeq) switching = false;
+    $('#banners').append(pill('info', `${g.name} could not be loaded. Try again with a signal.`));
     return;
   }
+  if (seq !== switchSeq) return;
+  const fcWas = await fc.reset();
+  useGroup(g, d);
+  saveView({ group: g.id });
+  region = rg; store.set('nvr-hot-region', region);
+  if (ctx?.kind !== 'join') { ctx = null; selected = null; }
+  showAll = false; lastView = null; closeTapCard();
+  map?.getSource('waterfill')?.updateImage({ url: new URL(GW.fill.src, location.href).href, coordinates: GW.fill.coordinates });
+  addGroupMap(g);
+  await loadSpecies(species);
+  await fc.loadMeta().catch(() => null);
+  buildTimeline(); renderBar(); fc.setTime(barAt());
+  if (fcWas) { const ok = await setLayer(fcWas, true); if (ok === false) { setLayer(fcWas, false); syncTicks(); } }
+  if (map?.getSource('stations')) {
+    map.getSource('stations').setData(stationsGeo());
+    map.getSource('landmarks')?.setData(landmarksGeo());
+  }
+  refreshMap(); renderMarkers(); renderPanel(); renderBanners(); renderWarnBar();
+  if (fit && map) { fitRegion(region); map.once('moveend', () => { switching = false; }); setTimeout(() => { switching = false; }, 2500); } else switching = false;
+  document.body.dataset.group = g.id;
+}
+// The group a visit opens on: a #region= link's, else the one kept on this
+// device, else the first listed (Maryland's).
+function openingGroup() {
+  if (LINK_REGION && groupOf(LINK_REGION)) return groupById(groupOf(LINK_REGION));
+  if (saved.group && groupById(saved.group)) return groupById(saved.group);
+  const kept = store.get('nvr-hot-region', 'all');
+  if (kept !== 'all' && groupOf(kept)) return groupById(groupOf(kept));
+  return firstGroup();
+}
+
+// Whether this visit asks for a group other than Maryland's before
+// data/regions.json is in: a #region= or ?region= link, or a group or part
+// of the Bay kept on this device, that Maryland's built-in list does not know.
+// (The same test as index.html's, which skips Maryland's preloads.)
+function wantsOtherGroup() {
+  if (LINK_REGION && groupOf(LINK_REGION)) return false;
+  if (LINK_REGION && LINK_REGION !== 'all') return true;
+  if (saved.group) return !groupById(saved.group);
+  const kept = store.get('nvr-hot-region', 'all');
+  return kept !== 'all' && !groupOf(kept);
+}
+// data/regions.json is in (after Maryland has opened): the group shown is
+// taken from the new list, the other groups' chips are added and the map may
+// be moved over their water. Nothing of theirs is loaded until one is shown.
+function regionsArrived() {
+  if (!GROUP) return;
+  const g = groupById(GROUP.id); if (g) GROUP = g;
+  if (allGroups().length < 2) return;
+  renderChips();
+  map?.setMaxBounds(MAX_BOUNDS());
+}
+
+async function start() {
+  // Maryland opens at once, as before data/regions.json existed: its list is
+  // built in (regions.js MD_DEFAULT), and the file, asked for at the same
+  // time, only adds the other groups. A link or a kept choice that names
+  // another group waits for the file.
+  const regionsP = loadRegions('../data/regions.json');
+  if (wantsOtherGroup()) await regionsP;
+  let first = openingGroup(), d;
+  try { d = await fetchGroup(first); } catch {
+    // Another group's files missing: open on the first listed instead.
+    if (first.id !== firstGroup().id) { try { first = firstGroup(); d = await fetchGroup(first); } catch { d = null; } }
+    if (!d) {
+      $('#banners').replaceChildren(pill('info', 'The Hot Map could not be loaded, and there is no copy saved on this device. Try again with a signal.'));
+      return;
+    }
+  }
+  useGroup(first, d);
+  document.body.dataset.group = first.id;
+  if (LINK_REGION && groupOf(LINK_REGION) === first.id) region = LINK_REGION;
+  if (region !== 'all' && groupOf(region) !== GROUP.id) region = 'all';
+  // The group is kept with the view (a Maryland visitor's saved view is left as it was).
+  if (saved.group ? saved.group !== GROUP.id : GROUP.id !== firstGroup().id) saveView({ group: GROUP.id });
   // First visit: striped bass, always (owners, 14 Dec 2026), even on a day it
   // is not rated; the map then says why and offers the other fish. A
   // visitor's own choice is remembered.
   if (!localStorage.getItem('nvr-hot-species') || !index.species.some(s => s.species === species)) {
     species = index.species.some(s => s.species === 'striped-bass') ? 'striped-bass' : index.species[0].species;
   }
-  // On a day striped bass are not rated, say so on the map and offer the other fish.
-  { const sb = index.species.find(s => s.species === 'striped-bass'); if (sb && !sb.rated) firstNote = sb; }
   const hash = HASH;
   if (hash.get('species') && index.species.some(s => s.species === hash.get('species'))) species = hash.get('species');
   applyHeat();
@@ -2270,10 +2566,18 @@ async function start() {
   if (spot && !wide()) setSheet('half');
   // A link opened while the map is already open (only the #part changes).
   addEventListener('hashchange', () => {
+    // #region=<id>: that part of the Bay, from its own group.
+    const rg = new URLSearchParams(location.hash.slice(1)).get('region');
+    if (rg && groupOf(rg)) {
+      if (groupOf(rg) !== GROUP.id) switchGroup(groupOf(rg), { region: rg, fit: true });
+      else if (rg !== region) { region = rg; store.set('nvr-hot-region', region); ctx = null; selected = null; lastView = null; renderPanel(); refreshMap(); fitRegion(region); }
+      return;
+    }
     const id = new URLSearchParams(location.hash.slice(1)).get('spot');
     if (!id || !placeById(id) || (ctx?.kind === 'spot' && ctx.id === id)) return;
     select(id, { fly: !!map?.loaded?.() }); if (!wide() && sheet === 'closed') setSheet('half');
   });
+  regionsP.then(regionsArrived);
   document.body.dataset.ready = '1';
   mapLib.then(() => { initMap(); if (!here && !ctx && tab === 'spots') { renderLists(); renderTable(); } if (spot) map.once('load', () => select(spot)); map.once('load', maybeTour); })
     .catch(() => $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the plain list in the Spots tab still work.')));

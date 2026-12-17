@@ -1,0 +1,99 @@
+# NVR Hot Map rules for the Virginia Chesapeake: version 0.7-va, PROPOSED.
+# Not approved: both owners approve it in rules/DRAFT-0.7-virginia.md first.
+# Virginia is off for the public (config/groups/va.json public: false) until
+# then, so nothing here rates anything on the public map.
+#
+# How it works (src/hotmap.mjs loadRules): each species keeps its Maryland
+# file's numbers (rules/<species>.yaml, version 0.6, approved) and takes
+# from here only what is written below for it: the parts of the Virginia Bay
+# it is rated in, its months where they differ, the agency whose rules it
+# follows and the links on its card. Lists replace the base's; settings
+# inside a block (in_season) replace only the keys named. Maryland reads its
+# own files only: nothing here changes a Maryland rating.
+#
+# Every number the base files cite comes from a Maryland DNR page. D10 (the
+# owners' plan, 17 Dec 2026): the same fish biology is used for Virginia
+# water, labelled as such, until a Virginia source is read.
+group: va
+version: 0.7-va
+status: proposed
+reviewed_by: []
+updated: '2026-12-17'
+review_note: 'Proposed for Stage 1 (owners'' plan of 17 Dec 2026, sections 4 and 5). Needs both Corey and James (D12); see rules/DRAFT-0.7-virginia.md.'
+basis_note: 'Maryland DNR source, used for Virginia water (D10). No Virginia (VMRC, Virginia DWR or VIMS) page has been read for these numbers yet.'
+
+species:
+  # Saltwater fish follow VMRC; the striped bass heat follows the owners'
+  # season calendar, VMRC periods only. With no VMRC period entered the map
+  # says "check VMRC's current rules" and shows no striped bass heat.
+  striped-bass:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+    page_link:
+      text: VMRC recreational saltwater fishing rules
+      link: https://mrc.virginia.gov/regulations/swrecfishingrules.shtm
+    also_link: ['Virginia Administrative Code, 4VAC20-252 (striped bass): https://law.lis.virginia.gov/admincode/title4/agency20/chapter252/']
+
+  # Freshwater fish in Virginia's tidal rivers follow Virginia DWR. Blue
+  # catfish are switched off above 17 salinity by their own rules, so they
+  # rate only up the rivers.
+  white-perch:
+    regions: [va-north, york, james]
+    agency: va-dwr
+  blue-catfish:
+    regions: [va-north, york, james]
+    agency: va-dwr
+    page_link:
+      text: 'Virginia DWR: tidal waters fishing rules'
+      link: https://dwr.virginia.gov/fishing/regulations/tidal-waters/
+
+  # Not rated in Virginia in Stage 1: little tidal fresh water lies inside
+  # the map's edge (plan section 4, a judgement; no salinity check made).
+  channel-catfish:
+    regions: []
+    agency: va-dwr
+  largemouth-bass:
+    regions: []
+    agency: va-dwr
+  snakehead:
+    regions: []
+    agency: va-dwr
+  yellow-perch:
+    regions: []
+    agency: va-dwr
+
+  croaker:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+    in_season:
+      months: [4, 5, 6, 7, 8, 9, 10]
+      basis: judgement
+      note: 'Proposed for Virginia water (owners'' plan, 17 Dec 2026, section 4): one month earlier than Maryland. Owners to choose (DRAFT-0.7-virginia.md); no Virginia source read.'
+  spot:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+  bluefish:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+  spanish-mackerel:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+  red-drum:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+  cobia:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+  speckled-trout:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+  summer-flounder:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc
+    in_season:
+      months: [5, 6, 7, 8, 9, 10]
+      basis: judgement
+      note: 'Proposed for Virginia water (owners'' plan, 17 Dec 2026, section 4): May to October, against June to September in Maryland. Owners to choose (DRAFT-0.7-virginia.md); no Virginia source read.'
+  black-drum:
+    regions: [va-north, bay-mouth, york, james]
+    agency: vmrc

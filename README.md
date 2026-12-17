@@ -389,6 +389,124 @@ and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit
 shows Top spots in 0.9 s from the phone's saved copy. First visit downloads
 about 940 KB including map tiles and fonts.
 
+## Virginia (Stage 1: built, not public)
+
+The owners approved adding the Virginia part of the Chesapeake on
+17 Dec 2026. It is built as a separate **group** and is **off for the
+public** (`config/groups/va.json`, `public: false`) until both owners
+approve its rules and the preview.
+
+- **Groups.** A group is one state's water: its own regions, stations,
+  places, rules, report and files (`config/groups/<id>.json`, read by
+  `src/groups.mjs` and `forecast/groups.py`). Maryland (`md`) is the map as it
+  was: its regions and stations stay in `config/stations.json`, read
+  unchanged, and its files keep their names. Virginia's files carry `-va`
+  (`data/latest-va.json`, `map/places-va.json`, `map/ratings/va/`, ...).
+- **Off means off.** A group that is not public writes only under
+  `preview/site/` (not kept in git, never published) and is never archived.
+  The scheduled job runs Maryland first, exactly as before, then every other
+  public group (none today).
+- **Graded on its own.** Each group has its own report and ratings run, so
+  Virginia can never move Maryland's cut points, partial caps, Bay median
+  temperature or nearest stations. `tests/golden-md.test.mjs` rebuilds seven
+  archived Maryland updates and checks every part is unchanged.
+- **Season by agency.** Each region follows one agency
+  (`config/agencies.json`): Maryland DNR for the Maryland Bay, PRFC for the
+  Tidal Potomac main stem, VMRC for the Virginia Bay. A calendar period names
+  its `agency` (none means Maryland DNR) and covers only that agency's
+  regions; with no `regions` it covers every region of that agency, never
+  everywhere. The owners enter VMRC and PRFC periods in NVR HQ; the
+  automatic read (`src/dnr-season.mjs`) touches Maryland DNR's periods only.
+  With nothing entered, Virginia says "Striped bass: check VMRC's current
+  rules" with VMRC's link, and shows no striped bass heat. Each agency's
+  "checked" stamp is `checked_by_agency: { vmrc: { at, by } }` in the
+  calendar (Maryland DNR keeps `checked_at` and `checked_by`).
+- **The one Maryland change (D8).** The Tidal Potomac's striped bass line and
+  link name PRFC ("check PRFC's current rules", prfc.us) instead of
+  Maryland DNR, on the map, the report, the card and the caption.
+- **Rules.** Virginia reads each species file with
+  `rules/groups/va/overlay.yaml` laid over it (regions, months, agency and
+  links only; every scoring number is Maryland's). It is version `0.7-va`,
+  **proposed**: `rules/DRAFT-0.7-virginia.md` lists every change and question
+  for Corey and James.
+- **No card, caption or post** for Virginia (D13): the map only.
+- **Regions list.** A public group's update writes `site/data/regions.json`
+  (format `nvr-bay-regions/1`): each public group's name, files, map view
+  and regions with their agency. The page builds its chips from it.
+  Maryland opens without waiting for it (Maryland's list is built into
+  `site/regions.js`); the file only adds the other groups' chips. A group's
+  report, places, ratings, chart tiles, names and forecast are fetched only
+  once that group is shown, and a link to another group's part of the Bay
+  (`#region=york`) skips Maryland's files, preloads included.
+- **Marine zones.** A Virginia place takes its Weather Service marine zone,
+  and that zone's warnings, by Maryland's rule (in the zone, or the nearest
+  within 5 miles). Only a place beyond that says "No Weather Service marine
+  zone covers this water, so no marine warnings are issued here."
+
+- **Closed seasons.** Another agency's period may also be `closed` (PRFC
+  closes the Potomac main stem from 7 Jul to 20 Aug; VMRC is closed outside
+  its seasons): "Striped bass: closed season under PRFC rules.", never rated,
+  and no striped bass words in the post that day. Maryland DNR's statuses
+  and wording are unchanged.
+- **Maryland places in Virginia water (D8b).** Seventeen places on
+  Maryland's map are in Virginia water: seven on the Rappahannock and ten
+  south of Smith Point near Sunnybank. They stay on Maryland's map, in the
+  Tidal Potomac, with everything as before (D7), but follow VMRC for the
+  striped bass season only: `place_agency` in `config/groups/md.json` lists
+  each with the reason. In the ratings their gate is kept under
+  `potomac@vmrc` and the place carries `sa: "potomac@vmrc"`; the page
+  should read a place's season from `gate[day].regions[sa || rg]`.
+  `places.json` is unchanged.
+
+Building Virginia's files (all into `preview/site/` while it is not public;
+needs GDAL, tippecanoe, the Python forecast packages and the network):
+
+    tools/charts-group.sh <work-folder> va           # tiles, places-va.json, marine-zones-va.json,
+                                                     # config/exclusions/va-areas.json
+    PLACES_ONLY=1 tools/charts-group.sh <work-folder> va   # places and zones only (an edge change)
+    node tools/build-water-mask.mjs --group va       # water-va.png, water-fill-va.png, water-va.js
+    node src/build-labels.mjs <gnis-folder> --group va     # labels-va.json (USGS GNIS)
+    NODE_USE_ENV_PROXY=1 node src/run.mjs --group va --no-archive   # report, ratings, rules, measured.json
+    python3 forecast/build.py --group va --out preview/site/map/fc-va --run <update id>
+    node tools/preview.mjs                           # preview/site/ = site/ + Virginia, regions.json lists both
+    # then serve preview/site/ with a static server that answers range requests
+
+From recorded answers instead of live ones:
+
+    NODE_USE_ENV_PROXY=1 node src/run.mjs --group va --record dir
+    node src/run.mjs --group va --replay dir/raw.json --now <the time it printed> --no-archive
+
+The tests run Virginia from copies kept in git, so they never skip on a
+fresh checkout: the recorded answers and places of 17 Dec 2026
+(`tests/fixtures/va-2026-12-17-raw.json.gz`, `va-places-2026-12-17.json.gz`,
+`va-marine-zones-2026-12-17.json.gz`) and the water pictures
+(`tests/fixtures/va-water/`). After rebuilding the places, copy them there
+and record the answers again, so the predictions match the places.
+
+When a group is made public, the scheduled job runs it after Maryland, each
+group on its own: one group's failure is reported and never stops another's
+update or Maryland's save and publish. Its forecast falls back to its live
+one (`forecast/keep_live.py <folder> --group <id>`) and is checked
+(`forecast/check.py <folder> --group <id>`); `pages.yml` rebuilds every
+public group's ratings. Its generated forecast folder is in `.gitignore`.
+
+**Known issues, found in Stage 1 and left as they are (Maryland must not
+change in this stage):**
+
+- `tools/geo.mjs` `simplify()` keeps only the first and last point of a
+  closed ring (they are the same point, so every other point measures as
+  on the line). All 52 of Maryland's fishing-ground zones in
+  `site/map/places.json` are therefore two-point rings: each zone holds only
+  the place it is named after, never the other places inside it (checked
+  17 Dec 2026: 52 zones, one place each). Fixing it changes Maryland's
+  places and ratings, so it waits for the owners.
+- `src/card.mjs` lists each part of the Bay's striped bass line when they
+  differ, and does not stop before the footer: with four different lines
+  (every day the Tidal Potomac's PRFC line differs from the Maryland DNR
+  line, D8) the lines run past 1232 px, over "Not for navigation" and below
+  the card's edge. On the recorded 13 Dec answers the last line is drawn at
+  1362 to 1400 px on a 1350 px card. The fix is a card layout change.
+
 ## Running it
 
     npm ci
@@ -398,6 +516,7 @@ about 940 KB including map tiles and fonts.
     node src/run.mjs --rebuild-map # the page's ratings from the latest archived update
     node src/buoys.mjs             # fc/measured.json from the latest archived update
     node src/run.mjs --record dir  # only fetch and save the answers
+    node src/run.mjs --group va --no-archive   # another group, into preview/site/ while it is not public
 
 A complete local snapshot from recorded answers, as of a given moment,
 without touching the archive (writes `site/data/latest.json`,

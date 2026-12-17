@@ -153,6 +153,11 @@ def series(W, table_t, field, j, i):
 def write_tables(out, base, table_t, W, layers, places, stations, grid, ny, nx, tile):
     d = os.path.join(out, 'tables')
     os.makedirs(d, exist_ok=True)
+    # Tables left from an earlier build into the same folder (a local
+    # rebuild after the places changed) would be read as this one's.
+    for old in os.listdir(d):
+        if old.endswith('.json'):
+            os.remove(os.path.join(d, old))
     pts = [(s['id'], s['name'], s['lat'], s['lon']) for s in places['spots'] if s.get('lat') is not None]
     seen = set()
     for r in stations['regions']:

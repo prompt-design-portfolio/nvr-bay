@@ -12,6 +12,9 @@ h1, h2, h3 { font-family: 'Unbounded', system-ui, sans-serif; font-weight: 600; 
 h1 { font-size: 26px; margin: 4px 0; }
 h2 { font-size: 15px; color: var(--gold); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 8px; }
 .when { color: var(--muted); margin: 0 0 12px; font-size: 15px; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 12px; font-size: 15px; }
+.groups[hidden] { display: none; }
+.groups a[aria-current="page"] { color: var(--gold); font-weight: 600; text-decoration: none; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 12px 0; }
 .small { font-size: 15px; color: var(--muted); } .small strong { color: var(--white); }
 .alert { background: var(--gold); color: var(--black); border-radius: 16px; padding: 14px 16px; margin: 12px 0; font-weight: 600; }

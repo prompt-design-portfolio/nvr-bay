@@ -33,11 +33,13 @@ export function plan(config, now) {
           add(`coops:${s.id}:curve`, co(s.id, `product=predictions&datum=MLLW&interval=6&begin_date=${encodeURIComponent(coopsTime(dayStart))}&end_date=${encodeURIComponent(coopsTime(dayEnd))}`));
         }
       } else if (s.source === 'ndbc') {
-        add(`ndbc:${s.id}`, `https://www.ndbc.noaa.gov/data/realtime2/${s.id}.txt`);
+        // no_txt: NDBC publishes only the .ocean file for this station.
+        if (!s.no_txt) add(`ndbc:${s.id}`, `https://www.ndbc.noaa.gov/data/realtime2/${s.id}.txt`);
         if (s.ocean) add(`ndbc-ocean:${s.id}`, `https://www.ndbc.noaa.gov/data/realtime2/${s.id}.ocean`);
       }
     }
-    if (r.river) add(`usgs:${r.river.id}`, `https://api.waterdata.usgs.gov/ogcapi/v0/collections/latest-continuous/items?monitoring_location_id=${r.river.id}&parameter_code=00060&f=json`);
+    // One river gauge (`river`) or several (`rivers`).
+    for (const rv of r.rivers || (r.river ? [r.river] : [])) add(`usgs:${rv.id}`, `https://api.waterdata.usgs.gov/ogcapi/v0/collections/latest-continuous/items?monitoring_location_id=${rv.id}&parameter_code=00060&f=json`);
     add(`nws:forecast:${r.forecast_zone}`, `https://api.weather.gov/zones/forecast/${r.forecast_zone}/forecast`);
   }
   const zones = config.regions.flatMap(r => r.zones);

@@ -1,0 +1,348 @@
+{
+  "_about": "Areas where no Virginia spot may be (owners' approved Stage 1 plan, 17 Dec 2026: Appendix A with decisions D3 to D6). One entry per area, each naming its regulation and where its shape comes from: NOAA's chart (ENC) objects matched by layer and the regulation the chart's own note (INFORM) cites, or by name; or a shape built from the regulation's own words. A spot is left out if its charted position or its water point is inside an area or within the area's buffer. Buffers are the plan's proposals (D6) except where the rule gives a distance. Regulation text read on eCFR, title 33 current to 15 Dec 2026, saved 17 Dec 2026. tools/build-places.mjs --group va reads this file and writes the shapes it found to config/exclusions/va-areas.json, which tests/places-va.test.mjs checks.",
+  "format": "nvr-exclusions/1",
+  "group": "va",
+  "checked": "2026-12-17",
+  "excluded": [
+    {
+      "id": "334.220",
+      "name": "Navy firing range south of Tangier Island",
+      "cfr": "33 CFR 334.220",
+      "rule": "\"Fishing, oystering, clamming, crabbing, and other aquatic activities are forbidden within the limits of the danger zone\".",
+      "decision": "Appendix A; D3 (the Nandua-Pungoteague and Occohannock reefs lie inside it and are left out).",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "MIPARE", "inform": "334\\.220" }] }
+    },
+    {
+      "id": "334.210",
+      "name": "Tangier Island guided-missile test area (both circles)",
+      "cfr": "33 CFR 334.210",
+      "rule": "Prohibited area: \"shall not enter or remain in the prohibited area at any time\"; restricted area: not \"when firing is or will soon be in progress\". No firing schedule is published.",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.210" }] }
+    },
+    {
+      "id": "334.260",
+      "name": "Naval Weapons Station Yorktown: mine-testing areas, explosives-handling berth, Felgates and Indian Field creeks",
+      "cfr": "33 CFR 334.260",
+      "rule": "Prohibited and restricted areas: \"All persons and all vessels other than naval craft are forbidden to enter the prohibited area\"; Felgates and Indian Field creeks \"(prohibited)\".",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.260" }] }
+    },
+    {
+      "id": "334.270",
+      "name": "Cheatham Annex restricted area",
+      "cfr": "33 CFR 334.270",
+      "rule": "Naval restricted area adjacent to Cheatham Annex Depot.",
+      "decision": "Appendix A.",
+      "buffer_m": 100,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.270" }] }
+    },
+    {
+      "id": "334.285",
+      "name": "Naval Weapons Station Yorktown-Cheatham Annex danger zone",
+      "cfr": "33 CFR 334.285",
+      "rule": "No anchoring or fishing while live firing is conducted; no firing schedule is published.",
+      "decision": "Appendix A.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "MIPARE", "inform": "334\\.285" }] }
+    },
+    {
+      "id": "334.275",
+      "name": "Langley Air Force Base restricted area, Back River",
+      "cfr": "33 CFR 334.275",
+      "rule": "\"No persons or vessels, recreational or commercial, may enter this restricted area without the permission of the Commanding Officer, Langley Air Force Base.\"",
+      "decision": "Appendix A.",
+      "buffer_m": 100,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.275" }] }
+    },
+    {
+      "id": "334.280",
+      "name": "Joint Base Langley-Eustis: James River, Warwick River, Skiffes Creek and 3rd Port restricted areas and danger zones",
+      "cfr": "33 CFR 334.280",
+      "rule": "Restricted areas for official government purposes; danger zones closed \"when firing is or will soon be in progress\".",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.280" }] }
+    },
+    {
+      "id": "162.270",
+      "name": "James River Reserve Fleet",
+      "cfr": "33 CFR 162.270",
+      "rule": "No craft \"shall cruise or anchor between Reserve Fleet units within 500 feet of the end vessels in each Reserve Fleet unit\".",
+      "decision": "Appendix A: the hulls are not charted, so 500 m around each charted fleet point (more than the rule's 500 ft).",
+      "buffer_m": 500,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "CTNARE", "inform": "162\\.270" }] }
+    },
+    {
+      "id": "334.290",
+      "name": "Norfolk Naval Shipyard restricted areas, Elizabeth River Southern Branch",
+      "cfr": "33 CFR 334.290",
+      "rule": "No vessels other than those authorized \"shall enter the restricted areas\".",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.290" }] }
+    },
+    {
+      "id": "bae-yard",
+      "name": "Restricted area for the BAE Systems yard, Elizabeth River",
+      "cfr": "No regulation found; the chart's own note",
+      "rule": "The chart: \"Restricted area for BAE Systems Yard.\", entry restricted.",
+      "decision": "Appendix A (listed with 334.296).",
+      "buffer_m": 100,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "BAE Systems" }] }
+    },
+    {
+      "id": "334.296",
+      "name": "Deperming Station, Norfolk",
+      "cfr": "33 CFR 334.296",
+      "rule": "\"No person or vessel shall at any time, under any circumstances, anchor or fish or tow a drag of any kind in the restricted area\".",
+      "decision": "Appendix A.",
+      "buffer_m": 100,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.296" }] }
+    },
+    {
+      "id": "334.293",
+      "name": "Craney Island Refueling Pier restricted area",
+      "cfr": "33 CFR 334.293",
+      "rule": "Naval restricted area; entry needs authorization.",
+      "decision": "Appendix A.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.293" }] }
+    },
+    {
+      "id": "craney-island",
+      "name": "Craney Island (US Army Corps of Engineers)",
+      "cfr": "36 CFR 327; USACE Norfolk District WRD 25-03",
+      "rule": "The chart: \"Public access strictly prohibited on Craney Island\", within 1,000 ft of its shore.",
+      "decision": "Appendix A: the 1,000 ft is already inside the charted area.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "Craney Island" }] }
+    },
+    {
+      "id": "334.300",
+      "name": "Naval Station Norfolk, Hampton Roads and Willoughby Bay",
+      "cfr": "33 CFR 334.300",
+      "rule": "Naval restricted area; entry only with authorization.",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.300" }] }
+    },
+    {
+      "id": "334.305",
+      "name": "Little Creek Inner and Outer Harbor restricted areas",
+      "cfr": "33 CFR 334.305",
+      "rule": "Restricted areas of Joint Expeditionary Base Little Creek-Fort Story.",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.305" }] }
+    },
+    {
+      "id": "334.370",
+      "name": "Lynnhaven Roads danger zones (underwater demolition area and small-arms range)",
+      "cfr": "33 CFR 334.370",
+      "rule": "Persons or vessels \"shall not enter the prohibited area at any time unless authorized\".",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "MIPARE", "inform": "334\\.370" }] }
+    },
+    {
+      "id": "334.310",
+      "name": "Lynnhaven Roads Navy amphibious training area",
+      "cfr": "33 CFR 334.310",
+      "rule": "Not a fishing ban (\"No person or vessel shall approach within 300 yards of any naval vessel\"), but a military area.",
+      "decision": "D4: owners' rule \"no military areas\".",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.310" }] }
+    },
+    {
+      "id": "334.320",
+      "name": "Chesapeake Bay entrance naval restricted area",
+      "cfr": "33 CFR 334.320",
+      "rule": "\"Anchoring, trawling, crabbing, fishing, and dragging in the area are prohibited\".",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.320" }] }
+    },
+    {
+      "id": "334.340",
+      "name": "Plumtree Island precision test area",
+      "cfr": "33 CFR 334.340",
+      "rule": "\"No person or vessel shall enter or remain in the danger zone during periods of firing or bombing or when the zone is otherwise in use.\" No schedule is published.",
+      "decision": "Appendix A.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "MIPARE", "inform": "334\\.340" }] }
+    },
+    {
+      "id": "plum-tree-island-nwr",
+      "name": "Plum Tree Island National Wildlife Refuge (a former bombing range)",
+      "cfr": "No regulation in 33 CFR; US Fish and Wildlife Service, fws.gov/refuge/plum-tree-island (read 17 Dec 2026)",
+      "rule": "The Service: \"Not Open for Public Access\" because of \"past uses (bombs and contaminants)\".",
+      "decision": "Appendix A: 300 m from the island. The refuge's own boundary is not on the chart, so the chart's Plumtree Island and Plumtree Point land is used.",
+      "buffer_m": 300,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "LNDRGN", "objnam": "^Plumtree (Island|Point)$" }] }
+    },
+    {
+      "id": "334.350",
+      "name": "Fort Monroe firing range danger zone",
+      "cfr": "33 CFR 334.350",
+      "rule": "Not a fishing ban (\"nor will commercial fishermen be prohibited from working fish nets within the area\"), but a military range.",
+      "decision": "D4: owners' rule \"no military areas\".",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "MIPARE", "inform": "334\\.350" }] }
+    },
+    {
+      "id": "334.360",
+      "name": "Navy restricted area off Fort Monroe",
+      "cfr": "33 CFR 334.360",
+      "rule": "\"Anchoring, trawling, fishing and dragging are prohibited in the restricted area\".",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "334\\.360" }] }
+    },
+    {
+      "id": "165.504",
+      "name": "Newport News Shipbuilding security zone and its security-zone anchorage",
+      "cfr": "33 CFR 165.504",
+      "rule": "A security zone; entry only as the Captain of the Port allows. The chart marks it with no restriction code, so it is matched by its regulation.",
+      "decision": "Appendix A.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "165\\.504" }, { "layer": "ACHARE", "inform": "165\\.504" }] }
+    },
+    {
+      "id": "165.T05-0915",
+      "name": "CBBT safety zones: 500 ft around North and South Thimble Islands",
+      "cfr": "33 CFR 165.T05-0915",
+      "rule": "\"Any waters located within 500 feet in all directions from the edge of\" each island; \"enforced until January 31, 2027, unless cancelled sooner\".",
+      "decision": "Appendix A: the islands as charted plus the rule's 500 ft (152 m), and the chart's own zone shapes. Re-check on 1 Feb 2027; the build warns once the date has passed and keeps the area out until this entry is changed.",
+      "until": "2027-01-31",
+      "buffer_m": 152,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "LNDARE", "objnam": "^(North|South) Thimble Island$" }, { "layer": "RESARE", "inform": "165\\.T05-0915", "buffer_m": 0 }] }
+    },
+    {
+      "id": "165.T05-1069",
+      "name": "Hampton Roads Bridge-Tunnel expansion safety zones 1 to 6",
+      "cfr": "33 CFR 165.T05-1069",
+      "rule": "\"no vessel or person may enter or remain in any safety zone\"; \"in effect from December 25, 2025 until December 20, 2030\" (zones 4 to 6 during announced enforcement periods).",
+      "decision": "D5: all six zones.",
+      "until": "2030-12-20",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "165\\.T05-1069" }] }
+    },
+    {
+      "id": "usace-emergency",
+      "name": "US Army Corps of Engineers \"emergency restricted areas\" (CBBT, James River Bridge, Coleman Bridge, Varina-Enon and others)",
+      "cfr": "No regulation found; the chart marks them entry restricted and refers to the Corps' Norfolk District",
+      "rule": "The chart: \"Emergency restricted area\", entry restricted.",
+      "decision": "D5: left out; a bridge spot is kept only outside these areas.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "[Ee]mergency" }] }
+    },
+    {
+      "id": "chart-entry-restricted",
+      "name": "Other areas the chart marks entry restricted with no regulation named (Fort Monroe, the Hampton Roads and Monitor-Merrimac tunnels, the Willoughby Bay Bridge, Norfolk International and Newport News Marine Terminals, the Coast Guard's Portsmouth base and unnamed areas in Norfolk harbour)",
+      "cfr": "No regulation found; the chart's restriction code 8 (entry restricted) with no note",
+      "rule": "The chart: entry restricted.",
+      "decision": "D5's reasoning applied to the same kind of chart marking (builder's reading, for the owners to confirm).",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "restrn": "8", "no_inform": true }] }
+    },
+    {
+      "id": "magnetic-silencing-range",
+      "name": "Navy magnetic silencing range, Hampton Roads",
+      "cfr": "No regulation found; the chart's note",
+      "rule": "The chart: \"Magnetic silencing range\", a military facility.",
+      "decision": "D4's rule \"no military areas\" (builder's reading, for the owners to confirm).",
+      "buffer_m": 100,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "Magnetic silencing" }] }
+    },
+    {
+      "id": "fisherman-island-nwr",
+      "name": "Fisherman Island National Wildlife Refuge",
+      "cfr": "No regulation in 33 CFR; the chart marks it a protected area, entry restricted",
+      "rule": "The chart: \"Protected area\".",
+      "decision": "Builder's reading of the owners' rule (for the owners to confirm). It lies at the Bay mouth.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "objnam": "^Fisherman Island National Wildlife Refuge$" }] }
+    },
+    {
+      "id": "fish-structures-prohibited",
+      "name": "James River area where fish structures are prohibited (near the Benjamin Harrison Bridge)",
+      "cfr": "No regulation found; the chart's restriction code 4 (fishing restricted)",
+      "rule": "The chart: \"Fish structures prohibited\".",
+      "decision": "Builder's reading (the chart's code is \"fishing restricted\"). It lies above the James edge, so no spot is affected.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "Fish structures prohibited" }] }
+    },
+    {
+      "id": "potomac-military",
+      "name": "Point Lookout-Cedar Point and Dahlgren (Potomac) military areas",
+      "cfr": "33 CFR 334.200, 33 CFR 334.230",
+      "rule": "Military danger zones; Maryland's map already leaves them out.",
+      "decision": "As Maryland: every military practice area is left out.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "MIPARE", "inform": "334\\.2[03]0" }, { "layer": "MIPARE", "objnam": "^Hannibal Target$" }] }
+    },
+    {
+      "id": "atlantic-military",
+      "name": "Atlantic-side military areas (Wallops, Myrtle Island, Dam Neck, Camp Pendleton and others)",
+      "cfr": "33 CFR 334.130, 334.330, 334.380, 334.390, 334.400, 334.405",
+      "rule": "Military danger and restricted areas.",
+      "decision": "Out of Stage 1's scope (the Atlantic side); left out here as well in case a place is built near them.",
+      "buffer_m": 200,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "MIPARE", "inform": "334\\.(130|330|380|390|405)" }, { "layer": "RESARE", "inform": "334\\.(130|330|400)" }] }
+    },
+    {
+      "id": "other-military",
+      "name": "Every other military practice area on the chart",
+      "cfr": "The chart's military practice areas (MIPARE)",
+      "rule": "Military areas.",
+      "decision": "As Maryland's rule: every military practice area is left out.",
+      "buffer_m": 0,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "MIPARE" }] }
+    }
+  ],
+  "not_excluded": [
+    {
+      "id": "165.501",
+      "name": "Chesapeake Bay entrance and Hampton Roads Regulated Navigation Area, with its vessel speed zones",
+      "cfr": "33 CFR 165.501",
+      "why": "It governs large ships' anchoring and movement (\"No vessel over 65 feet long may anchor or moor ... outside an anchorage\") and does not forbid fishing. Thimble Shoal, the CBBT trestles and four reefs lie inside it.",
+      "warning": "Inside the Hampton Roads Regulated Navigation Area (33 CFR 165.501): large ships have right of way and anchoring rules apply. Keep clear of shipping.",
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "165\\.501" }] }
+    },
+    {
+      "id": "anchorages",
+      "name": "Anchorages",
+      "cfr": "33 CFR 110.166, 33 CFR 110.168",
+      "why": "Anchorage grounds for ships; not a fishing ban.",
+      "warning": "In a charted anchorage (33 CFR 110.168): ships may anchor here. Keep clear of anchored and moving ships.",
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "ACHARE", "inform": "110\\.16[68]" }] }
+    },
+    {
+      "id": "channel-draft",
+      "name": "Thimble Shoal and CBBT channels restricted to deep-draft vessels",
+      "cfr": "The chart's note",
+      "why": "\"Channel is restricted to exclude vessels and tows drawing less than 7.6 meters/25 feet\": a channel-use rule, not a fishing ban.",
+      "warning": "In or next to a deep-draft channel: small boats are not to use it. Keep clear of shipping.",
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "Channel is restricted" }] }
+    },
+    {
+      "id": "no-discharge",
+      "name": "No-discharge zones",
+      "cfr": "40 CFR 140",
+      "why": "About sewage from boats, not fishing.",
+      "warning": null,
+      "shape": { "from": "NOAA ENC", "enc": [{ "layer": "RESARE", "inform": "40 CFR 140" }] }
+    }
+  ],
+  "not_drawn": [
+    {
+      "cfr": "33 CFR 165.503, 33 CFR 165.518",
+      "name": "Moving security zones around escorted ships and certain passenger and cargo vessels",
+      "why": "They move with the ship, so they cannot be drawn. The page's About says so in one line."
+    }
+  ]
+}

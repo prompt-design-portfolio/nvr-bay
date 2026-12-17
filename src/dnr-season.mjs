@@ -8,9 +8,16 @@
 // one disagrees with DNR's, the report shows "check DNR" for that day.
 // If the page cannot be read, or reads differently from what this expects,
 // the calendar's periods are left unchanged and the reason is recorded.
+//
+// Only Maryland DNR's periods are touched (owners' Stage 1 plan, 17 Dec
+// 2026): a period another agency's (PRFC, VMRC: `agency` set) is the owners'
+// own entry and is kept exactly as it is, and the periods read here cover
+// only the parts of the Bay that follow Maryland DNR. The automatic periods
+// carry no `agency` field: a period without one is Maryland DNR's.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { periodAgency, DEFAULT_AGENCY } from './season.mjs';
 
 export const DNR_PAGE = 'https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx';
 export const AUTO_BY = 'Maryland DNR page (automatic)';
@@ -99,7 +106,10 @@ export function mdStamp(d) {
 // in calendar.auto. `write` is false when nothing worth saving changed (the
 // same periods, the same result, already recorded today), so the job does
 // not commit the file at every run.
-export function merge(calendar, parsed, now) {
+// `mdRegions`: the parts of the Bay that follow Maryland DNR (from
+// config/groups/md.json); a period read from DNR's page never names another.
+export const MD_DNR_REGIONS = ['upper', 'middle', 'lower'];
+export function merge(calendar, parsed, now, mdRegions = MD_DNR_REGIONS) {
   const at = mdStamp(now), today = at.slice(0, 10);
   const cal = { ...calendar, periods: [...(calendar.periods || [])] };
   const prev = calendar.auto || {};
@@ -109,10 +119,12 @@ export function merge(calendar, parsed, now) {
     return { calendar: write ? cal : calendar, changed: false, write };
   }
   const yr = String(parsed.year);
-  const keep = cal.periods.filter(p => !(p.auto && p.from.startsWith(yr)));
-  const fresh = parsed.periods.map(p => ({ ...p, source: DNR_PAGE, auto: true, added_by: AUTO_BY }));
-  const key = ps => JSON.stringify(ps.filter(p => p.auto).map(({ from, to, status, regions }) => [from, to, status, regions]).sort());
-  const before = cal.periods.filter(p => p.auto && p.from.startsWith(yr));
+  const dnrAuto = p => p.auto && periodAgency(p) === DEFAULT_AGENCY;
+  const keep = cal.periods.filter(p => !(dnrAuto(p) && p.from.startsWith(yr)));
+  const fresh = parsed.periods.map(p => ({ ...p, regions: p.regions.filter(r => mdRegions.includes(r)) })).filter(p => p.regions.length)
+    .map(p => ({ ...p, source: DNR_PAGE, auto: true, added_by: AUTO_BY }));
+  const key = ps => JSON.stringify(ps.filter(dnrAuto).map(({ from, to, status, regions }) => [from, to, status, regions]).sort());
+  const before = cal.periods.filter(p => dnrAuto(p) && p.from.startsWith(yr));
   const changed = key(before) !== key(fresh);
   const old = Object.fromEntries(before.map(p => [`${p.from}|${p.to}|${p.status}|${p.regions}`, p.added_at]));
   cal.periods = [...keep, ...fresh.map(p => ({ ...p, added_at: old[`${p.from}|${p.to}|${p.status}|${p.regions}`] || at }))]
@@ -132,7 +144,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (!res.ok) parsed = { error: `DNR’s page answered ${res.status}.` };
     else { const html = await res.text(); try { parsed = parseDnr(html); } catch (e) { parsed = { error: `DNR’s page could not be read (${e.message}).` }; } }
   } catch (e) { parsed = { error: `DNR’s page could not be reached (${e.name}).` }; }
-  const out = merge(calendar, parsed, new Date());
+  // The parts of the Bay that follow Maryland DNR, from Maryland's group file.
+  const mdFile = path.join(root, 'config', 'groups', 'md.json');
+  const mdRegions = fs.existsSync(mdFile) ? JSON.parse(fs.readFileSync(mdFile, 'utf8')).regions.filter(r => r.agency === DEFAULT_AGENCY).map(r => r.id) : MD_DNR_REGIONS;
+  const out = merge(calendar, parsed, new Date(), mdRegions);
   if (out.write) fs.writeFileSync(file, JSON.stringify(out.calendar, null, 2) + '\n');
   console.log(parsed.error ? `Season calendar unchanged: ${parsed.error}` : `Season calendar ${out.changed ? 'updated' : 'checked, no change'}: ${out.calendar.auto.note}`);
 }

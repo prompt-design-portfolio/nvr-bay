@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The Hot Map's forecast files.
 
-Reads three official forecasts and packs them, for the Maryland Bay and tidal
-Potomac, into small files a phone can animate and tables for each spot and
+Reads three official forecasts and packs them, for one group's part of the
+Bay (config/groups/: Maryland and the tidal Potomac unless --group names
+another), into small files a phone can animate and tables for each spot and
 buoy. No AI anywhere: every value written is the value the source gave, in
 the source's own square of water, converted to knots, feet or degrees F.
 
@@ -20,6 +21,12 @@ reason; nothing is filled in.
 
   python3 forecast/build.py --out site/map/fc           (the job)
   python3 forecast/build.py --out DIR --now 2026-12-13T21:35:00Z
+  python3 forecast/build.py --group va                 (Virginia, to its own files)
+
+With no --group (or --group md) the grid, sources and files are exactly
+Maryland's as before. Another group takes its grid and wave office from its
+file, and its places, stations and output folder from its group; a group
+with a Bay mouth line keeps only the Bay (forecast/baymask.py).
 """
 import argparse
 import datetime as dt
@@ -37,6 +44,8 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rangefile import RangeFile  # noqa: E402
+import baymask  # noqa: E402
+import groups  # noqa: E402
 import pack  # noqa: E402
 
 UA = 'NVR-Bay-Report (https://github.com/prompt-design-portfolio/nvr-bay)'
@@ -44,13 +53,24 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KN, FT = 1.943844, 3.280840
 UTC = dt.timezone.utc
 
-# Our grid: cell centres every 0.01 degree, north row first.
-GRID = dict(lat1=39.64, lat0=37.84, lon0=-77.45, lon1=-75.70, step=0.01)
-NY = round((GRID['lat1'] - GRID['lat0']) / GRID['step']) + 1
-NX = round((GRID['lon1'] - GRID['lon0']) / GRID['step']) + 1
-LATS = np.round(GRID['lat1'] - GRID['step'] * np.arange(NY), 4)
-LONS = np.round(GRID['lon0'] + GRID['step'] * np.arange(NX), 4)
-TLAT, TLON = np.meshgrid(LATS, LONS, indexing='ij')
+# Our grid: cell centres every 0.01 degree, north row first. Maryland's,
+# unless set_grid() is given another group's (--group).
+MD_GRID = dict(lat1=39.64, lat0=37.84, lon0=-77.45, lon1=-75.70, step=0.01)
+MD_COSLAT = 38.7  # Maryland's fixed latitude for east-west distances, as always
+
+
+def set_grid(grid, coslat_deg):
+    global GRID, NY, NX, LATS, LONS, TLAT, TLON, COSLAT
+    GRID = dict(grid)
+    NY, NX, LATS, LONS = baymask.grid_axes(GRID)
+    TLAT, TLON = np.meshgrid(LATS, LONS, indexing='ij')
+    COSLAT = math.cos(math.radians(coslat_deg))
+
+
+set_grid(MD_GRID, MD_COSLAT)
+
+# Wave offices whose NWPS runs we can read, by the id in a group's file.
+NWPS_OFFICE = {'lwx': 'Sterling VA', 'akq': 'Wakefield VA'}
 
 PAST = 2   # hours before this hour
 FRAMES = 48                      # hourly frames for the map
@@ -104,7 +124,7 @@ def nearest_map(src_lat, src_lon, valid=None):
         keep &= np.asarray(valid).ravel()
     idx = np.nonzero(keep)[0]
     pla, plo = slat[idx], slon[idx]
-    coslat = math.cos(math.radians(38.7))
+    coslat = COSLAT
     tla, tlo = TLAT.ravel(), TLON.ravel()
     best = np.empty(tla.size, dtype=np.int64)
     dist = np.empty(tla.size)
@@ -235,11 +255,11 @@ def held(msgs, t):
 
 
 # ---------------------------------------------------------------- NWPS
-def nwps_url(now):
+def nwps_url(now, office='lwx'):
     base = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwps/prod'
     for back in (0, 1):
         d = (now - dt.timedelta(days=back)).strftime('%Y%m%d')
-        r = get(f'{base}/er.{d}/lwx/', headers={'Connection': 'close'})
+        r = get(f'{base}/er.{d}/{office}/', headers={'Connection': 'close'})
         if r.status_code != 200:
             continue
         cycles = sorted(set(re.findall(r'href="(\d\d)/"', r.text)), reverse=True)
@@ -247,18 +267,18 @@ def nwps_url(now):
             t = dt.datetime.strptime(d + c, '%Y%m%d%H').replace(tzinfo=UTC)
             if t > now:
                 continue
-            url = f'{base}/er.{d}/lwx/{c}/CG1/nwps.t{c}z.cg1.lwx.grib2'
+            url = f'{base}/er.{d}/{office}/{c}/CG1/nwps.t{c}z.cg1.{office}.grib2'
             h = S.head(url, timeout=60)
             if h.status_code == 200 and int(h.headers.get('Content-Length', 0)) > 1_000_000:
                 return url, t
     return None, None
 
 
-def read_nwps(now, tmp):
+def read_nwps(now, tmp, office='lwx'):
     import eccodes
-    url, run = nwps_url(now)
+    url, run = nwps_url(now, office)
     if not url:
-        raise RuntimeError('no NWPS run found for the Sterling office')
+        raise RuntimeError(f'no NWPS run found for the {NWPS_OFFICE[office].split()[0]} office')
     path = os.path.join(tmp, 'nwps.grib2')
     with open(path, 'wb') as f:
         f.write(get(url, timeout=300).content)
@@ -343,14 +363,68 @@ def direction_from_uv(u, v):
     return (np.degrees(np.arctan2(u, v)) + 360) % 360
 
 
+MODEL_FIELDS = ('wave', 'cur', 'water')  # a value here means the wave or Bay model has water
+
+
+def apply_keep(W, keep, atl):
+    """A group's Bay-only mask (forecast/baymask.py): leave every layer empty
+    on Atlantic water, and on the Atlantic side wherever the wave or Bay
+    model gives a value this run. Every other value is untouched. Returns
+    the cells left empty."""
+    shape = keep.shape
+    has = np.zeros(shape, dtype=bool)
+    for row in W.values():
+        for f in MODEL_FIELDS:
+            v = row.get(f)
+            if isinstance(v, np.ndarray) and v.shape == shape:
+                has |= np.isfinite(v)
+    empty = baymask.empty_cells(keep, atl, has)
+    for row in W.values():
+        for v in row.values():
+            if isinstance(v, np.ndarray) and v.shape == shape:
+                v[empty] = np.nan
+    return empty
+
+
+def setup_group(gid):
+    """The grid, wave office, Bay-only mask and default files for a group.
+    Maryland ("md") is exactly as before: its fixed grid and latitude, the
+    Sterling wave run, no mask, site/map/places.json and config/stations.json."""
+    if gid == 'md':
+        set_grid(MD_GRID, MD_COSLAT)
+        return dict(office='lwx', keep=None, out=os.path.join(ROOT, 'site', 'map', 'fc'),
+                    places=os.path.join(ROOT, 'site', 'map', 'places.json'), stations=None)
+    g = groups.load_group(ROOT, gid)
+    group, fc = g['group'], g['group']['forecast']
+    grid = fc['grid']
+    set_grid(grid, (grid['lat0'] + grid['lat1']) / 2)
+    office = fc.get('nwps_office', 'lwx')
+    if office not in NWPS_OFFICE:
+        raise ValueError(f'Group {gid} names wave office "{office}", which build.py cannot read.')
+    line = group.get('map', {}).get('bay_mouth_line')
+    keep = baymask.load(gid, GRID, line) if line else None
+    paths = groups.out_paths(ROOT, group)
+    return dict(office=office, keep=keep, out=paths['forecast'], places=paths['places'], stations=g['config'])
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', default=os.path.join(ROOT, 'site', 'map', 'fc'))
+    ap.add_argument('--group', default='md', help='a group in config/groups/ (default md, Maryland, exactly as before)')
+    ap.add_argument('--out', help="default: the group's forecast folder (Maryland: site/map/fc)")
     ap.add_argument('--now')
     ap.add_argument('--run', help="the update's id, e.g. 2026-12-14T19:45, from src/run.mjs")
-    ap.add_argument('--places', default=os.path.join(ROOT, 'site', 'map', 'places.json'))
-    ap.add_argument('--stations', default=os.path.join(ROOT, 'config', 'stations.json'))
+    ap.add_argument('--places', help="default: the group's places file (Maryland: site/map/places.json)")
+    ap.add_argument('--stations', help="default: the group's stations (Maryland: config/stations.json)")
     a = ap.parse_args()
+    G = setup_group(a.group)
+    a.out = a.out or G['out']
+    a.places = a.places or G['places']
+    if a.stations:
+        stations = json.load(open(a.stations))
+    elif G['stations'] is not None:
+        stations = G['stations']
+    else:
+        stations = json.load(open(os.path.join(ROOT, 'config', 'stations.json')))
     now = dt.datetime.fromisoformat(a.now.replace('Z', '+00:00')) if a.now else dt.datetime.now(UTC)
     # Frames run from PAST hours before this hour (so the buoys' latest
     # readings have a forecast hour beside them) to 48 hours ahead.
@@ -386,14 +460,14 @@ def main():
             layers['wind'] = dict(ok=False, why=f'The Weather Service forecast grid could not be read this run ({type(e).__name__}).')
         # Waves.
         try:
-            nw, nrun, nurl, wmap = read_nwps(now, tmp)
+            nw, nrun, nurl, wmap = read_nwps(now, tmp, G['office'])
             for t in table_t:
                 W.setdefault(t, {})
                 if t in nw['swh']:
                     W[t]['wave'] = nw['swh'][t] * FT
                     W[t]['per'] = nw['perpw'].get(t)
                     W[t]['wvdir'] = nw['dirpw'].get(t)
-            layers['waves'] = dict(ok=True, product='NWS Nearshore Wave Prediction System (NWPS), Sterling VA office', short='NWS nearshore wave model',
+            layers['waves'] = dict(ok=True, product=f"NWS Nearshore Wave Prediction System (NWPS), {NWPS_OFFICE[G['office']]} office", short='NWS nearshore wave model',
                                    run=iso(nrun), detail='about 2 km', link='https://polar.ncep.noaa.gov/nwps/', map=wmap)
         except Exception as e:
             log('NWPS failed:', repr(e))
@@ -418,12 +492,22 @@ def main():
         layers['current'] = dict(ok=False, why=why)
         layers['water'] = dict(ok=False, why=why)
 
+    if G['keep'] is not None:
+        empty = apply_keep(W, *G['keep'])
+        log('Bay only:', int(empty.sum()), 'cells left empty')
+        notes.append('Bay only: the Atlantic beyond the Bay mouth line (Fishermans Island to Cape Henry) and the water on its side of the Eastern Shore are left empty (forecast/masks/%s.json).' % a.group)
     os.makedirs(a.out, exist_ok=True)
     sizes = pack.write_frames(a.out, frame_t, W, layers)
-    places = json.load(open(a.places))
-    stations = json.load(open(a.stations))
+    if a.group == 'md' or os.path.exists(a.places):
+        places = json.load(open(a.places))
+    else:  # a new group whose places are not built yet: buoys only
+        log('no places file', a.places, '- tables for buoys only')
+        notes.append('No places file yet: tables for buoys only.')
+        places = {'spots': []}
     tsize = pack.write_tables(a.out, base, table_t, W, layers, places, stations, GRID, NY, NX, TILE)
     meta = pack.meta(now, base, frame_t, table_t, layers, GRID, NY, NX, TILE, sizes, tsize, notes, run=a.run)
+    if a.group != 'md':
+        meta['group'] = a.group
     with open(os.path.join(a.out, 'meta.json'), 'w') as f:
         json.dump(meta, f, separators=(',', ':'))
     log('frames KB', {k: round(v / 1024) for k, v in sizes.items()}, 'tables KB', round(tsize / 1024))

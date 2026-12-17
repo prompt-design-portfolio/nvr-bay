@@ -6,7 +6,7 @@
 // where one is known.
 import * as P from './parse.mjs';
 import * as W from './words.mjs';
-import { seasonFor, calendarAge, autoReadFlag } from './season.mjs';
+import { seasonFor, calendarAge, calendarAgeByAgency, autoReadFlag, agencyLink, AGENCIES, DEFAULT_AGENCY } from './season.mjs';
 import { sunTimes, moon } from './sun.mjs';
 import { mdDate, mdStamp, fmtDay } from './time.mjs';
 
@@ -39,6 +39,16 @@ export function stationReadings(s, raw) {
   const out = {};
   if (s.source === 'coops') {
     for (const p of s.products) out[p] = P.coopsLatest(raw[`coops:${s.id}:${p}`], p);
+    return out;
+  }
+  if (s.source === 'ndbc' && s.no_txt) {
+    // A station NDBC publishes only an .ocean file for (a reserve's water
+    // quality station, such as Taskinas Creek): its water temperature is
+    // that file's OTMP column, in °C as NDBC gives it.
+    const o = P.ndbcOcean(raw[`ndbc-ocean:${s.id}`]), t = P.ndbcOceanTemp(raw[`ndbc-ocean:${s.id}`]);
+    const put = (kind, c, unit, conv = v => v, extra = {}) => { if (s.products.includes(kind)) out[kind] = o.error ? { error: o.error } : !c ? { error: 'no reading' } : { at: c.at, value: conv(c.value), unit, ...extra }; };
+    put('water_temperature', t.error ? null : t.otmp, '°F', cToF, { converted: true });
+    put('salinity', o.sal, 'PSU'); put('oxygen', o.o2, 'mg/L'); put('turbidity', o.turb, 'FTU');
     return out;
   }
   if (s.source === 'ndbc') {
@@ -76,7 +86,10 @@ function nearest(points, at) {
 
 const lastGoodOf = (prev, key) => prev?.last_good?.[key] || null;
 
-export function build({ raw, config, calendar, now, previous = null }) {
+// `byAgency`: the season block names each agency and its flags (a group
+// other than Maryland). Maryland's report keeps its shape exactly (format 1,
+// pinned by tests/golden-md.test.mjs), so it leaves this off.
+export function build({ raw, config, calendar, now, previous = null, byAgency = false }) {
   const day = mdDate(now);
   const lastGood = {};
   const health = {};
@@ -162,15 +175,19 @@ export function build({ raw, config, calendar, now, previous = null }) {
       return st;
     });
 
-    let riverOut = null;
-    if (r.river) {
-      const v = P.usgsLatest(raw[`usgs:${r.river.id}`]);
-      const j = judge(v, { kind: 'river', now, config, lastGood: lastGoodOf(previous, r.river.id) });
-      mark('U.S. Geological Survey', j.ok, !j.ok && `${r.river.name}: ${j.why}`);
-      if (j.ok) lastGood[r.river.id] = v.at.toISOString(); else if (j.last_good) lastGood[r.river.id] = j.last_good;
-      riverOut = j.ok ? { ok: true, name: r.river.name, link: usgsPage(r.river.id), ...v, at: v.at.toISOString(), text: W.river(v, r.river.name) }
-        : { ok: false, name: r.river.name, link: usgsPage(r.river.id), why: j.why, text: `${r.river.name}: ${W.notReporting(j.last_good)}` };
-    }
+    // River flow at the fall line: one gauge (`river`), or several
+    // (`rivers`, where a part of the Bay has more than one river; the report
+    // then lists them all in `rivers` and names the first in `river`).
+    const riverOf = rv => {
+      const v = P.usgsLatest(raw[`usgs:${rv.id}`]);
+      const j = judge(v, { kind: 'river', now, config, lastGood: lastGoodOf(previous, rv.id) });
+      mark('U.S. Geological Survey', j.ok, !j.ok && `${rv.name}: ${j.why}`);
+      if (j.ok) lastGood[rv.id] = v.at.toISOString(); else if (j.last_good) lastGood[rv.id] = j.last_good;
+      return j.ok ? { ok: true, name: rv.name, link: usgsPage(rv.id), ...v, at: v.at.toISOString(), text: W.river(v, rv.name) }
+        : { ok: false, name: rv.name, link: usgsPage(rv.id), why: j.why, text: `${rv.name}: ${W.notReporting(j.last_good)}` };
+    };
+    const riversOut = r.rivers ? r.rivers.map(riverOf) : null;
+    const riverOut = riversOut ? riversOut[0] || null : r.river ? riverOf(r.river) : null;
 
     const fc = P.nwsForecast(raw[`nws:forecast:${r.forecast_zone}`]);
     const fcOk = !fc.error && (now - fc.updated) / 60000 <= config.fresh_minutes.forecast;
@@ -183,8 +200,8 @@ export function build({ raw, config, calendar, now, previous = null }) {
     const sunT = pos ? sunTimes(day, pos.lat, pos.lon) : null;
 
     return {
-      id: r.id, name: r.name, stations, river: riverOut, forecast,
-      season: seasonFor(calendar, day, r.id, config.links),
+      id: r.id, name: r.name, stations, river: riverOut, ...(riversOut ? { rivers: riversOut } : {}), forecast,
+      season: seasonFor(calendar, day, r.id, config.links, r.agency || DEFAULT_AGENCY),
       sun: sunT ? { rise: sunT.rise.toISOString(), set: sunT.set.toISOString(), at: pos.name } : null,
     };
   });
@@ -231,9 +248,27 @@ export function build({ raw, config, calendar, now, previous = null }) {
   }
 
   const m = moon(now);
-  const seasonFlags = [...new Set([...regions.filter(r => r.season.flag).map(r => r.season.flag), autoReadFlag(calendar)].filter(Boolean))];
-  const calAge = calendarAge(calendar, now);
-  const noTargeting = regions.some(r => r.season.status === 'no-targeting');
+  const agencyId = r => config.regions.find(c => c.id === r.id)?.agency || DEFAULT_AGENCY;
+  // Grouped by agency (a group other than Maryland): each flag names its
+  // agency, and each agency has its own "checked" stamp.
+  const seasonFlags = byAgency
+    ? [...new Set(regions.filter(r => r.season.flag).map(r => `${AGENCIES[agencyId(r)]?.name || agencyId(r)}: ${r.season.flag}`))]
+    : [...new Set([...regions.filter(r => r.season.flag).map(r => r.season.flag), autoReadFlag(calendar)].filter(Boolean))];
+  // The calendar's age: Maryland DNR's for Maryland's report (as always);
+  // for another group, its agency's when it has one, else the oldest.
+  const groupAgencies = [...new Set(regions.map(agencyId))];
+  const calAge = !byAgency ? calendarAge(calendar, now)
+    : groupAgencies.map(a => calendarAgeByAgency(calendar, now, a)).sort((a, b) => (a.checked_at ? Date.parse(a.checked_at) : 0) - (b.checked_at ? Date.parse(b.checked_at) : 0))[0];
+  const agencies = byAgency ? Object.fromEntries(groupAgencies.map(a => {
+    const age = calendarAgeByAgency(calendar, now, a);
+    const mine = regions.filter(r => agencyId(r) === a);
+    return [a, { name: AGENCIES[a]?.name || a, link: agencyLink(a, config.links) || null, regions: mine.map(r => r.id),
+      checked_at: age.checked_at, checked_by: age.by, stale: age.stale, empty: !!age.empty,
+      flags: [...new Set(mine.filter(r => r.season.flag).map(r => r.season.flag))] }];
+  })) : null;
+  // A closed season (another agency's, never Maryland DNR's) is kept off
+  // the post's striped bass words as a no-targeting day is.
+  const noTargeting = regions.some(r => r.season.status === 'no-targeting' || r.season.status === 'closed');
 
   // The post is skipped, by rule, when the report cannot stand on its own.
   const skip = [];
@@ -248,7 +283,7 @@ export function build({ raw, config, calendar, now, previous = null }) {
     alerts, alerts_error: al.error || null,
     regions,
     moon: { name: m.name, lit: Math.round(m.lit * 100), text: W.moonLine(m) },
-    season: { calendar_checked_at: calAge.checked_at, calendar_checked_by: calAge.by, calendar_stale: calAge.stale, calendar_empty: !!calAge.empty, flags: seasonFlags, no_targeting: noTargeting },
+    season: { calendar_checked_at: calAge.checked_at, calendar_checked_by: calAge.by, calendar_stale: calAge.stale, calendar_empty: !!calAge.empty, flags: seasonFlags, no_targeting: noTargeting, ...(agencies ? { agencies } : {}) },
     health: Object.entries(health).map(([name, h]) => ({ name, ok: h.ok, failed: h.failed, notes: h.notes })),
     optional_buoys: Object.entries(optional).map(([id, o]) => ({ id, name: o.name, reporting: o.reporting })),
     post: { skip: skip.length > 0, reasons: skip },

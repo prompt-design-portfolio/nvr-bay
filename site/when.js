@@ -5,6 +5,7 @@
 // The day is named when it is not today ("Mon 7:12 am, 14 h ago"), and the
 // date when it is a week or more back. Pages refresh the ages every minute
 // (refreshAges), so a page left open never shows a stale "5 min ago".
+import { regionName, allRegions } from './regions.js';
 export const TZ = 'America/New_York';
 const CLOCK = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
 const WDAY = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' });
@@ -107,7 +108,8 @@ export function alertsInForce(alerts, now = Date.now()) {
   }
   return [...out.values()];
 }
-const REGION_NAME = { upper: 'Upper Bay', middle: 'Middle Bay', lower: 'Lower Bay', potomac: 'Tidal Potomac' };
+// A part of the Bay's name, from data/regions.json (regions.js).
+const REGION_NAME = new Proxy({}, { get: (_, id) => (typeof id === 'string' ? regionName(id) : undefined) });
 // Where a warning applies: the Weather Service's own area text, or the parts
 // of the Bay when an older report did not keep it.
 export const alertArea = a => a.area || (a.regions || []).map(r => REGION_NAME[r] || r).join(', ') || 'area not given';
@@ -121,7 +123,9 @@ export const alertUntil = a => (a.until ? `until ${weekday(a.until)} ${clock(a.u
 // Takes warnings already through alertsInForce. The most serious kind comes
 // first: a Warning before a Watch before an Advisory, then by the Weather
 // Service's own severity, then the earliest end.
-const PART_ORDER = ['upper', 'middle', 'lower', 'potomac'];
+// Maryland's four first, then any other group's parts in the list's order.
+const MD_BAY = ['upper', 'middle', 'lower', 'potomac'];
+const partOrder = () => [...MD_BAY, ...allRegions().map(r => r.id).filter(id => !MD_BAY.includes(id))];
 const SEVERITY = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
 export const alertRank = a => (/Warning/i.test(a.event) ? 30 : /Watch/i.test(a.event) ? 20 : /Advisory/i.test(a.event) ? 10 : 0) + (SEVERITY[a.severity] || 0);
 export function alertGroups(alerts) {
@@ -133,16 +137,19 @@ export function alertGroups(alerts) {
     g.alerts.push(a); g.rank = Math.max(g.rank, alertRank(a));
     for (const r of a.regions || []) if (!g.regions.includes(r)) g.regions.push(r);
   }
-  const first = g => Math.min(...g.regions.map(r => (PART_ORDER.includes(r) ? PART_ORDER.indexOf(r) : 9)), 9);
+  const PART_ORDER = partOrder(), far = PART_ORDER.length + 9;
+  const first = g => Math.min(...g.regions.map(r => (PART_ORDER.includes(r) ? PART_ORDER.indexOf(r) : far)), far);
   for (const g of out.values()) g.regions.sort((a, b) => PART_ORDER.indexOf(a) - PART_ORDER.indexOf(b));
   return [...out.values()].sort((a, b) => b.rank - a.rank || (a.until ? Date.parse(a.until) : Infinity) - (b.until ? Date.parse(b.until) : Infinity) || first(a) - first(b));
 }
-// "Upper, Middle and Lower Bay, Tidal Potomac"; "Lower Bay"; "Middle Bay, Tidal Potomac".
+// "Upper, Middle and Lower Bay, Tidal Potomac"; "Lower Bay"; "Middle Bay,
+// Tidal Potomac". Another group's parts follow by name ("Bay Mouth, York River").
 export function bayParts(regions) {
-  const bay = PART_ORDER.slice(0, 3).filter(r => regions.includes(r)).map(r => REGION_NAME[r].replace(' Bay', ''));
+  const bay = MD_BAY.slice(0, 3).filter(r => regions.includes(r)).map(r => REGION_NAME[r].replace(' Bay', ''));
   const out = [];
   if (bay.length) out.push(`${bay.length > 1 ? `${bay.slice(0, -1).join(', ')} and ${bay.at(-1)}` : bay[0]} Bay`);
   if (regions.includes('potomac')) out.push(REGION_NAME.potomac);
+  for (const id of partOrder().slice(MD_BAY.length)) if (regions.includes(id) && REGION_NAME[id]) out.push(REGION_NAME[id]);
   return out.join(', ');
 }
 // Where one line of the list applies: the parts of the Bay, else the Weather
@@ -152,7 +159,7 @@ export function bayParts(regions) {
 export function groupArea(g) {
   const parts = bayParts(g.regions);
   if (!parts) return g.alerts.length === 1 ? alertArea(g.alerts[0]) : `${g.alerts.length} areas, see Details`;
-  const other = g.alerts.filter(a => !(a.regions || []).some(r => PART_ORDER.includes(r))).length;
+  const known = partOrder(), other = g.alerts.filter(a => !(a.regions || []).some(r => known.includes(r))).length;
   return other ? `${parts} + ${other} other area${other > 1 ? 's' : ''}` : parts;
 }
 // The one warnings bar over the map (Corey, 16 Dec 2026: "give me the

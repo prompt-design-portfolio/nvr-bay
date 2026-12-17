@@ -15,8 +15,15 @@ reading code where possible:
 Prints what agreed and what did not. Exit code 1 if anything disagrees by
 more than one packing step (or 1 knot for the gridpoint, which rounds).
 
-  python3 forecast/check.py DIR
+  python3 forecast/check.py DIR [--group va]
+
+The buoys come from the group's stations (config/groups/, Maryland's from
+config/stations.json). The group file's forecast.check_wind_buoys and
+forecast.check_buoys name them for the wind check and for the wave and Bay
+model checks; without them, every NDBC buoy with a position for the wind
+check and every one of those that measures waves for the others.
 """
+import argparse
 import datetime as dt
 import glob
 import json
@@ -29,12 +36,33 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
+import groups  # noqa: E402
 import pack  # noqa: E402
 from rangefile import RangeFile  # noqa: E402
 
 KN = build.KN
 UTC = dt.timezone.utc
-BUOYS = {'44062': (38.556, -76.415), '44063': (38.963, -76.448), '44042': (38.033, -76.335)}
+
+
+def buoys_for(root, gid):
+    """(wind check buoys, wave and Bay model check buoys, wave office) for a
+    group, from its stations and its group file."""
+    g = groups.load_group(root, gid)
+    seen, wind, waves = set(), [], []
+    for r in g['config']['regions']:
+        for s in r['stations']:
+            if s.get('source') == 'ndbc' and s.get('lat') is not None and s['id'] not in seen:
+                seen.add(s['id'])
+                wind.append(s['id'])
+                if 'waves' in s.get('products', []):
+                    waves.append(s['id'])
+    fc = g['group'].get('forecast', {})
+    wind = fc.get('check_wind_buoys', wind)
+    model = fc.get('check_buoys', waves)
+    unknown = [b for b in wind + model if b not in seen]
+    if unknown:
+        raise ValueError(f'forecast.check_wind_buoys or check_buoys names {unknown}, which are not positioned NDBC buoys of group {gid}')
+    return wind, model, fc.get('nwps_office', 'lwx')
 
 
 def load(d):
@@ -67,7 +95,7 @@ def parse_dur(s):
     return t, t + dt.timedelta(days=int(m.group(1) or 0), hours=int(m.group(2) or 0))
 
 
-def check_gridpoint(meta, tiles, out):
+def check_gridpoint(meta, tiles, out, wind_buoys):
     """Wind, gust and air temperature at every buoy against the Weather
     Service's own forecast for that square (api.weather.gov). Its copy can
     be issued at a different time from ours, so a few hours may differ; a
@@ -76,9 +104,9 @@ def check_gridpoint(meta, tiles, out):
     S = requests.Session()
     S.headers['User-Agent'] = build.UA
     bad = 0
-    for b in ['TPLM2', '44043', '44057', '44061', *BUOYS]:
+    for b in wind_buoys:
         t0, ref = place(tiles, 'buoy:' + b)
-        if 'n' not in ref:
+        if ref is None or 'n' not in ref:
             out.append(f'NWS grid {b}: no square')
             bad += 1
             continue
@@ -111,19 +139,19 @@ def check_gridpoint(meta, tiles, out):
     return bad
 
 
-def check_nwps(meta, tiles, out):
+def check_nwps(meta, tiles, out, buoys, office='lwx'):
     import eccodes
     url = None
     run = meta['layers']['waves']['run']
     t = dt.datetime.fromisoformat(run.replace('Z', '+00:00'))
-    url = f'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwps/prod/er.{t:%Y%m%d}/lwx/{t:%H}/CG1/nwps.t{t:%H}z.cg1.lwx.grib2'
+    url = f'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwps/prod/er.{t:%Y%m%d}/{office}/{t:%H}/CG1/nwps.t{t:%H}z.cg1.{office}.grib2'
     path = '/tmp/check-nwps.grib2'
     with open(path, 'wb') as f:
         f.write(requests.get(url, timeout=300, headers={'User-Agent': build.UA}).content)
     bad = good = 0
-    for b in BUOYS:
+    for b in buoys:
         t0, ref = place(tiles, 'buoy:' + b)
-        if 'w' not in ref:
+        if ref is None or 'w' not in ref:
             out.append(f'waves {b}: no wave square')
             continue
         s = t0['series'][ref['w'][0]]
@@ -145,12 +173,12 @@ def check_nwps(meta, tiles, out):
                             bad += 1
                             out.append(f'waves {b} {vt:%d %H}Z ours {want[vt]} file {ft:.2f} ({n["distance"]:.2f} km)')
                 eccodes.codes_release(h)
-    out.append(f'wave height at 3 buoys: {good} hours agree with the wave file, {bad} differ')
+    out.append(f'wave height at {len(buoys)} buoys: {good} hours agree with the wave file, {bad} differ')
     os.remove(path)
     return bad
 
 
-def check_cbofs(meta, tiles, out):
+def check_cbofs(meta, tiles, out, buoys):
     import h5py
     run = dt.datetime.fromisoformat(meta['layers']['water']['run'].replace('Z', '+00:00'))
     hrs = hours(meta)
@@ -163,9 +191,9 @@ def check_cbofs(meta, tiles, out):
         url = f'https://noaa-nos-ofs-pds.s3.amazonaws.com/cbofs/netcdf/{run:%Y/%m/%d}/cbofs.t{run:%H}z.{run:%Y%m%d}.regulargrid.f{f_:03d}.nc'
         with h5py.File(RangeFile(url, user_agent=build.UA), 'r', rdcc_nbytes=0) as f:
             la, lo = f['Latitude'][:, 0], f['Longitude'][0]
-            for b in BUOYS:
+            for b in buoys:
                 t0, ref = place(tiles, 'buoy:' + b)
-                if 'c' not in ref:
+                if ref is None or 'c' not in ref:
                     continue
                 s = t0['series'][ref['c'][0]]
                 r = int(np.abs(la - s['src'][0]).argmin())
@@ -179,7 +207,7 @@ def check_cbofs(meta, tiles, out):
                     else:
                         bad += 1
                         out.append(f'bay model {b} {name} {t:%d %H}Z ours {mine} file {theirs:.3f}')
-    out.append(f'Bay model water temperature and current at 3 buoys, 3 hours: {good} agree with the model file, {bad} differ')
+    out.append(f'Bay model water temperature and current at {len(buoys)} buoys, 3 hours: {good} agree with the model file, {bad} differ')
     return bad
 
 
@@ -209,16 +237,21 @@ def check_frames(d, meta, tiles, out):
 
 
 def main():
-    d = sys.argv[1]
+    ap = argparse.ArgumentParser()
+    ap.add_argument('dir')
+    ap.add_argument('--group', default='md')
+    a = ap.parse_args()
+    d = a.dir
+    wind_buoys, model_buoys, office = buoys_for(build.ROOT, a.group)
     meta, tiles = load(d)
     out = []
     bad = 0
     if meta['layers']['wind'].get('ok'):
-        bad += check_gridpoint(meta, tiles, out)
+        bad += check_gridpoint(meta, tiles, out, wind_buoys)
     if meta['layers']['waves'].get('ok'):
-        bad += check_nwps(meta, tiles, out)
+        bad += check_nwps(meta, tiles, out, model_buoys, office)
     if meta['layers']['water'].get('ok'):
-        bad += check_cbofs(meta, tiles, out)
+        bad += check_cbofs(meta, tiles, out, model_buoys)
     bad += check_frames(d, meta, tiles, out)
     print('\n'.join(out))
     sys.exit(1 if bad else 0)

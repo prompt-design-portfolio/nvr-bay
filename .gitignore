@@ -3,4 +3,9 @@ node_modules/
 site/map/ratings/
 site/map/rules/
 site/map/fc/
+# Another group's forecast, once public (config/groups/<id>.json files.forecast), as Maryland's.
+site/map/fc-va/
 __pycache__/
+
+# Group previews (Virginia until the owners approve it) are built here, never published.
+preview/

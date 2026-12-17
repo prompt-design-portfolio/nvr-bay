@@ -5,10 +5,16 @@
 // Nothing here is invented: every place has a name from one of those
 // sources, and a place inside a restricted, security or military area is
 // left out. Usage: node tools/build-places.mjs <folder of extracts> <out folder>
+// Another group's places (Virginia): node tools/build-places.mjs <folder> --group va
+// (tools/build-places-group.mjs); with no --group, Maryland's, exactly as before.
 import { disambiguate } from './near.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BOX, inBox, miles, offset, index, centroid, inGeom, simplify, polygons } from './geo.mjs';
+
+const GROUP = process.argv.includes('--group') ? process.argv[process.argv.indexOf('--group') + 1] : null;
+if (GROUP === 'md') { console.error('Maryland is built with no --group: node tools/build-places.mjs <folder of extracts> <out folder>'); process.exit(2); }
+if (GROUP) { const { buildGroup } = await import('./build-places-group.mjs'); await buildGroup(process.argv[2], GROUP); process.exit(0); }
 
 const [IN, OUT] = process.argv.slice(2);
 const nd = f => { const p = path.join(IN, f); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []; };

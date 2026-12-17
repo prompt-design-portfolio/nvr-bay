@@ -10,7 +10,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { slotFor, mdAt, archivedRuns, isArchived } from '../src/runs.mjs';
-import { runDay, rebuildMap, calendarOf, seasonLines } from '../src/run.mjs';
+import { runDay, rebuildMap, calendarOf, seasonLines, agenciesOf } from '../src/run.mjs';
+import { loadGroup } from '../src/groups.mjs';
 import { build } from '../src/report.mjs';
 import { coopsLatest, nwsAlerts, nwsForecast } from '../src/parse.mjs';
 import { plan } from '../src/sources.mjs';
@@ -248,8 +249,10 @@ test('the Report\'s striped bass line and the map\'s gate come from the same cal
   assert.ok(rulesList.length, 'striped bass uses the calendar');
   const calendar = { periods: [{ from: '2026-12-14', to: '2026-12-16', status: 'catch-and-release', regions: ['upper', 'middle'] }] };
   const now = new Date('2026-12-14T12:18:06Z');
-  const report = build({ raw: DEC14(), config, calendar, now });
-  const ratings = buildRatings({ rulesList, places, report, raw: DEC14(), calendar, now });
+  // As the update runs it: Maryland's group configuration, with each part of the Bay's agency.
+  const mdConfig = loadGroup(ROOT, 'md').config;
+  const report = build({ raw: DEC14(), config: mdConfig, calendar, now });
+  const ratings = buildRatings({ rulesList, places, report, raw: DEC14(), calendar, now, agencies: agenciesOf(mdConfig) });
   const gate = Object.values(ratings)[0].gate['2026-12-14'].regions;
   for (const g of report.regions) {
     if (gate[g.id].status === 'not_rated') continue;
@@ -257,6 +260,9 @@ test('the Report\'s striped bass line and the map\'s gate come from the same cal
     assert.equal(gate[g.id].link, g.season.link, g.id);
   }
   assert.equal(report.regions.find(g => g.id === 'lower').season.line, 'Striped bass: check Maryland DNR’s current rules.');
+  // D8: the Potomac's line and link name PRFC, in the report and the gate alike.
+  assert.equal(gate.potomac.line, 'Striped bass: check PRFC’s current rules.');
+  assert.equal(gate.potomac.link, 'https://prfc.us/fishing_potomac.html');
 });
 
 test('a rebuild (page publish) uses the calendar the update used, not a newer one', () => {

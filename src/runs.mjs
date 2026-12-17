@@ -21,6 +21,9 @@
 //     run.json                         every update, the first included
 //     raw.json.gz report.json          later updates only (the first's are
 //                                      the day's own files above)
+//   archive/YYYY/MM/DD/groups/<id>/    another group's updates (Virginia, once
+//                                      public), laid out the same way, with no
+//                                      card or caption (Maryland's only, D13)
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -69,8 +72,11 @@ export function slotFor(now) {
   return { ...describe(day, SLOTS[i]), next: { id: next.id, at: next.at, label: next.label } };
 }
 
-export function dayDir(root, day) { const [y, m, d] = day.split('-'); return path.join(root, 'archive', y, m, d); }
-export const runDir = (root, run) => path.join(dayDir(root, run.day), 'runs', run.key);
+// `group`: Maryland ('md', the default) is the archive's top level, as it
+// always was; another group is under groups/<id>/ in each day.
+const inGroup = (dir, group) => (!group || group === 'md' ? dir : path.join(dir, 'groups', group));
+export function dayDir(root, day, group = 'md') { const [y, m, d] = day.split('-'); return inGroup(path.join(root, 'archive', y, m, d), group); }
+export const runDir = (root, run, group = 'md') => path.join(dayDir(root, run.day, group), 'runs', run.key);
 const readJson = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 const ls = p => (fs.existsSync(p) ? fs.readdirSync(p) : []);
 
@@ -78,11 +84,11 @@ const ls = p => (fs.existsSync(p) ? fs.readdirSync(p) : []);
 // with the paths of its report and raw answers. A day archived before the
 // three updates began (13 and 14 Dec 2026) counts as one update, its
 // slot worked out from the time its report was made.
-export function archivedRuns(root) {
+export function archivedRuns(root, group = 'md') {
   const out = [];
   const base = path.join(root, 'archive');
   for (const y of ls(base)) for (const m of ls(path.join(base, y))) for (const d of ls(path.join(base, y, m))) {
-    const day = `${y}-${m}-${d}`, dir = path.join(base, y, m, d);
+    const day = `${y}-${m}-${d}`, dir = inGroup(path.join(base, y, m, d), group);
     const runs = ls(path.join(dir, 'runs')).filter(k => fs.existsSync(path.join(dir, 'runs', k, 'run.json')));
     for (const key of runs) {
       const rd = path.join(dir, 'runs', key);
@@ -103,8 +109,8 @@ export function archivedRuns(root) {
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-export const isArchived = (root, run) => archivedRuns(root).some(r => r.id === run.id);
-export const latestRun = root => archivedRuns(root).at(-1) || null;
+export const isArchived = (root, run, group = 'md') => archivedRuns(root, group).some(r => r.id === run.id);
+export const latestRun = (root, group = 'md') => archivedRuns(root, group).at(-1) || null;
 export const readGz = p => JSON.parse(zlib.gunzipSync(fs.readFileSync(p)));
 
 // `node src/runs.mjs --due [--now ISO]`: which update is due and whether it

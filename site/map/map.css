@@ -480,6 +480,9 @@ button.term:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px;
   .panel:not([data-state="full"]) .region-row .morning { display: none; }
 }
 @media (max-width: 767px) { .panel.has-ctx .region-row { display: none; } }
+/* More parts of the Bay than fit (another state's chips listed too): the
+   row scrolls, and fades at the edge that has more chips past it. */
+@media (max-width: 767px) { .region-row .chips.scrolls:not(.at-end) { -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent); mask-image: linear-gradient(90deg, #000 86%, transparent); } }
 /* With a spot open, the sheet's own title says its name and word, so the
    one-line summary above it steps aside and the grip alone stays (P28). */
 @media (max-width: 767px) { .panel.has-ctx:not([data-state="closed"]) .sheet-head { min-height: 22px; padding: 8px 14px 6px; } .panel.has-ctx:not([data-state="closed"]) .peek { display: none; } }

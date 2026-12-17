@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { scoreAt, bestWindow, grade, gradeAt, cutPoints, required, bayMiddle, contextFrom, partialCap, hourCaps, capsFor, peakOf, PILLS } from '../site/map/score.js';
-import { seasonFor } from './season.mjs';
+import { seasonFor, DEFAULT_AGENCY } from './season.mjs';
 import { sunTimes } from './sun.mjs';
 import { mdDate, mdMidnight, addDays, coopsTime, fromCoops } from './time.mjs';
 import { miles, inGeom, bbox } from '../tools/geo.mjs';
@@ -20,8 +20,42 @@ export const DAYS = 3, FIRST_HOUR = 4, LAST_HOUR = 21;
 const COOPS = 'https://api.tidesandcurrents.noaa.gov/api/prod/datagetter';
 const APP = 'nvr_bay_report';
 
-export function loadRules(dir) {
-  return fs.readdirSync(dir).filter(f => f.endsWith('.yaml')).sort().map(f => YAML.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+// The rules, one per species. With a group other than Maryland, the
+// group's overlay (rules/groups/<group>/overlay.yaml) is laid over each
+// species: its regions, months, agency and notes replace the base file's,
+// and the result carries the overlay's own version, status and reviewers
+// (owners' Stage 1 plan, 17 Dec 2026). Maryland, and any group without an
+// overlay, reads the species files exactly as they are.
+export function loadRules(dir, group = null) {
+  const base = fs.readdirSync(dir).filter(f => f.endsWith('.yaml')).sort().map(f => YAML.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+  if (!group || group === 'md') return base;
+  const file = path.join(dir, 'groups', group, 'overlay.yaml');
+  if (!fs.existsSync(file)) return base;
+  return withOverlay(base, YAML.parse(fs.readFileSync(file, 'utf8')), path.relative(path.dirname(dir), file).split(path.sep).join('/'));
+}
+
+// Objects are merged key by key; a list or a value replaces the base's.
+export function deepMerge(a, b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b) || !a || typeof a !== 'object' || Array.isArray(a)) return structuredClone(b);
+  const out = structuredClone(a);
+  for (const [k, v] of Object.entries(b)) out[k] = k in out ? deepMerge(out[k], v) : structuredClone(v);
+  return out;
+}
+
+export function withOverlay(base, overlay, file = 'overlay') {
+  const known = new Set(base.map(r => r.species));
+  for (const sp of Object.keys(overlay.species || {})) if (!known.has(sp)) throw new Error(`${file} names "${sp}", which has no rules file.`);
+  return base.map(r => {
+    const o = overlay.species?.[r.species];
+    // A species the overlay does not name is not rated in the group.
+    const merged = o ? deepMerge(r, o) : { ...structuredClone(r), regions: [] };
+    return {
+      ...merged,
+      base_version: r.version, version: overlay.version, status: overlay.status, reviewed_by: overlay.reviewed_by || [],
+      ...(overlay.review_note ? { review_note: overlay.review_note } : {}),
+      overlay: { group: overlay.group, file, ...(overlay.basis_note ? { basis_note: overlay.basis_note } : {}) },
+    };
+  });
 }
 
 // The hours the map covers: 4 am to 9 pm Maryland time, today and the next
@@ -83,7 +117,14 @@ function nearestReading(list, spot, maxMiles) {
 
 // The ratings for every species. `yesterday` is { species: ratings } from
 // the archive, or empty.
-export function buildRatings({ rulesList, places, report, raw, calendar, now, yesterday = {} }) {
+// `agencies`: each part of the Bay's agency ({ regionId: agencyId }, from
+// the group's configuration); a part not named follows Maryland DNR.
+// `placeAgency`: a place whose water another agency regulates, for the
+// striped bass season only ({ placeId: agencyId }, from the group file's
+// `place_agency`): Virginia water already on Maryland's map follows VMRC
+// (owners' rule, 17 Dec 2026). Its gate is kept under "<part>@<agency>"
+// and the place carries that key as `sa`.
+export function buildRatings({ rulesList, places, report, raw, calendar, now, yesterday = {}, agencies = {}, placeAgency = {} }) {
   const day = report.day || mdDate(now);
   const hours = hoursFor(day);
   const t = hours.map(h => Date.parse(h));
@@ -118,15 +159,26 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
     // The gate for each day: in season by month, and the owners' striped
     // bass calendar where the rules say it applies.
     const gate = {};
+    // The places another agency regulates for this fish's season: only a
+    // fish on the season calendar, and only where the place's agency is not
+    // already its part of the Bay's.
+    const sa = {};
+    if (rules.season_calendar && !rules.agency) for (const p of places.spots) {
+      const a = placeAgency[p.id];
+      if (a && a !== (agencies[p.region] || DEFAULT_AGENCY) && regions.includes(p.region)) sa[p.id] = `${p.region}@${a}`;
+    }
+    const gateKeys = [...regions, ...[...new Set(Object.values(sa))].sort()];
     for (let d = 0; d < DAYS; d++) {
       const dd = addDays(day, d), month = Number(dd.slice(5, 7));
       const regionStatus = {};
-      for (const r of regions) {
-        if (!rules.regions.includes(r)) { regionStatus[r] = { status: 'not_rated', line: `${rules.name} is not rated in this part of the Bay.` }; continue; }
+      for (const k of gateKeys) {
+        const [r, own] = k.split('@');
+        if (!rules.regions.includes(r)) { regionStatus[k] = { status: 'not_rated', line: `${rules.name} is not rated in this part of the Bay.` }; continue; }
         if (rules.season_calendar) {
-          const s = seasonFor(calendar, dd, r, links);
-          regionStatus[r] = { status: s.status, line: s.line, link: s.link };
-        } else regionStatus[r] = { status: 'open' };
+          // A fish may follow another agency than its part of the Bay (rules' `agency`).
+          const s = seasonFor(calendar, dd, r, links, own || rules.agency || agencies[r] || DEFAULT_AGENCY);
+          regionStatus[k] = { status: s.status, line: s.line, link: s.link };
+        } else regionStatus[k] = { status: 'open' };
       }
       gate[dd] = { in_season: rules.in_season.months.includes(month), peak: (rules.in_season.peak_months || []).includes(month), regions: regionStatus };
     }
@@ -148,7 +200,7 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
       const shared = { tide: Object.fromEntries(Object.entries(tide).filter(([, v]) => v)), cur: Object.fromEntries(Object.entries(cur).filter(([, v]) => v)), sun };
       for (let i = 0; i < hours.length; i++) {
         const dd = dayOf(i), g = gate[dd];
-        if (!g.in_season || !rated(g.regions[p.region].status)) { sc.push(null); pa.push(0); continue; }
+        if (!g.in_season || !rated(g.regions[sa[p.id] || p.region].status)) { sc.push(null); pa.push(0); continue; }
         const ctx = contextFrom(report, shared, p, refs, dd, bayMid);
         const r = scoreAt(p, rules, ctx, t[i]);
         if (r.not_rated) notes.add(r.not_rated);
@@ -159,7 +211,7 @@ export function buildRatings({ rulesList, places, report, raw, calendar, now, ye
       spots.push({
         // rg: the place's part of the Bay, for the hour cap of partial
         // ratings (score.js hourCaps, by part of the Bay since 16 Dec 2026).
-        id: p.id, rg: p.region, sc, ...refs,
+        id: p.id, rg: p.region, ...(sa[p.id] ? { sa: sa[p.id] } : {}), sc, ...refs,
         // pa: 1 for each hour rated partially (missing some data, see
         // score.js gradeAt), written only when there is one.
         ...(pa.some(Boolean) ? { pa } : {}),

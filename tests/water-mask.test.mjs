@@ -20,3 +20,46 @@ test('the water mask and the forecast layer agree on where it lies', () => {
   assert.equal(corners.length, 4); assert.equal(corners[0][0], num(build, 'lon0')); assert.equal(corners[1][0], num(build, 'lon1'));
   assert.ok(corners[0][1] >= num(build, 'lat1') && corners[2][1] <= num(build, 'lat0'), 'covers the whole area the map can show');
 });
+
+// Virginia's water pictures (tools/build-water-mask.mjs --group va). They
+// are built into preview/, which is not kept in git, so a copy made on
+// 17 Dec 2026 is pinned in tests/fixtures/va-water/ (about 37 KB) and
+// checked always; the preview's own are checked too where built: the size
+// its group file gives, one bit a pixel, small, and the Bay only: water in
+// the open Bay, none on the Atlantic side of the mouth line.
+import zlib from 'zlib';
+import { loadGroup, outPaths } from '../src/groups.mjs';
+const va = (() => { const { group } = loadGroup(ROOT, 'va'); return { group, o: outPaths(ROOT, group) }; })();
+const PINNED = path.join(ROOT, 'tests/fixtures/va-water');
+const vaSets = [['the pinned copy', path.join(PINNED, path.basename(va.o.water)), path.join(PINNED, path.basename(va.o.water_fill))]];
+if (fs.existsSync(va.o.water) && fs.existsSync(va.o.water_fill)) vaSets.push(['preview/', va.o.water, va.o.water_fill]);
+for (const [what, waterFile, fillFile] of vaSets) test(`Virginia's water mask is the Bay only, and small (${what})`, () => {
+  const M = va.group.map.water_mask, png = fs.readFileSync(waterFile);
+  assert.equal(png.readUInt32BE(16), M.w); assert.equal(png.readUInt32BE(20), M.h);
+  assert.equal(png[24], 1, 'one bit per pixel'); assert.ok(png.length < 80 * 1024, 'small enough for a phone');
+  const fill = fs.readFileSync(fillFile);
+  assert.equal(fill[24], 2); assert.equal(fill[25], 3, 'palette'); assert.ok(fill.length < 80 * 1024);
+  // Read the mask's pixels (filter 0 on every row, as the build writes it).
+  const idat = []; for (let at = 8; at < png.length;) { const len = png.readUInt32BE(at), type = png.toString('ascii', at + 4, at + 8); if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + len)); at += 12 + len; }
+  const raw = zlib.inflateSync(Buffer.concat(idat)), rb = Math.ceil(M.w / 8);
+  const at = (lon, lat) => { const x = Math.floor(((lon - M.lon0) / (M.lon1 - M.lon0)) * M.w), y = Math.floor(((M.lat1 - lat) / (M.lat1 - M.lat0)) * M.h); return (raw[y * (rb + 1) + 1 + (x >> 3)] >> (7 - (x & 7))) & 1; };
+  assert.equal(at(-76.1, 37.4), 1, 'the open Bay off Cape Charles');
+  assert.equal(at(-76.2, 37.0), 1, 'Thimble Shoal');
+  assert.equal(at(-75.8, 36.95), 0, 'the Atlantic east of the mouth');
+  assert.equal(at(-75.75, 37.3), 0, 'the Eastern Shore\'s Atlantic side');
+  const js = fs.readFileSync(waterFile.replace(/\.png$/, '.js'), 'utf8');
+  assert.match(js, new RegExp(`src: '${path.basename(va.o.water)}', lon0: ${M.lon0}, lon1: ${M.lon1}, lat0: ${M.lat0}, lat1: ${M.lat1}`));
+  const corners = JSON.parse(js.match(/coordinates: (\[\[.*\]\])/)[1]);
+  assert.ok(corners[0][1] >= M.lat1 && corners[2][1] <= M.lat0 && corners[0][0] <= M.lon0 && corners[1][0] >= M.lon1, 'covers the group\'s area');
+  // The navy fill (two bits a pixel, in the map's projection) covers open
+  // water on both sides of the mouth line, as Maryland's does: USGS has no
+  // imagery over open water from zoom 9 in, and the Atlantic showed its
+  // empty tiles as dark blocks without it (QA, 17 Dec 2026).
+  const fidat = []; for (let at = 8; at < fill.length;) { const len = fill.readUInt32BE(at), type = fill.toString('ascii', at + 4, at + 8); if (type === 'IDAT') fidat.push(fill.subarray(at + 8, at + 8 + len)); at += 12 + len; }
+  const fw = fill.readUInt32BE(16), fh = fill.readUInt32BE(20), frb = Math.ceil(fw / 4), fraw = zlib.inflateSync(Buffer.concat(fidat));
+  const merc = lat => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const fillAt = (lon, lat) => { const x = Math.floor(((lon - corners[0][0]) / (corners[1][0] - corners[0][0])) * fw), y = Math.floor(((merc(corners[0][1]) - merc(lat)) / (merc(corners[0][1]) - merc(corners[2][1]))) * fh); return (fraw[y * (frb + 1) + 1 + (x >> 2)] >> (6 - 2 * (x & 3))) & 3; };
+  assert.equal(fillAt(-75.6, 37.0), 1, 'navy on the Atlantic east of the mouth');
+  assert.equal(fillAt(-75.3, 37.6), 1, 'navy on the Atlantic off the Eastern Shore');
+  assert.equal(fillAt(-75.9, 37.6), 0, 'none on the Eastern Shore\'s land');
+});

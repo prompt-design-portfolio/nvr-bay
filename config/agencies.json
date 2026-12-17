@@ -1,0 +1,36 @@
+{
+  "_about": "The agencies whose rules a part of the Bay follows (owners' approved Stage 1 plan, 17 Dec 2026). Each region names one agency in its own file; a fish may name another where its rules come from a different agency (Virginia DWR for freshwater fish in Virginia's tidal rivers). The season calendar's periods name their agency; a period with no regions covers every region of its agency only. Owners enter VMRC and PRFC periods in NVR HQ; no agent or program writes them. Links checked 17 Dec 2026: the PRFC and Virginia Administrative Code pages answered; VMRC's own site refused automated reads, so its summary page is listed as the owners gave it and must be confirmed in a browser.",
+  "agencies": {
+    "md-dnr": {
+      "name": "Maryland DNR",
+      "possessive": "Maryland DNR\u2019s",
+      "link": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+      "hosts": ["maryland.gov"]
+    },
+    "prfc": {
+      "name": "PRFC",
+      "full_name": "Potomac River Fisheries Commission",
+      "possessive": "PRFC\u2019s",
+      "link": "https://prfc.us/fishing_potomac.html",
+      "also": "https://prfc.us/Commission_Orders_and_Policies.html",
+      "covers": "The tidal Potomac main stem below Washington. Maryland's tributaries follow Maryland DNR, Virginia's follow VMRC (below the Route 301 bridge) or Virginia DWR (above it), DC water follows DC.",
+      "hosts": ["prfc.us"]
+    },
+    "vmrc": {
+      "name": "VMRC",
+      "full_name": "Virginia Marine Resources Commission",
+      "possessive": "VMRC\u2019s",
+      "link": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm",
+      "also": "https://law.lis.virginia.gov/admincode/title4/agency20/chapter252/",
+      "link_checked": "not verified: mrc.virginia.gov refused automated reads on 17 Dec 2026; an owner confirms it in a browser",
+      "hosts": ["mrc.virginia.gov", "law.lis.virginia.gov"]
+    },
+    "va-dwr": {
+      "name": "Virginia DWR",
+      "full_name": "Virginia Department of Wildlife Resources",
+      "possessive": "Virginia DWR\u2019s",
+      "link": "https://dwr.virginia.gov/fishing/regulations/tidal-waters/",
+      "hosts": ["dwr.virginia.gov"]
+    }
+  }
+}

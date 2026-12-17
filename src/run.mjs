@@ -14,6 +14,13 @@
 //
 // --replay with --now and without --no-archive archives the replay as the
 // update due at that moment (tests use a temporary copy of the folder).
+//
+// --group <id> runs any of these for one group (config/groups/<id>.json):
+// its own stations, places, rules and report, written to its own files.
+// Without it, Maryland ("md"), exactly as before. A group that is not
+// public writes only under preview/site/ (src/groups.mjs outPaths), and
+// is used with --no-archive or --record; the scheduled job runs only the
+// public groups (node src/groups.mjs --public).
 import fs from 'node:fs';
 import YAML from 'yaml';
 import path from 'node:path';
@@ -26,6 +33,7 @@ import { cardSvg, renderPng } from './card.mjs';
 import { loadRules, predictionPlan, buildRatings, summary, peakWords } from './hotmap.mjs';
 import { slotFor, dayDir, runDir, isArchived, archivedRuns, latestRun, readGz, mdMinutes } from './runs.mjs';
 import { measured } from './buoys.mjs';
+import { listGroups, loadGroup, outPaths } from './groups.mjs';
 
 export { dayDir, mdMinutes };
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,14 +46,24 @@ export function withoutSeries(report) {
   return r;
 }
 
-const archiveDays = root => [...new Set(archivedRuns(root).map(r => r.day))];
+const archiveDays = (root, group = 'md') => [...new Set(archivedRuns(root, group).map(r => r.day))];
+
+// Only Maryland's update makes the day's card, caption and post (owners'
+// Stage 1 decision D13, 17 Dec 2026: the card is laid out for Maryland's
+// four parts of the Bay). Another group is on the map only.
+export const postsDaily = group => group === 'md';
+// The agency of each part of a group's Bay, for the striped bass gate.
+export const agenciesOf = config => Object.fromEntries(config.regions.filter(r => r.agency).map(r => [r.id, r.agency]));
+// Places whose water another agency regulates, for the striped bass season
+// only (the group file's `place_agency`; src/hotmap.mjs buildRatings).
+export const placeAgenciesOf = group => Object.fromEntries((group.place_agency || []).map(p => [p.id, p.agency]));
 
 // The places' best scores on the latest day before this one, for "what
 // changed since yesterday", as { species: { spots: [{ id, peak }] } }.
-export function previousRatings(root, day) {
-  const prev = archiveDays(root).filter(d => d < day && fs.existsSync(path.join(dayDir(root, d), 'hot', 'peaks.json.gz'))).pop();
+export function previousRatings(root, day, group = 'md') {
+  const prev = archiveDays(root, group).filter(d => d < day && fs.existsSync(path.join(dayDir(root, d, group), 'hot', 'peaks.json.gz'))).pop();
   if (!prev) return {};
-  const file = readGz(path.join(dayDir(root, prev), 'hot', 'peaks.json.gz'));
+  const file = readGz(path.join(dayDir(root, prev, group), 'hot', 'peaks.json.gz'));
   // `cut`: that day's cut points (out of 100), kept since version 0.4 of the rules, so
   // yesterday's best is named with yesterday's grades. Days kept before
   // have none, and the page then says nothing about the change.
@@ -81,32 +99,34 @@ export function calendarOf(report, root) {
 // The page's ratings for the latest archived update, rebuilt from its report,
 // its raw answers and its own season calendar, with today's rules. Never
 // fetches anything.
-export function rebuildMap({ root = ROOT } = {}) {
-  const placesPath = path.join(root, 'site', 'map', 'places.json');
+export function rebuildMap({ root = ROOT, group = 'md' } = {}) {
+  const { group: g, config } = loadGroup(root, group);
+  const paths = outPaths(root, g);
+  const placesPath = paths.places;
   if (!fs.existsSync(placesPath)) return { none: 'no places file' };
-  for (const run of archivedRuns(root).reverse()) {
+  for (const run of archivedRuns(root, group).reverse()) {
     const src = run.predictions || run.raw;
     if (!fs.existsSync(src)) continue;
     const raw = readGz(src);
     if (!Object.keys(raw).some(k => k.startsWith('hot:'))) continue;
     const report = readJson(run.report);
-    const rulesList = loadRules(path.join(root, 'rules'));
+    const rulesList = loadRules(path.join(root, 'rules'), group);
     const rated = run.legacy ? readJsonMaybe(path.join(run.dir, 'hot', 'rated_at.json'))?.at : null;
     const now = new Date(rated || report.generated_at);
-    const ratings = buildRatings({ rulesList, places: readJson(placesPath), report, raw, calendar: calendarOf(report, root), now, yesterday: previousRatings(root, report.day) });
+    const ratings = buildRatings({ rulesList, places: readJson(placesPath), report, raw, calendar: calendarOf(report, root), now, yesterday: previousRatings(root, report.day, group), agencies: agenciesOf(config), placeAgency: placeAgenciesOf(g) });
     // Days archived before updates had ids: the update their report's time falls in.
     const runInfo = report.run || slotFor(new Date(report.generated_at));
     for (const r of Object.values(ratings)) r.run = runInfo;
-    writeMapData(root, ratings, rulesList);
+    writeMapData(root, ratings, rulesList, group === 'md' ? {} : { ratingsDir: paths.ratings, rulesDir: paths.rules, config });
     return { day: report.day, run: runInfo.id, species: Object.keys(ratings).length };
   }
   return { none: 'no archived update has Hot Map predictions' };
 }
 const readJsonMaybe = p => (fs.existsSync(p) ? readJson(p) : null);
 
-export function previousReport(root, day) {
-  const days = archiveDays(root).filter(d => d < day && fs.existsSync(path.join(dayDir(root, d), 'report.json')));
-  return days.length ? readJson(path.join(dayDir(root, days.at(-1)), 'report.json')) : null;
+export function previousReport(root, day, group = 'md') {
+  const days = archiveDays(root, group).filter(d => d < day && fs.existsSync(path.join(dayDir(root, d, group), 'report.json')));
+  return days.length ? readJson(path.join(dayDir(root, days.at(-1), group), 'report.json')) : null;
 }
 
 // One update. `run` is the update due at `now` unless given. With
@@ -116,12 +136,15 @@ export function previousReport(root, day) {
 // report did (raw answers, report, caption, card); later updates keep their
 // own raw answers and report under runs/HHMM/ and never touch the day's card
 // or caption, which are what the social agent posts.
-export async function runDay({ root = ROOT, raw, now, run = slotFor(now), write = true, archive = write, png = true }) {
-  const config = readJson(path.join(root, 'config', 'stations.json'));
+export async function runDay({ root = ROOT, raw, now, run = slotFor(now), write = true, archive = write, png = true, group: gid = 'md' }) {
+  const { group, config } = loadGroup(root, gid);
+  const paths = outPaths(root, group);
+  const daily = postsDaily(gid);
   const calendar = readJson(path.join(root, 'season', 'striped-bass.json'));
-  const dir = dayDir(root, run.day);
-  if (archive && isArchived(root, run)) return { already: true, day: run.day, dir, run };
-  const placesPath = path.join(root, 'site', 'map', 'places.json');
+  if (archive && group.public !== true) throw new Error(`Group ${gid} is not public, so it is never archived; run it with archive: false.`);
+  const dir = dayDir(root, run.day, gid);
+  if (archive && isArchived(root, run, gid)) return { already: true, day: run.day, dir, run };
+  const placesPath = paths.places;
   const places = fs.existsSync(placesPath) ? readJson(placesPath) : null;
   if (!raw) {
     raw = await fetchAll(plan(config, now));
@@ -129,18 +152,24 @@ export async function runDay({ root = ROOT, raw, now, run = slotFor(now), write 
     // the archive holds every answer the ratings came from.
     if (places) Object.assign(raw, await fetchAll(predictionPlan(places, now)));
   }
-  const report = build({ raw, config, calendar, now, previous: previousReport(root, run.day) });
+  const report = build({ raw, config, calendar, now, previous: previousReport(root, run.day, gid), byAgency: gid !== 'md' });
   report.run = run;
   report.season.calendar = calendar;
+  if (gid !== 'md') {
+    // Another group's report names its own water and is not posted (D13).
+    report.group = { id: group.id, name: group.name, public: group.public === true };
+    report.title = report.title.replace('Chesapeake Bay report', `${group.name} report`);
+    report.post = { skip: true, reasons: ['the daily card and post are made from Maryland\u2019s report only, owners\u2019 Stage 1 decision D13'] };
+  }
   const dayReport = path.join(dir, 'report.json');
   const first = !fs.existsSync(dayReport);
   let cap = null, svg = null, image = null;
-  if (first) {
+  if (daily && first) {
     cap = caption(report, { address: config.page_address || '' });
     svg = cardSvg(report, { address: config.page_address || '' });
     image = png ? await renderPng(svg, root) : null;
     report.card = { caption: cap, fingerprint: image ? fingerprint(image, cap) : null, image: `archive/${run.day.replaceAll('-', '/')}/card.png` };
-  } else {
+  } else if (daily) {
     // A later update shows the day's card and its post decision, unchanged,
     // so the page, NVR HQ and the archive all name the same card.
     const d = readJson(dayReport);
@@ -151,24 +180,26 @@ export async function runDay({ root = ROOT, raw, now, run = slotFor(now), write 
   // predictions (a replay of an older day without them builds none), from
   // the same report and calendar as the striped bass line.
   const hot = places && Object.keys(raw).some(k => k.startsWith('hot:'));
-  const rulesList = hot ? loadRules(path.join(root, 'rules')) : [];
+  const rulesList = hot ? loadRules(path.join(root, 'rules'), gid) : [];
   const ratings = hot
-    ? buildRatings({ rulesList, places, report, raw, calendar, now, yesterday: previousRatings(root, report.day) })
+    ? buildRatings({ rulesList, places, report, raw, calendar, now, yesterday: previousRatings(root, report.day, gid), agencies: agenciesOf(config), placeAgency: placeAgenciesOf(group) })
     : null;
   if (ratings) for (const r of Object.values(ratings)) r.run = run;
-  if (!write) return { report, svg, image, cap, ratings, run, first };
+  if (!write) return { report, svg, image, cap, ratings, run, first, group: gid };
   if (archive) {
     const once = (d, name, data) => { fs.mkdirSync(path.dirname(path.join(d, name)), { recursive: true }); fs.writeFileSync(path.join(d, name), data, { flag: 'wx' }); }; // fails if it exists
-    const rd = runDir(root, run);
+    const rd = runDir(root, run, gid);
     if (first) {
       // The raw answers, compressed (about a tenth of the size), and the
       // report without the month of hourly readings, which the raw answers
       // already hold.
       once(dir, 'raw.json.gz', zlib.gzipSync(JSON.stringify(raw)));
       once(dir, 'report.json', JSON.stringify(withoutSeries(report), null, 1));
-      once(dir, 'caption.txt', cap);
-      once(dir, 'card.svg', svg);
-      if (image) once(dir, 'card.png', image);
+      if (daily) {
+        once(dir, 'caption.txt', cap);
+        once(dir, 'card.svg', svg);
+        if (image) once(dir, 'card.png', image);
+      }
       if (ratings) once(dir, path.join('hot', 'peaks.json.gz'), zlib.gzipSync(JSON.stringify(peaksOf(ratings, rulesList))));
     } else {
       once(rd, 'raw.json.gz', zlib.gzipSync(JSON.stringify(raw)));
@@ -178,34 +209,69 @@ export async function runDay({ root = ROOT, raw, now, run = slotFor(now), write 
   }
   // The page's copy of the latest update (the archive keeps every one). The
   // page's card changes only with the day's first update.
-  const site = path.join(root, 'site', 'data');
-  fs.mkdirSync(site, { recursive: true });
-  fs.writeFileSync(path.join(site, 'latest.json'), JSON.stringify(report));
-  if (image && archive) fs.writeFileSync(path.join(site, 'card.png'), image);
-  if (ratings) writeMapData(root, ratings, rulesList);
-  return { report, dir: first ? dir : runDir(root, run), ratings, run, first };
+  fs.mkdirSync(path.dirname(paths.report), { recursive: true });
+  fs.writeFileSync(paths.report, JSON.stringify(report));
+  if (image && archive) fs.writeFileSync(path.join(path.dirname(paths.report), 'card.png'), image);
+  if (ratings) writeMapData(root, ratings, rulesList, gid === 'md' ? {} : { ratingsDir: paths.ratings, rulesDir: paths.rules, config });
+  // The page's list of groups and their parts of the Bay: written by a
+  // public group's update, listing the public groups only (Maryland alone
+  // until Virginia is switched on). A preview writes its own
+  // (tools/preview.mjs).
+  if (group.public === true) writeRegionsIndex(path.join(root, 'site', 'data', 'regions.json'), regionsIndex(root, listGroups(root).filter(g => g.public === true)));
+  return { report, dir: first ? dir : runDir(root, run, gid), ratings, run, first, group: gid, raw };
+}
+
+// The page's list of groups: for each, its name, its files (paths under
+// site/), its map view and its parts of the Bay with their agency. The page
+// builds its region chips from this and loads a group's files only when one
+// of its parts is chosen. { format, groups: [...], agencies: { id: { name, link } } }.
+export function regionsIndex(root, groups) {
+  const agencies = readJsonMaybe(path.join(root, 'config', 'agencies.json'))?.agencies || {};
+  const strip = o => JSON.parse(JSON.stringify(o, (k, v) => (k === '_about' ? undefined : v)));
+  const used = new Set();
+  const out = groups.map(g => {
+    const { config } = loadGroup(root, g.id);
+    // A part's name and chip label: the group file's (Maryland's chips keep
+    // the page's names), its agency from the loader.
+    const regions = config.regions.map(r => {
+      const gr = (g.regions || []).find(x => typeof x === 'object' && x.id === r.id) || {};
+      if (r.agency) used.add(r.agency);
+      return { id: r.id, name: gr.name || r.name, short: gr.short || r.short || gr.name || r.name, agency: r.agency || 'md-dnr' };
+    });
+    return { id: g.id, name: g.name, default_region: g.default_region || regions[0]?.id || null, files: g.files || {}, map: strip(g.map || {}), regions };
+  });
+  return {
+    format: 'nvr-bay-regions/1',
+    groups: out,
+    agencies: Object.fromEntries([...used].filter(a => agencies[a]).map(a => [a, { name: agencies[a].name, ...(agencies[a].full_name ? { full_name: agencies[a].full_name } : {}), link: agencies[a].link }])),
+  };
+}
+export function writeRegionsIndex(file, index) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(index, null, 1) + '\n');
 }
 
 // The page's copy of the latest ratings, the rules as the page reads them,
-// and an index of species.
-export function writeMapData(root, ratings, rulesList) {
-  const map = path.join(root, 'site', 'map');
-  fs.mkdirSync(path.join(map, 'ratings'), { recursive: true });
-  fs.mkdirSync(path.join(map, 'rules'), { recursive: true });
-  for (const [sp, r] of Object.entries(ratings)) fs.writeFileSync(path.join(map, 'ratings', `${sp}.json`), JSON.stringify(r));
-  for (const r of rulesList) fs.writeFileSync(path.join(map, 'rules', `${r.species}.json`), JSON.stringify(r, null, 1));
+// and an index of species. Maryland's go to site/map/ratings and
+// site/map/rules, with station positions from config/stations.json, as
+// always; another group passes its own folders and configuration.
+export function writeMapData(root, ratings, rulesList, { ratingsDir = path.join(root, 'site', 'map', 'ratings'), rulesDir = path.join(root, 'site', 'map', 'rules'), config = null } = {}) {
+  fs.mkdirSync(ratingsDir, { recursive: true });
+  fs.mkdirSync(rulesDir, { recursive: true });
+  for (const [sp, r] of Object.entries(ratings)) fs.writeFileSync(path.join(ratingsDir, `${sp}.json`), JSON.stringify(r));
+  for (const r of rulesList) fs.writeFileSync(path.join(rulesDir, `${r.species}.json`), JSON.stringify(r, null, 1));
   // The settings for the wind and warning flags beside a rating (shared by
   // every species; they never change a score).
   const cond = path.join(root, 'rules', 'shared', 'conditions.yaml');
-  if (fs.existsSync(cond)) fs.writeFileSync(path.join(map, 'rules', 'conditions.json'), JSON.stringify(YAML.parse(fs.readFileSync(cond, 'utf8')), null, 1));
+  if (fs.existsSync(cond)) fs.writeFileSync(path.join(rulesDir, 'conditions.json'), JSON.stringify(YAML.parse(fs.readFileSync(cond, 'utf8')), null, 1));
   // Station positions for the map's layers, from the configuration: a buoy
   // NOAA has pulled for winter, or one a report was built without, still has
   // its true place on the map (grey, not reporting).
   const pos = {};
-  (function walk(o) { if (Array.isArray(o)) return o.forEach(walk); if (o && typeof o === 'object') { if (o.id && o.lat != null && o.lon != null) pos[o.id] = { lat: o.lat, lon: o.lon }; Object.values(o).forEach(walk); } })(readJson(path.join(root, 'config', 'stations.json')));
-  fs.writeFileSync(path.join(map, 'ratings', 'stations.json'), JSON.stringify(pos));
+  (function walk(o) { if (Array.isArray(o)) return o.forEach(walk); if (o && typeof o === 'object') { if (o.id && o.lat != null && o.lon != null) pos[o.id] = { lat: o.lat, lon: o.lon }; Object.values(o).forEach(walk); } })(config || readJson(path.join(root, 'config', 'stations.json')));
+  fs.writeFileSync(path.join(ratingsDir, 'stations.json'), JSON.stringify(pos));
   const first = Object.values(ratings)[0];
-  fs.writeFileSync(path.join(map, 'ratings', 'index.json'), JSON.stringify({
+  fs.writeFileSync(path.join(ratingsDir, 'index.json'), JSON.stringify({
     format: 'nvr-hot-map-index/1', day: first?.day, generated_at: first?.generated_at, run: first?.run || null,
     species: rulesList.map(r => summary(ratings[r.species], r)),
     season: seasonLines(ratings, rulesList),
@@ -224,8 +290,8 @@ export function seasonLines(ratings, rulesList) {
 
 // The buoys' last 24 hours for the forecast tables and graphs, from the same
 // raw answers as the report (src/buoys.mjs explains).
-export function writeMeasured(root, out, { raw, now, run }) {
-  const config = readJson(path.join(root, 'config', 'stations.json'));
+export function writeMeasured(root, out, { raw, now, run, group = 'md' }) {
+  const config = group === 'md' ? readJson(path.join(root, 'config', 'stations.json')) : loadGroup(root, group).config;
   const m = measured(config, raw, now, run);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'measured.json'), JSON.stringify(m));
@@ -241,14 +307,18 @@ function tellJob(values) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const now = arg('--now') ? new Date(arg('--now')) : new Date();
   if (Number.isNaN(now.getTime())) { console.error('--now is not a readable time.'); process.exit(2); }
+  const gid = arg('--group') || 'md';
+  let loaded;
+  try { loaded = loadGroup(ROOT, gid); } catch (e) { console.error(e.message); process.exit(2); }
+  const paths = outPaths(ROOT, loaded.group);
+  const rel = p => path.relative(ROOT, p);
   if (process.argv.includes('--rebuild-map')) {
-    const out = rebuildMap();
+    const out = rebuildMap({ group: gid });
     console.log(out.none ? `Hot Map: nothing rebuilt (${out.none}).` : `Hot Map: ratings for update ${out.run} rebuilt from the archive (${out.species} species).`);
   } else if (arg('--record')) {
-    const config = readJson(path.join(ROOT, 'config', 'stations.json'));
-    const raw = await fetchAll(plan(config, now));
-    const placesPath = path.join(ROOT, 'site', 'map', 'places.json');
-    if (fs.existsSync(placesPath)) Object.assign(raw, await fetchAll(predictionPlan(readJson(placesPath), now)));
+    const raw = await fetchAll(plan(loaded.config, now));
+    if (fs.existsSync(paths.places)) Object.assign(raw, await fetchAll(predictionPlan(readJson(paths.places), now)));
+    else console.log(`No places file at ${rel(paths.places)}: recorded without the Hot Map's predictions.`);
     fs.mkdirSync(arg('--record'), { recursive: true });
     fs.writeFileSync(path.join(arg('--record'), 'raw.json'), JSON.stringify(raw));
     const bad = Object.values(raw).filter(r => r.status !== 200);
@@ -257,17 +327,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     const archive = !process.argv.includes('--no-archive');
     if (arg('--replay') && !arg('--now')) { console.error('--replay needs --now, the moment the answers were recorded.'); process.exit(2); }
+    // A group the public does not see yet is never archived (the archive is
+    // published with the repository): preview it with --no-archive.
+    if (archive && loaded.group.public !== true) { console.error(`Group ${gid} is not public: run it with --no-archive (it writes only under preview/site/).`); process.exit(2); }
     const raw = arg('--replay') ? readJson(arg('--replay')) : null;
-    const out = await runDay({ raw, now, archive });
+    const out = await runDay({ raw, now, archive, group: gid });
     if (out.already) {
       console.log(`Update ${out.run.id} is already in the archive; nothing changed. Next update ${out.run.next.id}.`);
       tellJob({ ran: 'false', run_id: out.run.id });
     } else {
       const r = out.report;
       if (!archive) {
-        const m = writeMeasured(ROOT, path.join(ROOT, 'site', 'map', 'fc'), { raw: raw || {}, now, run: out.run });
-        console.log(`${r.title}, update ${out.run.id}: local snapshot written to site/data/latest.json, site/map/ratings, site/map/rules and site/map/fc/measured.json (${Object.keys(m.stations).length} buoys). The archive was not touched.`);
-      } else console.log(`${r.title}, update ${out.run.id}: written to ${path.relative(ROOT, out.dir)}${out.first ? ' (the day\'s first update: card and caption)' : ''}.`);
+        // The answers this run used: the replayed ones, or the ones it fetched.
+        const m = writeMeasured(ROOT, paths.forecast, { raw: raw || out.raw || {}, now, run: out.run, group: gid });
+        console.log(`${r.title}, update ${out.run.id}: local snapshot written to ${rel(paths.report)}, ${rel(paths.ratings)}, ${rel(paths.rules)} and ${rel(path.join(paths.forecast, 'measured.json'))} (${Object.keys(m.stations).length} buoys). The archive was not touched.`);
+      } else console.log(`${r.title}, update ${out.run.id}: written to ${rel(out.dir)}${out.first && postsDaily(gid) ? ' (the day\'s first update: card and caption)' : ''}.`);
       console.log(r.post.skip ? `Post: skipped (${r.post.reasons.join('; ')}).` : 'Post: ready.');
       for (const h of r.health) console.log(`  ${h.name}: ${h.ok} reporting, ${h.failed} not${h.notes.length ? ` (${h.notes.join('; ')})` : ''}`);
       tellJob({ ran: 'true', run_id: out.run.id });

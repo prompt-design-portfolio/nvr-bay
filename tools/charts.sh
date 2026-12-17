@@ -2,7 +2,10 @@
 # Builds the Hot Map's base map and named places from official data.
 # Needs GDAL (ogr2ogr) and tippecanoe. Run by hand or by a weekly job:
 # charts change rarely. Usage: tools/charts.sh <work-folder>
+# Another group (Virginia): tools/charts.sh <work-folder> --group va, which
+# runs tools/charts-group.sh; with no group, Maryland's, exactly as before.
 set -euo pipefail
+if [ "${2:-}" = "--group" ] && [ "${3:-md}" != md ]; then exec "$(dirname "$0")/charts-group.sh" "$1" "$3"; fi
 W=${1:?work folder}; HERE=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$W/enc" "$W/nd"
 if [ ! -f "$W/enc/MD_ENCs.zip" ]; then curl -sS -m 300 -o "$W/enc/MD_ENCs.zip" https://charts.noaa.gov/ENCs/MD_ENCs.zip; fi

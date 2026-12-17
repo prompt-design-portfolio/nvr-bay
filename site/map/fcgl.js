@@ -16,8 +16,7 @@
 // targets, which older iPhones do not give reliably; a few hundred particles
 // cost far less than the map's own drawing.
 
-import { WATER } from './water.js';
-import { waterImage, isWater, GLSL_WATER, WBOX } from './watermask.js';
+import { waterImage, waterVersion, waterBox, isWater, GLSL_WATER, WBOX } from './watermask.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -106,9 +105,13 @@ export function createFcGl({ getMap, canRun, onSlow }) {
   let gl = null, ok = true, inst = null, vao = null;
   let washP = null, segP = null, cornerBuf = null, segBuf = null, lutTex = null, waterTex = null;
   // The water texture is made once the image has arrived; until then the wash is drawn unmasked.
+  let waterVer = -1;
   function water() {
+    // Another group's outline was chosen: its picture replaces this copy.
+    if (waterTex && waterVer !== waterVersion()) { gl.deleteTexture(waterTex); waterTex = null; }
     if (waterTex) return waterTex;
     const img = waterImage(); if (!img.complete || !img.naturalWidth) return null;
+    waterVer = waterVersion();
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, img);
@@ -174,9 +177,9 @@ export function createFcGl({ getMap, canRun, onSlow }) {
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
     if (mesh) gl.deleteBuffer(mesh.buf);
     // The mesh's corner-to-corner texture position, carried over to the water picture.
-    const W = WATER, wx = (W.lon1 - W.lon0), wy = (W.lat1 - W.lat0);
+    const W = waterBox(), wx = (W.lon1 - W.lon0), wy = (W.lat1 - W.lat0);
     const wt = [(lonB - lonA) / wx, (latA - latB) / wy, (lonA - W.lon0) / wx, (W.lat1 - latA) / wy];
-    mesh = { buf, n: (ROWS + 1) * 2, cx, cy, wt, key: `${cfg.name}/${fr.w}x${fr.h}` };
+    mesh = { buf, n: (ROWS + 1) * 2, cx, cy, wt, key: `${cfg.name}/${fr.w}x${fr.h}/${waterVersion()}` };
   }
 
   const layer = {
@@ -210,7 +213,7 @@ export function createFcGl({ getMap, canRun, onSlow }) {
 
       // ---- the wash ----
       if (!lutTex) buildLut();
-      if (!mesh || mesh.key !== `${cfg.name}/${B.w}x${B.h}`) buildMesh(B);
+      if (!mesh || mesh.key !== `${cfg.name}/${B.w}x${B.h}/${waterVersion()}`) buildMesh(B);
       const ta = fieldTex(A), tb = fieldTex(B);
       gl.useProgram(washP.p);
       if (vao) inst.bind(vao.wash);

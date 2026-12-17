@@ -17,9 +17,12 @@ import { NEVER, ROCKFISH, FOOTER } from '../src/words.mjs';
 import { runDay } from '../src/run.mjs';
 import { plan } from '../src/sources.mjs';
 import { mdDate, mdMidnight, fmtTime } from '../src/time.mjs';
+import { loadGroup } from '../src/groups.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/stations.json'), 'utf8'));
+// Maryland's configuration as the update reads it: config/stations.json
+// plus each part of the Bay's agency (the Tidal Potomac's is PRFC, D8).
+const config = loadGroup(ROOT, 'md').config;
 const RAW = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ROOT, 'tests/fixtures/2026-12-13T0451Z-raw.json.gz'))));
 const NOW = new Date('2026-12-13T04:51:32Z');
 const EMPTY = { periods: [] };
@@ -138,12 +141,16 @@ test('an out-of-range value is not shown', () => {
   assert.match(ann.readings.water_temperature.why, /outside the believable range/);
 });
 
-test('a day the calendar does not cover: "check Maryland DNR" and a flag for the owners', () => {
+test('a day the calendar does not cover: "check Maryland DNR" (PRFC on the Potomac) and a flag for the owners', () => {
   const r = make();
-  for (const g of r.regions) assert.equal(g.season.line, 'Striped bass: check Maryland DNR\u2019s current rules.');
+  for (const g of r.regions.filter(x => x.id !== 'potomac')) assert.equal(g.season.line, 'Striped bass: check Maryland DNR\u2019s current rules.');
+  // D8 (owners, 17 Dec 2026): the Potomac main stem is PRFC's. Until then this said "check Maryland DNR" with DNR's link.
+  assert.equal(region(r, 'potomac').season.line, 'Striped bass: check PRFC\u2019s current rules.');
+  assert.equal(region(r, 'potomac').season.link, 'https://prfc.us/fishing_potomac.html');
   assert.deepEqual(r.season.flags, ['The season calendar has no entry covering 2026-12-12.']);
   assert.equal(r.season.calendar_stale, true, 'never checked yet');
-  assert.match(caption(r), /Striped bass: check Maryland DNR\u2019s current rules\./);
+  assert.match(caption(r), /Upper Bay and Baltimore: Striped bass: check Maryland DNR\u2019s current rules\./);
+  assert.match(caption(r), /Tidal Potomac: Striped bass: check PRFC\u2019s current rules\./);
 });
 
 test('entries that disagree are treated as not covered', () => {
@@ -157,7 +164,9 @@ test('entries that disagree are treated as not covered', () => {
 
 test('a no-targeting closure: the season line, and no rockfish word, picture or hashtag anywhere else', () => {
   const calendar = { checked_at: '2026-12-10T10:00:00-05:00', checked_by: 'Corey', periods: [
-    { from: '2026-12-01', to: '2026-12-31', status: 'no-targeting', source: 'https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx' }] };
+    { from: '2026-12-01', to: '2026-12-31', status: 'no-targeting', source: 'https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx' },
+    // The Potomac follows PRFC (D8): closed there too, so every season line is the closure's.
+    { from: '2026-12-01', to: '2026-12-31', status: 'no-targeting', agency: 'prfc' }] };
   const r = make({ calendar });
   assert.equal(r.season.no_targeting, true);
   const cap = caption(r);
@@ -170,7 +179,9 @@ test('a no-targeting closure: the season line, and no rockfish word, picture or 
 });
 
 test('open season everywhere is the only time the rockfish hashtag appears; at most five hashtags', () => {
-  const open = { checked_at: '2026-12-10T10:00:00-05:00', periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'open' }] };
+  // Open everywhere: Maryland DNR's parts of the Bay and PRFC's Potomac (D8).
+  const open = { checked_at: '2026-12-10T10:00:00-05:00', periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'open' }, { from: '2026-12-01', to: '2026-12-31', status: 'open', agency: 'prfc' }] };
+  assert.ok(!hashtags(make({ calendar: { periods: [open.periods[0]] } })).includes('#Rockfish'), 'not while the Potomac has no PRFC entry');
   assert.ok(hashtags(make({ calendar: open })).includes('#Rockfish'));
   const cr = { checked_at: '2026-12-10T10:00:00-05:00', periods: [{ from: '2026-12-01', to: '2026-12-31', status: 'catch-and-release' }] };
   assert.ok(!hashtags(make({ calendar: cr })).includes('#Rockfish'));

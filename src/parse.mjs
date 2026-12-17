@@ -119,6 +119,8 @@ export function ndbcRows(raw, cols) {
 
 export const ndbcLatest = raw => ndbcTable(raw, { wspd: 'WSPD', gst: 'GST', wdir: 'WDIR', pres: 'PRES', wtmp: 'WTMP', wvht: 'WVHT' });
 export const ndbcOcean = raw => ndbcTable(raw, { sal: 'SAL', o2: 'O2PPM', turb: 'TURB' });
+// The .ocean file's water temperature (°C), for a station with no .txt file.
+export const ndbcOceanTemp = raw => ndbcTable(raw, { otmp: 'OTMP' });
 
 export function usgsLatest(raw) {
   const { data, error } = json(raw);
