@@ -143,3 +143,41 @@ shows the water levels.
 - **Pattern so far:** five mornings running, no scheduled run started in the
   early-morning window. Each day the report was built only by a hand start
   or a late run.
+
+## 18 Dec 2026 (daily check, 7:19 am)
+
+- **Scheduled runs:** GitHub started neither of this morning's two (due
+  4:30 and 5:00 am Maryland time; 09:30 and 10:00 UTC). A run started by
+  hand at 4:31 am (09:31 UTC) from the owners' account failed in the
+  forecast tests, so at 7:19 am there was no report for today. This check
+  started the job by hand at 7:20 am (12:20 UTC); it succeeded and built the
+  report at 7:22 am.
+- **Every Bay report run since midnight Maryland time (actual starts):**
+  12:10, 12:54 and 1:35 am (05:10, 05:54 and 06:35 UTC), scheduled, about
+  four to five hours late for last night's 7:45 and 8:15 pm slots, all
+  succeeded; 4:31 am (09:31 UTC), by hand, failed; 7:20 am (12:20 UTC), by
+  hand from this check, succeeded. Last night's runs at 7:46 pm and 9:45 pm
+  (00:46 and 02:45 UTC) also failed.
+- **Why the runs failed, and the fix:** two causes.
+  - "KeyError: 'places'" (16 Dec 10:33 pm, 17 Dec 9:45 pm, 18 Dec 4:31 am):
+    a fault in the forecast test, not in the program. The forecast writer
+    also writes tables/index.json, which holds no places; the test read
+    every file in the order the disk listed them and crashed whenever the
+    index came first, so it failed only on some runs. Fixed: the test reads
+    only the place tables, in a fixed order, and checks the index is there.
+    Proven by reading the files with the index first: the old way raises
+    the same KeyError; the new test passes.
+  - Two Virginia test failures (17 Dec 7:46 pm and 9:45 pm) came while the
+    Virginia change was half done; finished at 9:24 pm (02:24 UTC); every
+    later run passes them.
+- **Compared with NOAA:** 36 NOAA tides-and-currents values (water
+  temperature, wind, pressure, water level), all the same as the source.
+  No mismatches.
+- **Not compared by the tool:** the NOAA buoy (NDBC) values; links listed for
+  a check by eye.
+- **Not reporting:** Patapsco, Susquehanna and Upper Potomac buoys (all
+  readings; out for winter); Thomas Point Light water temperature; Lewisetta
+  salinity; dissolved oxygen and turbidity at the Annapolis, Gooses Reef and
+  Potomac river-mouth buoys. Annapolis buoy waves are back.
+- **Pattern so far:** six mornings running, no scheduled run started in the
+  early-morning window.
