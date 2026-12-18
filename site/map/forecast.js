@@ -105,6 +105,13 @@ export function createForecast(deps) {
   const loadIndex = () => (indexP ||= getJson(`${base()}/tables/index.json`).then(x => (index = x)));
   const loadTile = key => (tiles[key] ||= getJson(`${base()}/tables/${key}.json`));
   const hourIso = k => new Date(Date.parse(meta.base) + k * 3600000).toISOString();
+  // The table hours' times, worked out once per forecast run, not once per
+  // place and hour (load times, 18 Dec 2026): [meta, ISO times, ms times].
+  let hoursOf = null;
+  const tableHours = () => {
+    if (hoursOf?.[0] !== meta) { const ms = meta.table_hours.map(hr => Date.parse(meta.base) + hr * 3600000); hoursOf = [meta, ms.map(t => new Date(t).toISOString()), ms]; }
+    return hoursOf;
+  };
   const kOf = t => Math.round((t - Date.parse(meta.base)) / 3600000);
   const lay = name => meta?.layers?.[name];
   // The frame for exactly this hour, or null: where the source has no frame
@@ -447,9 +454,9 @@ export function createForecast(deps) {
     const key = index[pid]; if (!key) return null;
     const T = await loadTile(key), ref = T.places[pid];
     const get = g => (ref[g] ? T.series[ref[g][0]] : null);
-    const n = get('n'), w = get('w'), c = get('c');
+    const n = get('n'), w = get('w'), c = get('c'), isos = tableHours()[1];
     const rows = meta.table_hours.map((hr, x) => ({
-      hr, at: hourIso(hr),
+      hr, at: isos[x],
       wspd: n?.v.wspd[x] ?? null, gust: n?.v.gust[x] ?? null, wdir: n?.v.wdir[x] ?? null, air: n?.v.air[x] ?? null,
       wave: w?.v.wave[x] ?? null, per: w?.v.per[x] ?? null, wvdir: w?.v.wvdir[x] ?? null,
       water: c?.v.water[x] ?? null, cur: c?.v.cur[x] ?? null, curdir: c?.v.curdir[x] ?? null,
@@ -464,8 +471,8 @@ export function createForecast(deps) {
     let d;
     try { d = await placeRows(pid); } catch { return null; }
     if (!d) return null;
-    const t = Date.parse(iso);
-    return d.rows.find(r => Date.parse(r.at) === t) || null;
+    const x = tableHours()[2].indexOf(Date.parse(iso));
+    return x >= 0 ? d.rows[x] : null;
   }
   // One hue, darker to brighter gold as the value rises; the number in the
   // cell carries the value. The text is black or white, whichever reads

@@ -19,18 +19,40 @@
 // the Bay that is not Maryland's, or a group kept on this device (the same
 // test as map.js openingGroup).
 (function () {
+  var pre = function (f) { var l = document.createElement('link'); l.rel = 'preload'; l.href = f; l.as = 'fetch'; l.crossOrigin = 'anonymous'; document.head.appendChild(l); };
   var md = ['upper', 'middle', 'lower', 'potomac'], get = function (k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   var r = new URLSearchParams(location.hash.slice(1)).get('region') || new URLSearchParams(location.search).get('region');
   var v = get('nvr-hot-view') || {}, k = get('nvr-hot-region') || 'all';
   var other = r && md.indexOf(r) >= 0 ? false : r && r !== 'all' ? true : v.group ? v.group !== 'md' : k !== 'all' && md.indexOf(k) < 0;
-  if (other) return;
-  ['ratings/index.json', '../data/latest.json', 'places.json'].forEach(function (f) {
-    var l = document.createElement('link'); l.rel = 'preload'; l.href = f; l.as = 'fetch'; l.crossOrigin = 'anonymous'; document.head.appendChild(l);
-  });
+  // The list of groups (data/regions.json), after Maryland's own files: it
+  // only adds the other groups' chips, unless this visit opens on one.
+  if (other) return pre('../data/regions.json');
+  // All of Maryland's opening files at once (load times, 18 Dec 2026): the
+  // species most likely to open (map.js openingSpecies) and the forecast's index.
+  var sp = new URLSearchParams(location.hash.slice(1)).get('species') || get('nvr-hot-species') || 'striped-bass';
+  var f2 = ['ratings/stations.json', 'rules/conditions.json', 'marine-zones.json', 'fc/meta.json', 'fc/tables/index.json'];
+  if (/^[a-z-]+$/.test(sp)) f2.push('ratings/' + sp + '.json', 'rules/' + sp + '.json');
+  ['ratings/index.json', '../data/latest.json', 'places.json'].concat(f2, ['../data/regions.json']).forEach(pre);
 })();
 </script>
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="map.css">
+<!-- The page's code is asked for at once, not one file after another as
+     each names the next (load times, 18 Dec 2026). The map library is not
+     asked for here: map.js asks for it as it starts, so Top spots and the
+     lists still come first on a slow signal. -->
+<link rel="modulepreload" href="map.js">
+<link rel="modulepreload" href="score.js">
+<link rel="modulepreload" href="../app.js">
+<link rel="modulepreload" href="../when.js">
+<link rel="modulepreload" href="forecast.js">
+<link rel="modulepreload" href="fcgl.js">
+<link rel="modulepreload" href="order.js">
+<link rel="modulepreload" href="../glossary.js">
+<link rel="modulepreload" href="water.js">
+<link rel="modulepreload" href="watermask.js">
+<link rel="modulepreload" href="hotgl.js">
+<link rel="modulepreload" href="../regions.js">
 </head>
 <body data-report="../data/latest.json" data-report-manual class="hot">
 <a class="skip" href="#list">Skip to the list of places</a>
