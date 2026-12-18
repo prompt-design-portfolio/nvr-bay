@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { slotFor, mdAt, archivedRuns, isArchived } from '../src/runs.mjs';
+import { slotFor, runById, mdAt, archivedRuns, isArchived } from '../src/runs.mjs';
 import { runDay, rebuildMap, calendarOf, seasonLines, agenciesOf } from '../src/run.mjs';
 import { loadGroup } from '../src/groups.mjs';
 import { build } from '../src/report.mjs';
@@ -26,6 +26,17 @@ const EVENING_NOW = new Date('2026-12-15T03:20:00Z'); // 10:20 pm Mon 14 Dec in 
 const DEC14 = () => gz('archive/2026/12/14/raw.json.gz');
 
 const due = iso => slotFor(new Date(iso));
+
+test('an update by its id (the scheduled job gives every other group Maryland\'s), whatever the clock says', () => {
+  for (const id of ['2026-12-17T04:30', '2026-12-17T12:30', '2026-12-17T19:45', '2026-03-08T04:30', '2026-11-01T19:45']) {
+    const r = runById(id);
+    assert.equal(r.id, id); assert.deepEqual(r, slotFor(new Date(r.at)), id);
+  }
+  // Last night's 7:45 pm stays last night's, even when the job runs past 4:30 am.
+  assert.equal(runById('2026-12-17T19:45').day, '2026-12-17');
+  assert.equal(runById('2026-12-17T19:45').next.id, '2026-12-18T04:30');
+  for (const bad of ['2026-12-17T19:46', '2026-12-17', '', null, 'tomorrow']) assert.equal(runById(bad), null, String(bad));
+});
 
 test('the update due: the latest that has started in Maryland, or last night\'s 7:45 pm before 4:30 am', () => {
   // Winter (EST, UTC-5).

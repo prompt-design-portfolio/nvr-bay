@@ -32,7 +32,8 @@ test('the update job: Maryland first and unchanged, then each other public group
   assert.match(r, /\[ "\$g" = "md" \] && continue/);
   // Each group in its own subshell, its failure recorded, the loop going on.
   assert.match(r, /if ! \(\n[\s\S]*\); then failed="\$failed \$g"; fi/);
-  assert.match(r, /GITHUB_OUTPUT= node src\/run\.mjs --group "\$g" \|\| exit 1/);
+  // Maryland's update id, so every group is the same update (17 Dec 2026 review).
+  assert.match(r, /GITHUB_OUTPUT= node src\/run\.mjs --group "\$g" --run "\$RUN_ID" \|\| exit 1/);
   assert.match(r, /python3 forecast\/build\.py --group "\$g" --out "\$fc" --run "\$RUN_ID"/);
   assert.match(r, /python3 forecast\/check\.py "\$fc" --group "\$g"/);
   assert.match(r, /python3 forecast\/keep_live\.py "\$fc" --group "\$g"/);

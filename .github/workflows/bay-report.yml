@@ -129,7 +129,8 @@ jobs:
             [ "$g" = "md" ] && continue
             echo "::group::Group $g"
             if ! (
-              GITHUB_OUTPUT= node src/run.mjs --group "$g" || exit 1
+              # Maryland's update id, so every group is the same update as Maryland's.
+              GITHUB_OUTPUT= node src/run.mjs --group "$g" --run "$RUN_ID" || exit 1
               fc=$(node src/groups.mjs --path "$g" forecast) || exit 1
               if python3 forecast/build.py --group "$g" --out "$fc" --run "$RUN_ID"; then
                 python3 forecast/check.py "$fc" --group "$g" || echo "The forecast check for $g found differences (see above)."

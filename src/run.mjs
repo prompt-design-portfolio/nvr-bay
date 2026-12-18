@@ -15,6 +15,9 @@
 // --replay with --now and without --no-archive archives the replay as the
 // update due at that moment (tests use a temporary copy of the folder).
 //
+// --run 2026-12-17T19:45 makes that update, whatever the clock says (the
+// scheduled job runs every other group with Maryland's update id).
+//
 // --group <id> runs any of these for one group (config/groups/<id>.json):
 // its own stations, places, rules and report, written to its own files.
 // Without it, Maryland ("md"), exactly as before. A group that is not
@@ -32,7 +35,7 @@ import { build } from './report.mjs';
 import { caption, fingerprint } from './caption.mjs';
 import { cardSvg, renderPng } from './card.mjs';
 import { loadRules, predictionPlan, buildRatings, summary, peakWords } from './hotmap.mjs';
-import { slotFor, dayDir, runDir, isArchived, archivedRuns, latestRun, readGz, mdMinutes } from './runs.mjs';
+import { slotFor, runById, dayDir, runDir, isArchived, archivedRuns, latestRun, readGz, mdMinutes } from './runs.mjs';
 import { measured } from './buoys.mjs';
 import { listGroups, loadGroup, outPaths } from './groups.mjs';
 
@@ -334,7 +337,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // published with the repository): preview it with --no-archive.
     if (archive && loaded.group.public !== true) { console.error(`Group ${gid} is not public: run it with --no-archive (it writes only under preview/site/).`); process.exit(2); }
     const raw = arg('--replay') ? readJson(arg('--replay')) : null;
-    const out = await runDay({ raw, now, archive, group: gid });
+    // --run <id>: this update, whatever the clock says by now. The scheduled
+    // job gives another group Maryland's update id, so both groups (and the
+    // forecast, built with the same id) are always the same update, even if
+    // Maryland's steps run past the next update's start.
+    const run = arg('--run') ? runById(arg('--run')) : null;
+    if (arg('--run') && !run) { console.error(`--run ${arg('--run')} is not one of the day's updates (for example 2026-12-17T19:45).`); process.exit(2); }
+    const out = await runDay({ raw, now, archive, group: gid, ...(run ? { run } : {}) });
     if (out.already) {
       console.log(`Update ${out.run.id} is already in the archive; nothing changed. Next update ${out.run.next.id}.`);
       tellJob({ ran: 'false', run_id: out.run.id });

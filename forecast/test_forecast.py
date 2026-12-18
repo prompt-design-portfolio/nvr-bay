@@ -150,8 +150,11 @@ class Groups(unittest.TestCase):
             self.assertEqual((build.NY, build.NX), (131, 191))
             self.assertAlmostEqual(build.COSLAT, math.cos(math.radians(37.45)))
             self.assertEqual(s['office'], 'lwx')
-            self.assertTrue(s['out'].endswith(os.path.join('preview', 'site', 'map', 'fc-va')))
-            self.assertTrue(s['places'].endswith(os.path.join('preview', 'site', 'map', 'places-va.json')))
+            # Public since 17 Dec 2026 (both owners): its files are under site/, beside Maryland's.
+            self.assertTrue(s['out'].endswith(os.path.join('site', 'map', 'fc-va')))
+            self.assertFalse(os.path.join('preview', 'site') in s['out'])
+            self.assertTrue(s['places'].endswith(os.path.join('site', 'map', 'places-va.json')))
+            self.assertFalse(os.path.join('preview', 'site') in s['places'])
             self.assertEqual([r['id'] for r in s['stations']['regions']], ['va-north', 'bay-mouth', 'york', 'james'])
         finally:
             build.set_grid(build.MD_GRID, build.MD_COSLAT)
@@ -295,16 +298,18 @@ class KeepLive(unittest.TestCase):
         import shutil
         self.assertEqual(keep_live.base_for(None), 'https://prompt-design-portfolio.github.io/nvr-bay/map/fc/')
         self.assertEqual(keep_live.base_for('md'), keep_live.BASE)
-        with self.assertRaises(SystemExit):
-            keep_live.base_for('va')  # not public: nothing live to keep
+        # Virginia is public since 17 Dec 2026 (both owners): its live forecast is kept from its own folder.
+        self.assertEqual(keep_live.base_for('va'), 'https://prompt-design-portfolio.github.io/nvr-bay/map/fc-va/')
         with tempfile.TemporaryDirectory() as root:
             shutil.copytree(os.path.join(build.ROOT, 'config'), os.path.join(root, 'config'))
             p = os.path.join(root, 'config', 'groups', 'va.json')
-            va = json.load(open(p))
-            va['public'] = True
+            with open(p) as f:
+                va = json.load(f)
+            va['public'] = False
             with open(p, 'w') as f:
                 json.dump(va, f)
-            self.assertEqual(keep_live.base_for('va', root), 'https://prompt-design-portfolio.github.io/nvr-bay/map/fc-va/')
+            with self.assertRaises(SystemExit):
+                keep_live.base_for('va', root)  # not public: nothing live to keep
 
 
 class RowScan(unittest.TestCase):

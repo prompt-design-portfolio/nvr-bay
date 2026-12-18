@@ -28,10 +28,17 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = createRe
 
 // Maryland's ratings are built from the archive, not kept in the repository.
 if (!fs.existsSync(path.join(SITE, 'map/ratings/index.json'))) execFileSync('node', ['src/run.mjs', '--rebuild-map'], { cwd: ROOT, stdio: 'ignore' });
-// Virginia's files come from its own run into preview/ (never into site/).
-const VA_BUILT = ['data/latest-va.json', 'map/places-va.json', 'map/ratings/va/index.json', 'map/marine-zones-va.json'].every(f => fs.existsSync(path.join(PREVIEW, f)));
+// Virginia's files: since 17 Dec 2026 Virginia is public, so they are the
+// published ones in site/ (its ratings rebuilt from the archive, as
+// Maryland's are); tools/preview.mjs copies site/ into preview/site/, so the
+// tests always see the page and Virginia's data as published. Before that,
+// they came from a run into preview/ only.
+const VA_NEEDED = ['data/latest-va.json', 'map/places-va.json', 'map/ratings/va/index.json', 'map/marine-zones-va.json'];
+const VA_PUBLIC = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/groups/va.json'), 'utf8')).public === true;
+if (VA_PUBLIC && !fs.existsSync(path.join(SITE, 'map/ratings/va/index.json')) && fs.existsSync(path.join(SITE, 'data/latest-va.json'))) execFileSync('node', ['src/run.mjs', '--group', 'va', '--rebuild-map'], { cwd: ROOT, stdio: 'ignore' });
+const VA_BUILT = VA_NEEDED.every(f => fs.existsSync(path.join(VA_PUBLIC ? SITE : PREVIEW, f)));
 if (VA_BUILT) execFileSync('node', ['tools/preview.mjs'], { cwd: ROOT, stdio: 'ignore' });
-const skip = VA_BUILT ? false : 'the Virginia preview is not built (node src/run.mjs --group va --no-archive)';
+const skip = VA_BUILT ? false : VA_PUBLIC ? 'Virginia\'s published files are missing from site/' : 'the Virginia preview is not built (node src/run.mjs --group va --no-archive)';
 const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const VA_PLACES = VA_BUILT ? readJson(path.join(PREVIEW, 'map/places-va.json')) : { spots: [], hidden: [] };
 const VA_ZONES = VA_BUILT ? readJson(path.join(PREVIEW, 'map/marine-zones-va.json')) : { place: {}, near: {} };
@@ -388,15 +395,28 @@ test('Maryland opens without waiting for data/regions.json; the other chips come
   await waitGroup(page, 'va'); await page.waitForTimeout(1500);
   assert.ok(page.asked.some(x => x.path === '/map/bay-va.pmtiles') && page.asked.some(x => x.path === '/map/labels-va.json'));
   const order = await page.evaluate(() => window.nvrLayerOrder());
-  // Each group's chart layers are one block (Maryland's, then Virginia's), so
-  // the map does not redraw its tile masks between every layer: that made
-  // panning stutter where both groups' charts show (Corey, 17 Dec 2026).
-  const CH = ['deep4', 'deep5', 'contour', 'land4', 'land5', 'shore4', 'shore5', 'piers', 'restricted', 'restricted-fill'];
-  const mdAt = CH.map(id => order.indexOf(id)), vaAt = CH.map(id => order.indexOf(`${id}-va`));
-  assert.deepEqual(mdAt, [...mdAt].sort((x, y) => x - y)); assert.deepEqual(vaAt, [...vaAt].sort((x, y) => x - y));
-  assert.equal(vaAt[0], mdAt.at(-1) + 1, 'Virginia\'s chart block follows Maryland\'s');
-  assert.deepEqual(vaAt.map((x, i) => x - vaAt[0] - i), CH.map(() => 0), 'Virginia\'s chart block is unbroken');
-  assert.ok(vaAt.at(-1) < order.indexOf('names-city'), 'both chart blocks stay under the names');
+  // Each group's chart layers go in two runs, Maryland's then Virginia's:
+  // all the water (depths, contours), then all the land and lines. The map
+  // redraws its tile masks each time the chart source changes between
+  // layers; taking turns made panning stutter where both groups' charts show
+  // (Corey, 17 Dec 2026). The forecast colour sits between all the water and
+  // all the land, as it did with Maryland alone, so Virginia's depths never
+  // cover it and the land still does.
+  const WATER = ['deep4', 'deep5', 'contour'], LAND = ['land4', 'land5', 'shore4', 'shore5', 'piers', 'restricted', 'restricted-fill'];
+  const run = ids => [...ids, ...ids.map(id => `${id}-va`)].map(id => order.indexOf(id));
+  const w = run(WATER), l = run(LAND);
+  assert.ok(w.every(x => x >= 0) && l.every(x => x >= 0), 'every chart layer of both groups is on the map');
+  assert.deepEqual(w.map((x, k) => x - w[0] - k), w.map(() => 0), 'Maryland\'s water, then Virginia\'s, unbroken');
+  assert.deepEqual(l.map((x, k) => x - l[0] - k), l.map(() => 0), 'Maryland\'s land and lines, then Virginia\'s, unbroken');
+  const between = order.slice(w.at(-1) + 1, l[0]);
+  assert.ok(between.every(id => !/^(deep|contour|land|shore|piers|restricted)/.test(id)), `nothing of the charts between the water and the land: ${between}`);
+  // The forecast colour is a custom layer the style list leaves out: read the drawing order.
+  const drawn = await page.evaluate(() => window.nvrDrawOrder());
+  if (drawn.includes('fc-gl')) {
+    const dw = run(WATER).map(i => drawn.indexOf(order[i])), dl = run(LAND).map(i => drawn.indexOf(order[i]));
+    assert.ok(drawn.indexOf('fc-gl') > dw.at(-1) && drawn.indexOf('fc-gl') < dl[0], `the forecast colour is over all the water and under all the land: ${drawn.join(' ')}`);
+  }
+  assert.ok(l.at(-1) < order.indexOf('names-city'), 'both groups\' charts stay under the names');
   // Each group keeps its own water fill over the satellite's gaps.
   assert.equal(order.indexOf('base-fill-va'), order.indexOf('base-fill') + 1, 'Virginia\'s fill sits with Maryland\'s');
   assert.ok(order.indexOf('names-cdp-va') < order.indexOf('zone-glow'), 'Virginia\'s names stay under the Hot Map');
@@ -414,6 +434,20 @@ test('published page: Maryland asks for data/regions.json alongside its own file
   await ctx.close();
 });
 
+test('preview: Maryland with the waves on, then Virginia: the forecast colour stays over all the water and under all the land', { skip: skip || (!fs.existsSync(path.join(PREVIEW, 'map/fc/meta.json')) && 'no Maryland forecast in preview/site/map/fc') }, async () => {
+  const { ctx, page } = await open(PRE_URL, 'map/?tour=0');
+  await page.waitForFunction(() => window.nvrDrawOrder()?.includes('fc-gl'), null, { timeout: 30000 });
+  let o = await page.evaluate(() => window.nvrDrawOrder());
+  assert.ok(o.indexOf('fc-gl') > o.indexOf('contour') && o.indexOf('fc-gl') < o.indexOf('land4'), `Maryland alone, as before: ${o.join(' ')}`);
+  await page.evaluate(() => window.nvrJump([-76.2, 37.1], 9.5)); await waitGroup(page, 'va'); await page.waitForTimeout(1500);
+  o = await page.evaluate(() => window.nvrDrawOrder());
+  const f = o.indexOf('fc-gl');
+  for (const id of ['deep4', 'deep5', 'contour', 'deep4-va', 'deep5-va', 'contour-va']) assert.ok(o.indexOf(id) >= 0 && o.indexOf(id) < f, `${id} under the forecast colour: ${o.join(' ')}`);
+  for (const id of ['land4', 'land5', 'shore5', 'land4-va', 'land5-va', 'shore5-va', 'spot', 'names-city-va']) assert.ok(o.indexOf(id) > f, `${id} over the forecast colour: ${o.join(' ')}`);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
 for (const q of ['#region=bay-mouth', '&region=james']) {
   test(`preview: a link to Virginia (${q}) loads none of Maryland's files`, { skip }, async () => {
     const { ctx, page } = await open(PRE_URL, `map/?tour=0${q}`);
@@ -423,6 +457,19 @@ for (const q of ['#region=bay-mouth', '&region=james']) {
     assert.deepEqual(md, [], 'no Maryland preload, report, places, tiles, labels, forecast or measured.json');
     assert.ok(page.asked.some(x => x.path === '/map/fc-va/meta.json'), 'Virginia\'s forecast is asked for');
     assert.ok(!(await page.evaluate(() => window.nvrLayerOrder())).some(id => id === 'deep5'), 'no Maryland chart layers');
+    // Opened on Virginia, the forecast colour (once Virginia's forecast is
+    // built) goes under Virginia's land, never on top of the dots and names.
+    if (fs.existsSync(path.join(PREVIEW, 'map/fc-va/meta.json'))) {
+      await page.waitForFunction(() => window.nvrDrawOrder()?.includes('fc-gl'), null, { timeout: 20000 });
+      const o = await page.evaluate(() => window.nvrDrawOrder());
+      assert.ok(o.indexOf('fc-gl') > o.indexOf('contour-va') && o.indexOf('fc-gl') < o.indexOf('land4-va'), `forecast colour between Virginia's water and land: ${o.join(' ')}`);
+      // Then Maryland's charts join: the colour stays over all the water and under all the land.
+      await page.evaluate(() => window.nvrJump([-76.4, 38.9], 9.5)); await waitGroup(page, 'md'); await page.waitForTimeout(1500);
+      const o2 = await page.evaluate(() => window.nvrDrawOrder());
+      const water = ['deep4', 'deep5', 'contour', 'deep4-va', 'deep5-va', 'contour-va'].map(id => o2.indexOf(id)), land = ['land4', 'land4-va', 'restricted-fill', 'restricted-fill-va'].map(id => o2.indexOf(id));
+      assert.ok(water.every(x => x >= 0 && x < o2.indexOf('fc-gl')) && land.every(x => x > o2.indexOf('fc-gl')), `forecast colour over all the water, under all the land: ${o2.join(' ')}`);
+      assert.ok(o2.indexOf('fc-gl') < o2.indexOf('spot'), 'the forecast colour stays under the spot dots');
+    }
     assert.deepEqual(page.errors, []);
     await ctx.close();
   });

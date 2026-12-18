@@ -120,7 +120,9 @@ export function createForecast(deps) {
   async function loadFrame(name, k) {
     const key = `${name}/${k}`;
     if (!frames[key]) frames[key] = (async () => {
-      const res = await fetch(`${base()}/${name}/${String(k).padStart(2, '0')}.png`);
+      // Revalidated like meta.json: each update reuses the pictures' names,
+      // so a cached copy could be an earlier run's (17 Dec 2026 review).
+      const res = await fetch(`${base()}/${name}/${String(k).padStart(2, '0')}.png`, { cache: 'no-cache' });
       if (!res.ok) throw new Error(key);
       const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
@@ -160,7 +162,11 @@ export function createForecast(deps) {
   let attached = null;
   function attach() {
     const map = getMap(); if (!map || attached === map) return !!map;
-    if (!map.getLayer('fc-gl')) map.addLayer(glw.layer, map.getLayer('land4') ? 'land4' : undefined);
+    // Under the charts' land, so the colour shows on water only: the first
+    // land layer of any group on the map (Virginia's, when the page opened on
+    // Virginia; never on top of the dots and names).
+    const land = map.getStyle().layers.find(l => /^land4(-|$)/.test(l.id))?.id;
+    if (!map.getLayer('fc-gl')) map.addLayer(glw.layer, land);
     attached = map; map.on('move', placeBubbles);
     // The names settle a moment after the map stops; place the numbers again then.
     map.on('moveend', placeLater); map.on('sourcedata', e => { if (e.isSourceLoaded && (/^names(-|$)/.test(e.sourceId) || e.sourceId === 'landmarks')) placeLater(); });
@@ -206,7 +212,10 @@ export function createForecast(deps) {
     if (f == null) { if (cur) { cur = null; bubbleBox.replaceChildren(); bubbles = []; if (glCfg) glw.setLayer(glCfg); } return; }
     // The hour on screen stays until the new one has loaded: no blank frame.
     const fr = await loadFrame(name, f).catch(() => null);
-    if (!fr || mine !== showing || !active || LAYER_OF[active] !== name) return;
+    if (mine !== showing || !active || LAYER_OF[active] !== name) return;
+    // This hour's picture could not be loaded (no signal): the earlier hour's
+    // picture and numbers go too, so they are never shown as this hour's.
+    if (!fr) { if (cur) { cur = null; bubbleBox.replaceChildren(); bubbles = []; if (glCfg) glw.setLayer(glCfg); } return; }
     cur = fr;
     glw.setFrame(fr, vectors(fr, name));
     renderBubbles();

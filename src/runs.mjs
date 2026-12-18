@@ -62,6 +62,13 @@ function describe(day, slot) {
 // The update due at `now`: the latest one that has started today in
 // Maryland, or last night's 7:45 pm before 4:30 am. With the next one, for
 // "next update 4:30 am".
+// The update with this id ("2026-12-17T19:45"), as slotFor gives it at its
+// start; null for an id that is not one of the day's updates.
+export function runById(id) {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(id || '');
+  const slot = m && SLOTS.find(s => hhmm(s.key) === m[2]);
+  return slot ? slotFor(mdAt(m[1], slot.min)) : null;
+}
 export function slotFor(now) {
   const today = mdDate(now), mins = mdMinutes(now);
   const started = SLOTS.filter(s => s.min <= mins);

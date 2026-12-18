@@ -1,7 +1,7 @@
 // The Hot Map on a phone with no signal: the page and the last day's data
 // are kept, and shown with a note saying how old they are. The map tiles
 // are read in pieces as needed and kept as they are seen.
-const SHELL = 'nvr-hot-shell-v43', DATA = 'nvr-hot-data', TILES = 'nvr-hot-tiles';
+const SHELL = 'nvr-hot-shell-v44', DATA = 'nvr-hot-data', TILES = 'nvr-hot-tiles';
 const FILES = ['./', 'index.html', 'about.html', 'about.js', 'map.css', 'map.js', 'forecast.js', 'fcgl.js', 'hotgl.js', 'watermask.js', 'water.js', 'score.js', 'order.js', '../app.js', '../when.js', '../glossary.js', '../regions.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'fonts/archivo.woff2', 'fonts/hanken-grotesk.woff2', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('nvr-hot-shell') && k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim())));
@@ -18,6 +18,15 @@ self.addEventListener('fetch', e => {
       const when = hit.headers.get('last-modified') || 'saved earlier';
       return new Response(body, { headers: { 'content-type': 'application/json', 'x-nvr-cached': when } });
     }));
+    return;
+  }
+  // The forecast's pictures (map/fc/, map/fc-va/ ...) change with every
+  // update under the same names: always from the network, revalidated, and
+  // never saved, so a phone never shows an earlier run's picture under the
+  // new run's time. With no signal the picture is not shown (forecast.js
+  // clears it); an old one is never shown in its place (17 Dec 2026 review).
+  if (/\/map\/fc(-[a-z]+)?\//.test(url.pathname)) {
+    e.respondWith(fetch(new Request(e.request, { cache: 'no-cache' })));
     return;
   }
   const keep = res => { if (res.ok && !res.redirected && url.pathname.includes('/map/')) { const c = res.clone(); caches.open(SHELL).then(d => d.put(e.request, c)); } return res; };

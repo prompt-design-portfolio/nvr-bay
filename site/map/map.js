@@ -366,15 +366,22 @@ function chartSourcesFor(g) {
   return out;
 }
 const GFILL = new Map();
+// The first chart land layer of any group on the map: the forecast colour is
+// drawn just under it, over all the water and under all the land.
+const firstLand = () => map?.getStyle().layers.find(l => /^land4(-|$)/.test(l.id))?.id;
+function forecastUnderLand() { const at = firstLand(); if (at && map.getLayer('fc-gl')) map.moveLayer('fc-gl', at); }
 // Another group's chart and names, added to the map when that group is
-// first shown. Its chart layers go together, just after the last chart
-// layer of the groups already drawn: the map draws a mask for every tile
-// each time the chart source changes from one layer to the next, so layers
-// that took turns between two groups' charts made it redraw those masks
-// about 400 times a frame and panning stuttered where both groups' charts
-// show (Corey, 17 Dec 2026). Its fill and names each go just after the same
-// layer of the groups already drawn. The background, layer and name
-// settings chosen are then applied to it.
+// first shown. Its chart layers go in two runs: its water (depths and
+// contours) just after the other groups' water, and its land and lines just
+// after the other groups' land and lines. The map draws a mask for every
+// tile each time the chart source changes from one layer to the next, so
+// layers that took turns between two groups' charts made it redraw those
+// masks about 400 times a frame and panning stuttered where both groups'
+// charts show (Corey, 17 Dec 2026). The forecast colour (fc-gl) stays
+// between all the water and all the land (forecastUnderLand), as it was
+// with Maryland alone. Its fill and names each go just after the same layer
+// of the groups already drawn. The background, layer and name settings
+// chosen are then applied to it.
 function addGroupMap(g) {
   if (!map || MAP_GROUPS.has(g.id)) return;
   const add = () => {
@@ -383,17 +390,19 @@ function addGroupMap(g) {
     MAP_GROUPS.add(g.id);
     const order = map.getStyle().layers.map(l => l.id);
     const chartIds = CHART_LAYERS().filter(d => d.source === 'bay').map(d => d.id);
+    const waterIds = chartIds.slice(0, chartIds.indexOf('land4')), landIds = chartIds.slice(chartIds.indexOf('land4'));
     const ofGroups = id => order.filter(x => x === id || allGroups().some(y => x === `${id}${SUF(y)}`));
     for (const d of CHART_LAYERS()) {
       if (!GROUP_SOURCES.includes(d.source)) continue;
       const src = `${d.source}${SUF(g)}`; if (!map.getSource(src)) continue;
-      const same = d.source === 'bay' ? chartIds.flatMap(ofGroups) : ofGroups(d.id);
+      const same = d.source === 'bay' ? (waterIds.includes(d.id) ? waterIds : landIds).flatMap(ofGroups) : ofGroups(d.id);
       const after = same.length ? Math.max(...same.map(x => order.indexOf(x))) : -1;
       const before = after >= 0 ? order[after + 1] : undefined;
       const id = `${d.id}${SUF(g)}`;
       map.addLayer({ ...d, id, source: src }, before);
       order.splice(after >= 0 ? after + 1 : order.length, 0, id);
     }
+    forecastUnderLand();
     applyBase(base);
     const r = LAYERS.find(l => l.id === 'restricted'); if (r) setLayer('restricted', r.on);
     declutter();
@@ -2396,6 +2405,8 @@ window.nvrFrame = pts => {
   return { n: pts.length, clear: q.filter(p => p.x >= c.left && p.x <= W - c.right && p.y >= c.top && p.y <= H - c.bottom).length, onMap: q.filter(p => p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H).length, zoom: +map.getZoom().toFixed(2), center: [+map.getCenter().lng.toFixed(3), +map.getCenter().lat.toFixed(3)], seen: (u => [+u.lng.toFixed(3), +u.lat.toFixed(3)])(map.unproject([(c.left + W - c.right) / 2, (c.top + H - c.bottom) / 2])), c };
 };
 window.nvrLayerOrder = () => map?.getStyle().layers.map(l => l.id);
+// The drawing order with the layers the style list leaves out (the forecast colour, the heat).
+window.nvrDrawOrder = () => (map?.style?._order ? [...map.style._order] : null);
 // For the tests: move the map to a centre.
 window.nvrFly = c => map?.jumpTo({ center: c });
 // For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
