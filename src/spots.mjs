@@ -76,7 +76,13 @@ export function checkConfig(c) {
   const { total, manual } = c;
   if (!isInt(total) || total <= 0 || total > 100000) fail('config/spots.json: "total" must be a whole number above 0.');
   if (!isInt(manual) || manual < 0 || manual > total) fail('config/spots.json: "manual" must be a whole number from 0 to "total".');
-  return { total, manual };
+  // The online sign-ups set by hand (Corey, 18 Dec 2026: "just give me the
+  // number", until the store's key is set up). While it is there, the store is
+  // not read: this number is used as it is. Remove it (or set it to null) to
+  // count from the store again.
+  const hand = c.online_by_hand !== undefined ? c.online_by_hand : c.onlineByHand;
+  if (hand != null && (!isInt(hand) || hand < 0)) fail('config/spots.json: "online_by_hand" must be a whole number, or be removed to count from the store.');
+  return { total, manual, onlineByHand: hand ?? null };
 }
 
 export function loadConfig(root = ROOT) {
@@ -114,19 +120,22 @@ const plural = (k, one, many) => `${n(k)} ${k === 1 ? one : many}`;
 //          the first count is then never higher than it
 // Returns { spots, state, logLines, rose, reason }.
 export function nextSpots({ config, counts, prev, now, floorOpen = null }) {
-  const { total, manual } = checkConfig(config);
+  const { total, manual, onlineByHand } = checkConfig(config);
+  // An online number set by hand is the owners' own: a change to it is theirs,
+  // never an unsubscribe to hold.
+  const byHand = onlineByHand != null;
   const { online, tests, manualTagged } = counts;
   for (const [k, v] of Object.entries({ online, tests, manualTagged }))
     if (!isInt(v) || v < 0) throw new Error(`count ${k} is not a whole number`);
   const stamp = mdStamp(now);
   let held = prev ? prev.held : 0;
-  const fromPage = !prev && isInt(floorOpen) && floorOpen >= 0;
-  if (fromPage) held = Math.max(0, total - manual - online - floorOpen);
+  const fromPage = !prev && !byHand && isInt(floorOpen) && floorOpen >= 0;
+  if (fromPage && !byHand) held = Math.max(0, total - manual - online - floorOpen);
   const lines = [];
   const reasons = [];
   let explained = 0, unexplained = 0;
   if (prev) {
-    const drop = Math.max(prev.online - online, 0);
+    const drop = byHand ? 0 : Math.max(prev.online - online, 0);
     const newTests = Math.max(0, tests - prev.tests);
     const newManual = Math.max(0, manualTagged - prev.manual_tagged);
     explained = Math.min(drop, newTests + newManual);
@@ -134,6 +143,7 @@ export function nextSpots({ config, counts, prev, now, floorOpen = null }) {
     held += unexplained;
     if (prev.manual !== manual) reasons.push(`The manual number changed from ${n(prev.manual)} to ${n(manual)}.`);
     if (prev.total !== total) reasons.push(`The total changed from ${n(prev.total)} to ${n(total)}.`);
+    if (byHand && prev.online !== online) reasons.push(`The online number set by hand changed from ${n(prev.online)} to ${n(online)}.`);
     if (explained > 0) {
       const t = Math.min(explained, newTests), m = explained - t;
       if (t) reasons.push(`${plural(t, 'sign-up was', 'sign-ups were')} tagged "test" and left the online count.`);
@@ -143,7 +153,7 @@ export function nextSpots({ config, counts, prev, now, floorOpen = null }) {
   const open = Math.max(0, total - manual - online - held);
   const state = { open, online, tests, manual_tagged: manualTagged, held, total, manual, checked_at: stamp };
   const spots = { open, updated: stamp };
-  const configChanged = !!prev && (prev.manual !== manual || prev.total !== total);
+  const configChanged = !!prev && (prev.manual !== manual || prev.total !== total || (byHand && prev.online !== online));
   const rose = !!prev && open > prev.open;
   // A rise is possible only from a change of the owners' numbers or a newly
   // tagged "test" or "manual" sign-up; anything else is a fault in this file.
@@ -152,7 +162,7 @@ export function nextSpots({ config, counts, prev, now, floorOpen = null }) {
     lines.push(`- ${stamp}: no saved counts; started from the published number ${n(floorOpen)} (held ${n(held)}).`);
     if (open !== floorOpen) lines.push(`- ${stamp}: open ${n(floorOpen)} → ${n(open)}.`);
   } else if (!prev) {
-    lines.push(`- ${stamp}: first count: open ${n(open)} (total ${n(total)}, manual ${n(manual)}, online ${n(online)}).`);
+    lines.push(`- ${stamp}: first count: open ${n(open)} (total ${n(total)}, manual ${n(manual)}, online ${n(online)}${byHand ? ', set by hand' : ''}).`);
   } else {
     if (unexplained > 0)
       lines.push(`- ${stamp}: ${plural(unexplained, 'online sign-up', 'online sign-ups')} left the list (unsubscribed or deleted); the spot${unexplained === 1 ? ' is' : 's are'} not handed back (held ${n(held)}).`);
@@ -279,7 +289,10 @@ export async function main({ root = ROOT, argv = [], env = process.env, fetchFn 
   try {
     const config = loadConfig(root);
     const prev = readState(root);
-    const counts = await readCounts(env, fetchFn);
+    // With the online number set by hand, the store is not read at all.
+    const counts = config.onlineByHand != null
+      ? { online: config.onlineByHand, tests: prev ? prev.tests : 0, manualTagged: prev ? prev.manual_tagged : 0 }
+      : await readCounts(env, fetchFn);
     const page = readPageFile(root);
     // No saved counts but a published number: start from it, never above it.
     const floorOpen = !prev && page && !argv.includes('--reset') ? page.open : null;
@@ -295,7 +308,7 @@ export async function main({ root = ROOT, argv = [], env = process.env, fetchFn 
       fs.appendFileSync(lp, r.logLines.join('\n') + '\n');
     }
     const changed = publish || writeState || r.logLines.length > 0;
-    log(`The First 1,000: ${n(r.spots.open)} spots open (total ${n(config.total)}, manual ${n(config.manual)}, online ${n(counts.online)}, held ${n(r.state.held)}; left out as tests ${n(counts.tests)}, as already in the manual number ${n(counts.manualTagged)}).`);
+    log(`The First 1,000: ${n(r.spots.open)} spots open (total ${n(config.total)}, manual ${n(config.manual)}, online ${n(counts.online)}${config.onlineByHand != null ? ' set by hand, the store not read' : ''}, held ${n(r.state.held)}; left out as tests ${n(counts.tests)}, as already in the manual number ${n(counts.manualTagged)}).`);
     if (prev && r.spots.open !== prev.open) log(`Changed from ${n(prev.open)}.${r.reason ? ' ' + r.reason : ''}`);
     log(publish ? 'The page\u2019s file was written.' : 'The page\u2019s file is unchanged.');
     if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `changed=${changed}\npublish=${publish}\n`);

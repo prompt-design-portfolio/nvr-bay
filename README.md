@@ -514,6 +514,17 @@ change in this stage):**
 
 ## The First 1,000 counter
 
+**For now the online number is set by hand** (Corey, 18 Dec 2026, until
+next month): `config/spots.json` has `"online_by_hand": 4` (the store's
+waiting-list customers who get emails, read on 18 Dec). While that line is
+there the store is never read and no key is needed: each Bay report update
+writes `site/map/spots.json` as `total - manual - online_by_hand` with a fresh
+time, so the number stays on the map. The hourly run is off (its schedule is
+removed from `spots.yml`; it still runs when the config changes). To go
+back to counting from the store: add the store's key (below), remove the
+`online_by_hand` line and put the hourly schedule back. A change to
+`online_by_hand` is the owners' own and is applied as it is, never held.
+
 How many of The First 1,000 spots are still open (owners, 18 Dec 2026),
 shown in the Hot Map's sign-up panel and beside its join button.
 

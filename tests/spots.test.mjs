@@ -105,7 +105,7 @@ test('no change, no log line', () => {
 });
 
 test('the owners\u2019 numbers are checked', () => {
-  assert.deepEqual(checkConfig({ _about: 'x', total: 1000, manual: 200 }), CONFIG);
+  assert.deepEqual(checkConfig({ _about: 'x', total: 1000, manual: 200 }), { ...CONFIG, onlineByHand: null });
   for (const bad of [null, [], {}, { total: 1000 }, { total: 0, manual: 0 }, { total: 1000, manual: -1 },
     { total: 1000, manual: 1001 }, { total: 1000, manual: 200.5 }, { total: '1000', manual: 200 }, { total: 1000, manual: '200' }])
     assert.throws(() => checkConfig(bad), JSON.stringify(bad));
@@ -114,9 +114,10 @@ test('the owners\u2019 numbers are checked', () => {
 test('the committed config: 1,000 in total, 200 by hand, nothing about a person', () => {
   const text = fs.readFileSync(path.join(ROOT, 'config', 'spots.json'), 'utf8');
   const j = JSON.parse(text);
-  assert.deepEqual(Object.keys(j), ['_about', 'total', 'manual']);
+  assert.deepEqual(Object.keys(j), ['_about', 'total', 'manual', 'online_by_hand']);
   assert.equal(j.total, 1000);
   assert.equal(j.manual, 200);
+  assert.equal(j.online_by_hand, 4, 'set by hand by Corey on 18 Dec 2026 until next month');
   assert.doesNotMatch(text, /@|\+?\d{3}[-. ]\d{3}[-. ]\d{4}/);
 });
 
@@ -403,4 +404,32 @@ test('the counter needs no installed packages (the hourly job runs it without np
   for (const [, from] of src.matchAll(/^import .* from '([^']+)';$/gm)) assert.ok(from.startsWith('node:') || from.startsWith('./'), from);
   assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'time.mjs'), 'utf8').split('\n').filter(l => l.startsWith('import ')).length === 0);
   execFileSync(process.execPath, ['--check', path.join(ROOT, 'src', 'spots.mjs')]);
+});
+
+// The online number set by hand (Corey, 18 Dec 2026: "just give me the number").
+test('online number set by hand: 1,000 - 200 - 4 = 796, and the store is never read', async () => {
+  const root = tmpRoot();
+  fs.writeFileSync(path.join(root, 'config', 'spots.json'), JSON.stringify({ total: 1000, manual: 200, online_by_hand: 4 }));
+  let called = 0; const out = [];
+  const code = await main({ root, env: {}, fetchFn: async () => { called++; throw new Error('no'); }, now: new Date('2026-12-18T21:00:00Z'), argv: ['--always'], log: s => out.push(s), err: s => out.push(s) });
+  assert.equal(code, 0, out.join('\n'));
+  assert.equal(called, 0, 'no key needed, nothing sent to the store');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'site', 'map', 'spots.json'), 'utf8')), { open: 796, updated: '2026-12-18T16:00:00-05:00' });
+  assert.match(out.join('\n'), /set by hand, the store not read/);
+  assert.match(fs.readFileSync(path.join(root, 'spots', 'log.md'), 'utf8'), /online 4, set by hand\)/);
+  // Next run with a lower hand number: applied (logged), never held.
+  fs.writeFileSync(path.join(root, 'config', 'spots.json'), JSON.stringify({ total: 1000, manual: 200, online_by_hand: 2 }));
+  assert.equal(await main({ root, env: {}, fetchFn: async () => { throw new Error('no'); }, now: new Date('2026-12-19T21:00:00Z'), argv: ['--always'], log() {}, err() {} }), 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'site', 'map', 'spots.json'), 'utf8')).open, 798);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'spots', 'state.json'), 'utf8')).held, 0);
+});
+test('online number set by hand: an owner lowering it raises the number, logged, nothing held', () => {
+  const prev = { open: 796, online: 4, tests: 0, manual_tagged: 0, held: 0, total: 1000, manual: 200 };
+  const r = nextSpots({ config: { total: 1000, manual: 200, online_by_hand: 2 }, counts: { online: 2, tests: 0, manualTagged: 0 }, prev, now: new Date('2026-12-19T15:00:00Z') });
+  assert.equal(r.spots.open, 798);
+  assert.equal(r.state.held, 0);
+  assert.match(r.logLines.join(''), /open 796 → 798\. The online number set by hand changed from 4 to 2\./);
+  assert.equal(nextSpots({ config: { total: 1000, manual: 200, online_by_hand: 900 }, counts: { online: 900, tests: 0, manualTagged: 0 }, prev, now: new Date() }).spots.open, 0);
+  assert.throws(() => checkConfig({ total: 1000, manual: 200, online_by_hand: -1 }));
+  assert.throws(() => checkConfig({ total: 1000, manual: 200, online_by_hand: 4.5 }));
 });

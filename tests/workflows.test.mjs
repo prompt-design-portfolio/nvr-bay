@@ -113,7 +113,7 @@ test('the update job counts the open spots before the save, and saves them', () 
 test('the hourly job only counts, saves and asks for a publish', () => {
   const w = wf('spots.yml');
   assert.equal(w.name, 'The First 1,000 spots');
-  assert.deepEqual(w.on.schedule, [{ cron: '7 * * * *' }]);
+  assert.equal(w.on.schedule, undefined, 'the hourly run is off while the online number is set by hand (Corey, 18 Dec 2026)');
   assert.deepEqual(w.on.push, { branches: ['main'], paths: ['config/spots.json'] });
   assert.ok('workflow_dispatch' in w.on);
   assert.ok(!('pull_request' in w.on) && !('pull_request_target' in w.on), 'never on pull requests');
