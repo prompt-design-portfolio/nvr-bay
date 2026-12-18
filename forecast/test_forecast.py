@@ -98,7 +98,12 @@ class Files(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             pack.write_frames(d, frame_t, W, layers)
             pack.write_tables(d, base, frame_t, W, layers, places, stations, g, ny, nx, 0.2)
-            tiles = [json.load(open(os.path.join(d, 'tables', f))) for f in os.listdir(os.path.join(d, 'tables'))]
+            # tables/index.json (where each place's tile is) holds no places:
+            # read only the tiles, in a fixed order. Reading every file in
+            # disk order crashed on runs where the index came first.
+            names = sorted(f for f in os.listdir(os.path.join(d, 'tables')) if f != 'index.json')
+            self.assertIn('index.json', os.listdir(os.path.join(d, 'tables')))
+            tiles = [json.load(open(os.path.join(d, 'tables', f))) for f in names]
             t = next(t for t in tiles if 'x' in t['places'])
             key = t['places']['x']['n'][0]
             j, i = map(int, key[2:].split(','))
