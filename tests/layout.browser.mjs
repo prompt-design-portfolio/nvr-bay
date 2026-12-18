@@ -1,6 +1,6 @@
 // The Hot Map's layout in a real browser (Chromium through Playwright).
-// Run: npm run test:layout. Not part of `npm test`, which the 4:35 am job
-// runs without a browser; run this before changing the map page.
+// Run: npm run test:layout. Not part of `npm test`, which the checks
+// (checks.yml) run without a browser; run this before changing the map page.
 //
 // The map is the screen (Corey, 13 Dec 2026): on a phone the map must be at
 // least 60% of the screen height on first load; on a tablet or desktop the

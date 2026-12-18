@@ -14,6 +14,20 @@
 # nothing if it is already in the archive, so the extra firings change
 # nothing. 4:30 am is the earliest: the Weather Service's morning marine
 # forecast comes out around 3:30 to 4 am.
+#
+# GitHub's own timer starts these runs hours late (3 to 10.5 hours in the
+# week to 18 Dec 2026), so each update is started on time from outside, by
+# the owners' Claude scheduled tasks at 4:31 am, 12:31 pm and 7:46 pm, which
+# start it once more at 4:38, 12:38 and 7:53 if the first run failed. The
+# timer below stays as a backstop.
+#
+# To be live within minutes (owners, 18 Dec 2026) the run is kept short:
+# - the tests are not run here when main's code already passed them: they
+#   run on every push to main that changes the code (checks.yml). If they
+#   have not passed (failed, or still running after 5 minutes), this job
+#   runs them first, as it always did (src/code-check.mjs).
+# - every other public group (Virginia) is built at the same time as
+#   Maryland's forecast, not after it (tools/other-groups.sh).
 name: Bay report
 on:
   schedule:
@@ -34,6 +48,8 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  # To read whether the code passed its checks (src/code-check.mjs).
+  actions: read
 concurrency:
   group: bay-report
   cancel-in-progress: false
@@ -55,9 +71,19 @@ jobs:
       - id: due
         name: Which update is due
         run: node src/runs.mjs --due
+      # Whether main's code passed its checks (waiting up to 5 minutes for
+      # checks still running). If not, the tests run here first.
+      - id: code
+        name: Did this code pass its checks
+        if: steps.due.outputs.due == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node src/code-check.mjs
       - if: steps.due.outputs.due == 'true'
         run: npm ci --no-audit --no-fund
-      - if: steps.due.outputs.due == 'true'
+      # Only when this code has not passed its checks.
+      - name: Run the tests first (code not checked)
+        if: steps.due.outputs.due == 'true' && steps.code.outputs.mode == 'untested'
         run: npm test
       # The striped bass season calendar, read from Maryland DNR's own
       # regulations page by a script (owners, 14 Dec 2026). If the page cannot
@@ -88,8 +114,17 @@ jobs:
           cache-dependency-path: forecast/requirements.txt
       - if: steps.run.outputs.ran == 'true'
         run: pip install -r forecast/requirements.txt
-      - if: steps.run.outputs.ran == 'true'
+      - name: Run the forecast tests first (code not checked)
+        if: steps.run.outputs.ran == 'true' && steps.code.outputs.mode == 'untested'
         run: python3 -m unittest discover -s forecast -p 'test_*.py'
+      # Every other public group (Virginia), built at the same time as
+      # Maryland's forecast below; the step "The other public groups" waits
+      # for it before the save.
+      - name: Start the other public groups
+        if: steps.run.outputs.ran == 'true'
+        env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+        run: bash tools/other-groups.sh --start "$RUNNER_TEMP/other-groups"
       - id: forecast
         name: Build the forecast for this update
         if: steps.run.outputs.ran == 'true'
@@ -109,40 +144,17 @@ jobs:
         if: steps.run.outputs.ran == 'true' && steps.forecast.outcome == 'success'
         continue-on-error: true
         run: python3 forecast/check.py site/map/fc
-      # The same update for every other public group (Virginia, once the
-      # owners switch it on in config/groups/va.json): its own stations,
-      # places, rules and report, archived under archive/YYYY/MM/DD/groups/<id>/
-      # and written to its own files. Maryland's steps above are unchanged and
-      # run first. Each group runs on its own: a group that fails is reported
-      # (this step shows as failed) and the next group, and Maryland's save
-      # and publish below, still go ahead. A group whose forecast cannot be
-      # built keeps its live one, as Maryland's does; its check is reported.
-      # With Virginia off (Stage 1), the list is empty and this does nothing.
+      # The same update for every other public group (Virginia): its own
+      # stations, places, rules and report, archived under
+      # archive/YYYY/MM/DD/groups/<id>/, with Maryland's update id. Started
+      # above, it runs while Maryland's forecast is built; this step waits
+      # for it and shows its log. Each group runs on its own: a group that
+      # fails is reported (this step shows as failed) and the next group,
+      # and Maryland's save and publish below, still go ahead.
       - name: The other public groups
         if: steps.run.outputs.ran == 'true'
         continue-on-error: true
-        env:
-          RUN_ID: ${{ steps.run.outputs.run_id }}
-        run: |
-          failed=""
-          for g in $(node src/groups.mjs --public); do
-            [ "$g" = "md" ] && continue
-            echo "::group::Group $g"
-            if ! (
-              # Maryland's update id, so every group is the same update as Maryland's.
-              GITHUB_OUTPUT= node src/run.mjs --group "$g" --run "$RUN_ID" || exit 1
-              fc=$(node src/groups.mjs --path "$g" forecast) || exit 1
-              if python3 forecast/build.py --group "$g" --out "$fc" --run "$RUN_ID"; then
-                python3 forecast/check.py "$fc" --group "$g" || echo "The forecast check for $g found differences (see above)."
-              else
-                echo "The forecast for $g could not be built; keeping its live one."
-                rm -rf "$fc" && python3 forecast/keep_live.py "$fc" --group "$g" || echo "No live forecast for $g could be kept."
-              fi
-              node src/buoys.mjs --group "$g" --out "$fc" || echo "The buoys for $g could not be written."
-            ); then failed="$failed $g"; fi
-            echo "::endgroup::"
-          done
-          if [ -n "$failed" ]; then echo "::warning::These groups did not update:$failed"; exit 1; fi
+        run: bash tools/other-groups.sh --wait "$RUNNER_TEMP/other-groups"
       # The First 1,000: how many spots are still open (owners, 18 Dec 2026),
       # read from the store (read only: waiting-list customers' ids and tags,
       # counted, never kept) and written to site/map/spots.json with this

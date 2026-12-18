@@ -1,0 +1,44 @@
+# The tests, on every push to main that changes the code (owners, 18 Dec
+# 2026). They used to run inside each Bay report update, where a failing
+# test stopped the update for hours. Now they run here, as soon as the code
+# changes; an update whose code passed here skips them, and one whose code
+# did not pass runs them itself first (src/code-check.mjs).
+#
+# Pushes that only save data (the archive, site/data, the season calendar,
+# The First 1,000's count, the trial log) do not start it; the list is the
+# same as DATA_PATHS in src/code-check.mjs. It never fetches live data,
+# publishes, or saves anything.
+name: Checks
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'archive/**'
+      - 'site/data/**'
+      - 'season/**'
+      - 'spots/**'
+      - 'site/map/spots.json'
+      - 'trial/**'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: The tests
+        run: npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: forecast/requirements.txt
+      - run: pip install -r forecast/requirements.txt
+      - name: The forecast tests
+        run: python3 -m unittest discover -s forecast -p 'test_*.py'

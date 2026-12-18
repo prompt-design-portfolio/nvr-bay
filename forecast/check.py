@@ -29,6 +29,7 @@ import glob
 import json
 import os
 import sys
+import tempfile
 
 import numpy as np
 import requests
@@ -145,7 +146,8 @@ def check_nwps(meta, tiles, out, buoys, office='lwx'):
     run = meta['layers']['waves']['run']
     t = dt.datetime.fromisoformat(run.replace('Z', '+00:00'))
     url = f'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwps/prod/er.{t:%Y%m%d}/{office}/{t:%H}/CG1/nwps.t{t:%H}z.cg1.{office}.grib2'
-    path = '/tmp/check-nwps.grib2'
+    # Its own file: Maryland's and Virginia's checks run at the same time.
+    path = os.path.join(tempfile.gettempdir(), f'check-nwps-{office}-{os.getpid()}.grib2')
     with open(path, 'wb') as f:
         f.write(requests.get(url, timeout=300, headers={'User-Agent': build.UA}).content)
     bad = good = 0

@@ -30,6 +30,20 @@ published by NVR Baits.
   before 4:30 am) and does nothing if it is already in the archive. 4:30 am is
   the earliest because the Weather Service's morning marine forecast comes out
   around 3:30 to 4 am.
+- GitHub's timer starts those runs hours late (3 to 10.5 hours in the week to
+  18 Dec 2026), so each update is started on time from outside: the owners'
+  Claude scheduled tasks start the job at 4:31 am, 12:31 pm and 7:46 pm, and
+  once more at 4:38, 12:38 and 7:53 if that run failed. The timer stays as a
+  backstop; its late firings find the update done and change nothing.
+- To be live within minutes, the update is kept short (owners, 18 Dec 2026):
+  - The tests do not run inside it when main's code already passed them:
+    they run on every push to main that changes the code
+    (`.github/workflows/checks.yml`). If the code's checks are still running
+    the update waits up to 5 minutes; if they failed or cannot be read, the
+    update runs the tests itself first, as it always did (`src/code-check.mjs`).
+  - Every other public group (Virginia) is built in the background while
+    Maryland's forecast is built (`tools/other-groups.sh`); then the update is
+    saved and published once, as before.
 - It checks every value: fresh, in a believable range, not flagged by its
   source, and in agreement with a nearby source where one exists. A value that
   fails is shown as "not reporting", never estimated, averaged from other
@@ -595,7 +609,8 @@ is running at the time).
 ## Running it
 
     npm ci
-    npm test                       # tests on real recorded answers
+    npm test                       # tests on real recorded answers (also run by checks.yml on every code push)
+    npm run test:forecast          # the forecast program's tests (likewise)
     node src/run.mjs               # the update that is due (does nothing if archived)
     node src/runs.mjs --due        # which update is due, and whether it is archived
     node src/run.mjs --rebuild-map # the page's ratings from the latest archived update

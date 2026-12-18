@@ -16,18 +16,29 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const wf = f => YAML.parse(fs.readFileSync(path.join(ROOT, '.github', 'workflows', f), 'utf8'));
 const step = (steps, name) => steps.find(s => s.name === name);
 
-test('the update job: Maryland first and unchanged, then each other public group on its own', () => {
+test('the update job: Maryland first and unchanged, every other public group on its own, built at the same time', () => {
   const steps = wf('bay-report.yml').jobs.report.steps;
   const runs = steps.map(s => s.run || '').join('\n');
   // Maryland's own commands, as before.
   for (const c of ['node src/run.mjs\n', 'python3 forecast/build.py --out site/map/fc --run', 'python3 forecast/keep_live.py site/map/fc', 'node src/buoys.mjs --out site/map/fc', 'python3 forecast/check.py site/map/fc'])
     assert.ok(runs.includes(c) || runs.includes(c.trim()), c);
+  // Started in the background after Maryland's update, before Maryland's
+  // forecast; waited for before the save (owners, 18 Dec 2026).
+  const start = step(steps, 'Start the other public groups');
+  assert.equal(start.if, "steps.run.outputs.ran == 'true'");
+  assert.equal(start.run, 'bash tools/other-groups.sh --start "$RUNNER_TEMP/other-groups"');
+  assert.equal(start.env.RUN_ID, '${{ steps.run.outputs.run_id }}', 'Maryland\u2019s update id');
   const others = step(steps, 'The other public groups');
   assert.ok(others, 'the other groups\u2019 step');
   assert.equal(others['continue-on-error'], true, 'a group\u2019s failure never fails the job');
-  const at = steps.indexOf(others);
-  assert.ok(at > steps.findIndex(s => s.id === 'run') && at < steps.findIndex(s => s.name === 'Save it in the archive'), 'after Maryland\u2019s update, before the save');
-  const r = others.run;
+  assert.equal(others.run, 'bash tools/other-groups.sh --wait "$RUNNER_TEMP/other-groups"');
+  const at = i => steps.findIndex(i);
+  assert.ok(at(s => s.id === 'run') < steps.indexOf(start), 'after Maryland\u2019s update');
+  assert.ok(at(s => /pip install/.test(s.run || '')) < steps.indexOf(start), 'after the forecast packages are installed');
+  assert.ok(steps.indexOf(start) < at(s => s.id === 'forecast'), 'before Maryland\u2019s forecast, so they run together');
+  assert.ok(steps.indexOf(others) < at(s => s.name === 'Save it in the archive'), 'finished before the save');
+  // The groups' loop, unchanged, now in tools/other-groups.sh.
+  const r = fs.readFileSync(path.join(ROOT, 'tools', 'other-groups.sh'), 'utf8');
   assert.match(r, /for g in \$\(node src\/groups\.mjs --public\)/);
   assert.match(r, /\[ "\$g" = "md" \] && continue/);
   // Each group in its own subshell, its failure recorded, the loop going on.
@@ -38,7 +49,24 @@ test('the update job: Maryland first and unchanged, then each other public group
   assert.match(r, /python3 forecast\/check\.py "\$fc" --group "\$g"/);
   assert.match(r, /python3 forecast\/keep_live\.py "\$fc" --group "\$g"/);
   assert.match(r, /node src\/buoys\.mjs --group "\$g" --out "\$fc"/);
-  assert.equal(others.env.RUN_ID, '${{ steps.run.outputs.run_id }}');
+  // Run at the same time as Maryland's check, so each check has its own temporary file.
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'forecast', 'check.py'), 'utf8'), /'\/tmp\/check-nwps\.grib2'/);
+});
+
+test('the update job skips the tests only when main\u2019s code passed them, and otherwise runs them first', () => {
+  const w = wf('bay-report.yml');
+  assert.equal(w.permissions.actions, 'read', 'to read the checks');
+  const steps = w.jobs.report.steps;
+  const code = steps.find(s => s.id === 'code');
+  assert.equal(code.run, 'node src/code-check.mjs');
+  assert.equal(code.if, "steps.due.outputs.due == 'true'");
+  assert.equal(code.env.GITHUB_TOKEN, '${{ github.token }}');
+  assert.ok(steps.indexOf(code) < steps.findIndex(s => /npm ci/.test(s.run || '')), 'before the packages, which follow the chosen code');
+  const tests = steps.filter(s => /npm test|unittest/.test(s.run || ''));
+  assert.equal(tests.length, 2);
+  for (const t of tests) assert.match(t.if, /steps\.code\.outputs\.mode == 'untested'/, `${t.name} only without checked code`);
+  // The tests never stand between a checked update and the save.
+  assert.ok(!steps.some(s => /npm test|unittest/.test(s.run || '') && !/untested/.test(s.if || '')));
 });
 
 test('the publish job rebuilds every public group\u2019s ratings and keeps each one\u2019s live forecast', () => {
