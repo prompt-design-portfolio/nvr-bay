@@ -122,7 +122,10 @@ test('a part of the Bay with several rivers lists them all; the first is its "ri
 });
 
 test('with no VMRC period: "check VMRC\u2019s current rules", VMRC\u2019s link, a VMRC flag, no striped bass heat', () => {
-  const calendar = JSON.parse(fs.readFileSync(path.join(ROOT, 'season/striped-bass.json'), 'utf8'));
+  // The committed calendar has VMRC periods since 18 Dec 2026 (Corey); this
+  // checks the case with none, so they are taken out here.
+  const real = JSON.parse(fs.readFileSync(path.join(ROOT, 'season/striped-bass.json'), 'utf8'));
+  const calendar = { ...real, periods: real.periods.filter(p => p.agency !== 'vmrc'), checked_by_agency: undefined };
   const r = make(calendar);
   for (const g of r.regions) {
     assert.equal(g.season.status, 'unknown', g.id);
@@ -289,8 +292,9 @@ test('Virginia\u2019s ratings: its own places only, its own rules (0.7-va, appro
   // Every place the rules name a part of Virginia for is listed; nothing else.
   const rules = Object.fromEntries(loadRules(path.join(ROOT, 'rules'), 'va').map(r => [r.species, r]));
   for (const [sp, r] of Object.entries(out.ratings)) assert.equal(r.spots.length, PLACES.spots.filter(p => rules[sp].regions.includes(p.region)).length, sp);
-  // No VMRC period entered: no striped bass heat anywhere in Virginia.
-  assert.ok(out.ratings['striped-bass'].spots.every(x => x.peak == null && x.sc.every(v => v == null)));
+  // VMRC periods entered (Corey, 18 Dec 2026: VMRC's schedule is the same as
+  // Maryland's), so striped bass is rated in Virginia on a covered day.
+  assert.ok(out.ratings['striped-bass'].spots.some(x => x.sc.some(v => v != null)), 'striped bass is rated in Virginia');
   for (const sp of ['channel-catfish', 'largemouth-bass', 'snakehead', 'yellow-perch']) assert.equal(out.ratings[sp].spots.length, 0, sp);
   // Measured values are never in the ratings: a place points at its station.
   for (const x of out.ratings['white-perch'].spots.filter(x => x.temp)) assert.ok(out.report.regions.some(g => g.stations.some(st => st.id === x.temp.st)));
