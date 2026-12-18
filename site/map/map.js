@@ -351,17 +351,30 @@ const CHART_LAYERS = () => [
     paint: { 'text-color': tier === 'water' || tier === 'river' ? '#cfe3f5' : '#fff', 'text-halo-color': 'rgba(0,0,0,.85)', 'text-halo-width': 1.4, 'text-opacity': 0.92 } })),
 ];
 const MAP_GROUPS = new Set();
-const groupLayer = (d, g) => (d.source === 'bay' || d.source === 'names' ? [{ ...d, id: `${d.id}${SUF(g)}`, source: `${d.source}${SUF(g)}` }] : [d]);
+const GROUP_SOURCES = ['bay', 'names', 'waterfill'];
+const groupLayer = (d, g) => (GROUP_SOURCES.includes(d.source) ? [{ ...d, id: `${d.id}${SUF(g)}`, source: `${d.source}${SUF(g)}` }] : [d]);
 function chartSourcesFor(g) {
   const out = [];
   if (g.files.tiles) out.push([`bay${SUF(g)}`, { type: 'vector', url: `pmtiles://${new URL(gfile('tiles', g), location.href).href}`, attribution: `Charts: NOAA ENC · Places: NOAA, ${g.id === 'md' ? 'Maryland DNR (MD iMAP)' : 'USGS GNIS'} · Not for navigation` }]);
   if (g.files.labels) out.push([`names${SUF(g)}`, { type: 'geojson', data: new URL(gfile('labels', g), location.href).href, attribution: 'Place names: USGS GNIS' }]);
+  // Water outside the fine charts in one navy, and a land colour where the
+  // satellite picture is black over land (tools/build-water-mask.mjs). Every
+  // group shown keeps its own, so the satellite's gaps stay filled on both
+  // sides of a group's edge (Corey, 17 Dec 2026: blank areas in Virginia).
+  const fill = g.id === GROUP?.id ? GW.fill : GFILL.get(g.id);
+  if (fill) out.push([`waterfill${SUF(g)}`, { type: 'image', url: new URL(fill.src, location.href).href, coordinates: fill.coordinates }]);
   return out;
 }
+const GFILL = new Map();
 // Another group's chart and names, added to the map when that group is
-// first shown: each layer goes just after the same layer of the groups
-// already drawn, so the drawing order is the same as Maryland's. The
-// background, layer and name settings chosen are then applied to it.
+// first shown. Its chart layers go together, just after the last chart
+// layer of the groups already drawn: the map draws a mask for every tile
+// each time the chart source changes from one layer to the next, so layers
+// that took turns between two groups' charts made it redraw those masks
+// about 400 times a frame and panning stuttered where both groups' charts
+// show (Corey, 17 Dec 2026). Its fill and names each go just after the same
+// layer of the groups already drawn. The background, layer and name
+// settings chosen are then applied to it.
 function addGroupMap(g) {
   if (!map || MAP_GROUPS.has(g.id)) return;
   const add = () => {
@@ -369,11 +382,13 @@ function addGroupMap(g) {
     for (const [id, src] of chartSourcesFor(g)) if (!map.getSource(id)) map.addSource(id, src);
     MAP_GROUPS.add(g.id);
     const order = map.getStyle().layers.map(l => l.id);
+    const chartIds = CHART_LAYERS().filter(d => d.source === 'bay').map(d => d.id);
+    const ofGroups = id => order.filter(x => x === id || allGroups().some(y => x === `${id}${SUF(y)}`));
     for (const d of CHART_LAYERS()) {
-      if (d.source !== 'bay' && d.source !== 'names') continue;
+      if (!GROUP_SOURCES.includes(d.source)) continue;
       const src = `${d.source}${SUF(g)}`; if (!map.getSource(src)) continue;
-      const same = order.filter(id => id === d.id || allGroups().some(x => id === `${d.id}${SUF(x)}`));
-      const after = same.length ? order.indexOf(same[same.length - 1]) : -1;
+      const same = d.source === 'bay' ? chartIds.flatMap(ofGroups) : ofGroups(d.id);
+      const after = same.length ? Math.max(...same.map(x => order.indexOf(x))) : -1;
       const before = after >= 0 ? order[after + 1] : undefined;
       const id = `${d.id}${SUF(g)}`;
       map.addLayer({ ...d, id, source: src }, before);
@@ -403,9 +418,6 @@ function initMap() {
     // choice, and our own chart if USGS does not answer.
     usgsImg: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'], attribution: 'Imagery: USGS The National Map (USDA NAIP)' },
     usgsTopo: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'], attribution: 'Map: USGS The National Map' },
-    // Water outside the fine charts in one navy, and a land colour where the
-    // satellite picture is black over land (tools/build-water-mask.mjs).
-    waterfill: { type: 'image', url: new URL(GW.fill.src, location.href).href, coordinates: GW.fill.coordinates },
   };
   const box = groupView(GROUP);
   map = new maplibregl.Map({
@@ -2424,7 +2436,7 @@ async function fetchGroup(g) {
   return { ix, rep, pl, pos, cond, mz, water: await groupWater(g).catch(() => ({ water: WATER, fill: WATER_FILL })) };
 }
 function useGroup(g, d) {
-  GROUP = g; index = d.ix; report = d.rep; places = d.pl; POS = d.pos; COND = d.cond; MZ = d.mz; GW = d.water;
+  GROUP = g; index = d.ix; report = d.rep; places = d.pl; POS = d.pos; COND = d.cond; MZ = d.mz; GW = d.water; GFILL.set(g.id, GW.fill);
   gnis = null; firstNote = null; dayAtMemo.clear();
   if (setWater(GW.water) && map) waterImage().addEventListener('load', () => map?.triggerRepaint(), { once: true });
   { const sb = index.species.find(x => x.species === 'striped-bass'); if (sb && !sb.rated) firstNote = sb; }
@@ -2450,7 +2462,6 @@ async function switchGroup(id, { region: rg = 'all', fit = true } = {}) {
   region = rg; store.set('nvr-hot-region', region);
   if (ctx?.kind !== 'join') { ctx = null; selected = null; }
   showAll = false; lastView = null; closeTapCard();
-  map?.getSource('waterfill')?.updateImage({ url: new URL(GW.fill.src, location.href).href, coordinates: GW.fill.coordinates });
   addGroupMap(g);
   await loadSpecies(species);
   await fc.loadMeta().catch(() => null);

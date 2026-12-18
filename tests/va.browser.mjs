@@ -388,7 +388,17 @@ test('Maryland opens without waiting for data/regions.json; the other chips come
   await waitGroup(page, 'va'); await page.waitForTimeout(1500);
   assert.ok(page.asked.some(x => x.path === '/map/bay-va.pmtiles') && page.asked.some(x => x.path === '/map/labels-va.json'));
   const order = await page.evaluate(() => window.nvrLayerOrder());
-  assert.equal(order.indexOf('deep5-va'), order.indexOf('deep5') + 1, 'Virginia\'s chart layer is drawn with Maryland\'s');
+  // Each group's chart layers are one block (Maryland's, then Virginia's), so
+  // the map does not redraw its tile masks between every layer: that made
+  // panning stutter where both groups' charts show (Corey, 17 Dec 2026).
+  const CH = ['deep4', 'deep5', 'contour', 'land4', 'land5', 'shore4', 'shore5', 'piers', 'restricted', 'restricted-fill'];
+  const mdAt = CH.map(id => order.indexOf(id)), vaAt = CH.map(id => order.indexOf(`${id}-va`));
+  assert.deepEqual(mdAt, [...mdAt].sort((x, y) => x - y)); assert.deepEqual(vaAt, [...vaAt].sort((x, y) => x - y));
+  assert.equal(vaAt[0], mdAt.at(-1) + 1, 'Virginia\'s chart block follows Maryland\'s');
+  assert.deepEqual(vaAt.map((x, i) => x - vaAt[0] - i), CH.map(() => 0), 'Virginia\'s chart block is unbroken');
+  assert.ok(vaAt.at(-1) < order.indexOf('names-city'), 'both chart blocks stay under the names');
+  // Each group keeps its own water fill over the satellite's gaps.
+  assert.equal(order.indexOf('base-fill-va'), order.indexOf('base-fill') + 1, 'Virginia\'s fill sits with Maryland\'s');
   assert.ok(order.indexOf('names-cdp-va') < order.indexOf('zone-glow'), 'Virginia\'s names stay under the Hot Map');
   assert.deepEqual(page.errors, []);
   await ctx.close();

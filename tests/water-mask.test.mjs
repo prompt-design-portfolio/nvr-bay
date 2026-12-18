@@ -21,9 +21,10 @@ test('the water mask and the forecast layer agree on where it lies', () => {
   assert.ok(corners[0][1] >= num(build, 'lat1') && corners[2][1] <= num(build, 'lat0'), 'covers the whole area the map can show');
 });
 
-// Virginia's water pictures (tools/build-water-mask.mjs --group va). They
-// are built into preview/, which is not kept in git, so a copy made on
-// 17 Dec 2026 is pinned in tests/fixtures/va-water/ (about 37 KB) and
+// Virginia's water pictures (tools/build-water-mask.mjs --group va), built
+// over the whole area the map can be moved over in Virginia, the Atlantic
+// side included, so the satellite's gaps there are filled (17 Dec 2026). A
+// copy is pinned in tests/fixtures/va-water/ (about 80 KB) and
 // checked always; the preview's own are checked too where built: the size
 // its group file gives, one bit a pixel, small, and the Bay only: water in
 // the open Bay, none on the Atlantic side of the mouth line.
@@ -62,4 +63,10 @@ for (const [what, waterFile, fillFile] of vaSets) test(`Virginia's water mask is
   assert.equal(fillAt(-75.6, 37.0), 1, 'navy on the Atlantic east of the mouth');
   assert.equal(fillAt(-75.3, 37.6), 1, 'navy on the Atlantic off the Eastern Shore');
   assert.equal(fillAt(-75.9, 37.6), 0, 'none on the Eastern Shore\'s land');
+  // The bottom right the map can be moved to: the Atlantic off Virginia Beach and to the east.
+  assert.equal(fillAt(-75.2, 36.0), 1, 'navy on the Atlantic south-east of the mouth');
+  assert.equal(fillAt(-74.7, 36.6), 1, 'navy on the Atlantic at the map\'s east edge');
+  // It reaches every edge the map can be moved to there (map.js MAX_BOUNDS: half a degree out, a degree to the south).
+  const mb = va.group.map.max_bounds;
+  assert.ok(corners[0][0] <= mb[0][0] - 0.5 && corners[1][0] >= mb[1][0] + 0.5 && corners[2][1] <= mb[0][1] - 1 && corners[0][1] >= mb[1][1] + 0.5, 'covers the whole area the map can show');
 });
