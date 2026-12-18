@@ -710,6 +710,24 @@ const SPOTS_STATES = {
   stale: () => ({ open: 796, updated: new Date(Date.now() - 25 * 3600e3).toISOString() }),
   malformed: () => '{"open": 796, "updated": ',
 };
+// On a tablet or desktop the bar keeps a sensible width (not the whole map)
+// and, from 1100 px, shows the offer under the count (Corey, 18 Dec 2026).
+for (const [w, hgt] of [[1024, 768], [1440, 900]]) test(`The First 1,000 join bar at ${w} px: a clean width, nothing clipped`, async () => {
+  for (const kind of ['open', 'full', 'missing']) {
+    const { ctx, page } = await open(w, hgt, false, '?embed=store', SPOTS_STATES[kind]());
+    await page.waitForSelector('body[data-spots]');
+    const f = await page.$eval('#joinbar', b => { const L = b.querySelector('label'), r = b.getBoundingClientRect(), mr = b.parentElement.getBoundingClientRect();
+      return { w: r.width, inMap: r.left >= mr.left && r.right <= mr.right, text: L.innerText.replace(/\s+/g, ' ').trim(), clipped: [L, ...L.querySelectorAll('*')].some(x => x.scrollWidth > x.clientWidth + 1), input: b.querySelector('input').getBoundingClientRect().width }; });
+    assert.ok(f.w <= 662, `the bar is not stretched across the map (${Math.round(f.w)} px)`);
+    assert.ok(f.inMap && !f.clipped && f.input >= 120, JSON.stringify(f));
+    const wideOffer = w >= 1100;
+    if (kind === 'open') assert.equal(f.text, wideOffer ? '796 of The First 1,000 spots open · one week early + 15% off the first drop' : '796 of The First 1,000 spots open');
+    if (kind === 'full') assert.equal(f.text, 'The First 1,000 is full. Join the list for the drop.');
+    if (kind === 'missing') assert.equal(f.text, wideOffer ? 'The First 1,000 one week early + 15% off the first drop' : 'The First 1,000 one week early + 15% off');
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  }
+});
 const SPOTS_CASES = [...[360, 390, 412].flatMap(w => ['open', 'full', 'missing'].map(k => [w, k])), [360, 'stale'], [390, 'malformed']];
 for (const [w, kind] of SPOTS_CASES) test(`The First 1,000 at ${w} px: ${kind} spots.json`, async () => {
   const hgt = { 360: 740, 390: 844, 412: 915 }[w];
@@ -718,7 +736,7 @@ for (const [w, kind] of SPOTS_CASES) test(`The First 1,000 at ${w} px: ${kind} s
   const state = kind === 'open' || kind === 'full' ? kind : 'none';
   assert.equal(await page.$eval('body', b => b.dataset.spots), state);
   // Beside the join button.
-  const bar = await page.$eval('#joinbar label', e => e.textContent.replace(/\s+/g, ' ').trim());
+  const bar = await page.$eval('#joinbar label', e => e.innerText.replace(/\s+/g, ' ').trim()); // what the phone shows
   if (state === 'open') assert.equal(bar, '796 of The First 1,000 spots open');
   if (state === 'full') { assert.equal(bar, 'The First 1,000 is full. Join the list for the drop.'); assert.doesNotMatch(bar, /15%|week early/); }
   if (state === 'none') { assert.equal(bar, 'The First 1,000 one week early + 15% off'); assert.doesNotMatch(bar, /spots open|full/); }

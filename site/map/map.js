@@ -2139,10 +2139,12 @@ let firstSpots = null;
 const spotsFull = () => firstSpots?.open === 0;
 function joinbarLabel() {
   const l = $('#joinbar label'); if (!l) return;
-  const [top, sub] = !firstSpots ? [FIRST, 'one week early + 15% off']
-    : firstSpots.open > 0 ? [`${firstSpots.open.toLocaleString('en-US')} of ${FIRST}`, 'spots open']
-    : [`${FIRST} is full.`, 'Join the list for the drop.'];
-  l.replaceChildren(h('b', top), ' ', h('span.offer-tx', sub));
+  // On a wide screen the bar has room for the whole offer under the count
+  // (.wide-only); on a phone it keeps to two short lines.
+  const [top, sub, more] = !firstSpots ? [FIRST, 'one week early + 15% off', ' the first drop']
+    : firstSpots.open > 0 ? [`${firstSpots.open.toLocaleString('en-US')} of ${FIRST}`, 'spots open', ` \u00b7 ${OFFER}`]
+    : [`${FIRST} is full.`, 'Join the list for the drop.', null];
+  l.replaceChildren(h('b', top), ' ', h('span.offer-tx', sub, more ? h('span.wide-only', more) : null));
 }
 function showSpots() {
   const full = spotsFull();
