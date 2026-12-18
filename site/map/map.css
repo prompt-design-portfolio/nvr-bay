@@ -234,11 +234,39 @@ body:has(#layers:not([hidden])) #zoomhint, body:has(#species-sheet:not([hidden])
 .ticks .hl { position: absolute; left: calc(8px + (100% - 16px) * var(--p)); top: 5px; transform: translateX(-50%); font-size: 9.5px; font-weight: 600; line-height: 10px; color: var(--ash); white-space: nowrap; }
 .timenote { color: var(--ash); font-size: 12px; margin: 2px 0 0; }
 .nav-note { margin-right: auto; background: rgba(0,0,0,.8); border: 1px solid var(--seam); color: var(--white); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
-.joinbar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: 52px; bottom: 56px; z-index: 2; display: flex; align-items: center; gap: 6px; background: var(--black); border: 1px solid var(--gold); border-radius: 18px; padding: 3px 3px 3px 12px; }
-.joinbar label { font-size: 12px; font-weight: 700; white-space: nowrap; display: flex; flex-direction: column; line-height: 1.15; }
-.joinbar label .offer-tx { font-size: 11px; font-weight: 600; }
-.joinbar input { flex: 1; min-width: 0; height: 30px; border-radius: 15px; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font: inherit; font-size: 16px; padding: 0 10px; }
-.joinbar button { flex: none; height: 30px; padding: 0 14px; border-radius: 15px; border: 0; background: var(--gold); color: var(--black); font-weight: 800; font-size: 13px; cursor: pointer; }
+/* The join bar, "live ledger" (Corey, 18 Dec 2026): a black plate whose
+   seam-grey edge carries one slow travelling gold light, the offer's name
+   and count on a small header row, then the email box and a white Claim
+   button. On a phone the header sits above the field; from 768 px it is
+   one row. */
+@property --jb-a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.joinbar { position: absolute; left: max(8px, env(safe-area-inset-left)); right: 52px; bottom: 56px; z-index: 2; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  background: linear-gradient(var(--black), var(--black)) padding-box, conic-gradient(from var(--jb-a), var(--seam) 0deg, var(--seam) 250deg, rgba(235,185,42,.85) 300deg, var(--seam) 350deg) border-box;
+  border: 1px solid transparent; border-radius: 14px; padding: 4px 3px 3px 10px; box-shadow: 0 12px 32px rgba(0,0,0,.6); animation: jb-run 9s linear infinite; }
+@keyframes jb-run { to { --jb-a: 360deg; } }
+.joinbar label { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; line-height: 1.2; padding-right: 4px; }
+.joinbar .jb-nm { display: flex; align-items: center; gap: 6px; flex: none; }
+.joinbar .jb-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 6px rgba(235,185,42,.7); }
+.joinbar label b { font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; text-transform: uppercase; font-size: 8.5px; letter-spacing: .13em; color: var(--white); font-weight: 600; }
+.joinbar label .offer-tx { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; font-weight: 500; color: var(--ash); font-variant-numeric: tabular-nums; }
+.joinbar label .offer-tx strong { color: var(--white); font-weight: 700; }
+.joinbar .jb-rw { display: flex; gap: 4px; min-width: 0; }
+.joinbar input { flex: 1; min-width: 0; height: 40px; border-radius: 10px; border: 1px solid var(--seam); background: var(--coal); color: var(--white); font: inherit; font-size: 16px; padding: 0 11px; }
+.joinbar input::placeholder { color: #737373; }
+.joinbar button { flex: none; height: 40px; padding: 0 13px; border-radius: 10px; border: 0; background: var(--white); color: var(--black); font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; text-transform: uppercase; font-size: 10px; letter-spacing: .1em; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.joinbar button:hover, .joinbar button:focus-visible { background: var(--gold); }
+@media (prefers-reduced-motion: reduce) { .joinbar { animation: none; } }
+.joinbar .jb-1 { display: none; }
+/* A narrow phone: tighter name, "1 week", and no dot when full, so the
+   header row stays whole at 360 px. */
+@media (max-width: 379px) {
+  .joinbar label { gap: 6px; }
+  .joinbar label b { letter-spacing: .07em; }
+  .joinbar label .offer-tx { font-size: 10px; }
+  .joinbar .jb-one { display: none; }
+  .joinbar .jb-1 { display: inline; }
+  .joinbar.is-full .jb-dot { display: none; }
+}
 .nav-note span { font-weight: 500; color: var(--ash); }
 .maplibregl-ctrl-bottom-right { bottom: 50px; right: max(0px, env(safe-area-inset-right)); }
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button { width: 34px; height: 34px; }
@@ -410,21 +438,23 @@ table.vst td { text-align: left; white-space: normal; }
 .tapring { pointer-events: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--gold); box-shadow: 0 0 0 2px var(--black), 0 0 12px var(--gold); }
 
 /* The NVR Baits waiting list */
-.joinbar label b { color: var(--gold); font-weight: 800; }
 .joinbar .wide-only { display: none; }
-/* Tablet and desktop: the bar keeps a sensible width instead of running the
-   whole width of the map, with slightly larger words. */
+/* Tablet and desktop: one row at a sensible width, not the whole map. */
 @media (min-width: 768px) {
-  .joinbar { right: auto; width: min(560px, calc(100% - 68px)); padding: 4px 4px 4px 14px; gap: 8px; }
-  .joinbar label { font-size: 13px; }
-  .joinbar label .offer-tx { font-size: 12px; }
-  .joinbar input, .joinbar button { height: 34px; border-radius: 17px; }
+  .joinbar { right: auto; width: min(620px, calc(100% - 68px)); flex-direction: row; align-items: center; gap: 14px; padding: 6px 6px 6px 16px; border-radius: 16px; }
+  .joinbar label { flex-direction: column; align-items: flex-start; gap: 5px; flex: none; padding: 0; }
+  .joinbar .jb-nm { gap: 8px; }
+  .joinbar label b { font-size: 11px; letter-spacing: .2em; }
+  .joinbar label .offer-tx { margin-left: 0; font-size: 12.5px; }
+  .joinbar .jb-rw { flex: 1; }
+  .joinbar input { height: 44px; font-size: 15px; }
+  .joinbar button { height: 44px; padding: 0 18px; letter-spacing: .14em; }
 }
 @media (min-width: 1100px) {
-  .joinbar { width: min(660px, calc(100% - 68px)); }
+  .joinbar { width: min(700px, calc(100% - 68px)); }
   .joinbar .wide-only { display: inline; }
 }
-.joinbar.done { justify-content: center; padding: 6px 12px; }
+.joinbar.done { flex-direction: row; justify-content: center; align-items: center; padding: 8px 12px; }
 .joinbar .done-tx { font-size: 13px; font-weight: 700; color: var(--gold); }
 .offer { border: 1px solid var(--gold); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; }
 .offer strong { display: block; font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--gold); }

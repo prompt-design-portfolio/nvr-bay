@@ -222,7 +222,7 @@ test('store frame on a phone: the sign-up box shows, warnings kept, no draft tag
   const { ctx, page } = await open(390, 844, true, '?embed=store');
   assert.ok(await page.$eval('body', b => b.classList.contains('embed')));
   assert.ok(await page.isVisible('#joinbar'), 'the map carries the sign-up on a phone');
-  assert.match(await page.innerText('#joinbar'), /The First 1,000/);
+  assert.match(await page.innerText('#joinbar'), /The First 1,000/i);
   assert.ok(await page.isVisible('.nav-note'), 'Not for navigation stays');
   assert.equal(await page.$('.draft'), null, 'no draft tag');
   assert.ok((await box(page, '#map')).h >= 0.6 * 844);
@@ -232,7 +232,7 @@ test('store frame on a phone: the sign-up box shows, warnings kept, no draft tag
 test('store frame on a wide screen: the map carries the sign-up, as on a phone', async () => {
   const { ctx, page } = await open(1440, 900, false, '?embed=store');
   assert.ok(await page.isVisible('#joinbar'), 'the map carries the sign-up on a wide screen too');
-  assert.match(await page.innerText('#joinbar'), /The First 1,000/);
+  assert.match(await page.innerText('#joinbar'), /The First 1,000/i);
   assert.ok(await page.isVisible('.nav-note'));
   assert.ok((await box(page, '#map')).h >= 0.6 * 900);
   await ctx.close();
@@ -277,7 +277,7 @@ test('How it works: every species\' rules in full, links kept inside the store p
 });
 test('on its own address the sign-up box is about the waiting list', async () => {
   const { ctx, page } = await open(412, 915);
-  assert.match(await page.innerText('#joinbar'), /The First 1,000/);
+  assert.match(await page.innerText('#joinbar'), /The First 1,000/i);
   // Off the store the sign-up is a preview: nothing typed is sent.
   await page.fill('#joinbar-email', 'a@example.com'); await page.press('#joinbar-email', 'Enter'); await page.waitForTimeout(400);
   assert.ok(await page.$eval('#join-email', e => e.disabled), 'the form is switched off on this address');
@@ -683,7 +683,7 @@ test('species outside NVR\'s months: "Not rated yet" with the reason, never "out
 // About and the sign-up panel.
 test('one offer wording: join bar, prompt, About and the sign-up panel', async () => {
   const { ctx, page } = await open(390, 844, true, '?embed=store');
-  assert.match(await page.$eval('#joinbar', e => e.textContent.replace(/\s+/g, ' ')), /The First 1,000 one week early \+ 15% off/);
+  assert.match(await page.$eval('#joinbar', e => e.innerText.replace(/\s+/g, ' ')), /THE FIRST 1,000 One week early \+ 15% off/);
   assert.equal(await page.$eval('#about-offer', e => e.textContent), 'The First 1,000: one week early + 15% off the first drop');
   assert.match(await page.$eval('#about-bait', e => e.textContent), /young Atlantic menhaden/);
   // Red team P20: inside the store the footer opens the sign-up, not the same page again.
@@ -718,12 +718,14 @@ for (const [w, hgt] of [[1024, 768], [1440, 900]]) test(`The First 1,000 join ba
     await page.waitForSelector('body[data-spots]');
     const f = await page.$eval('#joinbar', b => { const L = b.querySelector('label'), r = b.getBoundingClientRect(), mr = b.parentElement.getBoundingClientRect();
       return { w: r.width, inMap: r.left >= mr.left && r.right <= mr.right, text: L.innerText.replace(/\s+/g, ' ').trim(), clipped: [L, ...L.querySelectorAll('*')].some(x => x.scrollWidth > x.clientWidth + 1), input: b.querySelector('input').getBoundingClientRect().width }; });
-    assert.ok(f.w <= 662, `the bar is not stretched across the map (${Math.round(f.w)} px)`);
+    assert.ok(f.w <= 702, `the bar is not stretched across the map (${Math.round(f.w)} px)`);
     assert.ok(f.inMap && !f.clipped && f.input >= 120, JSON.stringify(f));
     const wideOffer = w >= 1100;
-    if (kind === 'open') assert.equal(f.text, wideOffer ? '796 of The First 1,000 spots open · one week early + 15% off the first drop' : '796 of The First 1,000 spots open');
-    if (kind === 'full') assert.equal(f.text, 'The First 1,000 is full. Join the list for the drop.');
-    if (kind === 'missing') assert.equal(f.text, wideOffer ? 'The First 1,000 one week early + 15% off the first drop' : 'The First 1,000 one week early + 15% off');
+    // The live ledger (Corey, 18 Dec 2026): the name in capitals, then the count and offer.
+    if (kind === 'open') assert.equal(f.text, wideOffer ? 'THE FIRST 1,000 796 left of 1,000 · One week early + 15% off the first drop' : 'THE FIRST 1,000 796 left · One week early + 15% off');
+    if (kind === 'full') assert.equal(f.text, 'THE FIRST 1,000 IS FULL. Join the list for the drop.');
+    if (kind === 'missing') assert.equal(f.text, wideOffer ? 'THE FIRST 1,000 One week early + 15% off the first drop' : 'THE FIRST 1,000 One week early + 15% off');
+    assert.equal(await page.$eval('#joinbar button', b => b.innerText), kind === 'full' ? 'JOIN' : 'CLAIM SPOT');
     assert.deepEqual(page.errors, []);
     await ctx.close();
   }
@@ -737,21 +739,24 @@ for (const [w, kind] of SPOTS_CASES) test(`The First 1,000 at ${w} px: ${kind} s
   assert.equal(await page.$eval('body', b => b.dataset.spots), state);
   // Beside the join button.
   const bar = await page.$eval('#joinbar label', e => e.innerText.replace(/\s+/g, ' ').trim()); // what the phone shows
-  if (state === 'open') assert.equal(bar, '796 of The First 1,000 spots open');
-  if (state === 'full') { assert.equal(bar, 'The First 1,000 is full. Join the list for the drop.'); assert.doesNotMatch(bar, /15%|week early/); }
-  if (state === 'none') { assert.equal(bar, 'The First 1,000 one week early + 15% off'); assert.doesNotMatch(bar, /spots open|full/); }
+  const week = w < 380 ? '1 week early' : 'One week early'; // a narrow phone says "1 week"
+  if (state === 'open') assert.equal(bar, `THE FIRST 1,000 796 left · ${week} + 15% off`);
+  if (state === 'full') { assert.equal(bar, 'THE FIRST 1,000 IS FULL. Join the list for the drop.'); assert.doesNotMatch(bar, /15%|week early/); }
+  if (state === 'none') { assert.equal(bar, `THE FIRST 1,000 ${week} + 15% off`); assert.doesNotMatch(bar, /left|full/); }
+  assert.equal(await page.$eval('#joinbar button', b => b.innerText), state === 'full' ? 'JOIN' : 'CLAIM SPOT');
   // Nothing clipped or overlapping: the words fit their box, the email box
   // keeps room to type, the button is whole, all on screen.
   const fit = await page.$eval('#joinbar', f => {
     const r = el => el.getBoundingClientRect(), L = f.querySelector('label');
     return { bar: r(f), label: r(L), input: r(f.querySelector('input')), btn: r(f.querySelector('button')),
-      clipped: [L, ...L.children].some(x => x.scrollWidth > x.clientWidth + 1), page: document.documentElement.scrollWidth };
+      clipped: [L, ...L.querySelectorAll('*')].some(x => x.scrollWidth > x.clientWidth + 1), page: document.documentElement.scrollWidth };
   });
   assert.ok(fit.bar.left >= 0 && fit.bar.right <= w, `the join bar is on screen (${fit.bar.left}-${fit.bar.right})`);
   assert.ok(!fit.clipped, 'the join bar words are not clipped');
-  assert.ok(fit.label.right <= fit.input.left + 0.5 && fit.input.right <= fit.btn.left + 0.5 && fit.btn.right <= fit.bar.right, 'words, email and button side by side, not overlapping');
-  assert.ok(fit.input.width >= 60, `room to type an email (${Math.round(fit.input.width)} px)`);
-  assert.ok(fit.btn.height >= 28 && fit.bar.height <= 44, `the bar stays one slim row (${Math.round(fit.bar.height)} px)`);
+  // On a phone the words sit on a row above the email box and button.
+  assert.ok(fit.label.bottom <= fit.input.top + 0.5 && fit.label.right <= fit.bar.right && fit.input.right <= fit.btn.left + 0.5 && fit.btn.right <= fit.bar.right, 'words above, email and button side by side, not overlapping');
+  assert.ok(fit.input.width >= 140, `room to type an email (${Math.round(fit.input.width)} px)`);
+  assert.ok(fit.btn.height >= 40 && fit.input.height >= 40 && fit.bar.height <= 66, `big enough to tap, still a slim bar (${Math.round(fit.bar.height)} px)`);
   assert.ok(fit.page <= w, `no sideways scroll (${fit.page} px)`);
   // The sign-up panel.
   await page.click('#joinbar button'); await page.waitForSelector('#ctx form.join'); await page.waitForTimeout(400);

@@ -2139,12 +2139,18 @@ let firstSpots = null;
 const spotsFull = () => firstSpots?.open === 0;
 function joinbarLabel() {
   const l = $('#joinbar label'); if (!l) return;
-  // On a wide screen the bar has room for the whole offer under the count
-  // (.wide-only); on a phone it keeps to two short lines.
-  const [top, sub, more] = !firstSpots ? [FIRST, 'one week early + 15% off', ' the first drop']
-    : firstSpots.open > 0 ? [`${firstSpots.open.toLocaleString('en-US')} of ${FIRST}`, 'spots open', ` \u00b7 ${OFFER}`]
-    : [`${FIRST} is full.`, 'Join the list for the drop.', null];
-  l.replaceChildren(h('b', top), ' ', h('span.offer-tx', sub, more ? h('span.wide-only', more) : null));
+  // The name on the header row and, beside it (under it from 768 px), the
+  // count and the offer. A wide screen has room for the whole offer
+  // (.wide-only); a phone keeps it short. When full, no offer and no count.
+  const n = firstSpots?.open, full = n === 0;
+  // A narrow phone (under 380 px) says "1 week" to keep the row whole.
+  const offer = [h('span.jb-one', 'One'), h('span.jb-1', '1'), ' week early + 15% off', h('span.wide-only', ' the first drop')];
+  const sub = !firstSpots ? offer
+    : full ? ['Join the list for the drop.']
+    : [h('strong', n.toLocaleString('en-US')), ' left', h('span.wide-only', ' of 1,000'), ' \u00b7 ', ...offer];
+  l.replaceChildren(h('span.jb-nm', h('i.jb-dot', { 'aria-hidden': 'true' }), h('b', full ? `${FIRST} is full.` : FIRST)), ' ', h('span.offer-tx', ...sub));
+  $('#joinbar').classList.toggle('is-full', full);
+  const b = $('#joinbar button'); if (b) b.textContent = full ? 'Join' : 'Claim spot';
 }
 function showSpots() {
   const full = spotsFull();
