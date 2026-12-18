@@ -317,6 +317,67 @@ class KeepLive(unittest.TestCase):
                 keep_live.base_for('va', root)  # not public: nothing live to keep
 
 
+class KeepLiveAllOrNothing(unittest.TestCase):
+    """A moment's 503 from the live page is asked again; a file that cannot
+    be had leaves no part of a forecast behind (Corey, 18 Dec 2026)."""
+
+    def site(self, fail):
+        import keep_live
+        meta = {'made': 'm', 'run': 'r', 'layers': {'wind': {'frames': [0, 1]}, 'water': {'frames': [45]}}}
+        files = {'meta.json': json.dumps(meta).encode(), 'wind/00.png': b'a', 'wind/01.png': b'b', 'water/45.png': b'c',
+                 'tables/index.json': json.dumps({'p1': '4-7', 'p2': '4-7'}).encode(), 'tables/4-7.json': b'{}', 'measured.json': b'{}'}
+
+        class R:
+            def __init__(self, code, body=b''):
+                self.status_code, self.content = code, body
+
+            def raise_for_status(self):
+                import requests
+                if self.status_code >= 400:
+                    raise requests.HTTPError(str(self.status_code), response=self)
+
+        class S:
+            headers = {}
+            asked = []
+
+            def get(self, url, timeout=None):
+                rel = url[len(keep_live.BASE):]
+                S.asked.append(rel)
+                left = fail.get(rel, 0)
+                if left:
+                    fail[rel] = left - 1
+                    return R(503)
+                return R(200, files[rel]) if rel in files else R(404)
+        return S()
+
+    def setUp(self):
+        import keep_live
+        self.k = keep_live
+        self.wait, keep_live.WAIT = keep_live.WAIT, 0
+
+    def tearDown(self):
+        self.k.WAIT = self.wait
+
+    def test_a_moment_503_is_asked_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'fc')
+            S = self.site({'water/45.png': 1})
+            self.k.main(out, self.k.BASE, session=S)
+            self.assertEqual(sorted(os.listdir(os.path.join(out, 'tables'))), ['4-7.json', 'index.json'])
+            self.assertEqual(S.asked.count('water/45.png'), 2)
+            self.assertFalse(os.path.exists(out + '.keeping'))
+
+    def test_a_file_that_cannot_be_had_leaves_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'fc')
+            S = self.site({'water/45.png': 99})
+            with self.assertRaises(Exception):
+                self.k.main(out, self.k.BASE, session=S)
+            self.assertFalse(os.path.exists(out), 'no half forecast')
+            self.assertFalse(os.path.exists(out + '.keeping'))
+            self.assertNotIn('tables/index.json', S.asked)
+
+
 class RowScan(unittest.TestCase):
     def test_reversed_rows_are_put_back(self):
         # Map order 0..11 in 3 rows of 4; stored with rows 1 reversed.
