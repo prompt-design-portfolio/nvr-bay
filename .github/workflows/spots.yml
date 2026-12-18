@@ -1,0 +1,84 @@
+# The First 1,000: the number of open spots, refreshed every hour between
+# the Bay report's three updates a day (owners, 18 Dec 2026). It only counts:
+# it reads the store (read only: the waiting-list customers' ids and tags,
+# counted and never kept), works out the number with src/spots.mjs and saves
+# site/map/spots.json, spots/state.json and spots/log.md when they change.
+# The page's file is rewritten only when the number changed or it is more
+# than 12 hours old, so most hours change nothing.
+#
+# It also runs at once when an owner changes config/spots.json (the number
+# of hand sign-ups), and can be started by hand (Actions, Run workflow).
+#
+# If the store cannot be read, nothing is written, the last good file stays
+# on the page and this run shows as failed. No key, store address or detail
+# about a customer is ever printed or saved: the keys are repository
+# secrets, given only to the counting step.
+#
+# Saves made with this job's own key do not start the "Publish page" job, so
+# when the page's file changed it starts it directly, unless a Bay report
+# run is waiting to start (starting the page job then would take its place
+# in the shared queue and cancel it; that update publishes the file
+# itself). While a Bay report run is only running, the page job is started
+# and waits behind it, then publishes the saved file. The page job is told
+# it comes from here (from=spots): if it cannot keep the live forecast
+# whole, it publishes nothing and the number waits for the next update.
+name: The First 1,000 spots
+on:
+  schedule:
+    - cron: '7 * * * *'
+  push:
+    branches: [main]
+    paths: ['config/spots.json']
+  workflow_dispatch: {}
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: spots
+  cancel-in-progress: false
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: count
+        name: Count the open spots in The First 1,000
+        env:
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_ADMIN_TOKEN: ${{ secrets.SHOPIFY_ADMIN_TOKEN }}
+        run: node src/spots.mjs
+      - name: Save the count
+        if: steps.count.outputs.changed == 'true'
+        run: |
+          git config user.name "nvr-bay-report"
+          git config user.email "nvr-bay-report@users.noreply.github.com"
+          git add spots
+          if [ -f site/map/spots.json ]; then git add site/map/spots.json; fi
+          if git diff --cached --quiet; then echo "Nothing new."; else
+            git commit -m "The First 1,000: spots open updated"
+            git pull --rebase origin main
+            git push
+          fi
+      - name: Publish the page
+        if: steps.count.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          busy=0
+          for s in queued pending waiting requested; do
+            k=$(gh run list --workflow bay-report.yml --status "$s" --limit 20 --json databaseId --jq 'length')
+            busy=$((busy + k))
+          done
+          if [ "$busy" -gt 0 ]; then
+            echo "A Bay report update is waiting to start; it publishes the page itself."
+          else
+            gh workflow run pages.yml --ref main -f from=spots
+          fi

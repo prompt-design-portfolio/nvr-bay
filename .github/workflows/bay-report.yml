@@ -143,15 +143,44 @@ jobs:
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "::warning::These groups did not update:$failed"; exit 1; fi
-      # 3. Save the update in the archive, then publish it, once.
+      # The First 1,000: how many spots are still open (owners, 18 Dec 2026),
+      # read from the store (read only: waiting-list customers' ids and tags,
+      # counted, never kept) and written to site/map/spots.json with this
+      # update's time. The keys come from the repository's secrets, only to
+      # this step. If the store cannot be read, nothing is written: the last
+      # good file stays, this step shows as failed and the update still goes
+      # ahead. The hourly job (spots.yml) refreshes the number in between.
+      - id: spots
+        name: Count the open spots in The First 1,000
+        if: steps.run.outputs.ran == 'true'
+        continue-on-error: true
+        env:
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_ADMIN_TOKEN: ${{ secrets.SHOPIFY_ADMIN_TOKEN }}
+        run: node src/spots.mjs --always
+      # 3. Save the update in the archive, then publish it, once. The hourly
+      # count (spots.yml) may have saved its files while this update ran: if
+      # so, its files are kept in place of this update's count, so the two
+      # never clash in the save. They are the newer ones, and the next count
+      # works from them, so no held spot is lost or counted twice.
       - name: Save it in the archive
         if: steps.run.outputs.ran == 'true'
         run: |
           git config user.name "nvr-bay-report"
           git config user.email "nvr-bay-report@users.noreply.github.com"
-          git add archive site/data season
+          git fetch origin main
+          if ! git diff --quiet HEAD origin/main -- spots site/map/spots.json; then
+            echo "The hourly count saved in the meantime; keeping its files."
+            git checkout origin/main -- spots
+            git checkout origin/main -- site/map/spots.json 2>/dev/null || true
+          fi
+          git add archive site/data season spots
+          if [ -f site/map/spots.json ]; then git add site/map/spots.json; fi
           if git diff --cached --quiet; then echo "Nothing new."; else
             git commit -m "Bay report update ${{ steps.run.outputs.run_id }}"
+            git pull --rebase origin main
             git push
           fi
       - uses: actions/configure-pages@v5

@@ -2,6 +2,7 @@
 // read from the same files the map uses. Inside the store page (?embed=store)
 // every link stays inside the store page or opens the official source.
 import { loadRegions, groups as allGroups, groupById, firstGroup, regionName, agencyName } from '../regions.js';
+import { loadSpots } from './spots.js';
 const $ = s => document.querySelector(s);
 const h = (tag, ...kids) => { const [n, ...c] = tag.split('.'); const e = document.createElement(n); if (c.length) e.className = c.join(' '); e.append(...kids.flat().filter(k => k != null && k !== false)); return e; };
 const a = (href, text) => { const e = h('a', text); e.href = href; e.target = '_blank'; e.rel = 'noopener'; return e; };
@@ -12,7 +13,9 @@ if (EMBED) $('#back').href = './?embed=store&tour=0';
 // Inside the store page, nvrbaits.com is this same page: the footer link
 // would only reload the map (red team P20). There it goes back to the map
 // with the sign-up open instead, and never to the shop.
-if (EMBED) { const f = $('#foot-link'); f.href = './?embed=store&tour=0&join=1'; f.removeAttribute('target'); f.textContent = 'Join the founding 1,000'; }
+if (EMBED) { const f = $('#foot-link'); f.href = './?embed=store&tour=0&join=1'; f.removeAttribute('target'); f.textContent = 'Join The First 1,000';
+  // When all of The First 1,000 spots are taken it is just the list (Corey, 18 Dec 2026).
+  loadSpots().then(sp => { if (sp?.open === 0) f.textContent = 'Join the list'; }); }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Part names from data/regions.json (Maryland's four without it).

@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { listGroups, loadGroup, outPaths } from '../src/groups.mjs';
@@ -71,4 +71,95 @@ test('a group\u2019s generated files under site/ are never committed', () => {
     }
   }
   assert.ok(ignore.includes('preview/'));
+});
+
+// The First 1,000 counter (owners, 18 Dec 2026): a step in each update,
+// before the save, and an hourly job that only counts. The store's keys are
+// secrets given only to the counting step; nothing runs on pull requests.
+const SPOT_SECRETS = ['SHOPIFY_STORE', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_ADMIN_TOKEN'];
+const secretsOnlyInEnv = (steps, counter) => {
+  for (const s of steps) {
+    const text = JSON.stringify({ ...s, env: undefined });
+    assert.doesNotMatch(text, /secrets\./, `no secret outside a step's env (${s.name || s.uses || s.run})`);
+    if (s !== counter) assert.ok(!Object.values(s.env || {}).some(v => /secrets\./.test(v)), `${s.name || s.uses} has no secret`);
+  }
+  for (const k of SPOT_SECRETS) assert.equal(counter.env[k], `\${{ secrets.${k} }}`);
+};
+
+test('the update job counts the open spots before the save, and saves them', () => {
+  const steps = wf('bay-report.yml').jobs.report.steps;
+  const s = step(steps, 'Count the open spots in The First 1,000');
+  assert.ok(s, 'the counting step');
+  assert.equal(s.id, 'spots');
+  assert.equal(s.if, "steps.run.outputs.ran == 'true'");
+  assert.equal(s['continue-on-error'], true, 'a failed count never stops the update');
+  assert.equal(s.run, 'node src/spots.mjs --always');
+  const at = steps.indexOf(s);
+  assert.ok(at > steps.findIndex(x => x.name === 'The other public groups'), 'after the other groups');
+  const save = steps.findIndex(x => x.name === 'Save it in the archive');
+  assert.ok(at < save, 'before the save');
+  const r = steps[save].run;
+  assert.match(r, /git add archive site\/data season spots\n/);
+  assert.match(r, /if \[ -f site\/map\/spots\.json \]; then git add site\/map\/spots\.json; fi/);
+  assert.match(r, /git pull --rebase origin main\n\s*git push/);
+  // The hourly count may have saved while the update ran: its files are kept,
+  // before the add, so the save never clashes with it (review, 18 Dec 2026).
+  assert.match(r, /git fetch origin main\n\s*if ! git diff --quiet HEAD origin\/main -- spots site\/map\/spots\.json; then\n[^\n]*\n\s*git checkout origin\/main -- spots\n\s*git checkout origin\/main -- site\/map\/spots\.json 2>\/dev\/null \|\| true\n\s*fi\n/);
+  assert.ok(r.indexOf('git fetch origin main') < r.indexOf('git add archive'), 'kept before the add');
+  secretsOnlyInEnv(steps, s);
+  assert.ok(steps.findIndex(x => x.uses?.startsWith('actions/upload-pages-artifact')) > save, 'published after');
+});
+
+test('the hourly job only counts, saves and asks for a publish', () => {
+  const w = wf('spots.yml');
+  assert.equal(w.name, 'The First 1,000 spots');
+  assert.deepEqual(w.on.schedule, [{ cron: '7 * * * *' }]);
+  assert.deepEqual(w.on.push, { branches: ['main'], paths: ['config/spots.json'] });
+  assert.ok('workflow_dispatch' in w.on);
+  assert.ok(!('pull_request' in w.on) && !('pull_request_target' in w.on), 'never on pull requests');
+  assert.deepEqual(w.permissions, { contents: 'write', actions: 'write' });
+  assert.equal(w.concurrency.group, 'spots', 'not the update\u2019s group: it never cancels a waiting update');
+  const steps = w.jobs.count.steps;
+  assert.equal(steps[0].uses, 'actions/checkout@v4');
+  assert.equal(steps[0].with.ref, 'main');
+  const count = step(steps, 'Count the open spots in The First 1,000');
+  assert.equal(count.run, 'node src/spots.mjs');
+  assert.ok(!count['continue-on-error'], 'a failed read fails the run visibly');
+  assert.ok(!steps.some(x => /npm (ci|install)/.test(x.run || '')), 'no packages needed');
+  const save = step(steps, 'Save the count');
+  assert.equal(save.if, "steps.count.outputs.changed == 'true'");
+  assert.match(save.run, /git add spots\n/);
+  assert.match(save.run, /git commit -m "The First 1,000: spots open updated"\n\s*git pull --rebase origin main\n\s*git push/);
+  const pub = step(steps, 'Publish the page');
+  assert.equal(pub.if, "steps.count.outputs.publish == 'true'");
+  assert.equal(pub.env.GH_TOKEN, '${{ github.token }}');
+  assert.match(pub.run, /gh run list --workflow bay-report\.yml --status "\$s"/);
+  // Only a waiting Bay report run holds the publish back (a new page run
+  // would replace it in the shared queue); a running one does not.
+  assert.match(pub.run, /for s in queued pending waiting requested; do/);
+  assert.doesNotMatch(pub.run, /in_progress/);
+  assert.match(pub.run, /gh workflow run pages\.yml --ref main -f from=spots/);
+  secretsOnlyInEnv(steps, count);
+});
+
+test('a count\u2019s publish never goes out with a forecast that was not kept whole', () => {
+  const w = wf('pages.yml');
+  assert.equal(w.on.workflow_dispatch.inputs.from.default, '');
+  const steps = w.jobs.publish.steps;
+  assert.equal(step(steps, 'Keep the live forecast').id, 'keep');
+  assert.equal(step(steps, "The other public groups' forecasts and buoys").id, 'keep_groups');
+  const stop = step(steps, "Stop the count's publish if the forecast was not kept whole");
+  assert.equal(stop.if, "github.event.inputs.from == 'spots' && (steps.keep.outcome == 'failure' || steps.keep_groups.outcome == 'failure')");
+  assert.match(stop.run, /exit 1/);
+  assert.equal(stop['continue-on-error'], undefined, 'it must stop the publish');
+  assert.ok(steps.indexOf(stop) < steps.findIndex(s => s.uses?.startsWith('actions/upload-pages-artifact')));
+});
+
+test('the open spots file is published, not ignored', () => {
+  const ignore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  for (const f of ['site/map/spots.json', 'spots/state.json', 'spots/log.md', 'config/spots.json'])
+    assert.ok(!ignore.some(l => f.startsWith(l.replace(/^\//, '')) || f === l), `${f} is not in .gitignore`);
+  // git itself agrees (exit 1: none of them is ignored).
+  const r = spawnSync('git', ['check-ignore', 'site/map/spots.json', 'spots/state.json', 'spots/log.md'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(r.status, 1, r.stdout);
 });

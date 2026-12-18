@@ -1,0 +1,5 @@
+{
+  "_about": "The First 1,000 (owners' decision, 18 Dec 2026): how many spots are still open on the Hot Map. open = total - manual - online sign-ups, never below 0. \"total\" is the size of the offer (1000). \"manual\" is how many people signed up by hand, outside the online form: one number only, changed by the owners. To change it, edit this file on GitHub (pencil), change the number after \"manual\" and commit; the count runs again at once and the map shows it within a few minutes (up to about 45 minutes if a Bay report update is running). Whole numbers only, no commas. Never put names, emails, phone numbers or any other detail about a person here: this file is public.",
+  "total": 1000,
+  "manual": 200
+}

@@ -12,6 +12,7 @@ import { withTerms, initGlossary } from '../glossary.js';
 import { WATER, WATER_FILL } from './water.js';
 import { setWater, waterImage } from './watermask.js';
 import { createHotGl } from './hotgl.js';
+import { loadSpots, spotsLine } from './spots.js';
 import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
 const TZ = 'America/New_York';
@@ -35,7 +36,10 @@ if (EMBED) { document.body.classList.add('embed'); const al = document.getElemen
 // would only reload the map (red team P20). There it becomes the sign-up
 // button instead; it never points at the shop. On the map's own address it
 // stays a plain link to nvrbaits.com.
-if (EMBED) { const fl = document.getElementById('foot-link'); if (fl) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-line'; b.setAttribute('data-join', ''); b.id = 'foot-link'; b.textContent = 'Join the founding 1,000'; fl.replaceWith(b); } }
+if (EMBED) { const fl = document.getElementById('foot-link'); if (fl) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-line'; b.setAttribute('data-join', ''); b.id = 'foot-link'; b.textContent = 'Join The First 1,000'; fl.replaceWith(b); } }
+// How many of The First 1,000 spots are open (spots.json, written by the
+// scheduled job): asked for at once, shown when it arrives (Corey, 18 Dec 2026).
+const firstSpotsP = loadSpots();
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
   if (attrs == null || typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs)) { kids.unshift(attrs); attrs = {}; }
@@ -2057,12 +2061,14 @@ function renderAbout() {
 const STORE_ORIGINS = ['https://nvrbaits.com', 'https://www.nvrbaits.com'];
 const CONSENT = 'By joining you agree to emails from NVR Baits about the launch and drops. Unsubscribe any time.';
 // One offer wording everywhere: the join bar, the tour and landing cards, the
-// Spots prompt, this panel and About (Corey, 15 Dec 2026, plan 4d).
-const OFFER = 'one week early + 15% off your first order';
+// Spots prompt, this panel and About (Corey, 15 Dec 2026, plan 4d). Its name
+// is "The First 1,000" and the 15% is off the first drop (Corey, 18 Dec 2026).
+const OFFER = 'one week early + 15% off the first drop';
+const FIRST = 'The First 1,000';
 // What a peanut bunker is and what the bait is for, in words only: never its
 // size, colour or look, which stay under wraps until launch (plan 4a, 4c).
 const BUNKER = 'A peanut bunker is a young Atlantic menhaden, the small baitfish the Bay\u2019s rockfish feed on. Our first bait, the Peanut Bunker Paddle Tail, is a soft plastic swimbait made to look and swim like one, for Chesapeake striped bass. Designed in Maryland.';
-{ const ab = document.getElementById('about-bait'), ao = document.getElementById('about-offer'); if (ab) ab.textContent = BUNKER; if (ao) ao.textContent = `Founding 1,000: ${OFFER}`; }
+{ const ab = document.getElementById('about-bait'), ao = document.getElementById('about-offer'); if (ab) ab.textContent = BUNKER; if (ao) ao.textContent = `${FIRST}: ${OFFER}`; }
 // Shopify's spam check (hCaptcha) guards the store's sign-up. Its notice is shown here, beside
 // the form people actually use, in place of the badge Shopify would otherwise pin over the map.
 const HCAP = () => h('p.sub.hcap', 'This site is protected by hCaptcha and its ',
@@ -2085,15 +2091,19 @@ addEventListener('message', e => {
 function joinView() {
   // Value from the map first: it is free whether or not you join. Joining
   // is for the bait, and only what exists today is offered.
-  const head = [h('h3', 'Join the founding 1,000'),
+  // How many spots are open, when spots.json gives a number. When all 1,000
+  // are taken the offer lines go and the sign-up stays (Corey, 18 Dec 2026).
+  const full = spotsFull();
+  const head = [h('h3', full ? 'Join the NVR Baits list' : `Join ${FIRST}`),
     h('p', 'The Hot Map is free, whether you join or not. The list is for our first bait.'),
     h('p', BUNKER),
-    h('div.offer', h('strong', `Founding 1,000: ${OFFER}`), h('ul',
-      h('li', 'See it first: the design stays under wraps until launch, and the founding 1,000 see it before anyone else.'),
-      h('li', 'One week early: the launch drop opens to you a week before everyone else.'),
-      h('li', '15% off your first order.')),
-      h('p.sub', 'For the first 1,000 people on the list. We email your code and early-access link before launch. One per person.'))];
-  if (joined) return [...head, h('p.ok', { role: 'status' }, 'You\u2019re on the NVR Baits list.'), h('p.sub', 'If you\u2019re one of the first 1,000, your code and early-access link come by email before launch.')];
+    full ? h('p.spots.full', spotsLine(firstSpots))
+      : h('div.offer', h('strong', `${FIRST}: ${OFFER}`), firstSpots ? h('p.spots', spotsLine(firstSpots)) : null, h('ul',
+        h('li', `See it first: the design stays under wraps until launch, and ${FIRST} see it before anyone else.`),
+        h('li', 'One week early: the launch drop opens to you a week before everyone else.'),
+        h('li', '15% off the first drop.')),
+        h('p.sub', 'For the first 1,000 people on the list. We email your code and early-access link before launch. One per person.'))];
+  if (joined) return [...head, h('p.ok', { role: 'status' }, 'You\u2019re on the NVR Baits list.'), full ? null : h('p.sub', 'If you\u2019re one of the first 1,000, your code and early-access link come by email before launch.')];
   if (!EMBED) return [...head, h('p.sub', 'The sign-up works on nvrbaits.com. On this preview address it is switched off: nothing you type here is saved or sent.'),
     h('form.join', { onsubmit: 'return false' }, h('label', { for: 'join-email' }, 'Email'), h('input', { id: 'join-email', type: 'email', autocomplete: 'email', disabled: true }),
       h('p.sub', CONSENT), h('button', { type: 'submit', disabled: true }, 'Join'))];
@@ -2118,6 +2128,37 @@ function openJoin(email) {
   if (joinState !== 'sending' && joinState !== 'sent') joinState = joinState === 'error' ? 'error' : null;
   openCtx({ kind: 'join', email: email || '' }); if (sheet === 'closed') setSheet('half');
   setTimeout(() => { if (!joined) $('#join-email')?.focus({ preventScroll: true }); }, 350);
+  // The count again, in case the page has been open a while.
+  loadSpots().then(s => { if (s?.open !== firstSpots?.open || !s !== !firstSpots) { firstSpots = s; showSpots(); } });
+}
+// ---------- The First 1,000: spots open ----------
+// spots.json gives { open, updated }, or nothing (missing, more than 24 hours
+// old or not in that shape): then the offer shows with no number, never a
+// guess. When open is 0 the offer lines go everywhere and the sign-up stays.
+let firstSpots = null;
+const spotsFull = () => firstSpots?.open === 0;
+function joinbarLabel() {
+  const l = $('#joinbar label'); if (!l) return;
+  const [top, sub] = !firstSpots ? [FIRST, 'one week early + 15% off']
+    : firstSpots.open > 0 ? [`${firstSpots.open.toLocaleString('en-US')} of ${FIRST}`, 'spots open']
+    : [`${FIRST} is full.`, 'Join the list for the drop.'];
+  l.replaceChildren(h('b', top), ' ', h('span.offer-tx', sub));
+}
+function showSpots() {
+  const full = spotsFull();
+  document.body.dataset.spots = !firstSpots ? 'none' : full ? 'full' : 'open';
+  if (!joined) joinbarLabel();
+  const chip = document.querySelector('.region-row .morning'); if (chip) chip.textContent = full ? 'Join the list' : `Join ${FIRST}`;
+  if (EMBED) { const fl = $('#foot-link'); if (fl && fl.tagName === 'BUTTON') fl.textContent = full ? 'Join the list' : `Join ${FIRST}`; }
+  const ao = $('#about-offer'); if (ao) ao.textContent = full ? spotsLine(firstSpots) : `${FIRST}: ${OFFER}`;
+  if ($('#prompt')?.firstChild) renderPrompt();
+  if (ctx?.kind === 'join') {
+    // Keep what the visitor has typed, and where they were typing.
+    const el = $('#join-email'), typing = el && document.activeElement === el;
+    if (el && !el.disabled) ctx.email = el.value;
+    renderCtx(); if (typing) $('#join-email')?.focus({ preventScroll: true });
+  }
+  if ($('#tour') && steps[tourAt]?.social) tourShow(tourAt);
 }
 const today = mdToday();
 const days = store.get('nvr-hot-days', []);
@@ -2137,7 +2178,8 @@ function renderPrompt() {
   if (!shown) store.set('nvr-hot-prompt', { day: today });
   const x = h('button.x', { type: 'button', 'aria-label': 'No thanks' }, '×');
   x.addEventListener('click', () => { store.set('nvr-hot-prompt', { day: today, done: true }); box.replaceChildren(); });
-  box.append(h('div.prompt', h('span', h('strong', 'Founding 1,000: '), `${OFFER}.`), h('button', { type: 'button', 'data-join': '' }, 'Join'), x));
+  const say = spotsFull() ? h('span', spotsLine(firstSpots)) : h('span', h('strong', `${FIRST}: `), `${OFFER}.`);
+  box.append(h('div.prompt', say, h('button', { type: 'button', 'data-join': '' }, 'Join'), x));
 }
 
 (function sheetGestures() {
@@ -2372,7 +2414,7 @@ const TOUR = [
 const SOCIAL_KEY = 'nvr-hot-social';
 const SOCIAL = { at: ['#mapwrap'], title: 'The bait isn\u2019t out yet.', social: true,
   text: 'While we finish our first bait, we built this free map of the Bay for the people who fish it.',
-  more: `Join the list to see the bait first. Founding 1,000: ${OFFER}.` };
+  more: () => spotsFull() ? 'Join the list to see the bait first.' : `Join the list to see the bait first. ${FIRST}: ${OFFER}.` };
 let tourAt = -1, tourBack = null, steps = TOUR;
 function wavesOn() { return document.body.classList.contains('fc-on') && !!document.querySelector('#layer-list input[data-layer="fc-waves"]:checked'); }
 const visible = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
@@ -2401,7 +2443,7 @@ function tourShow(i) {
     : step.last
     ? [h('button.gold', { type: 'button', 'data-tour-end': '' }, 'Done')]
     : [h('button.gold', { type: 'button', 'data-tour-next': '' }, 'Next')];
-  box.replaceChildren(h('div.thd', h('p.count', steps.length > 1 ? `${i + 1} of ${steps.length}` : 'Welcome'), skip), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), ...(step.more ? [h('p', step.more)] : []), ...(step.sign ? [h('p.sign', step.sign)] : []), h('div.row', ...next));
+  box.replaceChildren(h('div.thd', h('p.count', steps.length > 1 ? `${i + 1} of ${steps.length}` : 'Welcome'), skip), h('h3', { id: 'tour-title' }, step.title), h('p', typeof step.text === 'function' ? step.text() : step.text), ...(step.more ? [h('p', typeof step.more === 'function' ? step.more() : step.more)] : []), ...(step.sign ? [h('p.sign', step.sign)] : []), h('div.row', ...next));
   // Keep the card clear of the thing it points at.
   const r = el && el.id !== 'mapwrap' ? el.getBoundingClientRect() : null;
   box.classList.toggle('top', !!r && r.top + r.height / 2 > innerHeight / 2);
@@ -2690,6 +2732,7 @@ async function start() {
   resumeNear();
   renderBanners();
   renderJoinbar();
+  firstSpotsP.then(s => { firstSpots = s; showSpots(); });
   // Back from the store's sign-up: say how it went, in the sign-up panel.
   if (EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1' || QS.get('join') === '1')) openJoin('');
   const spot = hash.get('spot') && placeById(hash.get('spot')) ? hash.get('spot') : null;

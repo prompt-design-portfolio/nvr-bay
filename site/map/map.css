@@ -417,6 +417,9 @@ table.vst td { text-align: left; white-space: normal; }
 .offer strong { display: block; font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--gold); }
 .offer ul { margin: 6px 0 4px; padding-left: 18px; }
 .offer li { margin: 2px 0; font-weight: 700; }
+/* The First 1,000: spots open (from spots.json), and the line when all are taken */
+.offer .spots { margin: 4px 0 0; font-size: 15px; font-weight: 800; color: var(--white); }
+.spots.full { border: 1px solid var(--gold); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; font-weight: 800; color: var(--gold); text-wrap: balance; }
 form.join button.live { opacity: 1; cursor: pointer; }
 form.join button.live:disabled { opacity: .5; }
 form.join .err { color: #ff8a80; margin: 0; }

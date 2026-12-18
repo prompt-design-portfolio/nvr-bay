@@ -43,8 +43,12 @@ const URL_ = `http://localhost:${server.address().port}/map/`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 after(async () => { await browser.close(); server.close(); });
 
-async function open(width, height, phone = true, query = '') {
-  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
+// spots.json (The First 1,000 spots open) is written by the scheduled job,
+// not kept here: by default the page finds none (no number), so these checks
+// never depend on a file left in the tree. A test can pass its own body.
+async function open(width, height, phone = true, query = '', spots = null) {
+  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
+  await routeSpots(ctx, spots);
   // These checks need rated spots. Striped bass, the first-visit fish, is not
   // rated while the owners' season calendar is empty, so open on white perch.
   await ctx.addInitScript(() => { if (!localStorage.getItem('nvr-hot-species')) localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')); });
@@ -52,6 +56,10 @@ async function open(width, height, phone = true, query = '') {
   await page.goto(URL_ + (query ? query + '&' : '?') + 'waves=0&tour=0'); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
   await page.waitForTimeout(500);
   return { ctx, page };
+}
+async function routeSpots(ctx, body) {
+  await ctx.route('**/map/spots.json', r => body == null ? r.fulfill({ status: 404, body: '' })
+    : r.fulfill({ contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) }));
 }
 const box = (page, sel) => page.$eval(sel, el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; });
 
@@ -177,13 +185,13 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     await page.dispatchEvent('#sheet-head', 'keydown', { key: 'ArrowUp' }); await page.waitForTimeout(400);
     assert.equal(await page.$eval('#panel', e => e.dataset.state), 'full');
     await page.click('.morning'); await page.waitForTimeout(300);
-    assert.match(await page.innerText('#ctx'), /Join the founding 1,000/i);
+    assert.match(await page.innerText('#ctx'), /Join The First 1,000/i);
     // One offer wording everywhere (plan 4d); the secrecy as a perk (4a);
     // what a peanut bunker is, in words only (4c).
     const join = await page.innerText('#ctx');
-    assert.match(join, /Founding 1,000: one week early \+ 15% off your first order/i);
+    assert.match(join, /The First 1,000: one week early \+ 15% off the first drop/i);
     assert.match(join, /under wraps until launch/);
-    assert.match(join, /the founding 1,000 see it before anyone else/);
+    assert.match(join, /and The First 1,000 see it before anyone else/);
     assert.match(join, /young Atlantic menhaden/);
     assert.match(join, /The Hot Map is free, whether you join or not/);
     assert.doesNotMatch(join, /\b\d+(\.\d+)?\s*(-|\u2011)?\s*(inch|in\.|")|colou?rs?\b|\$\d/i, 'no size, colour or price');
@@ -214,7 +222,7 @@ test('store frame on a phone: the sign-up box shows, warnings kept, no draft tag
   const { ctx, page } = await open(390, 844, true, '?embed=store');
   assert.ok(await page.$eval('body', b => b.classList.contains('embed')));
   assert.ok(await page.isVisible('#joinbar'), 'the map carries the sign-up on a phone');
-  assert.match(await page.innerText('#joinbar'), /Founding 1,000/);
+  assert.match(await page.innerText('#joinbar'), /The First 1,000/);
   assert.ok(await page.isVisible('.nav-note'), 'Not for navigation stays');
   assert.equal(await page.$('.draft'), null, 'no draft tag');
   assert.ok((await box(page, '#map')).h >= 0.6 * 844);
@@ -224,7 +232,7 @@ test('store frame on a phone: the sign-up box shows, warnings kept, no draft tag
 test('store frame on a wide screen: the map carries the sign-up, as on a phone', async () => {
   const { ctx, page } = await open(1440, 900, false, '?embed=store');
   assert.ok(await page.isVisible('#joinbar'), 'the map carries the sign-up on a wide screen too');
-  assert.match(await page.innerText('#joinbar'), /Founding 1,000/);
+  assert.match(await page.innerText('#joinbar'), /The First 1,000/);
   assert.ok(await page.isVisible('.nav-note'));
   assert.ok((await box(page, '#map')).h >= 0.6 * 900);
   await ctx.close();
@@ -262,14 +270,14 @@ test('How it works: every species\' rules in full, links kept inside the store p
   // footer goes back to the map's sign-up instead of reloading it.
   assert.equal(await page.getAttribute('.foot a', 'href'), './?embed=store&tour=0&join=1');
   assert.equal(await page.getAttribute('.foot a', 'target'), null);
-  assert.equal((await page.innerText('.foot a')).trim(), 'Join the founding 1,000');
+  assert.equal((await page.innerText('.foot a')).trim(), 'Join The First 1,000');
   const bad = (await page.$$eval('a[href]', as => as.map(a => a.href))).filter(u => /github|prompt-design/i.test(u));
   assert.deepEqual(bad, []);
   await ctx.close();
 });
 test('on its own address the sign-up box is about the waiting list', async () => {
   const { ctx, page } = await open(412, 915);
-  assert.match(await page.innerText('#joinbar'), /Founding 1,000/);
+  assert.match(await page.innerText('#joinbar'), /The First 1,000/);
   // Off the store the sign-up is a preview: nothing typed is sent.
   await page.fill('#joinbar-email', 'a@example.com'); await page.press('#joinbar-email', 'Enter'); await page.waitForTimeout(400);
   assert.ok(await page.$eval('#join-email', e => e.disabled), 'the form is switched off on this address');
@@ -408,7 +416,7 @@ test('first visit: striped bass is the fish shown', async () => {
 // The first-visit tour (Corey, 15 Dec 2026; red team P4): three short cards,
 // Skip on every one, "Show me the map" closes it at once, shown once per
 // device (seen or skipped), replayed from About.
-const fresh = async (w = 390, h = 844) => { const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message)); return { ctx, page }; };
+const fresh = async (w = 390, h = 844) => { const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }); await routeSpots(ctx, null); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message)); return { ctx, page }; };
 test('first visit: three tour cards with Skip on each; Show me the map closes it; not shown again', async () => {
   const { ctx, page } = await fresh();
   await page.goto(URL_); await page.waitForSelector('#tour', { timeout: 60000 });
@@ -428,7 +436,7 @@ test('first visit: three tour cards with Skip on each; Show me the map closes it
   for (let i = 2; i <= 3; i++) { await page.click('#tour [data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 3`)); assert.doesNotMatch(t, /\bnull\b/);
     assert.equal(await page.$eval('#tour .tskip', b => b.textContent.trim()), 'Skip', `Skip on card ${i}`);
     assert.equal(await page.$('#tour [data-tour-join]'), null, `no second waiting-list ask (card ${i})`);
-    assert.doesNotMatch(t, /15% off|founding 1,000/i, `the offer is not repeated (card ${i})`); }
+    assert.doesNotMatch(t, /15% off|First 1,000/i, `the offer is not repeated (card ${i})`); }
   assert.match(seen[1], /gold/i); assert.match(seen[1], /dot/i); assert.match(seen[1], /wave forecast/i, 'the second card says what the gold and the wave colour mean'); assert.match(seen[1], /tap/i);
   assert.match(seen[2], /bar/i); assert.match(seen[2], /Report/);
   // The first card is Corey's own words (16 Dec 2026), so it may run a little longer; the rest stay short.
@@ -477,7 +485,7 @@ for (const q of ['?from=social', '#from=social', '#species=white-perch&from=soci
   assert.match(t, /see the bait first/i);
   assert.doesNotMatch(t, /\d+ ?(in|inch|")\b|colou?r|\$/i, 'nothing about the bait’s size, colour or price');
   // The one offer wording, as everywhere else (plan 4d).
-  assert.match(t, /Founding 1,000: one week early \+ 15% off your first order\./);
+  assert.match(t, /The First 1,000: one week early \+ 15% off the first drop\./);
   assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Skip', 'Join the list', 'Show me the map']);
   const r = await box(page, '#tour'); assert.ok(r.x >= 0 && r.x + r.w <= 360, 'the card fits at 360 px');
   await page.click('#tour button.gold'); await page.waitForTimeout(1500);
@@ -675,19 +683,107 @@ test('species outside NVR\'s months: "Not rated yet" with the reason, never "out
 // About and the sign-up panel.
 test('one offer wording: join bar, prompt, About and the sign-up panel', async () => {
   const { ctx, page } = await open(390, 844, true, '?embed=store');
-  assert.match(await page.$eval('#joinbar', e => e.textContent.replace(/\s+/g, ' ')), /Founding 1,000 one week early \+ 15% off/);
-  assert.equal(await page.$eval('#about-offer', e => e.textContent), 'Founding 1,000: one week early + 15% off your first order');
+  assert.match(await page.$eval('#joinbar', e => e.textContent.replace(/\s+/g, ' ')), /The First 1,000 one week early \+ 15% off/);
+  assert.equal(await page.$eval('#about-offer', e => e.textContent), 'The First 1,000: one week early + 15% off the first drop');
   assert.match(await page.$eval('#about-bait', e => e.textContent), /young Atlantic menhaden/);
   // Red team P20: inside the store the footer opens the sign-up, not the same page again.
   assert.equal(await page.$eval('#foot-link', e => e.tagName), 'BUTTON');
   await page.evaluate(() => document.getElementById('foot-link').click()); await page.waitForTimeout(400);
-  assert.match(await page.$eval('#ctx', e => e.textContent), /Founding 1,000: one week early \+ 15% off your first order/);
+  assert.match(await page.$eval('#ctx', e => e.textContent), /The First 1,000: one week early \+ 15% off the first drop/);
   assert.deepEqual(page.errors, []);
   await ctx.close();
   // On the map's own address the footer stays a plain link to nvrbaits.com.
   const own = await open(390, 844);
   assert.equal(await own.page.$eval('#foot-link', e => e.href), 'https://nvrbaits.com/');
   await own.ctx.close();
+});
+
+// The First 1,000 spots open (Corey, 18 Dec 2026): from spots.json, beside
+// the join button and in the sign-up panel. A number shows only from a file
+// that is there, well formed and less than 24 hours old; when open is 0 the
+// offer lines go and the sign-up still works. Checked at phone widths, in
+// the store frame where the sign-up is live.
+const SPOTS_STATES = {
+  open: () => ({ open: 796, updated: new Date(Date.now() - 20 * 60e3).toISOString() }),
+  full: () => ({ open: 0, updated: new Date(Date.now() - 20 * 60e3).toISOString() }),
+  missing: () => null,
+  stale: () => ({ open: 796, updated: new Date(Date.now() - 25 * 3600e3).toISOString() }),
+  malformed: () => '{"open": 796, "updated": ',
+};
+const SPOTS_CASES = [...[360, 390, 412].flatMap(w => ['open', 'full', 'missing'].map(k => [w, k])), [360, 'stale'], [390, 'malformed']];
+for (const [w, kind] of SPOTS_CASES) test(`The First 1,000 at ${w} px: ${kind} spots.json`, async () => {
+  const hgt = { 360: 740, 390: 844, 412: 915 }[w];
+  const { ctx, page } = await open(w, hgt, true, '?embed=store', SPOTS_STATES[kind]());
+  await page.waitForSelector('body[data-spots]');
+  const state = kind === 'open' || kind === 'full' ? kind : 'none';
+  assert.equal(await page.$eval('body', b => b.dataset.spots), state);
+  // Beside the join button.
+  const bar = await page.$eval('#joinbar label', e => e.textContent.replace(/\s+/g, ' ').trim());
+  if (state === 'open') assert.equal(bar, '796 of The First 1,000 spots open');
+  if (state === 'full') { assert.equal(bar, 'The First 1,000 is full. Join the list for the drop.'); assert.doesNotMatch(bar, /15%|week early/); }
+  if (state === 'none') { assert.equal(bar, 'The First 1,000 one week early + 15% off'); assert.doesNotMatch(bar, /spots open|full/); }
+  // Nothing clipped or overlapping: the words fit their box, the email box
+  // keeps room to type, the button is whole, all on screen.
+  const fit = await page.$eval('#joinbar', f => {
+    const r = el => el.getBoundingClientRect(), L = f.querySelector('label');
+    return { bar: r(f), label: r(L), input: r(f.querySelector('input')), btn: r(f.querySelector('button')),
+      clipped: [L, ...L.children].some(x => x.scrollWidth > x.clientWidth + 1), page: document.documentElement.scrollWidth };
+  });
+  assert.ok(fit.bar.left >= 0 && fit.bar.right <= w, `the join bar is on screen (${fit.bar.left}-${fit.bar.right})`);
+  assert.ok(!fit.clipped, 'the join bar words are not clipped');
+  assert.ok(fit.label.right <= fit.input.left + 0.5 && fit.input.right <= fit.btn.left + 0.5 && fit.btn.right <= fit.bar.right, 'words, email and button side by side, not overlapping');
+  assert.ok(fit.input.width >= 60, `room to type an email (${Math.round(fit.input.width)} px)`);
+  assert.ok(fit.btn.height >= 28 && fit.bar.height <= 44, `the bar stays one slim row (${Math.round(fit.bar.height)} px)`);
+  assert.ok(fit.page <= w, `no sideways scroll (${fit.page} px)`);
+  // The sign-up panel.
+  await page.click('#joinbar button'); await page.waitForSelector('#ctx form.join'); await page.waitForTimeout(400);
+  const panel = (await page.$eval('#ctx', e => e.textContent)).replace(/\s+/g, ' ');
+  const h3 = await page.$eval('#ctx h3', e => e.textContent);
+  if (state === 'open') {
+    assert.equal(h3, 'Join The First 1,000');
+    assert.match(panel, /The First 1,000: one week early \+ 15% off the first drop/);
+    assert.equal(await page.$eval('#ctx .offer .spots', e => e.textContent), '796 of The First 1,000 spots open');
+  }
+  if (state === 'full') {
+    assert.equal(h3, 'Join the NVR Baits list');
+    assert.equal(await page.$eval('#ctx .spots.full', e => e.textContent), 'The First 1,000 is full. Join the list for the drop.');
+    assert.equal(await page.$('#ctx .offer'), null, 'no offer block');
+    assert.doesNotMatch(panel, /15% off|one week early|week before everyone|See it first|First 1,000:/, 'no offer lines when full');
+    // The rest of the page drops the offer too.
+    assert.equal(await page.$eval('.region-row .morning', e => e.textContent), 'Join the list');
+    assert.equal(await page.$eval('#about-offer', e => e.textContent), 'The First 1,000 is full. Join the list for the drop.');
+    assert.equal(await page.$eval('#foot-link', e => e.textContent), 'Join the list');
+  }
+  if (state === 'none') {
+    assert.equal(h3, 'Join The First 1,000');
+    assert.match(panel, /The First 1,000: one week early \+ 15% off the first drop/);
+    assert.equal(await page.$('#ctx .spots'), null, 'no number');
+    assert.doesNotMatch(panel, /spots open|is full/);
+    assert.equal(await page.$eval('.region-row .morning', e => e.textContent), 'Join The First 1,000');
+  }
+  // The sign-up itself works the same in every state.
+  assert.ok(await page.$eval('#join-email', e => !e.disabled), 'the email box is live');
+  assert.equal(await page.$eval('#ctx button.live', e => e.textContent), 'Join the list');
+  const over = await page.$eval('#ctx', e => [...e.querySelectorAll('*')].filter(x => x.getBoundingClientRect().right > innerWidth + 0.5).map(x => x.tagName + '.' + x.className));
+  assert.deepEqual(over, [], 'nothing in the panel runs off the screen');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= w, 'no sideways scroll with the panel open');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+// Someone who has just joined: when all 1,000 are taken the panel makes no
+// promise of a code or early access; while spots are open it still does.
+test('The First 1,000: after joining, no offer promise when full', async () => {
+  for (const kind of ['full', 'open']) {
+    const { ctx, page } = await open(390, 844, true, '?embed=store&joined=1', SPOTS_STATES[kind]());
+    await page.waitForSelector('body[data-spots]'); await page.waitForTimeout(400);
+    assert.ok(await page.isVisible('#ctx'), kind + ': the sign-up panel opens');
+    const panel = (await page.innerText('#ctx')).replace(/\s+/g, ' ');
+    assert.match(panel, /You.re on the NVR Baits list/);
+    if (kind === 'full') assert.doesNotMatch(panel, /code and early-access|15% off|week early/, 'no offer promise when full');
+    else assert.match(panel, /code and early-access link come by email/);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  }
 });
 
 // Red team P31: the dot colours are keyed, Poor to Prime, in the top key and in Layers.

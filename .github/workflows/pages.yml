@@ -15,7 +15,14 @@ on:
   push:
     branches: [main]
     paths: ['site/**', 'rules/**', 'season/**', 'forecast/**']
-  workflow_dispatch: {}
+  # The hourly count of The First 1,000 (spots.yml) starts this job with
+  # from=spots when the number changed.
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Who started it (spots = the hourly count of The First 1,000)'
+        required: false
+        default: ''
 permissions:
   contents: read
   pages: write
@@ -56,13 +63,15 @@ jobs:
           cache: pip
           cache-dependency-path: forecast/requirements.txt
       - run: pip install -r forecast/requirements.txt
-      - name: Keep the live forecast
+      - id: keep
+        name: Keep the live forecast
         continue-on-error: true
         run: rm -rf site/map/fc && python3 forecast/keep_live.py site/map/fc
       - name: The buoys' last 24 hours, from the latest update
         continue-on-error: true
         run: node src/buoys.mjs --out site/map/fc
-      - name: The other public groups' forecasts and buoys
+      - id: keep_groups
+        name: The other public groups' forecasts and buoys
         continue-on-error: true
         run: |
           failed=""
@@ -73,6 +82,14 @@ jobs:
             node src/buoys.mjs --group "$g" --out "$fc" || failed="$failed $g"
           done
           if [ -n "$failed" ]; then echo "::warning::Forecast or buoys not kept for:$failed"; exit 1; fi
+      # A new count of The First 1,000 never goes out with a forecast that
+      # could not be kept whole: the number waits for the next Bay report
+      # update instead, and this run shows as failed.
+      - name: Stop the count's publish if the forecast was not kept whole
+        if: github.event.inputs.from == 'spots' && (steps.keep.outcome == 'failure' || steps.keep_groups.outcome == 'failure')
+        run: |
+          echo "::error::The live forecast could not be copied whole, so the new count is not published now. The next Bay report update publishes it."
+          exit 1
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

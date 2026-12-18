@@ -264,8 +264,10 @@ shared `#spot=` link still opens as sent. `?waves=0` opens without the waves
 (tests and links).
 
 **Sign-up and words** (Corey, 15 Dec 2026; red team P3, P18, P20, P22, P23,
-P27, P31, P33, P35, P36). One offer wording everywhere: "Founding 1,000: one
-week early + 15% off your first order". The sign-up panel says the map is
+P27, P31, P33, P35, P36). One offer wording everywhere: "The First 1,000: one
+week early + 15% off the first drop" (renamed, and the terms now the first
+drop, Corey, 18 Dec 2026). The sign-up panel and the join button show how
+many spots are still open (see "The First 1,000 counter" below). The sign-up panel says the map is
 free either way, what a peanut bunker is (words only, never the bait's size,
 colour or look) and that the design stays under wraps until launch. Inside
 the store the footer opens the sign-up instead of reloading the page. A fish
@@ -509,6 +511,75 @@ change in this stage):**
   line, D8) the lines run past 1232 px, over "Not for navigation" and below
   the card's edge. On the recorded 13 Dec answers the last line is drawn at
   1362 to 1400 px on a 1350 px card. The fix is a card layout change.
+
+## The First 1,000 counter
+
+How many of The First 1,000 spots are still open (owners, 18 Dec 2026),
+shown in the Hot Map's sign-up panel and beside its join button.
+
+    open = total - manual - online - held, never below 0
+
+- `total` (1,000) and `manual` (the people who signed up by hand, 200 to
+  start) are the owners' numbers in `config/spots.json`. It is public: one
+  number each, never a name or any detail about a person.
+- `online`: customers in the store tagged `waiting list` who are subscribed
+  to email, leaving out anyone also tagged `test` (the owners' own test
+  sign-ups) or `manual` (a hand sign-up also entered in the store, already in
+  `manual`, so nobody is counted twice). Only the customers' ids and tags are
+  read, counted in memory and never kept.
+- `held`: when an online sign-up unsubscribes or is deleted, the number
+  stays where it was; the spot is not handed back (owner, 18 Dec 2026). The
+  number goes up only when the owners change `config/spots.json`, or tag a
+  sign-up `test` or `manual`. Each change is a line in `spots/log.md`.
+
+Files: `site/map/spots.json` is the page's file and holds only
+`{"open": n, "updated": "<Maryland time>"}` (written by the first good count,
+never by hand). `spots/state.json` keeps the last counts to compare with;
+`spots/log.md` has one line per change. `src/spots.mjs` does the work with
+node's own modules only. If `spots/state.json` is lost, the next count
+starts from the number the page's file shows and never above it (a log
+line says so), so held spots are not handed back; a damaged state file
+stops the count until it is fixed or removed by hand.
+
+When it runs: a step in each Bay report update ("Count the open spots in The
+First 1,000", `node src/spots.mjs --always`, before the save; a failed count
+never stops the update), and `.github/workflows/spots.yml` at 7 minutes past
+every hour, which rewrites the page's file only when the number changed or
+the file is more than 12 hours old, saves, and starts "Publish page" when
+the file changed. If a Bay report update is waiting to start, it leaves the
+publish to that update (starting "Publish page" would take its place in the
+shared queue); if one is running, "Publish page" waits behind it and then
+publishes the saved file. "Publish page" started this way (`from=spots`)
+publishes nothing if it cannot keep the live forecast whole: the run shows
+as failed and the number waits for the next Bay report update, so a count
+never goes out with a broken forecast. The hourly job also runs at once when
+`config/spots.json` changes, and can be run by hand from Actions. If the
+hourly job saved its files while a Bay report update was running, the
+update keeps the hourly job's files in its save (they are the newer ones),
+so the two never clash.
+
+Secrets (repository settings, Secrets and variables, Actions), given only to
+the counting step: `SHOPIFY_STORE` (the store's `xxx.myshopify.com`
+address), `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET` (the store's app
+with read access to customers only). `SHOPIFY_ADMIN_TOKEN`, if set, is used
+instead of the app's id and secret. No key, store address or customer detail
+is ever printed, saved or published; the job's log shows counts only.
+
+If the store cannot be read: nothing is written, the last good file stays,
+and the step (or the hourly run) shows as failed. The page shows the sign-up
+panel with no number when `spots.json` is missing, unreadable or more than
+24 hours old.
+
+To change the number of hand sign-ups: on GitHub open `config/spots.json`,
+press the pencil, change the number after `"manual"` (whole number, no
+commas) and commit. The hourly job runs at once and the map shows the new
+number within a few minutes (up to about 45 minutes if a Bay report update
+is running at the time).
+
+    node src/spots.mjs            # count now (needs the secrets in the environment)
+    node src/spots.mjs --always   # and rewrite the page's file whatever the number
+    node src/spots.mjs --reset    # with no spots/state.json: start from the counts alone,
+                                  # not from the published number (by hand only)
 
 ## Running it
 
