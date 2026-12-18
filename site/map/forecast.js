@@ -91,7 +91,19 @@ export function createForecast(deps) {
   const when = deps.when || (t => fmtTime(t));
   const settings = makeSettings(store);
   let meta = null, metaP = null, measured = null, measuredP = null, index = null, indexP = null;
-  const tiles = {}, frames = {};
+  let tiles = {}, frames = {};
+  // Each forecast folder's files already loaded in this visit (meta, the
+  // table index, the tables and the decoded hours), kept when the page
+  // swaps to another group, so a return to a group does not download them
+  // again (Virginia lag, 18 Dec 2026). They are used again only while they
+  // are the same forecast run: meta.json is always fetched again on a
+  // return, and if its run (made, run or base) has changed, or the files are
+  // more than 15 minutes old, they are dropped and loaded afresh, so a new
+  // forecast run is never hidden behind an old one.
+  const kept = new Map(), KEEP_MS = 15 * 60000;
+  const sameRun = (a, b) => !!a && !!b && a.made === b.made && a.run === b.run && a.base === b.base;
+  const tileOk = new WeakSet();       // tables that arrived (only those are kept)
+  let metaAt = 0, checking = null;   // when this folder's files were first loaded; a kept folder's meta being checked
   // barMs: the hour on the page's time bar (start of the hour, in ms).
   let active = null, barMs = Math.floor(Date.now() / 3600000) * 3600000, still = false, stillWhy = null, glCfg = null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -100,10 +112,40 @@ export function createForecast(deps) {
   const getJson = async url => { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
   // The forecast's folder: Maryland's fc/, or the group shown's own (fc-va/).
   const base = () => deps.base?.() || 'fc';
-  const loadMeta = () => (metaP ||= getJson(`${base()}/meta.json`).then(m => { meta = m; return m; }).catch(e => { metaP = null; throw e; }));
+  function loadMeta() {
+    if (metaP) return metaP;
+    const b = base(), k = kept.get(b);
+    const p = metaP = getJson(`${b}/meta.json`).then(m => {
+      if (metaP !== p) return m;          // the page swapped group meanwhile
+      kept.delete(b);
+      // The same run as the files kept from an earlier look at this folder:
+      // they are used again (anything loaded since is kept as it is).
+      if (k && sameRun(k.meta, m) && Date.now() - k.at < KEEP_MS) {
+        if (!indexP && k.index) { index = k.index; indexP = Promise.resolve(index); }
+        for (const [key, v] of Object.entries(k.tiles)) tiles[key] ||= v;
+        for (const [key, v] of Object.entries(k.frames)) if (!frames[key]) { frames[key] = v; v.catch(() => { if (frames[key] === v) delete frames[key]; }); }
+        metaAt = k.at;
+      } else metaAt = Date.now();
+      meta = m; return m;
+    }).catch(e => { if (metaP === p) metaP = null; throw e; });
+    // The tables wait for that check, so a kept copy is not fetched again.
+    if (k) { checking = p.catch(() => {}).finally(() => { if (metaP === p || !metaP) checking = null; }); }
+    return p;
+  }
   const loadMeasured = () => (measuredP ||= getJson(`${base()}/measured.json`).then(m => (measured = m)).catch(() => (measured = null)));
-  const loadIndex = () => (indexP ||= getJson(`${base()}/tables/index.json`).then(x => (index = x)));
-  const loadTile = key => (tiles[key] ||= getJson(`${base()}/tables/${key}.json`));
+  function loadIndex() {
+    if (indexP) return indexP;
+    if (checking) return checking.then(loadIndex);
+    const p = indexP = getJson(`${base()}/tables/index.json`).then(x => { if (indexP === p) index = x; return x; });
+    return p;
+  }
+  function loadTile(key) {
+    if (tiles[key]) return tiles[key];
+    if (checking) return checking.then(() => loadTile(key));
+    const p = tiles[key] = getJson(`${base()}/tables/${key}.json`);
+    p.then(() => tileOk.add(p), () => {});
+    return p;
+  }
   const hourIso = k => new Date(Date.parse(meta.base) + k * 3600000).toISOString();
   // The table hours' times, worked out once per forecast run, not once per
   // place and hour (load times, 18 Dec 2026): [meta, ISO times, ms times].
@@ -126,7 +168,10 @@ export function createForecast(deps) {
   const lastHour = () => (meta ? Date.parse(meta.base) + (meta.frames - 1) * 3600000 : null);
   async function loadFrame(name, k) {
     const key = `${name}/${k}`;
-    if (!frames[key]) frames[key] = (async () => {
+    // This folder's hours and run, held for the whole load: a group swap
+    // meanwhile never mixes one folder's picture with another's run.
+    const F = frames, m = meta;
+    if (!F[key]) F[key] = (async () => {
       // Revalidated like meta.json: each update reuses the pictures' names,
       // so a cached copy could be an earlier run's (17 Dec 2026 review).
       const res = await fetch(`${base()}/${name}/${String(k).padStart(2, '0')}.png`, { cache: 'no-cache' });
@@ -135,16 +180,18 @@ export function createForecast(deps) {
       const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
       const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
       const px = g.getImageData(0, 0, bmp.width, bmp.height).data;
-      const chans = lay(name).channels, n = bmp.width * bmp.height;
+      const chans = m.layers[name].channels, n = bmp.width * bmp.height;
       const out = { w: bmp.width, h: bmp.height, k, name };
       chans.forEach((c, ci) => {
         const a = new Float32Array(n);
-        for (let i = 0; i < n; i++) { const b = px[i * 4 + ci]; a[i] = b === meta.missing ? NaN : b * c.step + c.offset; }
+        for (let i = 0; i < n; i++) { const b = px[i * 4 + ci]; a[i] = b === m.missing ? NaN : b * c.step + c.offset; }
         out[c.field] = a;
       });
       return out;
-    })().catch(e => { delete frames[key]; throw e; });
-    return frames[key];
+    })();
+    const p = F[key];
+    p.catch(() => { if (F[key] === p) delete F[key]; });
+    return p;
   }
   // The value of a frame at a position: the sampled square containing it.
   function sample(fr, name, lon, lat) {
@@ -692,15 +739,17 @@ export function createForecast(deps) {
     return box;
   }
   function clearBand() { bandRows = null; renderBand(); }
-  // Another group's forecast (the page swapped its dataset): everything
-  // loaded from the old folder is dropped. The layer shown is switched off;
-  // the page switches it on again over the new folder.
+  // Another group's forecast (the page swapped its dataset): what was
+  // loaded from the old folder is put aside (kept, above) and the page
+  // starts on the new folder. The layer shown is switched off; the page
+  // switches it on again over the new folder.
   async function reset() {
     const was = active;
     if (was) await setLayer(was, false);
+    if (meta && Date.now() - metaAt < KEEP_MS) kept.set(base(), { meta, index, tiles: Object.fromEntries(Object.entries(tiles).filter(([, p]) => tileOk.has(p))), frames, at: metaAt });
+    else kept.delete(base());
     meta = null; metaP = null; measured = null; measuredP = null; index = null; indexP = null; cur = null; bandRows = null;
-    for (const k of Object.keys(tiles)) delete tiles[k];
-    for (const k of Object.keys(frames)) delete frames[k];
+    tiles = {}; frames = {}; checking = null; metaAt = 0;
     prefetching = null;
     return was;
   }

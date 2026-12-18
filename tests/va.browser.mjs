@@ -91,9 +91,11 @@ after(async () => { await browser.close(); for (const s of servers) s.close(); }
 
 // The morning of the preview's Virginia update, Maryland time.
 const AT = '2026-12-17T10:00:00-05:00';
-async function open(base, query = '', { width = 390, height = 844, species = null, ready = 'map' } = {}) {
+async function open(base, query = '', { width = 390, height = 844, species = null, ready = 'map', init = null, route = null } = {}) {
   const phone = width < 768;
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
+  if (init) await ctx.addInitScript(init);
+  if (route) await ctx.route(route[0], route[1]);
   await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
   if (species) await ctx.addInitScript(sp => localStorage.setItem('nvr-hot-species', JSON.stringify(sp)), species);
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
@@ -577,3 +579,103 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
     await ctx.close();
   });
 }
+
+// ---------- crossing the state line: nothing loaded twice (Virginia lag, 18 Dec 2026) ----------
+// Counts, inside the page, each water picture's uploads to the graphics card
+// (one channel: the copy the heat and the forecast share) and each read of
+// its pixels for the coarse water grid.
+function countWater() {
+  const W = /\/water(-va)?\.png$/, n = window.__water = { tex: {}, read: {} };
+  const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
+  for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+    if (!C) continue;
+    const up = C.prototype.texImage2D;
+    C.prototype.texImage2D = function (...a) {
+      const src = a.find(x => x instanceof HTMLImageElement);
+      if (src && W.test(new URL(src.src).pathname) && a[2] === this.LUMINANCE) bump(n.tex, new URL(src.src).pathname);
+      return up.apply(this, a);
+    };
+  }
+  const draw = CanvasRenderingContext2D.prototype.drawImage, read = CanvasRenderingContext2D.prototype.getImageData;
+  CanvasRenderingContext2D.prototype.drawImage = function (im, ...a) { if (im instanceof HTMLImageElement && W.test(new URL(im.src).pathname)) this.canvas.__water = new URL(im.src).pathname; return draw.call(this, im, ...a); };
+  CanvasRenderingContext2D.prototype.getImageData = function (...a) { if (this.canvas.__water) bump(n.read, this.canvas.__water); return read.apply(this, a); };
+}
+const FC_FILE = /^\/map\/fc(-va)?\/(tables\/.*\.json|(wind|waves|current|water)\/\d+\.png)$/;
+test('preview: Maryland, Virginia, Maryland, Virginia: each water picture is read and uploaded once, and no forecast table or hour is downloaded twice', { skip: skip || (!fs.existsSync(path.join(PREVIEW, 'map/fc-va/meta.json')) && 'no Virginia forecast in preview/site/map/fc-va') }, async () => {
+  const { ctx, page } = await open(PRE_URL, 'map/?tour=0', { init: countWater });
+  await page.waitForFunction(() => window.nvrDrawOrder()?.includes('fc-gl'), null, { timeout: 30000 });
+  await page.waitForTimeout(2500);
+  const MD = [-76.4, 38.9], VA = [-76.2, 37.1], marks = [];
+  const fcAsked = (from, to = Infinity) => page.asked.filter(x => FC_FILE.test(x.path) && x.at >= from && x.at < to).map(x => x.path);
+  // The first look at Virginia: its forecast's hours, and one Virginia place's table.
+  marks.push(Date.now());
+  await page.evaluate(c => window.nvrJump(c, 9.5), VA); await waitGroup(page, 'va'); await page.waitForTimeout(2500);
+  const vaSpot = VA_PLACES.spots.find(s => s.region === 'bay-mouth' && VA_ONLY.has(s.id));
+  await openSpot(page, vaSpot.id); await page.waitForTimeout(1500);
+  await page.evaluate(c => window.nvrJump(c, 9.5), VA); await page.waitForTimeout(800);
+  marks.push(Date.now());
+  await page.evaluate(c => window.nvrJump(c, 9.5), MD); await waitGroup(page, 'md'); await page.waitForTimeout(2500);
+  marks.push(Date.now());
+  await page.evaluate(c => window.nvrJump(c, 9.5), VA); await waitGroup(page, 'va'); await page.waitForTimeout(2500);
+  await openSpot(page, vaSpot.id); await page.waitForTimeout(1500);
+  marks.push(Date.now());
+  const first = { md: fcAsked(0, marks[0]), va: fcAsked(marks[0], marks[1]) };
+  const again = { md: fcAsked(marks[1], marks[2]), va: fcAsked(marks[2]) };
+  assert.ok(first.md.some(p => p.startsWith('/map/fc/')), `Maryland's forecast hours were loaded: ${first.md.length}`);
+  assert.ok(first.va.some(p => p.startsWith('/map/fc-va/tables/') && !p.endsWith('index.json')), `a Virginia table was loaded on the first look: ${first.va.join(' ')}`);
+  for (const k of ['md', 'va']) {
+    const twice = again[k].filter(p => first[k].includes(p));
+    assert.deepEqual(twice, [], `${k}: no forecast table or hour downloaded again on the return`);
+  }
+  const n = await page.evaluate(() => window.__water);
+  for (const f of ['/map/water.png', '/map/water-va.png']) {
+    assert.equal(n.tex[f], 1, `${f} uploaded once to the graphics card (${JSON.stringify(n.tex)})`);
+    assert.ok((n.read[f] || 0) <= 1, `${f}'s pixels read at most once (${JSON.stringify(n.read)})`);
+  }
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('preview: Virginia\'s files missing: one note, however often the map crosses into Virginia', { skip }, async () => {
+  const { ctx, page } = await open(PRE_URL, mapQ(), { route: ['**/map/ratings/va/**', r => r.fulfill({ status: 404, body: '' })] });
+  assert.equal((await group(page)).id, 'md');
+  const notes = () => page.$$eval('#banners .pill', e => e.filter(x => /could not be loaded/.test(x.textContent)).length);
+  const asks = () => page.asked.filter(x => x.path === '/map/ratings/va/index.json').length;
+  const settle = async () => { await page.waitForFunction(() => !window.nvrGroup().switching, null, { timeout: 30000 }); await page.waitForTimeout(1200); };
+  await page.evaluate(() => window.nvrJump([-76.15, 37.25], 9.5)); await settle();
+  assert.equal((await group(page)).id, 'md', 'Maryland stays shown');
+  assert.equal(await notes(), 1, 'one note');
+  // Redrawing the notes (here: choosing another fish) keeps it while Virginia
+  // is held back, so the map never shows Maryland's data over Virginia unsaid.
+  await page.click('#species-btn'); await page.waitForTimeout(300);
+  await page.click('#species-list [data-species="white-perch"]'); await page.waitForTimeout(800);
+  assert.equal(await notes(), 1, 'the note stays when the notes are drawn again');
+  const asked = asks();
+  assert.ok(asked >= 1);
+  // Moving about in Virginia, and back and forth over the line: Virginia is
+  // not asked for again at once, and no second note is added.
+  await page.evaluate(() => window.nvrJump([-76.2, 37.0], 9.5)); await settle();
+  await page.evaluate(() => window.nvrJump([-76.4, 38.9], 9.5)); await settle();
+  await page.evaluate(() => window.nvrJump([-76.15, 37.25], 9.5)); await settle();
+  assert.equal(await notes(), 1, 'still one note after crossing twice');
+  assert.equal(asks(), asked, 'Virginia is not asked for again within 30 s');
+  // Tapping a Virginia chip does try again, and the note is replaced, not added to.
+  await tapChip(page, 'bay-mouth');
+  assert.equal(await notes(), 1, 'one note after a tap tries again');
+  assert.ok(asks() > asked, 'the tap asked for Virginia again');
+  await ctx.close();
+});
+
+test('preview: Virginia\'s water picture fails once: asked for again on the next visit, and then used', { skip }, async () => {
+  let failed = 0;
+  const { ctx, page } = await open(PRE_URL, 'map/?tour=0', { init: countWater, route: ['**/map/water-va.png', r => (failed++ ? r.continue() : r.fulfill({ status: 503, body: '' }))] });
+  const asks = () => page.asked.filter(x => x.path === '/map/water-va.png').length;
+  await page.evaluate(() => window.nvrJump([-76.2, 37.1], 9.5)); await waitGroup(page, 'va'); await page.waitForTimeout(2500);
+  assert.ok(failed >= 1, 'the first request failed');
+  await page.evaluate(() => window.nvrJump([-76.4, 38.9], 9.5)); await waitGroup(page, 'md'); await page.waitForTimeout(1500);
+  await page.evaluate(() => window.nvrJump([-76.2, 37.1], 9.5)); await waitGroup(page, 'va'); await page.waitForTimeout(2500);
+  assert.ok(failed >= 2, `Virginia's water picture was asked for again (${failed} requests)`);
+  const n = await page.evaluate(() => window.__water);
+  assert.equal(n.tex['/map/water-va.png'], 1, `then uploaded once (${JSON.stringify(n.tex)})`);
+  await ctx.close();
+});

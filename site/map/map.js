@@ -1597,9 +1597,13 @@ $('#warn-screen').addEventListener('keydown', e => {
 addEventListener('popstate', () => { if (!$('#warn-screen').hidden) closeWarnScreen(true); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#warn-screen').hidden) { e.preventDefault(); closeWarnScreen(); } });
 addEventListener('hashchange', () => closeWarnScreen(true));
+// A group whose files could not be loaded: when (ms), so moving the map does
+// not ask for it again at every stop (onMove waits 30 s), and its one note.
+const failedGroup = new Map();
+const justFailed = id => Date.now() - (failedGroup.get(id) ?? -Infinity) < 30000;
 function renderBanners() {
   const b = $('#banners');
-  for (const el of [...b.children]) if (el.id !== 'warn-bar' && !el.matches('.pill.adv.unread')) el.remove();
+  for (const el of [...b.children]) if (el.id !== 'warn-bar' && !el.matches('.pill.adv.unread') && !(el.dataset.failedGroup && justFailed(el.dataset.failedGroup))) el.remove();
   renderWarnBar();
   // Parts of the page from different updates (plan 1b): say which part is
   // from which update. An overdue update is said on the update line below.
@@ -1803,7 +1807,8 @@ function onMove() {
   // that group's dataset is shown.
   if (map && !switching) {
     const c = map.getCenter(), here = GROUP.map?.places_box;
-    if (!inBox(here, c.lng, c.lat)) { const g = allGroups().find(x => x.id !== GROUP.id && inBox(x.map?.places_box, c.lng, c.lat)); if (g) { switchGroup(g.id, { region: 'all', fit: false }); return; } }
+    // A group that just could not be loaded is not asked for again for 30 s.
+    if (!inBox(here, c.lng, c.lat)) { const g = allGroups().find(x => x.id !== GROUP.id && inBox(x.map?.places_box, c.lng, c.lat)); if (g && !justFailed(g.id)) { switchGroup(g.id, { region: 'all', fit: false }); return; } }
   }
   const v = inView(); if (v === lastView) return;
   lastView = v; renderPeek();
@@ -2565,10 +2570,15 @@ async function switchGroup(id, { region: rg = 'all', fit = true } = {}) {
   let d;
   try { d = await fetchGroup(g); } catch {
     if (seq === switchSeq) switching = false;
-    $('#banners').append(pill('info', `${g.name} could not be loaded. Try again with a signal.`));
+    failedGroup.set(g.id, Date.now());
+    // One note for the group, however often it fails: a new one replaces the old.
+    const note = pill('info', `${g.name} could not be loaded. Try again with a signal.`); note.dataset.failedGroup = g.id;
+    const old = [...$('#banners').querySelectorAll('.pill[data-failed-group]')].find(x => x.dataset.failedGroup === g.id);
+    if (old) old.replaceWith(note); else $('#banners').append(note);
     return;
   }
   if (seq !== switchSeq) return;
+  failedGroup.delete(g.id);
   const fcWas = await fc.reset();
   useGroup(g, d);
   saveView({ group: g.id });
