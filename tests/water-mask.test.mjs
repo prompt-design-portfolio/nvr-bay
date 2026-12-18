@@ -66,7 +66,33 @@ for (const [what, waterFile, fillFile] of vaSets) test(`Virginia's water mask is
   // The bottom right the map can be moved to: the Atlantic off Virginia Beach and to the east.
   assert.equal(fillAt(-75.2, 36.0), 1, 'navy on the Atlantic south-east of the mouth');
   assert.equal(fillAt(-74.7, 36.6), 1, 'navy on the Atlantic at the map\'s east edge');
-  // It reaches every edge the map can be moved to there (map.js MAX_BOUNDS: half a degree out, a degree to the south).
+  // It reaches every edge the map can be moved to there (map.js groupLimits: half a degree west and north, a degree to the south, none east).
   const mb = va.group.map.max_bounds;
-  assert.ok(corners[0][0] <= mb[0][0] - 0.5 && corners[1][0] >= mb[1][0] + 0.5 && corners[2][1] <= mb[0][1] - 1 && corners[0][1] >= mb[1][1] + 0.5, 'covers the whole area the map can show');
+  assert.ok(corners[0][0] <= mb[0][0] - 0.5 && corners[1][0] >= mb[1][0] && corners[2][1] <= mb[0][1] - 1 && corners[0][1] >= mb[1][1] + 0.5, 'covers the whole area the map can show');
+});
+
+// Every place the map can be moved to on the Bay and ocean side lies under
+// some group's water picture: where USGS has no satellite picture (open
+// water from zoom 9 in), the picture's navy is all that covers the dark
+// background. The box round all the groups (map.js MAX_BOUNDS, run here as
+// written) once reached past Maryland's east edge north of Virginia's, and
+// showed dark squares off Cape May (Corey, 18 Dec 2026).
+test('the map can only be moved where a water picture lies under it', async () => {
+  const { listGroups } = await import('../src/groups.mjs');
+  const groups = listGroups(ROOT).filter(g => g.public !== false);
+  const src = fs.readFileSync(path.join(ROOT, 'site/map/map.js'), 'utf8');
+  const lim = src.match(/^const groupLimits = (g => .*);$/m)[1], line = src.match(/^const MAX_BOUNDS = (\(\) => \{.*\});$/m)[1];
+  const mb = new Function('allGroups', `const groupLimits = ${lim}; return (${line})();`)(() => groups);
+  const boxes = groups.map(g => {
+    const js = fs.readFileSync(path.join(ROOT, 'site', g.files.water.replace(/\.png$/, '.js')), 'utf8');
+    const c = JSON.parse(js.match(/coordinates: (\[\[.*\]\])/)[1]);
+    return [Math.min(...c.map(p => p[0])), Math.min(...c.map(p => p[1])), Math.max(...c.map(p => p[0])), Math.max(...c.map(p => p[1]))];
+  });
+  const bare = [];
+  // East of 76.5° W: the Bay, the Eastern Shore and the Atlantic (west of it is land, which the satellite picture covers).
+  for (let lon = Math.max(mb[0][0], -76.5); lon <= mb[1][0] + 1e-9; lon += 0.05) for (let lat = mb[0][1]; lat <= mb[1][1] + 1e-9; lat += 0.05) {
+    if (!boxes.some(b => lon >= b[0] - 1e-9 && lon <= b[2] + 1e-9 && lat >= b[1] - 1e-9 && lat <= b[3] + 1e-9)) bare.push([+lon.toFixed(2), +lat.toFixed(2)]);
+  }
+  assert.deepEqual(bare.slice(0, 5), [], `${bare.length} points the map can show with no water picture under them`);
+  assert.ok(mb[1][0] <= -75.0 + 1e-9, 'no further east than Maryland\'s and Virginia\'s charts');
 });

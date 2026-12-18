@@ -107,9 +107,15 @@ const strictZones = (g = GROUP) => !!g && g.id !== 'md';
 const SUF = g => (g.id === 'md' ? '' : `-${g.id}`);
 const ALLG = ids => ids.flatMap(id => allGroups().map(g => `${id}${SUF(g)}`));
 // The map may be moved over every listed group's limits. Another group's
-// are widened (half a degree, a degree to the south) so a part of the Bay at its edge can still be
-// framed above the sheet on a phone (fitRegion); Maryland's are as always.
-const MAX_BOUNDS = () => { const b = allGroups().map(g => g.map?.max_bounds && (g.id === 'md' ? g.map.max_bounds : [[g.map.max_bounds[0][0] - 0.5, g.map.max_bounds[0][1] - 1], [g.map.max_bounds[1][0] + 0.5, g.map.max_bounds[1][1] + 0.5]])).filter(Boolean); return b.length ? [[Math.min(...b.map(x => x[0][0])), Math.min(...b.map(x => x[0][1]))], [Math.max(...b.map(x => x[1][0])), Math.max(...b.map(x => x[1][1]))]] : [[-78.2, 37.4], [-75.0, 40.1]]; };
+// are widened (half a degree west and north, a degree to the south) so a
+// part of the Bay at its edge can still be framed above the sheet on a
+// phone (fitRegion); Maryland's are as always. Never to the east: the box
+// round all the groups would then reach past Maryland's eastern edge north
+// of the other group, over ocean no water picture covers, and the
+// satellite picture has nothing there (Corey, 18 Dec 2026: dark squares
+// off Cape May).
+const groupLimits = g => g.map?.max_bounds && (g.id === 'md' ? g.map.max_bounds : [[g.map.max_bounds[0][0] - 0.5, g.map.max_bounds[0][1] - 1], [g.map.max_bounds[1][0], g.map.max_bounds[1][1] + 0.5]]);
+const MAX_BOUNDS = () => { const b = allGroups().map(groupLimits).filter(Boolean); return b.length ? [[Math.min(...b.map(x => x[0][0])), Math.min(...b.map(x => x[0][1]))], [Math.max(...b.map(x => x[1][0])), Math.max(...b.map(x => x[1][1]))]] : [[-78.2, 37.4], [-75.0, 40.1]]; };
 // Where a group's map opens (and "All" fits).
 const groupView = (g = GROUP) => g?.map?.first_view || [[-77.35, 37.9], [-75.85, 39.62]];
 // The group's water outline (water.png) and its fill over the satellite
@@ -366,6 +372,46 @@ function chartSourcesFor(g) {
   return out;
 }
 const GFILL = new Map();
+// Another group's water fill alone, without its charts or data, where the
+// map shows water that no fill on the map covers: the map can be moved over
+// every group's limits, and USGS has no satellite picture over open water
+// from zoom 9 in, so without it that water shows the dark background in
+// squares (Corey, 18 Dec 2026: off Cape May, with Virginia shown). A visitor
+// who stays inside the fills already on the map loads nothing more.
+// Which group's fill a bare point asks for: the group's own limits, and a
+// degree to the south as the map's limits are (groupLimits) — not the half
+// degree west and north, which is land the satellite covers (Shenandoah):
+// a Maryland visitor on a wide screen would load Virginia's fill for nothing
+// (review, 18 Dec 2026).
+const fillLimits = g => g.map?.max_bounds && (g.id === 'md' ? g.map.max_bounds : [[g.map.max_bounds[0][0], g.map.max_bounds[0][1] - 1], g.map.max_bounds[1]]);
+const FILL_LOADING = new Set();
+const fillBox = f => { const c = f.coordinates; return [Math.min(...c.map(p => p[0])), Math.min(...c.map(p => p[1])), Math.max(...c.map(p => p[0])), Math.max(...c.map(p => p[1]))]; };
+const inFill = (b, lon, lat) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
+function fillGaps() {
+  if (!map?.style?._loaded || allGroups().length < 2) return;
+  const on = allGroups().filter(g => map.getSource(`waterfill${SUF(g)}`) && GFILL.get(g.id)).map(g => fillBox(GFILL.get(g.id)));
+  const v = map.getBounds(), want = new Set();
+  for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+    const lon = v.getWest() + ((v.getEast() - v.getWest()) * i) / 4, lat = v.getSouth() + ((v.getNorth() - v.getSouth()) * j) / 4;
+    if (on.some(b => inFill(b, lon, lat))) continue;
+    for (const g of allGroups()) { const l = fillLimits(g); if (l && !map.getSource(`waterfill${SUF(g)}`) && inFill([l[0][0], l[0][1], l[1][0], l[1][1]], lon, lat)) want.add(g); }
+  }
+  for (const g of want) {
+    if (FILL_LOADING.has(g.id)) continue;
+    FILL_LOADING.add(g.id);
+    groupWater(g).then(w => {
+      if (!map || map.getSource(`waterfill${SUF(g)}`)) return;
+      GFILL.set(g.id, w.fill);
+      map.addSource(`waterfill${SUF(g)}`, { type: 'image', url: new URL(w.fill.src, location.href).href, coordinates: w.fill.coordinates });
+      // Just after the other groups' fills, under every chart layer.
+      const order = map.getStyle().layers.map(l => l.id), d = CHART_LAYERS().find(x => x.source === 'waterfill');
+      const same = order.filter(x => x === d.id || allGroups().some(y => x === `${d.id}${SUF(y)}`));
+      const after = same.length ? Math.max(...same.map(x => order.indexOf(x))) : -1;
+      map.addLayer({ ...d, id: `${d.id}${SUF(g)}`, source: `waterfill${SUF(g)}` }, after >= 0 ? order[after + 1] : undefined);
+      applyBase(base);
+    }).catch(() => {}).finally(() => FILL_LOADING.delete(g.id));
+  }
+}
 // The first chart land layer of any group on the map: the forecast colour is
 // drawn just under it, over all the water and under all the land.
 const firstLand = () => map?.getStyle().layers.find(l => /^land4(-|$)/.test(l.id))?.id;
@@ -399,6 +445,7 @@ function addGroupMap(g) {
       const after = same.length ? Math.max(...same.map(x => order.indexOf(x))) : -1;
       const before = after >= 0 ? order[after + 1] : undefined;
       const id = `${d.id}${SUF(g)}`;
+      if (map.getLayer(id)) continue; // its water fill, drawn before the group was shown (fillGaps)
       map.addLayer({ ...d, id, source: src }, before);
       order.splice(after >= 0 ? after + 1 : order.length, 0, id);
     }
@@ -550,6 +597,7 @@ function initMap() {
     map.once('idle', () => { map.on('moveend', () => { const c = map.getCenter(); saveView({ center: [+c.lng.toFixed(5), +c.lat.toFixed(5)], zoom: +map.getZoom().toFixed(2) }); }); });
   });
   map.on('moveend', onMove);
+  map.on('moveend', fillGaps); map.once('load', fillGaps);
   // The warnings bar names the warning for the water now in view.
   map.on('moveend', () => renderWarnBar());
   map.once('load', () => renderWarnBar());
@@ -2570,6 +2618,7 @@ function regionsArrived() {
   if (allGroups().length < 2) return;
   renderChips();
   map?.setMaxBounds(MAX_BOUNDS());
+  fillGaps();
 }
 
 async function start() {

@@ -448,6 +448,53 @@ test('preview: Maryland with the waves on, then Virginia: the forecast colour st
   await ctx.close();
 });
 
+// Water the map can be moved over that only the other group's fill covers:
+// that fill alone is drawn (no charts, data or forecast of that group), so
+// the satellite's empty squares over open water never show the dark
+// background (Corey, 18 Dec 2026: dark squares off Cape May).
+for (const [w, hh] of [[1920, 1080], [1536, 864]]) {
+  test(`preview: Maryland on a ${w} px screen loads nothing of Virginia at its opening view, not even its water fill`, { skip }, async () => {
+    const { ctx, page } = await open(PRE_URL, mapQ(), { width: w, height: hh });
+    await page.waitForFunction(() => document.querySelectorAll('#region-chips button').length > 5, null, { timeout: 30000 });
+    await page.waitForTimeout(2500);
+    assert.equal((await group(page)).id, 'md');
+    assert.deepEqual(page.asked.filter(x => VA_FILES.test(x.path)).map(x => x.path), []);
+    assert.ok(!(await page.evaluate(() => window.nvrLayerOrder())).some(id => /-va$/.test(id)));
+    await ctx.close();
+  });
+}
+test('preview: opened on Virginia, the ocean off Cape May gets Maryland\'s water fill and nothing else of Maryland', { skip }, async () => {
+  const { ctx, page } = await open(PRE_URL, 'map/?tour=0#region=bay-mouth');
+  assert.equal((await group(page)).id, 'va');
+  assert.ok(!(await page.evaluate(() => window.nvrLayerOrder())).includes('base-fill'), 'no Maryland fill at the Bay mouth');
+  await page.evaluate(() => window.nvrJump([-75.1, 39.0], 10));
+  await page.waitForFunction(() => window.nvrLayerOrder().includes('base-fill'), null, { timeout: 15000 });
+  const o = await page.evaluate(() => window.nvrLayerOrder());
+  assert.equal((await group(page)).id, 'va', 'still Virginia shown');
+  assert.ok(o.indexOf('base-fill') > o.indexOf('base-img') && o.indexOf('base-fill') < o.indexOf('deep4-va'), `Maryland's fill over the satellite, under the charts: ${o.join(' ')}`);
+  assert.ok(!o.includes('deep5'), 'no Maryland chart layers');
+  assert.ok(page.asked.some(x => x.path === '/map/water-fill.png'));
+  assert.deepEqual(page.asked.filter(x => /^\/(data\/latest\.json|map\/places\.json|map\/bay\.pmtiles|map\/ratings\/(index|striped-bass)\.json)$/.test(x.path)).map(x => x.path), [], 'none of Maryland\'s data or chart');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+test('preview: opened on Maryland, the Atlantic south of Virginia Beach gets Virginia\'s water fill; then Virginia shown keeps one fill', { skip }, async () => {
+  const { ctx, page } = await open(PRE_URL, 'map/?tour=0');
+  assert.equal((await group(page)).id, 'md');
+  await page.waitForFunction(() => document.querySelectorAll('#region-chips button').length > 5, null, { timeout: 30000 });
+  await page.evaluate(() => window.nvrJump([-75.3, 36.3], 10));
+  await page.waitForFunction(() => window.nvrLayerOrder().includes('base-fill-va'), null, { timeout: 15000 });
+  assert.equal((await group(page)).id, 'md', 'still Maryland shown');
+  assert.ok(!page.asked.some(x => /bay-va\.pmtiles|latest-va\.json|places-va\.json/.test(x.path)), 'none of Virginia\'s data or chart');
+  // Then into Virginia: its charts join, and its fill is not added twice.
+  await page.evaluate(() => window.nvrJump([-76.2, 37.1], 9.5)); await waitGroup(page, 'va'); await page.waitForTimeout(1500);
+  const o = await page.evaluate(() => window.nvrLayerOrder());
+  assert.equal(o.filter(x => x === 'base-fill-va').length, 1);
+  assert.ok(o.includes('deep5-va'));
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
 for (const q of ['#region=bay-mouth', '&region=james']) {
   test(`preview: a link to Virginia (${q}) loads none of Maryland's files`, { skip }, async () => {
     const { ctx, page } = await open(PRE_URL, `map/?tour=0${q}`);
