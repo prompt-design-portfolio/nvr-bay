@@ -16,7 +16,7 @@
 // targets, which older iPhones do not give reliably; a few hundred particles
 // cost far less than the map's own drawing.
 
-import { waterImage, waterVersion, waterBox, isWater, GLSL_WATER, WBOX } from './watermask.js';
+import { waterTexture, waterVersion, waterBox, isWater, GLSL_WATER, WBOX } from './watermask.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -103,22 +103,11 @@ export function blend(vec, lon, lat) {
 
 export function createFcGl({ getMap, canRun, onSlow }) {
   let gl = null, ok = true, inst = null, vao = null;
-  let washP = null, segP = null, cornerBuf = null, segBuf = null, lutTex = null, waterTex = null;
-  // The water texture is made once the image has arrived; until then the wash is drawn unmasked.
-  let waterVer = -1;
-  function water() {
-    // Another group's outline was chosen: its picture replaces this copy.
-    if (waterTex && waterVer !== waterVersion()) { gl.deleteTexture(waterTex); waterTex = null; }
-    if (waterTex) return waterTex;
-    const img = waterImage(); if (!img.complete || !img.naturalWidth) return null;
-    waterVer = waterVersion();
-    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, img);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    return (waterTex = t);
-  }
+  let washP = null, segP = null, cornerBuf = null, segBuf = null, lutTex = null;
+  // The water texture of the group shown, shared with the heat layer
+  // (watermask.js owns it: never deleted here). Null until the picture has
+  // arrived; until then the wash is drawn unmasked.
+  const water = () => waterTexture(gl);
   let cfg = null;                     // the layer shown: { name, vmax, colors, stops, floor, mode }
   let mesh = null;                    // wash mesh for cfg's grid
   const texOf = new Map();            // frame key -> texture
@@ -197,9 +186,9 @@ export function createFcGl({ getMap, canRun, onSlow }) {
         segBuf = gl.createBuffer();
         if (inst) vao = { wash: inst.mk(), seg: inst.mk() };
       } catch (e) { ok = false; console.warn('forecast layer:', e.message); }
-      texOf.clear(); mesh = null; lutTex = null; waterTex = null;
+      texOf.clear(); mesh = null; lutTex = null;
     },
-    onRemove() { gl = null; texOf.clear(); mesh = null; lutTex = null; waterTex = null; },
+    onRemove() { gl = null; texOf.clear(); mesh = null; lutTex = null; },
     render(_gl, args) {
       if (!ok || !cfg || !B) return;
       const map = getMap(), M = args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;

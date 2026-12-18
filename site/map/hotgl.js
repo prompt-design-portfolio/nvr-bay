@@ -26,7 +26,7 @@
 //     clipped to the water the same way.
 // Nothing here is a value: the dots, lists and words carry the ratings.
 
-import { waterImage, waterVersion, GLSL_WATER, WBOX } from './watermask.js';
+import { waterImage, waterTexture, GLSL_WATER, WBOX } from './watermask.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -108,7 +108,7 @@ void main() {
 
 export function createHotGl({ getMap }) {
   let gl = null, ok = true, inst = null, on = true;
-  let heatP, compP, glowP, cornerBuf, ptBuf, glowBuf, compBuf, lutTex = null, waterTex = null, fbo = null, fboTex = null, fboW = 0, fboH = 0;
+  let heatP, compP, glowP, cornerBuf, ptBuf, glowBuf, compBuf, lutTex = null, fbo = null, fboTex = null, fboW = 0, fboH = 0;
   let pts = [];               // [{lon, lat, g, big}] rated spots
   let top = 5;                // the best word among them
   let npre = 0, ndraw = 0;
@@ -121,24 +121,17 @@ export function createHotGl({ getMap }) {
     const loc = {}; for (const m of (vs + fs).matchAll(/(uniform|attribute)\s+\w+\s+(\w+)/g)) loc[m[2]] = m[1] === 'uniform' ? gl.getUniformLocation(p, m[2]) : gl.getAttribLocation(p, m[2]);
     return { p, loc };
   }
-  function tex(w, h, bytes, filter, fmt) {
+  function tex(w, h, bytes, filter) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    if (bytes instanceof HTMLImageElement) gl.texImage2D(gl.TEXTURE_2D, 0, fmt, fmt, gl.UNSIGNED_BYTE, bytes);
-    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return t;
   }
-  let waterVer = -1;
-  function water() {
-    // Another group's outline was chosen: its picture replaces this copy.
-    if (waterTex && waterVer !== waterVersion()) { gl.deleteTexture(waterTex); waterTex = null; }
-    if (waterTex) return waterTex;
-    const img = waterImage(); if (!img.complete || !img.naturalWidth) return null;
-    waterVer = waterVersion();
-    return (waterTex = tex(0, 0, img, gl.LINEAR, gl.LUMINANCE));
-  }
+  // The water picture of the group shown, shared with the forecast layer
+  // (watermask.js owns it: never deleted here).
+  const water = () => waterTexture(gl);
   function lut() {
     if (lutTex) return lutTex;
     const b = new Uint8Array(256 * 4);
@@ -196,7 +189,7 @@ export function createHotGl({ getMap }) {
         cornerBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
         ptBuf = gl.createBuffer(); glowBuf = gl.createBuffer(); compBuf = gl.createBuffer();
       } catch (e) { ok = false; console.warn('heat layer:', e.message); }
-      lutTex = waterTex = fbo = null; fboW = fboH = 0; dirty = true;
+      lutTex = fbo = null; fboW = fboH = 0; dirty = true;
       // Draw again once the water outline has arrived, so the clipping starts at once.
       const im = waterImage(); if (!im.complete) im.addEventListener('load', () => map.triggerRepaint(), { once: true });
     },
