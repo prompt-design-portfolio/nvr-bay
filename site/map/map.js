@@ -411,8 +411,7 @@ function addGroupMap(g) {
 }
 
 function initMap() {
-  const protocol = new pmtiles.Protocol();
-  maplibregl.addProtocol('pmtiles', protocol.tile);
+  pmProtocol();
   // Back where the visitor left it, unless a shared spot link or a #region= link says otherwise.
   const at = !LINK_SPOT && !LINK_REGION && Array.isArray(saved.center) && saved.center.length === 2 && saved.center.every(Number.isFinite) && Number.isFinite(saved.zoom) ? saved : null;
   // The group shown's chart and names are its own sources (Maryland's are
@@ -442,6 +441,9 @@ function initMap() {
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, trackUserLocation: false }), 'bottom-right');
+  // A part of the Bay chosen: framed before the first tiles are asked for,
+  // so the whole group's view is not loaded first and then left (load times).
+  if (region !== 'all' && !at) fitRegion(region, false);
   // If USGS does not answer, fall back to our own chart for this visit and say so.
   let imgOk = false, imgErr = 0;
   map.on('sourcedata', e => { if ((e.sourceId === 'usgsImg' || e.sourceId === 'usgsTopo') && e.tile) imgOk = true; });
@@ -2294,7 +2296,8 @@ $('#heat-btn').addEventListener('click', () => { heatOn = !heatOn; saveView({ he
 // The map library (about 270 KB compressed) loads alongside the data and
 // never holds up the lists: Top spots, the table and the report show first.
 const loadScript = src => new Promise((ok, fail) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = fail; document.head.append(el); });
-const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), loadScript('vendor/pmtiles.js')]);
+const pmLib = loadScript('vendor/pmtiles.js');
+const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), pmLib]);
 
 
 // A short first-visit tour: three cards, Skip on every one, shown once per
@@ -2440,12 +2443,62 @@ function maybeTour() {
 // keeps "hidden" are never read: places.spots only), its stations' positions,
 // and the wind and warning flags (optional: the ratings show without them).
 async function fetchGroup(g) {
-  const [ix, rep, pl] = await Promise.all([getJson(`${gfile('ratings', g)}/index.json`), getJson(gfile('report', g)), getJson(gfile('places', g))]);
+  // All asked for at once (load times, 18 Dec 2026): one wait, not four in a row.
+  const [ix, rep, pl, pos, cond, mz, water] = await Promise.all([
+    getJson(`${gfile('ratings', g)}/index.json`), getJson(gfile('report', g)), getJson(gfile('places', g)),
+    getJson(`${gfile('ratings', g)}/stations.json`).catch(() => ({})),
+    getJson(`${gfile('rules', g)}/conditions.json`).catch(() => null),
+    g.files.zones ? getJson(gfile('zones', g)).catch(() => null) : null,
+    groupWater(g).catch(() => ({ water: WATER, fill: WATER_FILL })),
+  ]);
   pl.spots = (pl.spots || []).filter(x => !x.hidden); pl.zones = pl.zones || [];
-  const pos = await getJson(`${gfile('ratings', g)}/stations.json`).catch(() => ({}));
-  const [cond, mz] = await Promise.all([getJson(`${gfile('rules', g)}/conditions.json`).catch(() => null), g.files.zones ? getJson(gfile('zones', g)).catch(() => null) : null]);
-  return { ix, rep, pl, pos, cond, mz, water: await groupWater(g).catch(() => ({ water: WATER, fill: WATER_FILL })) };
+  return { ix, rep, pl, pos, cond, mz, water };
 }
+// Files a group will need next, asked for while its first files load, so
+// they do not wait in line behind them (load times, 18 Dec 2026). Each is
+// the same file the page asks for later, and is used from there: the
+// species' ratings and rules (the one most likely to open), the forecast's
+// index and table index, and the chart's header. A file asked for here and
+// not used costs bytes only; nothing shown comes from a guess.
+function warmSpecies(g, sp) {
+  if (!/^[a-z-]+$/.test(sp || '')) return;
+  const k = `${g.id}/${sp}`;
+  const r = cache.ratings[k] ||= getJson(`${gfile('ratings', g)}/${sp}.json`).then(normalise);
+  const u = cache.rules[k] ||= getJson(`${gfile('rules', g)}/${sp}.json`);
+  for (const [c, q] of [[cache.ratings, r], [cache.rules, u]]) q.catch(() => { if (c[k] === q) delete c[k]; });
+}
+const preloaded = new Set();
+function preload(href) {
+  const u = new URL(href, location.href).href;
+  if (preloaded.has(u) || document.querySelector(`link[rel=preload][href="${CSS.escape(href)}"]`)) return;
+  preloaded.add(u);
+  document.head.append(h('link', { rel: 'preload', as: 'fetch', href: u, crossorigin: 'anonymous' }));
+}
+function warmGroup(g, sp) {
+  warmSpecies(g, sp);
+  const f = g.files.forecast ? gfile('forecast', g) : 'fc';
+  preload(`${f}/meta.json`); preload(`${f}/tables/index.json`);
+  pmLib.then(() => warmChart(g)).catch(() => {});
+  // The map's label font, which every group's chart names use.
+  if (!GROUP) preload('glyphs/Open%20Sans%20Bold/0-255.pbf');
+}
+// The chart's protocol, made once, and each group's chart file opened (its
+// header read) as soon as the map library is in: the map then reads its
+// tiles from the same open file.
+let pmProto = null, pmAdded = false;
+function pmProtocol() {
+  pmProto ||= new pmtiles.Protocol();
+  if (!pmAdded && window.maplibregl) { maplibregl.addProtocol('pmtiles', pmProto.tile); pmAdded = true; }
+  return pmProto;
+}
+function warmChart(g) {
+  if (!g.files.tiles) return;
+  const url = new URL(gfile('tiles', g), location.href).href, pr = pmProtocol();
+  if (pr.tiles?.has?.(url)) return;
+  const p = new pmtiles.PMTiles(url); pr.add(p); p.getHeader().catch(() => {});
+}
+// The species a visit opens on, as start() picks it once the index is in.
+const openingSpecies = () => HASH.get('species') || (localStorage.getItem('nvr-hot-species') ? species : 'striped-bass');
 function useGroup(g, d) {
   GROUP = g; index = d.ix; report = d.rep; places = d.pl; POS = d.pos; COND = d.cond; MZ = d.mz; GW = d.water; GFILL.set(g.id, GW.fill);
   gnis = null; firstNote = null; dayAtMemo.clear();
@@ -2460,6 +2513,7 @@ let switching = false, switchSeq = 0;
 async function switchGroup(id, { region: rg = 'all', fit = true } = {}) {
   const g = groupById(id); if (!g || g.id === GROUP?.id) return;
   const seq = ++switchSeq; switching = true;
+  warmGroup(g, species);
   let d;
   try { d = await fetchGroup(g); } catch {
     if (seq === switchSeq) switching = false;
@@ -2526,6 +2580,7 @@ async function start() {
   const regionsP = loadRegions('../data/regions.json');
   if (wantsOtherGroup()) await regionsP;
   let first = openingGroup(), d;
+  warmGroup(first, openingSpecies());
   try { d = await fetchGroup(first); } catch {
     // Another group's files missing: open on the first listed instead.
     if (first.id !== firstGroup().id) { try { first = firstGroup(); d = await fetchGroup(first); } catch { d = null; } }
