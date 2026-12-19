@@ -48,19 +48,28 @@ after(async () => { await browser.close(); await server.close(); });
 const fmt = b => `[${b.join(', ')}]`;
 const allowed = key => ALLOW_NEW.some(a => (a instanceof RegExp ? a.test(key) : a === key));
 
-test('no interface element moved or changed size', async t => {
-  const { boxes, errors } = await collectBoxes(browser, server.url, { dpr: DPR });
-  assert.deepEqual(errors, [], 'the page reported no errors');
-  for (const v of VIEWS) for (const s of STATES) await t.test(`${v.name}, ${s.name}`, () => {
-    const k = `${v.id}/${s.id}`, was = BOXES.boxes[k], now = boxes[k], bad = [];
-    for (const [el, b] of Object.entries(was)) {
-      if (!now[el]) bad.push(`${el}: gone (was ${fmt(b)})`);
-      else if (now[el].some((x, i) => Math.abs(x - b[i]) > 0.5)) bad.push(`${el}: ${fmt(b)} now ${fmt(now[el])}`);
-    }
-    for (const el of Object.keys(now)) if (!(el in was) && !allowed(el)) bad.push(`${el}: new at ${fmt(now[el])}`);
-    assert.ok(!bad.length, `${bad.length} interface element(s) differ from tests/visual/ui-boxes.json ([x, y, width, height]):\n${bad.join('\n')}`);
+// The boxes are repeatable to the hundredth of a pixel here (every box, run
+// after run), so nothing may move at all; VISUAL_TOLERANCE (CSS px) is for a
+// machine whose text measures differently.
+const TOL = +(process.env.VISUAL_TOLERANCE || 0.01);
+
+// On both tiers: Standard at 1x (as above), and High at 2x, where the sharper
+// satellite picture is drawn (a 1x screen does not get it).
+for (const [tier, dpr] of [['standard', DPR], ['high', +(process.env.VISUAL_DPR || 2)]]) {
+  test(`no interface element moved or changed size (${tier})`, async t => {
+    const { boxes, errors } = await collectBoxes(browser, server.url, { dpr, query: `quality=${tier}` });
+    assert.deepEqual(errors, [], 'the page reported no errors');
+    for (const v of VIEWS) for (const s of STATES) await t.test(`${v.name}, ${s.name}`, () => {
+      const k = `${v.id}/${s.id}`, was = BOXES.boxes[k], now = boxes[k], bad = [];
+      for (const [el, b] of Object.entries(was)) {
+        if (!now[el]) bad.push(`${el}: gone (was ${fmt(b)})`);
+        else if (now[el].some((x, i) => Math.abs(x - b[i]) > TOL)) bad.push(`${el}: ${fmt(b)} now ${fmt(now[el])}`);
+      }
+      for (const el of Object.keys(now)) if (!(el in was) && !allowed(el)) bad.push(`${el}: new at ${fmt(now[el])}`);
+      assert.ok(!bad.length, `${tier}: ${bad.length} interface element(s) differ from tests/visual/ui-boxes.json ([x, y, width, height]):\n${bad.join('\n')}`);
+    });
   });
-});
+}
 
 // What differs between two styles, one line per value: layers by id
 // (layers.shore4.paint.line-opacity: 0.35 now 0.36).

@@ -11,7 +11,21 @@ browser, written only because the three were identical.
   the map and moves with it is left out; `excluded` lists each with why.
 - `style-standard.json`: the map's style as MapLibre reports it, normalised
   (`tools/visual/page.mjs` mapStyle), at the whole-Bay view with
-  `?quality=standard`, for the Satellite, Map and Dark backgrounds.
+  `?quality=standard`, for the Satellite, Map and Dark backgrounds. With it:
+  the map's options (zoom limits, bounds, turning and tilting), the CSS on
+  the map's canvas and containers, the images the style can draw, a SHA-256
+  of the inline data, and a SHA-256 of each of the site's files the style
+  loads (the water's fill picture, the chart tiles). Taken again on 19 Dec
+  2026 from the same commit, ebd2652 (`baseline.mjs --root <worktree of
+  ebd2652> --only styles`), when these were added after a check of the
+  harness found that a filter on the canvas, a new zoom limit or a changed
+  fill picture went unnoticed.
+
+The test checks the boxes on both tiers (`?quality=standard` at 1x,
+`?quality=high` at 2x, where the sharper picture is drawn) and allows no
+movement at all: the boxes repeat to the hundredth of a pixel here.
+`VISUAL_TOLERANCE` (CSS px) is for a machine whose text measures
+differently.
 
 The page is opened with the frozen data in `../fixtures/visual-2026-12-19`,
 the saved forecast in `../fixtures/forecast-2026-12-19` with the clock at
@@ -23,7 +37,7 @@ a failing test pass. A new interface element that is meant to be there goes
 in `ALLOW_NEW` at the top of the test. (Stage 1 added none: the owners put
 the source credits on the About page only, 19 Dec 2026.)
 
-One edit by hand since: `camera.maxPitch` is 0, not 60, in all three
-backgrounds. The owners locked the map flat and north up (19 Dec 2026,
+One edit by hand since, in both takes: `camera.maxPitch` is 0, not 60, in
+all three backgrounds. The owners locked the map flat and north up (19 Dec 2026,
 commit "Map: keep the map flat and north up"); the map could be tilted
 before with Shift and the arrow keys. Nothing else in the baseline changed.

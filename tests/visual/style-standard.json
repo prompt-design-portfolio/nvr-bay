@@ -32,6 +32,32 @@
     "maxPitch": 0,
     "pitch": 0
    },
+   "css": {
+    "canvas": {
+     "background-color": "rgba(0, 0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    },
+    "container": {
+     "background-color": "rgba(0, 0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    },
+    "map": {
+     "background-color": "rgb(0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    }
+   },
    "drawOrder": [
     "land",
     "base-img",
@@ -70,7 +96,12 @@
     "buoy",
     "buoy-dot"
    ],
+   "files": {
+    "/map/bay.pmtiles": "ee4ab5b942f86e9f",
+    "/map/water-fill.png": "5941540b54cad47a"
+   },
    "glyphs": "<site>/map/glyphs/{fontstack}/{range}.pbf",
+   "images": [],
    "layers": [
     {
      "id": "land",
@@ -1344,6 +1375,18 @@
      "type": "circle"
     }
    ],
+   "options": {
+    "dragRotate": false,
+    "maxBounds": [
+     [-78.5, 35.5],
+     [-75, 40.1]
+    ],
+    "maxZoom": 15.5,
+    "minZoom": 6.5,
+    "pixelRatioPerDevicePixel": 1,
+    "renderWorldCopies": true,
+    "touchPitch": false
+   },
    "sources": {
     "bay": {
      "attribution": "Charts: NOAA ENC · Places: NOAA, Maryland DNR (MD iMAP) · Not for navigation",
@@ -1351,28 +1394,28 @@
      "url": "pmtiles://<site>/map/bay.pmtiles"
     },
     "curst": {
-     "data": "<inline data>",
+     "data": "<inline data 2af6c462a5fa7154>",
      "type": "geojson"
     },
     "landmarks": {
-     "data": "<inline data>",
+     "data": "<inline data d229811a2e38c3a6>",
      "type": "geojson"
     },
     "names": {
      "attribution": "Place names: USGS GNIS",
-     "data": "<inline data>",
+     "data": "<inline data 42d4e2fc008171a7>",
      "type": "geojson"
     },
     "spots": {
-     "data": "<inline data>",
+     "data": "<inline data c7e666780e57e36b>",
      "type": "geojson"
     },
     "stations": {
-     "data": "<inline data>",
+     "data": "<inline data d2bc9074ddbd65ca>",
      "type": "geojson"
     },
     "tidest": {
-     "data": "<inline data>",
+     "data": "<inline data 32910203810d3328>",
      "type": "geojson"
     },
     "usgsImg": {
@@ -1404,7 +1447,7 @@
      "url": "<site>/map/water-fill.png"
     },
     "zones": {
-     "data": "<inline data>",
+     "data": "<inline data ab894ac0d0334542>",
      "type": "geojson"
     }
    },
@@ -1416,6 +1459,32 @@
     "maxPitch": 0,
     "pitch": 0
    },
+   "css": {
+    "canvas": {
+     "background-color": "rgba(0, 0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    },
+    "container": {
+     "background-color": "rgba(0, 0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    },
+    "map": {
+     "background-color": "rgb(0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    }
+   },
    "drawOrder": [
     "land",
     "base-img",
@@ -1454,7 +1523,12 @@
     "buoy",
     "buoy-dot"
    ],
+   "files": {
+    "/map/bay.pmtiles": "ee4ab5b942f86e9f",
+    "/map/water-fill.png": "5941540b54cad47a"
+   },
    "glyphs": "<site>/map/glyphs/{fontstack}/{range}.pbf",
+   "images": [],
    "layers": [
     {
      "id": "land",
@@ -2728,6 +2802,18 @@
      "type": "circle"
     }
    ],
+   "options": {
+    "dragRotate": false,
+    "maxBounds": [
+     [-78.5, 35.5],
+     [-75, 40.1]
+    ],
+    "maxZoom": 15.5,
+    "minZoom": 6.5,
+    "pixelRatioPerDevicePixel": 1,
+    "renderWorldCopies": true,
+    "touchPitch": false
+   },
    "sources": {
     "bay": {
      "attribution": "Charts: NOAA ENC · Places: NOAA, Maryland DNR (MD iMAP) · Not for navigation",
@@ -2735,28 +2821,28 @@
      "url": "pmtiles://<site>/map/bay.pmtiles"
     },
     "curst": {
-     "data": "<inline data>",
+     "data": "<inline data 2af6c462a5fa7154>",
      "type": "geojson"
     },
     "landmarks": {
-     "data": "<inline data>",
+     "data": "<inline data d229811a2e38c3a6>",
      "type": "geojson"
     },
     "names": {
      "attribution": "Place names: USGS GNIS",
-     "data": "<inline data>",
+     "data": "<inline data 42d4e2fc008171a7>",
      "type": "geojson"
     },
     "spots": {
-     "data": "<inline data>",
+     "data": "<inline data c7e666780e57e36b>",
      "type": "geojson"
     },
     "stations": {
-     "data": "<inline data>",
+     "data": "<inline data d2bc9074ddbd65ca>",
      "type": "geojson"
     },
     "tidest": {
-     "data": "<inline data>",
+     "data": "<inline data 32910203810d3328>",
      "type": "geojson"
     },
     "usgsImg": {
@@ -2788,7 +2874,7 @@
      "url": "<site>/map/water-fill.png"
     },
     "zones": {
-     "data": "<inline data>",
+     "data": "<inline data ab894ac0d0334542>",
      "type": "geojson"
     }
    },
@@ -2800,6 +2886,32 @@
     "maxPitch": 0,
     "pitch": 0
    },
+   "css": {
+    "canvas": {
+     "background-color": "rgba(0, 0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    },
+    "container": {
+     "background-color": "rgba(0, 0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    },
+    "map": {
+     "background-color": "rgb(0, 0, 0)",
+     "filter": "none",
+     "image-rendering": "auto",
+     "mix-blend-mode": "normal",
+     "opacity": "1",
+     "transform": "none"
+    }
+   },
    "drawOrder": [
     "land",
     "base-img",
@@ -2838,7 +2950,12 @@
     "buoy",
     "buoy-dot"
    ],
+   "files": {
+    "/map/bay.pmtiles": "ee4ab5b942f86e9f",
+    "/map/water-fill.png": "5941540b54cad47a"
+   },
    "glyphs": "<site>/map/glyphs/{fontstack}/{range}.pbf",
+   "images": [],
    "layers": [
     {
      "id": "land",
@@ -4112,6 +4229,18 @@
      "type": "circle"
     }
    ],
+   "options": {
+    "dragRotate": false,
+    "maxBounds": [
+     [-78.5, 35.5],
+     [-75, 40.1]
+    ],
+    "maxZoom": 15.5,
+    "minZoom": 6.5,
+    "pixelRatioPerDevicePixel": 1,
+    "renderWorldCopies": true,
+    "touchPitch": false
+   },
    "sources": {
     "bay": {
      "attribution": "Charts: NOAA ENC · Places: NOAA, Maryland DNR (MD iMAP) · Not for navigation",
@@ -4119,28 +4248,28 @@
      "url": "pmtiles://<site>/map/bay.pmtiles"
     },
     "curst": {
-     "data": "<inline data>",
+     "data": "<inline data 2af6c462a5fa7154>",
      "type": "geojson"
     },
     "landmarks": {
-     "data": "<inline data>",
+     "data": "<inline data d229811a2e38c3a6>",
      "type": "geojson"
     },
     "names": {
      "attribution": "Place names: USGS GNIS",
-     "data": "<inline data>",
+     "data": "<inline data 42d4e2fc008171a7>",
      "type": "geojson"
     },
     "spots": {
-     "data": "<inline data>",
+     "data": "<inline data c7e666780e57e36b>",
      "type": "geojson"
     },
     "stations": {
-     "data": "<inline data>",
+     "data": "<inline data d2bc9074ddbd65ca>",
      "type": "geojson"
     },
     "tidest": {
-     "data": "<inline data>",
+     "data": "<inline data 32910203810d3328>",
      "type": "geojson"
     },
     "usgsImg": {
@@ -4172,7 +4301,7 @@
      "url": "<site>/map/water-fill.png"
     },
     "zones": {
-     "data": "<inline data>",
+     "data": "<inline data ab894ac0d0334542>",
      "type": "geojson"
     }
    },
