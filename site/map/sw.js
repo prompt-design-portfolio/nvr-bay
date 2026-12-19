@@ -1,14 +1,22 @@
 // The Hot Map on a phone with no signal: the page and the last day's data
 // are kept, and shown with a note saying how old they are. The map tiles
 // are read in pieces as needed and kept as they are seen.
-const SHELL = 'nvr-hot-shell-v49', DATA = 'nvr-hot-data', TILES = 'nvr-hot-tiles';
-const FILES = ['./', 'index.html', 'about.html', 'about.js', 'map.css', 'map.js', 'forecast.js', 'fcgl.js', 'hotgl.js', 'watermask.js', 'water.js', 'score.js', 'order.js', 'spots.js', '../app.js', '../when.js', '../glossary.js', '../regions.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'fonts/archivo.woff2', 'fonts/hanken-grotesk.woff2', 'manifest.webmanifest', 'icon-192.png'];
+const SHELL = 'nvr-hot-shell-v50', DATA = 'nvr-hot-data', TILES = 'nvr-hot-tiles';
+const FILES = ['./', 'index.html', 'about.html', 'about.js', 'map.css', 'map.js', 'forecast.js', 'fcgl.js', 'hotgl.js', 'watermask.js', 'water.js', 'score.js', 'order.js', 'spots.js', '../app.js', '../when.js', '../live.js', '../glossary.js', '../regions.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'fonts/archivo.woff2', 'fonts/hanken-grotesk.woff2', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('nvr-hot-shell') && k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.endsWith('.pmtiles')) return; // range requests go straight to the server
+  // The hourly light file (data/live.json, data/live-<group>.json; owners,
+  // 18 Dec 2026): always from the network, never saved, so a phone never
+  // shows an earlier hour's readings or warnings as current. With no
+  // signal it is simply missing, and the page shows the update's own.
+  if (/\/data\/live(-[a-z0-9-]+)?\.json$/.test(url.pathname)) {
+    e.respondWith(fetch(new Request(e.request, { cache: 'no-store' })));
+    return;
+  }
   if (url.pathname.endsWith('.json')) {
     // Data: the network first; with no signal, the saved copy, marked.
     e.respondWith(fetch(e.request).then(res => { if (res.ok) { const c = res.clone(); caches.open(DATA).then(d => d.put(url.pathname, c)); } return res; }).catch(async () => {
