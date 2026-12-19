@@ -645,8 +645,17 @@ for (const [w, hgt] of [[390, 580], [360, 740], [390, 844]]) test(`${w} x ${hgt}
   const { ctx, page } = await open('2026-12-14T22:30:00-05:00', '?tour=0', { width: w, height: hgt });
   // Put a top spot low on the map, where the card will rise over it, and tap it.
   await page.evaluate(() => window.nvrFly([-76.37348, 39.25])); await page.waitForTimeout(800);
-  const pt = await page.evaluate(() => window.nvrDotPoint());
+  let pt = await page.evaluate(() => window.nvrDotPoint());
   assert.ok(pt, 'a dot to tap');
+  // Low, but where a finger can reach it: above the sign-up bar when it
+  // shows (the taller bar of 18 Dec 2026 reaches higher on a short phone).
+  const jb = await page.$eval('#joinbar', e => (e.offsetParent !== null && !e.hidden ? e.getBoundingClientRect().top : null));
+  if (jb != null && pt.y > jb - 16) {
+    const c = await page.evaluate(() => { const m = window.nvrScreen(-76.37348, 39.25), n = window.nvrScreen(-76.37348, 39.26); return (m.y - n.y) / 0.01; });
+    await page.evaluate(lat => window.nvrFly([-76.37348, lat]), 39.25 - (pt.y - (jb - 16)) / c); await page.waitForTimeout(800);
+    pt = await page.evaluate(() => window.nvrDotPoint());
+  }
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas'), [pt.x, pt.y]), true, `the dot (y ${Math.round(pt.y)}) is on the open map, under no control`);
   await page.touchscreen.tap(pt.x, pt.y); await page.waitForTimeout(1800);
   assert.equal(await page.$eval('#panel', e => e.dataset.state), 'half');
   const at = await page.evaluate(() => window.nvrSpotScreen());
@@ -676,11 +685,11 @@ for (const [w, hgt] of [[360, 740], [390, 844], [390, 580]]) for (const half of 
     const m = await rect(page, '#map');
     // A buoy marker opens the buoy's table, so a tap by a buoy moves aside.
     const clear = async y => { for (const dx of [20, -50, 80, -110]) if (!(await page.evaluate(([x, yy]) => window.nvrBuoyNear(x, yy), [m.x + m.w / 2 + dx, y]))) return m.x + m.w / 2 + dx; return m.x + m.w / 2 + 20; };
-    if (fy === 0.55) await page.touchscreen.tap(await clear(m.y + m.h * fy), m.y + m.h * fy);
-    else {
-      const top = Math.max(m.y, (await rect(page, '.tools')).b), jOn = await page.$eval('#joinbar', e => e.offsetParent !== null && !e.hidden), bot = Math.min(m.y + m.h, (await rect(page, jOn ? '#joinbar' : '#timebar')).y);
-      await page.touchscreen.tap(await clear(top + (bot - top) * 0.3), top + (bot - top) * 0.3);
-    }
+    // Both taps land in the free map, between the keys and the sign-up bar
+    // (or the time bar): a tap on a control is not a tap on the map.
+    const top = Math.max(m.y, (await rect(page, '.tools')).b), jOn = await page.$eval('#joinbar', e => e.offsetParent !== null && !e.hidden), bot = Math.min(m.y + m.h, (await rect(page, jOn ? '#joinbar' : '#timebar')).y);
+    const ty = fy === 0.55 ? Math.min(m.y + m.h * fy, bot - 24) : top + (bot - top) * 0.3;
+    await page.touchscreen.tap(await clear(ty), ty);
     await page.waitForTimeout(1800);
     assert.equal(await page.$eval('#fc-tap', e => e.hidden), false, 'the card is open');
     assert.match(await text(page, '#fc-tap'), /Forecast Tue 6 am/i);
@@ -1059,7 +1068,9 @@ test('a species out of its months: the time bar and the list say why there is no
 const SIZES = [[360, 740, ''], [375, 812, ''], [390, 844, ''], [412, 915, ''], [390, 580, ''], [1440, 900, ''], [360, 740, '&embed=store']];
 for (const [name, at, setup] of [
   ['live file of 15 Dec 9 am', W.AT15, () => { const rep = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, 'latest.json.gz')))); rep.alerts = W.LIVE15; serve.latest = rep; }],
-  ['site\'s own 14 Dec data at 10 am', '2026-12-14T10:00:00-05:00', () => { serve.site = true; }],
+  // The site's own files, with the 14 Dec report from the archive (never
+  // overwritten): site/data/latest.json changes with every update.
+  ['site\'s own 14 Dec data at 10 am', '2026-12-14T10:00:00-05:00', () => { serve.site = true; serve.latest = JSON.parse(fs.readFileSync(path.join(ROOT, 'archive/2026/12/14/report.json'), 'utf8')); }],
 ]) test(`warnings bar, ${name}: never cut off, the page's own part of the Bay, "+N" the screen's other lines`, async () => {
   setup();
   try {

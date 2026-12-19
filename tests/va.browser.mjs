@@ -71,7 +71,11 @@ function serveDir(root, over = {}, slow = {}) {
 // The preview's reports, each with one warning of its own office's, so the
 // warnings bar can be seen to follow the group shown.
 const withAlert = (file, ...alerts) => () => { const r = readJson(path.join(PREVIEW, file)); r.alerts = [...(r.alerts || []), ...alerts]; return r; };
-const SOON = '2026-12-17T23:00:00-05:00';
+// Until the end of the hours the preview's Virginia ratings cover, so the
+// test warnings are in force at every hour a spot card can show, whatever
+// day the published data is from.
+const VA_HOURS = VA_BUILT ? readJson(path.join(PREVIEW, 'map/ratings/va/white-perch.json')).hours : [];
+const SOON = VA_HOURS.length ? new Date(Date.parse(VA_HOURS.at(-1)) + 3600e3).toISOString() : '2026-12-17T23:00:00-05:00';
 const PRE_OVER = VA_BUILT ? {
   '/data/latest-va.json': withAlert('data/latest-va.json',
     { event: 'Small Craft Advisory', headline: 'Small Craft Advisory (test) for ANZ632', severity: 'Minor', area: 'Chesapeake Bay from New Point Comfort to Little Creek VA', zones: ['ANZ632'], ends: SOON, until: SOON, regions: ['bay-mouth'], link: 'https://forecast.weather.gov/shmrn.php?mz=anz632' },
@@ -80,12 +84,36 @@ const PRE_OVER = VA_BUILT ? {
 } : {};
 // The third is the preview with data/regions.json answering slowly.
 const SLOW_REGIONS = 2500;
+// The preview as it was with no VMRC period in the season calendar (before
+// Corey's entry of 18 Dec 2026): every part of Virginia "unknown", so the page
+// says to check VMRC's rules and rates no striped bass; the same case
+// tests/va-pipeline.test.mjs builds from the calendar.
+const VMRC_LINK = VA_BUILT ? readJson(path.join(PREVIEW, 'data/regions.json')).agencies.vmrc.link : '';
+const UNKNOWN = { status: 'unknown', line: 'Striped bass: check VMRC\u2019s current rules.', link: VMRC_LINK };
+const allUnknown = o => Object.fromEntries(Object.keys(o).map(k => [k, { ...UNKNOWN }]));
+const NO_VMRC = VA_BUILT ? {
+  ...PRE_OVER,
+  '/data/latest-va.json': () => { const r = PRE_OVER['/data/latest-va.json'](); for (const g of r.regions) g.season = { ...UNKNOWN, covered: false }; return r; },
+  '/map/ratings/va/index.json': () => {
+    const r = readJson(path.join(PREVIEW, 'map/ratings/va/index.json'));
+    for (const d of Object.keys(r.season || {})) r.season[d] = allUnknown(r.season[d]);
+    const sb = r.species.find(x => x.species === 'striped-bass');
+    Object.assign(sb, { regions: Object.fromEntries(Object.keys(sb.regions).map(k => [k, 'unknown'])), rated: 0, partial: 0, top_word: null, peaks_by_word: {} });
+    return r;
+  },
+  '/map/ratings/va/striped-bass.json': () => {
+    const r = readJson(path.join(PREVIEW, 'map/ratings/va/striped-bass.json'));
+    for (const d of Object.keys(r.gate)) r.gate[d].regions = allUnknown(r.gate[d].regions);
+    for (const x of r.spots) Object.assign(x, { sc: x.sc.map(() => null), best: null, peak: null });
+    return r;
+  },
+} : {};
 // The fourth is the published page with a regions list naming Maryland
 // alone, as before Virginia went public (17 Dec 2026).
 const MD_ONLY_REGIONS = () => { const r = readJson(path.join(SITE, 'data/regions.json')); return { ...r, groups: r.groups.filter(g => g.id === 'md'), agencies: Object.fromEntries(Object.entries(r.agencies).filter(([a]) => a === 'md-dnr' || a === 'prfc')) }; };
-const servers = [serveDir(SITE), serveDir(PREVIEW, PRE_OVER), serveDir(PREVIEW, PRE_OVER, { '/data/regions.json': SLOW_REGIONS }), serveDir(SITE, { '/data/regions.json': MD_ONLY_REGIONS })];
+const servers = [serveDir(SITE), serveDir(PREVIEW, PRE_OVER), serveDir(PREVIEW, PRE_OVER, { '/data/regions.json': SLOW_REGIONS }), serveDir(SITE, { '/data/regions.json': MD_ONLY_REGIONS }), serveDir(PREVIEW, NO_VMRC)];
 for (const s of servers) await new Promise(r => s.listen(0, r));
-const [SITE_URL, PRE_URL, SLOW_URL, MD_ONLY_URL] = servers.map(s => `http://localhost:${s.address().port}/`);
+const [SITE_URL, PRE_URL, SLOW_URL, MD_ONLY_URL, NO_VMRC_URL] = servers.map(s => `http://localhost:${s.address().port}/`);
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 after(async () => { await browser.close(); for (const s of servers) s.close(); });
 
@@ -179,7 +207,7 @@ for (const [w, h] of [[390, 844], [412, 915]]) {
 }
 
 test('preview: tapping Bay Mouth shows Virginia\'s dataset and its own warnings', { skip }, async () => {
-  const { ctx, page } = await open(PRE_URL, mapQ(), { species: 'white-perch' });
+  const { ctx, page } = await open(NO_VMRC_URL, mapQ(), { species: 'white-perch' });
   assert.equal((await group(page)).id, 'md');
   // Maryland's own warning first (the test's Gale Warning, Upper Bay).
   await sheet(page, 'half');
@@ -261,7 +289,7 @@ test('preview: #region=york opens on York; panning from Maryland to Virginia swi
 });
 
 test('preview: a Virginia spot says "check VMRC’s current rules" with VMRC\'s link, and no striped bass heat', { skip }, async () => {
-  const { ctx, page } = await open(PRE_URL, mapQ('#region=bay-mouth'), { species: 'striped-bass' });
+  const { ctx, page } = await open(NO_VMRC_URL, mapQ('#region=bay-mouth'), { species: 'striped-bass' });
   const rated = await page.evaluate(() => window.nvrRated());
   assert.ok(!rated || rated.rated === 0, 'no striped bass is rated in Virginia with no season entered');
   assert.equal((await page.evaluate(() => window.nvrHot())).points ?? 0, 0, 'no gold heat');
@@ -350,8 +378,13 @@ test('preview: a Virginia spot takes its marine zone by Maryland\'s 5-mile rule;
   await ctx.close();
 });
 
-test('preview: the report page and How it works show Virginia when it is listed', { skip }, async () => {
-  let { ctx, page } = await open(PRE_URL, '?group=va', { ready: 'none' });
+test('preview: the report page and How it works show Virginia when it is listed', { skip }, async t => {
+  // About names the forecast's models only when Virginia's forecast is in the
+  // preview (gitignored, fetched with forecast/keep_live.py); the report page
+  // and every other name are checked either way.
+  const hasFc = fs.existsSync(path.join(PREVIEW, 'map/fc-va/meta.json'));
+  if (!hasFc) t.diagnostic('no Virginia forecast in preview/site/map/fc-va: the two forecast model names on About are not checked');
+  let { ctx, page } = await open(NO_VMRC_URL, '?group=va', { ready: 'none' });
   await page.waitForSelector('#region .card', { timeout: 30000 });
   assert.equal(await page.$eval('header h1', e => e.textContent), 'Virginia Chesapeake report');
   await page.click('#regions [data-region="james"]'); await page.waitForTimeout(300);
@@ -364,7 +397,8 @@ test('preview: the report page and How it works show Virginia when it is listed'
   ({ ctx, page } = await open(PRE_URL, 'map/about.html', { ready: 'none' }));
   await page.waitForSelector('#group-va h3', { timeout: 30000 });
   const about = await page.$eval('#group-va', e => e.innerText);
-  for (const x of ['NOAA Electronic Navigational Charts', 'Geographic Names', 'Chesapeake Bay Operational Forecast System', 'Nearshore Wave Prediction System', 'Virginia Marine Resources Commission', 'Potomac River Fisheries Commission', 'Virginia Department of Wildlife Resources', '33 CFR 334.220', 'Nandua-Pungoteague', 'Bluefish Rock', 'public artificial reef layer', 'Rules 0.7-va']) assert.ok(about.includes(x), `About names ${x}`);
+  const models = hasFc ? ['Chesapeake Bay Operational Forecast System', 'Nearshore Wave Prediction System'] : [];
+  for (const x of ['NOAA Electronic Navigational Charts', 'Geographic Names', ...models, 'Virginia Marine Resources Commission', 'Potomac River Fisheries Commission', 'Virginia Department of Wildlife Resources', '33 CFR 334.220', 'Nandua-Pungoteague', 'Bluefish Rock', 'public artificial reef layer', 'Rules 0.7-va']) assert.ok(about.includes(x), `About names ${x}`);
   assert.ok(!about.includes('proposed, not approved'), 'the rules are shown as approved');
   assert.ok(await page.isVisible('text=Not for navigation'));
   assert.deepEqual(page.errors, []);
