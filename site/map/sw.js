@@ -2,7 +2,7 @@
 // are kept, and shown with a note saying how old they are. The map tiles
 // are read in pieces as needed and kept as they are seen.
 const SHELL = 'nvr-hot-shell-v52', DATA = 'nvr-hot-data', TILES = 'nvr-hot-tiles';
-const FILES = ['./', 'index.html', 'about.html', 'about.js', 'map.css', 'map.js', 'forecast.js', 'fctable.js', 'fctable.css', 'fcgl.js', 'hotgl.js', 'quality.js', 'watermask.js', 'water.js', 'score.js', 'order.js', 'spots.js', '../app.js', '../when.js', '../live.js', '../glossary.js', '../regions.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'fonts/archivo.woff2', 'fonts/hanken-grotesk.woff2', 'manifest.webmanifest', 'icon-192.png'];
+const FILES = ['./', 'index.html', 'about.html', 'about.js', 'map.css', 'map.js', 'forecast.js', 'fctable.js', 'fctable.css', 'fcgl.js', 'hotgl.js', 'quality.js', 'imagery.js', 'watermask.js', 'water.js', 'score.js', 'order.js', 'spots.js', '../app.js', '../when.js', '../live.js', '../glossary.js', '../regions.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'fonts/archivo.woff2', 'fonts/hanken-grotesk.woff2', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 // Earlier versions saved the forecast's .json files (meta, tables,
 // measured) with the other data; this version never reads them, so they go.

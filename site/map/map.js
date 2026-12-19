@@ -14,6 +14,7 @@ import { WATER, WATER_FILL } from './water.js';
 import { setWater, waterImage } from './watermask.js';
 import { createHotGl } from './hotgl.js';
 import { createQuality } from './quality.js';
+import { createImagery, IMG_SOURCES } from './imagery.js';
 import { loadSpots, spotsLine } from './spots.js';
 import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
@@ -76,8 +77,9 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 // Quality tier for this visit (quality.js): high gets the upgraded visuals,
-// standard the map as it was.
+// standard the map as it was. The satellite picture follows it (imagery.js).
 const QUALITY = createQuality();
+const imagery = createImagery({ getMap: () => map, quality: QUALITY });
 // What the visitor was looking at, kept on this device between visits (red
 // team P12): the hour they chose (only while it is still ahead), the open
 // spot, the layers and the Hot Map switch, and the map's position and zoom.
@@ -364,8 +366,9 @@ const CHART_LAYERS = () => [
   // Land, and everything outside NOAA's charts, is one dark grey, so the
   // edges of the chart sheets do not show. Water is black, a shade
   // lighter where it is shallow (under 6 ft and under 16 ft charted).
-  { id: 'land', type: 'background', paint: { 'background-color': '#2b2e31' } },
-  { id: 'base-img', type: 'raster', source: 'usgsImg', layout: { visibility: base === 'sat' ? 'visible' : 'none' }, paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.92, 'raster-fade-duration': 150 } },
+  // On the high tier the satellite's ground is the picture's own average colour (imagery.js).
+  { id: 'land', type: 'background', paint: { 'background-color': imagery.ground(base) } },
+  imagery.layer(base === 'sat'),
   { id: 'base-fill', type: 'raster', source: 'waterfill', layout: { visibility: base === 'topo' ? 'none' : 'visible' }, paint: { 'raster-fade-duration': 0 } },
   { id: 'base-topo', type: 'raster', source: 'usgsTopo', layout: { visibility: base === 'topo' ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 150 } },
   { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
@@ -499,7 +502,7 @@ function initMap() {
     // The background (owners, 14 Dec 2026): USGS The National Map, public
     // domain, no key. Satellite first, the USGS topo map as the second
     // choice, and our own chart if USGS does not answer.
-    usgsImg: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'], attribution: 'Imagery: USGS The National Map (USDA NAIP)' },
+    usgsImg: imagery.source(),
     usgsTopo: { type: 'raster', tileSize: 256, maxzoom: 16, tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'], attribution: 'Map: USGS The National Map' },
   };
   const box = groupView(GROUP);
@@ -526,15 +529,16 @@ function initMap() {
   if (region !== 'all' && !at) fitRegion(region, false);
   // If USGS does not answer, fall back to our own chart for this visit and say so.
   let imgOk = false, imgErr = 0;
-  map.on('sourcedata', e => { if ((e.sourceId === 'usgsImg' || e.sourceId === 'usgsTopo') && e.tile) imgOk = true; });
+  const USGS = [...IMG_SOURCES, 'usgsTopo'];
+  map.on('sourcedata', e => { if (USGS.includes(e.sourceId) && e.tile) imgOk = true; });
   map.on('error', e => {
-    if (!['usgsImg', 'usgsTopo'].includes(e.sourceId) || imgOk || baseFailed) return;
+    if (!USGS.includes(e.sourceId) || imgOk || baseFailed) return;
     if (++imgErr >= 4) { baseFailed = true; applyBase('chart'); const n = $('#base-note'); if (n) { n.hidden = false; n.textContent = 'The USGS background is not answering, so the plain dark background is shown.'; } }
   });
   map.on('load', () => {
     applyBase(base);
-    // Measure this phone once the map is first still (quality.js).
-    QUALITY.start(map);
+    // Measure this phone once the map is first still, then the sharp picture (high tier).
+    QUALITY.start(map); imagery.start();
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
     const sg = spotsGeo();
     map.addSource('spots', { type: 'geojson', data: sg });
@@ -2596,7 +2600,7 @@ let base = ['sat', 'topo', 'chart'].includes(store.get(BASE_KEY)) ? store.get(BA
 function applyBase(b) {
   base = b; if (!map?.getLayer) return;
   const vis = (ids, on) => { for (const id of ALLG(ids)) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
-  vis(['base-img'], b === 'sat'); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
+  imagery.applyBase(b); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
   vis(['land4', 'land5'], b === 'chart');
   // Over the satellite, NOAA's coarse chart (band 4) is left out: it runs over
   // land that only the fine chart's land covers. The navy fill covers that water.
@@ -2765,7 +2769,7 @@ window.nvrFly = c => map?.jumpTo({ center: c });
 // For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
 window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 // The quality tier: how it was chosen and every step down (tests, ?quality=probe).
-window.nvrQuality = { info: () => QUALITY.info(), stepDown: why => QUALITY.stepDown(why) };
+window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), stepDown: why => QUALITY.stepDown(why) };
 // The map's camera, for the test that it stays flat and north up.
 window.nvrCamera = () => (map ? { bearing: map.getBearing(), pitch: map.getPitch(), maxPitch: map.getMaxPitch() } : null);
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
