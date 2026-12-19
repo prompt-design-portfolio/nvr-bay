@@ -718,7 +718,23 @@ section.fc .fcsrc-list li.nr { color: var(--ash); }
   .joinbar input { padding: 0 10px; }
   .joinbar button[type=submit] { padding: 0 10px; font-stretch: 100%; letter-spacing: .04em; }
 }
+/* A tablet, or a phone on its side, beside the side panel: the map is too
+   narrow for one row (the email box was squeezed to 24 px), so the bar
+   keeps the phone's two rows. The side panel, not the notch, is on its left;
+   on its right it keeps clear of the zoom buttons, which move in from a
+   notch. */
+@media (min-width: 768px) {
+  .joinbar { left: 8px; width: min(620px, calc(100% - 68px - env(safe-area-inset-right, 0px))); }
+  .joinbar.done { width: auto; }
+}
+@media (min-width: 768px) and (max-width: 1099px) {
+  .joinbar { flex-direction: column; align-items: stretch; gap: 2px; border-radius: 14px; }
+  .joinbar label { flex-direction: row; align-items: center; justify-content: flex-start; column-gap: 10px; flex: none; padding: 0 4px 0 0; }
+  .joinbar .jb-nm { gap: 6px; }
+  .joinbar .jb-rw { flex: none; }
+}
 @media (min-width: 1100px) {
+  .joinbar { width: min(700px, calc(100% - 68px - env(safe-area-inset-right, 0px))); }
   .joinbar label .offer-tx { font-size: var(--fs-2); }
   .joinbar button[type=submit] { padding: 0 16px; letter-spacing: .08em; }
 }
