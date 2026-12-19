@@ -2292,14 +2292,14 @@ if (QS.get('joined') === '1') store.set('nvr-hot-joined', true);
 let joinState = QS.get('joinerr') === '1' ? 'error' : null, ackTimer = null;
 const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 function sendJoin(email) {
-  joinState = 'sending'; document.body.dataset.join = 'sending'; renderCtx();
+  joinState = 'sending'; document.body.dataset.join = 'sending'; renderCtx(); joinInView();
   for (const o of STORE_ORIGINS) { try { parent.postMessage({ type: 'nvr-join', email }, o); } catch { /* not framed by the store */ } }
   clearTimeout(ackTimer);
-  ackTimer = setTimeout(() => { if (joinState === 'sending') { joinState = 'noreach'; document.body.dataset.join = 'noreach'; if (ctx?.kind === 'join') renderCtx(); } }, 4000);
+  ackTimer = setTimeout(() => { if (joinState === 'sending') { joinState = 'noreach'; document.body.dataset.join = 'noreach'; if (ctx?.kind === 'join') { renderCtx(); joinInView(); } } }, 4000);
 }
 addEventListener('message', e => {
   if (!STORE_ORIGINS.includes(e.origin) || e.data?.type !== 'nvr-join-ack') return;
-  clearTimeout(ackTimer); joinState = 'sent'; document.body.dataset.join = 'sent'; if (ctx?.kind === 'join') renderCtx();
+  clearTimeout(ackTimer); joinState = 'sent'; document.body.dataset.join = 'sent'; if (ctx?.kind === 'join') { renderCtx(); joinInView(); }
 });
 function joinView() {
   // Value from the map first: it is free whether or not you join. Joining
@@ -2335,15 +2335,32 @@ function joinView() {
   form.addEventListener('submit', e => {
     e.preventDefault(); const v = email.value.trim();
     if (ctx) ctx.email = v;
-    if (!emailOk(v)) { joinState = 'bad'; renderCtx(); $('#join-email')?.focus(); return; }
+    if (!emailOk(v)) { joinState = 'bad'; renderCtx(); $('#join-email')?.focus({ preventScroll: true }); joinInView(); return; }
     sendJoin(v);
   });
   return [...head, form];
 }
+// The panel opens at half height with the offer at its top, so the email box
+// and the Join button (and any message between them) were below its edge.
+// They are scrolled into view. On a small phone the half panel is shorter
+// than the form, so it shows as much as fits, in this order: the whole form;
+// the email box to the button; the email box and the message; the email
+// box. The panel's height is unchanged (UI polish, decision 5).
+function joinInView() {
+  const body = $('#sheet-body'), f = $('#ctx form.join') || $('#ctx p.ok'); if (!body || !f) return;
+  const b = body.getBoundingClientRect(), pad = 8, room = b.height - 2 * pad;
+  const R = el => el?.getBoundingClientRect(), form = R(f), input = R(f.querySelector('input')) || form;
+  const btn = R(f.querySelector('button')) || form, msg = R(f.querySelector('[role="status"]'));
+  const [top, end] = [[form.top, form.bottom], [input.top, btn.bottom], msg && [input.top, msg.bottom], [input.top, input.bottom]]
+    .find(s => s && s[1] - s[0] <= room) || [input.top, input.bottom];
+  let d = Math.max(0, end - (b.bottom - pad));
+  if (top - d < b.top + pad) d = top - (b.top + pad);
+  if (d) body.scrollTop += d;
+}
 function openJoin(email) {
   if (joinState !== 'sending' && joinState !== 'sent') joinState = joinState === 'error' ? 'error' : null;
   openCtx({ kind: 'join', email: email || '' }); if (sheet === 'closed') setSheet('half');
-  setTimeout(() => { if (!joined) $('#join-email')?.focus({ preventScroll: true }); }, 350);
+  setTimeout(() => { if (!joined) $('#join-email')?.focus({ preventScroll: true }); joinInView(); }, 350);
   // The count again, in case the page has been open a while.
   loadSpots().then(s => { if (s?.open !== firstSpots?.open || !s !== !firstSpots) { firstSpots = s; showSpots(); } });
 }
