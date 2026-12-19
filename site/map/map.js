@@ -2322,6 +2322,9 @@ function joinView() {
       h('p.sub', CONSENT), h('button', { type: 'submit', disabled: true }, 'Join'))];
   const email = h('input', { id: 'join-email', type: 'email', name: 'email', autocomplete: 'email', inputmode: 'email', required: true, placeholder: 'you@example.com' });
   if (ctx?.email) email.value = ctx.email;
+  // A wrong email marks the field itself, not only the words under it (UI polish, 19 Dec 2026).
+  if (joinState === 'bad') email.setAttribute('aria-invalid', 'true');
+  email.addEventListener('input', () => email.removeAttribute('aria-invalid'));
   const msg = joinState === 'error' ? 'That did not go through. Check the email and try again.'
     : joinState === 'noreach' ? 'The sign-up could not reach the store. Try again, or join at nvrbaits.com.'
     : joinState === 'bad' ? 'That email does not look right. Check it and try again.'

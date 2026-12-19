@@ -738,4 +738,19 @@ section.fc .fcsrc-list li.nr { color: var(--ash); }
   .joinbar label .offer-tx { font-size: var(--fs-2); }
   .joinbar button[type=submit] { padding: 0 16px; letter-spacing: .08em; }
 }
+
+/* The join form in the panel: the same field and button language. A wrong
+   email marks the field; "Joining…" reads in white; a button that cannot
+   be pressed looks it (the one disabled look). */
+form.join input[type=email] { border-color: var(--edge); }
+form.join input[type=email]::placeholder { color: var(--hint); opacity: 1; }
+form.join input[type=email]:focus { outline: none; border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+form.join input[type=email][aria-invalid="true"] { border-color: var(--alert); box-shadow: inset 0 0 0 1px var(--alert); }
+form.join .err { color: var(--alert-ink); }
+form.join p[role="status"].sub { color: var(--white); }
+form.join button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+form.join button:disabled, form.join button.live:disabled { opacity: 1; background: var(--seam); color: var(--ash); cursor: default; }
+@media (hover: hover) { form.join button.live:not(:disabled):hover { background: var(--gold-hover); } }
+form.join button.live:not(:disabled):active { background: var(--gold-press); }
+form.join button:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
 /* ===== end of stage 1: the sign-up ===== */
