@@ -2351,9 +2351,11 @@ function joinInView() {
   const b = body.getBoundingClientRect(), pad = 8, room = b.height - 2 * pad;
   const R = el => el?.getBoundingClientRect(), form = R(f), input = R(f.querySelector('input')) || form;
   const btn = R(f.querySelector('button')) || form, msg = R(f.querySelector('[role="status"]'));
-  const [top, end] = [[form.top, form.bottom], [input.top, btn.bottom], msg && [input.top, msg.bottom], [input.top, input.bottom]]
-    .find(s => s && s[1] - s[0] <= room) || [input.top, input.bottom];
-  let d = Math.max(0, end - (b.bottom - pad));
+  const spans = [[form.top, form.bottom], [input.top, btn.bottom], msg && [input.top, msg.bottom], [input.top, input.bottom]];
+  const k = spans.findIndex(s => s && s[1] - s[0] <= room), [top, end] = spans[k] || spans[3];
+  // The whole form: as little scroll as shows it. Less: the email box at the
+  // top, so the "Email" label above it is not left half cut at the edge.
+  let d = k === 0 ? Math.max(0, end - (b.bottom - pad)) : top - (b.top + pad);
   if (top - d < b.top + pad) d = top - (b.top + pad);
   if (d) body.scrollTop += d;
 }
