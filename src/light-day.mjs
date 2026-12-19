@@ -20,6 +20,7 @@ import { dayDir, mdAt } from './runs.mjs';
 import { addDays, mdDate } from './time.mjs';
 import { LIGHT_SLOTS } from './light.mjs';
 import { USER_AGENT } from './sources.mjs';
+import { trustedRun } from './light-site.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DAYS_BACK = 3;
@@ -65,17 +66,30 @@ export async function collect({ root = ROOT, now = new Date(), artifacts }) {
   return written;
 }
 
-// The day's light-<day>-<HHMM> artifacts, from GitHub, newest of each name.
+// The day's light-<day>-<HHMM> artifacts, from GitHub, newest of each name,
+// taken only from the light refresh's own trusted runs (light-site.mjs
+// trustedRun: this repository's, on main): any run, a fork's pull request's
+// too, can upload an artifact of that name. The light runs are listed once.
 export function githubArtifacts({ token = process.env.GITHUB_TOKEN, repo = process.env.GITHUB_REPOSITORY, fetchImpl = fetch } = {}) {
   if (!token || !repo) throw new Error('GITHUB_TOKEN and GITHUB_REPOSITORY are needed.');
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': USER_AGENT };
+  let trusted = null;
+  const lightRuns = async () => {
+    if (trusted) return trusted;
+    // 13 runs a day: the newest 100 cover the 3 days the artifacts are kept.
+    const res = await fetchImpl(`https://api.github.com/repos/${repo}/actions/workflows/light.yml/runs?branch=main&per_page=100`, { headers, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error(`GitHub answered ${res.status} for the light refresh's runs`);
+    trusted = new Set(((await res.json()).workflow_runs || []).filter(r => trustedRun(r, repo)).map(r => r.id));
+    return trusted;
+  };
   return async day => {
     const records = [];
+    const runs = await lightRuns();
     for (const s of LIGHT_SLOTS) {
       const name = `light-${day}-${s.key}`;
       const res = await fetchImpl(`https://api.github.com/repos/${repo}/actions/artifacts?name=${name}&per_page=10`, { headers, signal: AbortSignal.timeout(20000) });
       if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${name}`);
-      const art = ((await res.json()).artifacts || []).filter(a => a.name === name && !a.expired).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+      const art = ((await res.json()).artifacts || []).filter(a => a.name === name && !a.expired && runs.has(a.workflow_run?.id)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
       if (!art) continue;
       const zr = await fetchImpl(`https://api.github.com/repos/${repo}/actions/artifacts/${art.id}/zip`, { headers, redirect: 'follow', signal: AbortSignal.timeout(60000) });
       if (!zr.ok) throw new Error(`GitHub answered ${zr.status} for ${name}'s download`);

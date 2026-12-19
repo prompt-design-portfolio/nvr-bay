@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { livePath, liveFits, loadLive, withLive, headerLine, alertsLabel, worksAgainst, ratedAt, LIVE_FORMAT, LIVE_WAIT } from '../site/live.js';
+import { livePath, liveFits, loadLive, withLive, headerLine, alertsLabel, worksAgainst, ratedAt, notReportingLine, LIVE_FORMAT, LIVE_WAIT } from '../site/live.js';
 import { isOld, measuredText, OLD_AFTER, alertsInForce, updateLine, mark, plainAges } from '../site/when.js';
 import { loadRules } from '../src/hotmap.mjs';
 
@@ -111,6 +111,25 @@ test('a reading that stopped answering is "not reporting since" its own last goo
   assert.ok(!u.stations.some(s => s.readings.water_temperature?.ok), 'no station in the Upper Bay reads water now');
   assert.match(u.lines.water, /^Water temperature: not reporting since (Fri )?12:24 pm$/);
   assert.ok(!u.lines.water.includes('46.0'), 'the report\'s value is not shown as current');
+});
+
+test('a Conditions card never says "Not reporting at this update" for the light check\'s gap', () => {
+  // The Upper Bay had water readings at the 12:30 pm update; the 2:30 pm
+  // check read none: the card says since when, from the light file.
+  const live = liveFile({ stations: { 8573364: { readings: { water_temperature: { ok: false, why: 'answered 503', last_good: '2026-12-18T17:18:00.000Z', text: 'not reporting since 12:18 pm' } } }, 8574680: { readings: { water_temperature: { ok: false, why: 'answered 503', last_good: '2026-12-18T17:24:00.000Z', text: 'not reporting since 12:24 pm' } } } } });
+  assert.ok(upper(REPORT).stations.some(s => s.readings.water_temperature?.ok), 'the update had it');
+  const u = upper(withLive(REPORT, live));
+  assert.match(notReportingLine(u.stations, 'water_temperature'), /^Not reporting since (Fri )?12:24 pm$/);
+  // Without a light file the readings are the update's own: the card keeps its words.
+  assert.equal(notReportingLine(upper(REPORT).stations, 'water_temperature'), null);
+  // No last good time anywhere: plain "Not reporting", never an invented time.
+  const none = liveFile({ stations: { 8573364: { readings: { water_temperature: { ok: false, why: 'answered 503', last_good: null, text: 'not reporting' } } }, 8574680: { readings: { water_temperature: { ok: false, why: 'answered 503', last_good: null, text: 'not reporting' } } } } });
+  const un = upper(withLive(REPORT, none));
+  assert.ok(!un.stations.some(s => s.readings.water_temperature?.ok));
+  assert.equal(notReportingLine(un.stations, 'water_temperature'), 'Not reporting');
+  // The map's card uses it (map.js cardData).
+  const map = fs.readFileSync(path.join(ROOT, 'site', 'map', 'map.js'), 'utf8');
+  assert.match(map, /notReportingLine\(rr\.stations, k\) \|\| 'Not reporting at this update'/);
 });
 
 test('rivers: matched by USGS id to the report\'s gauge', () => {

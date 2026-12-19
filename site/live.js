@@ -72,6 +72,19 @@ const LINE_OF = { water_temperature: 'water', wind: 'wind', waves: 'waves', sali
 const LABEL = { water_temperature: 'Water temperature', wind: 'Wind' };
 const firstOk = (stations, kind) => stations.find(s => s.readings?.[kind]?.ok);
 
+// A Conditions card's words when no station in a part has a good reading of
+// `kind` and the readings are the light file's: "Not reporting since 12:24
+// pm", from the newest last good time among them, as the report's lines say
+// (withLive). The update may well have had the reading, so the card never
+// says "at this update" for the light check's gap. null when the readings
+// are the update's own (the card then says "Not reporting at this update").
+export function notReportingLine(stations, kind) {
+  const rs = (stations || []).map(s => s.readings?.[kind]).filter(Boolean);
+  if (!rs.some(r => r.live)) return null;
+  const t = since(rs.map(r => r.last_good).filter(Boolean).sort().at(-1) || null);
+  return t[0].toUpperCase() + t.slice(1);
+}
+
 // One station with the light file's readings in place of the report's. A
 // reading the light file does not have stays the report's. The report's
 // week and month comparisons are not carried onto a newer value; its

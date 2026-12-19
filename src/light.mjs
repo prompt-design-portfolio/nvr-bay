@@ -28,8 +28,10 @@
 //   node src/light.mjs --build --site DIR [--slot HH:MM] [--day YYYY-MM-DD] [--history DIR]
 //        fetch, check and write DIR/data/live*.json and the run's history record
 //   ... --build ... --replay answers.json [--now ISO]
-//        the same from recorded answers (a file of one or more sets of
-//        answers, as src/run.mjs --record writes them), fetching nothing
+//        the same from recorded answers, fetching nothing: a file of one set
+//        of answers (src/run.mjs --record's raw.json) for every group, or a
+//        list of sets, one per public group in their order (Maryland first),
+//        each group answered only from its own set
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -224,7 +226,9 @@ export function limitedFetch(fetchImpl, ms) {
 // The whole build for every public group. Writes nothing unless it can
 // write every file: a failed build leaves the site folder as it came.
 // Returns { ok, reason?, files?, record? }.
-export async function buildSite({ root = ROOT, site, now = () => new Date(), slot, day, fetchImpl = fetch, tries = 2, timeoutMs = 8000, limitMs = 90000, history = null, log = () => {} }) {
+// `fetchFor(i, groupId)`, when given, is the fetch for the i-th group with a
+// base report (the replay's own set for each group).
+export async function buildSite({ root = ROOT, site, now = () => new Date(), slot, day, fetchImpl = fetch, fetchFor = null, tries = 2, timeoutMs = 8000, limitMs = 90000, history = null, log = () => {} }) {
   const groups = listGroups(root).filter(g => g.public === true).map(g => loadGroup(root, g.id));
   const bases = [];
   for (const { group, config } of groups) {
@@ -242,7 +246,7 @@ export async function buildSite({ root = ROOT, site, now = () => new Date(), slo
   if (ids.length !== 1 || !ids[0]) return { ok: false, reason: `the base site's reports name different updates or none (${bases.map(b => `${b.group.id}: ${b.base?.run?.id || 'none'}`).join(', ')})` };
   const started = now();
   const label = fmtTime(mdAt(day, Number(slot.slice(0, 2)) * 60 + Number(slot.slice(3))));
-  const raws = await Promise.all(bases.map(b => { const f = limitedFetch(fetchImpl, limitMs); return fetchAll(livePlan(b.config, started), { tries, timeoutMs, fetchImpl: f, deadline: f.deadline }); }));
+  const raws = await Promise.all(bases.map((b, i) => { const f = limitedFetch(fetchFor ? fetchFor(i, b.group.id) : fetchImpl, limitMs); return fetchAll(livePlan(b.config, started), { tries, timeoutMs, fetchImpl: f, deadline: f.deadline }); }));
   const answered = raws.reduce((n, raw) => n + Object.values(raw).filter(r => r.status === 200).length, 0);
   if (!answered) return { ok: false, reason: 'every request of every group failed' };
   // When the sources were read: the end of fetching, so a warning that ended
@@ -267,19 +271,27 @@ export async function buildSite({ root = ROOT, site, now = () => new Date(), slo
   return { ok: true, files: Object.values(out).map(x => x.file), out, record, historyFile, base_run: ids[0] };
 }
 
-// Recorded answers as a fetch, by address: anything not recorded is a 404.
-// For trying the build without the network.
+// Recorded answers as a fetch for each group, by address: anything not
+// recorded is a 404. For trying the build without the network. Returns
+// `(i) => fetch` for buildSite's fetchFor: one set answers every group; with
+// a list, the i-th group (in the public groups' order) is answered only from
+// the i-th set, so an address two groups share (a buoy both read) gives each
+// group its own recorded answer, never the other group's.
 export function replayFetch(file) {
   const buf = fs.readFileSync(file);
   const data = JSON.parse(file.endsWith('.gz') ? zlib.gunzipSync(buf) : buf);
-  const byUrl = new Map();
-  for (const raw of Array.isArray(data) ? data : [data]) for (const r of Object.values(raw)) if (r?.url) byUrl.set(r.url, r);
-  return async url => {
-    const r = byUrl.get(url);
-    if (!r) return new Response('not recorded', { status: 404 });
-    if (!r.status) throw new Error(r.error || 'failed');
-    return new Response(r.body ?? '', { status: r.status });
-  };
+  const fetches = (Array.isArray(data) ? data : [data]).map(raw => {
+    const byUrl = new Map();
+    for (const r of Object.values(raw || {})) if (r?.url) byUrl.set(r.url, r);
+    return async url => {
+      const r = byUrl.get(url);
+      if (!r) return new Response('not recorded', { status: 404 });
+      if (!r.status) throw new Error(r.error || 'failed');
+      return new Response(r.body ?? '', { status: r.status });
+    };
+  });
+  const none = async () => new Response('not recorded', { status: 404 });
+  return i => (fetches.length === 1 ? fetches[0] : fetches[i] || none);
 }
 
 function tellJob(values) {
@@ -308,7 +320,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (!/^\d{2}:\d{2}$/.test(slot)) { console.error('--slot is HH:MM, for example 14:30.'); process.exit(2); }
     const history = arg('--history') || (process.env.RUNNER_TEMP ? path.join(process.env.RUNNER_TEMP, 'light-history') : null);
     const replay = arg('--replay') ? replayFetch(arg('--replay')) : null;
-    const r = await buildSite({ site, slot, day, history, now: arg('--now') ? () => now : () => new Date(), log: m => console.log(m), ...(replay ? { fetchImpl: replay, tries: 1 } : {}) });
+    const r = await buildSite({ site, slot, day, history, now: arg('--now') ? () => now : () => new Date(), log: m => console.log(m), ...(replay ? { fetchFor: replay, tries: 1 } : {}) });
     if (!r.ok) { console.error(`Light refresh not built, nothing published: ${r.reason}.`); process.exit(1); }
     console.log(`Light refresh ${day} ${slot} on update ${r.base_run}: wrote ${r.files.join(', ')}${r.historyFile ? ` and ${r.historyFile}` : ''}.`);
     for (const [g, x] of Object.entries(r.out)) {

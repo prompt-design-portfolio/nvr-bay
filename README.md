@@ -59,11 +59,13 @@ readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm
   `base_run`, never `run`, so the page's check that every part is from one
   update is untouched. **It never changes a rating, the report, the forecast
   or the update id**: it downloads the very site the last publish uploaded
-  (each publish keeps its upload 3 days), takes it only if its update files
+  (each publish keeps its upload 3 days), takes it only from this
+  repository's own runs on main (a schedule, a dispatch or a push, never a
+  fork's pull request; the same for the light history) and only if its update files
   match the live page byte for byte (`src/light-site.mjs`), adds only the
   light files and publishes. If anything fails, nothing is published and the
   page stays as it was; it never retries. Its fetches stop at 90 seconds, and
-  it publishes nothing once 150 of its 4 minutes are used, so a publish is
+  it publishes nothing once 150 of its 240 seconds are used, so a publish is
   never cut off half way. It never commits: each run's
   trimmed answers (the buoys' newest day of rows) and light files are kept 3 days
   as a GitHub artifact, and the next update saves each finished day's in
@@ -229,7 +231,17 @@ open on now, also when the 4:30 am or 12:30 pm update has not come in.
 and on the time bar on a phone; an overdue update is said on that same line,
 in gold and short enough for the bar, naming the first update that is
 missing and its day when it is not today ("Updated Mon 7:45 pm. Tue 4:30 am
-update not in yet"). A report from before updates named the next one is
+update not in yet"). With the hourly light refresh's file for the same
+update (`data/live.json`, `site/live.js`), the line names both times instead:
+"Ratings updated 12:30 pm. Readings 2:30 pm." (the overdue words still
+follow it). The readings and the warnings are then the light file's, each
+reading with its own measured time; a reading measured more than 2 hours ago
+has the word "old" beside its time, and one the light check could not read
+says "not reporting since" its last good time. A grade never changes between
+updates: when a newer reading would score a factor lower, or a warning not in
+the update now covers the place, a note beside the grade says so ("Since the
+12:30 pm rating: ... Grade not changed."). If the light check could not read
+the warnings, the update's are shown, labelled with its time. A report from before updates named the next one is
 checked against the schedule itself (4:30 am, 12:30 pm, 7:45 pm): 90 minutes
 after the first update due after it, the line reads "Updated 7:18 am. Newer
 update not in yet". On the time bar the line breaks between its parts; when
@@ -604,8 +616,9 @@ never stops the update), and `.github/workflows/spots.yml` at 7 minutes past
 every hour, which rewrites the page's file only when the number changed or
 the file is more than 12 hours old, saves, and starts "Publish page" when
 the file changed. If a Bay report update is waiting to start, it leaves the
-publish to that update (starting "Publish page" would take its place in the
-shared queue); if one is running, "Publish page" waits behind it and then
+publish to that update, which publishes the saved file itself (the shared
+queue keeps every waiting run, `queue: max`, so this only saves a second
+publish); if one is running, "Publish page" waits behind it and then
 publishes the saved file. "Publish page" started this way (`from=spots`)
 publishes nothing if it cannot keep the live forecast whole: the run shows
 as failed and the number waits for the next Bay report update, so a count

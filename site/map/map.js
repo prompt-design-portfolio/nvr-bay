@@ -7,7 +7,7 @@ import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTe
 import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine, riversOf, nwsLink, keepPlace } from '../app.js';
 import { measured, measuredText, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, regionView, partName, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
-import { livePath, loadLive, withLive, headerLine, alertsLabel, worksAgainst, LIVE_WAIT } from '../live.js';
+import { livePath, loadLive, withLive, headerLine, alertsLabel, worksAgainst, notReportingLine, LIVE_WAIT } from '../live.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
 import { WATER, WATER_FILL } from './water.js';
@@ -1983,7 +1983,9 @@ function cardData(id, rr) {
     const f = firstOk(rr, k);
     if (f) return { big: RKIND[k][1](f.r).replace(/, gusts.*/, ''), line: [`${f.r.gust != null ? `Gusts ${f.r.gust.toFixed(1)} kn · ` : ''}${f.s.name}, `, whenEl(f.r.at)] };
     const any = rr.stations.some(s => s.readings[k]);
-    return { big: '—', line: any ? 'Not reporting at this update' : 'No station here measures this', nr: true };
+    // With the hourly light file, its own "not reporting since" time: the
+    // update itself may have had the reading (live.js notReportingLine).
+    return { big: '—', line: any ? (notReportingLine(rr.stations, k) || 'Not reporting at this update') : 'No station here measures this', nr: true };
   }
   if (id === 'forecast') return { big: '48 h', line: 'Wind, waves and currents, hour by hour, at each buoy' };
   if (id === 'river') {

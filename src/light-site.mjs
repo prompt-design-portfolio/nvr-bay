@@ -28,6 +28,14 @@ export const PAGE = 'https://prompt-design-portfolio.github.io/nvr-bay/';
 export const PUBLISHERS = ['bay-report.yml', 'pages.yml', 'light.yml'];
 export const MAX_TRIES = 6;
 
+// Only this repository's own runs on main, started by a schedule, a dispatch
+// or a push to main, are trusted: a run from a fork's pull request (which can
+// run a changed copy of a workflow) can upload an artifact of the same name,
+// and its files are never published or saved.
+export const TRUSTED_EVENTS = ['schedule', 'workflow_dispatch', 'push'];
+export const trustedRun = (run, repo) => !!run && !!repo && run.head_branch === 'main' && TRUSTED_EVENTS.includes(run.event)
+  && String(run.head_repository?.full_name || '').toLowerCase() === String(repo).toLowerCase();
+
 // The files that name the update, for each public group: its report, its
 // ratings' index and its forecast's meta.json. Maryland's are always
 // compared; another group's when the downloaded site has them.
@@ -98,7 +106,7 @@ function github({ token = process.env.GITHUB_TOKEN, repo = process.env.GITHUB_RE
     if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${p}`);
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
   };
-  return { api, download };
+  return { api, download, repo };
 }
 
 // Unpacks a github-pages artifact: a zip holding artifact.tar.
@@ -112,13 +120,13 @@ export function unpackPages(zip, dir) {
 }
 
 // The newest successful publishes, newest first, that still have their
-// github-pages upload: [{ run, artifact }].
+// github-pages upload: [{ run, artifact }]. Only trusted runs (trustedRun).
 export async function candidates(gh) {
   const runs = [];
   for (const wf of PUBLISHERS) {
     try {
-      const r = await gh.api(`actions/workflows/${wf}/runs?status=success&per_page=10`);
-      runs.push(...(r.workflow_runs || []));
+      const r = await gh.api(`actions/workflows/${wf}/runs?status=success&branch=main&per_page=10`);
+      runs.push(...(r.workflow_runs || []).filter(run => trustedRun(run, gh.repo)));
     } catch (e) { console.log(`${wf}: ${e.message}`); }
   }
   runs.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));

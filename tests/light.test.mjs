@@ -12,12 +12,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { FORMAT, LIGHT_SLOTS, shouldRun, livePlan, isLiveKey, liveFileOf, buildLive, buildSite, trimNdbc, trimRaw, historyRecord, NDBC_ROWS } from '../src/light.mjs';
-import { matchesLive, carryForward, idFiles } from '../src/light-site.mjs';
-import { daysToCollect, writeLightDay, collect, lightDayFile } from '../src/light-day.mjs';
+import { matchesLive, carryForward, idFiles, candidates, trustedRun } from '../src/light-site.mjs';
+import { daysToCollect, writeLightDay, collect, lightDayFile, githubArtifacts } from '../src/light-day.mjs';
 import { build } from '../src/report.mjs';
 import { plan } from '../src/sources.mjs';
 import * as P from '../src/parse.mjs';
@@ -267,6 +267,19 @@ test('the command line builds from recorded answers (--replay), as the job does 
   const p = spawnSync(process.execPath, [path.join(ROOT, 'src/light.mjs'), '--build', '--site', dir, '--slot', '14:30', '--day', '2026-12-18', '--now', '2026-12-18T19:31:00Z', '--replay', rec, '--history', hist], { encoding: 'utf8' });
   assert.equal(p.status, 0, p.stdout + p.stderr);
   assert.ok(fs.existsSync(path.join(dir, 'data/live.json')) && fs.existsSync(path.join(hist, '2026-12-18/1430.json.gz')));
+  // Each group is answered from its own recording, also for an address both
+  // groups read (a buoy): the same as building each from its own answers.
+  const shared = Object.values(MD_RAW).filter(r => Object.values(VA_RAW).some(v => v.url === r.url && v.body !== r.body));
+  assert.ok(shared.length, 'the two recordings share an address with different answers');
+  const own = baseSite();
+  const fetches = [replay(MD_RAW), replay(VA_RAW)];
+  return buildSite({ site: own, slot: '14:30', day: '2026-12-18', now: () => new Date('2026-12-18T19:31:00Z'), fetchFor: i => fetches[i], tries: 1 }).then(r => {
+    assert.ok(r.ok, r.reason);
+    for (const f of ['data/live.json', 'data/live-va.json']) {
+      const cli = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')), want = JSON.parse(fs.readFileSync(path.join(own, f), 'utf8'));
+      assert.deepEqual(cli.stations, want.stations, `${f}: its own group's answers`);
+    }
+  });
 });
 
 test('a base site whose groups name different updates is refused, and nothing is written', async () => {
@@ -553,4 +566,74 @@ test('light.yml: should-run gates every later step; a failure skips the rest; th
   assert.equal(up.with.path, '${{ runner.temp }}/site');
   assert.equal(up.with['retention-days'], 3);
   assert.equal(steps[idx[0]].env.GITHUB_TOKEN, '${{ github.token }}');
+});
+
+// Where the downloads come from: only this repository's own runs on main,
+// started by a schedule, a dispatch or a push. A fork's pull request can run
+// a changed workflow and upload an artifact of the same name; it is never
+// published (the site) or saved (the light history).
+const REPO = 'owner/nvr-bay';
+const ghRun = (id, over = {}) => ({ id, name: 'Light refresh', run_number: id, updated_at: `2026-12-18T19:${String(10 + id).padStart(2, '0')}:00Z`, event: 'workflow_dispatch', head_branch: 'main', head_repository: { full_name: REPO }, ...over });
+const FORK = [ghRun(9, { event: 'pull_request', head_repository: { full_name: 'someone/nvr-bay' } }), ghRun(8, { event: 'pull_request', head_branch: 'main', head_repository: { full_name: REPO } }), ghRun(7, { head_repository: { full_name: 'someone/nvr-bay' } }), ghRun(6, { head_branch: 'fix' }), ghRun(5, { event: 'pull_request_target' })];
+
+test('trusted runs: this repository\u2019s own, on main, by schedule, dispatch or push', () => {
+  for (const event of ['schedule', 'workflow_dispatch', 'push']) assert.ok(trustedRun(ghRun(1, { event }), REPO), event);
+  for (const r of FORK) assert.equal(trustedRun(r, REPO), false, JSON.stringify(r));
+  assert.equal(trustedRun(ghRun(1), null), false);
+});
+
+test('the live site is downloaded only from a trusted publish, never a fork\u2019s pull request run', async () => {
+  const asked = [];
+  const gh = { repo: REPO, api: async p => {
+    asked.push(p);
+    if (p.startsWith('actions/workflows/')) return { workflow_runs: p.includes('light.yml') ? [...FORK, ghRun(1)] : [] };
+    const id = Number(p.match(/runs\/(\d+)\//)[1]);
+    return { artifacts: [{ id: 100 + id, name: 'github-pages', expired: false }] };
+  } };
+  const c = await candidates(gh);
+  assert.deepEqual(c.map(x => x.run.id), [1]);
+  assert.ok(asked.filter(p => p.startsWith('actions/workflows/')).every(p => p.includes('branch=main')));
+  assert.ok(!asked.some(p => FORK.some(r => p.includes(`runs/${r.id}/`))), 'a fork\u2019s run is not even looked at');
+});
+
+test('the light history saves only artifacts uploaded by the light refresh\u2019s own trusted runs', async () => {
+  const day = '2026-12-18', name = `light-${day}-1430`;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'light-art-'));
+  fs.writeFileSync(path.join(tmp, '1430.json.gz'), zlib.gzipSync(JSON.stringify({ format: 'nvr-light-run/1', day, slot: '14:30', groups: {} })));
+  execFileSync('zip', ['-q', '-j', path.join(tmp, 'a.zip'), path.join(tmp, '1430.json.gz')]);
+  const zip = fs.readFileSync(path.join(tmp, 'a.zip'));
+  const asked = [];
+  const json = b => new Response(JSON.stringify(b), { status: 200 });
+  const fetchImpl = async url => {
+    asked.push(url);
+    if (url.includes('/actions/workflows/light.yml/runs')) return json({ workflow_runs: [...FORK, ghRun(1)] });
+    if (url.endsWith('/zip')) return new Response(zip, { status: 200 });
+    // The fork's artifact is the newer one, and is still never taken.
+    if (url.includes(`name=${name}&`)) return json({ artifacts: [
+      { id: 509, name, expired: false, created_at: '2026-12-18T19:40:00Z', workflow_run: { id: 9 } },
+      { id: 501, name, expired: false, created_at: '2026-12-18T19:33:00Z', workflow_run: { id: 1 } },
+    ] });
+    if (url.includes('/actions/artifacts?name=')) return json({ artifacts: [{ id: 600, name: url.match(/name=([^&]+)/)[1], expired: false, created_at: '2026-12-18T19:00:00Z', workflow_run: { id: 7 } }] });
+    return new Response('no', { status: 404 });
+  };
+  const records = await githubArtifacts({ token: 't', repo: REPO, fetchImpl })(day);
+  assert.deepEqual(records.map(r => r.slot), ['14:30']);
+  const downloads = asked.filter(u => u.endsWith('/zip'));
+  assert.deepEqual(downloads, [`https://api.github.com/repos/${REPO}/actions/artifacts/501/zip`]);
+  assert.equal(asked.filter(u => u.includes('/actions/workflows/light.yml/runs')).length, 1, 'the light runs are listed once');
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('a slow GitHub never holds up a full update: the light history step has its own 2-minute limit', () => {
+  const steps = YAML.parse(fs.readFileSync(path.join(ROOT, '.github/workflows/bay-report.yml'), 'utf8')).jobs.report.steps;
+  const s = steps.find(x => x.name === 'Save the light refreshes of finished days');
+  assert.equal(s['timeout-minutes'], 2);
+  assert.equal(s['continue-on-error'], true);
+});
+
+test('a code publish builds main as it is when it starts, so a queued one never puts back an older update', () => {
+  const steps = YAML.parse(fs.readFileSync(path.join(ROOT, '.github/workflows/pages.yml'), 'utf8')).jobs.publish.steps;
+  const co = steps.filter(x => x.uses?.startsWith('actions/checkout'));
+  assert.equal(co.length, 1);
+  assert.equal(co[0].with?.ref, 'main');
 });

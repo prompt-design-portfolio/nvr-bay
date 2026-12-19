@@ -190,10 +190,12 @@ jobs:
       # artifacts into archive/YYYY/MM/DD/light.json.gz, written once and
       # never overwritten; "git add archive" below saves it with this update.
       # It makes no runs/<HHMM>/run.json, so it is never taken for an update.
-      # If it fails the update still goes ahead, and the next one tries again.
+      # If it fails, or takes over 2 minutes (a slow GitHub API), the update
+      # still goes ahead, and the next one tries again.
       - name: Save the light refreshes of finished days
         if: steps.run.outputs.ran == 'true'
         continue-on-error: true
+        timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node src/light-day.mjs --archive
