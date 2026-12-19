@@ -14,7 +14,9 @@
 //     ground, while the sharp tiles or base-img's arrive; it shows only where
 //     neither has its tile yet;
 //   - the ground under everything is the picture's own average colour.
-// Same source, same licence (USGS The National Map, U.S. Government work).
+// Same source, same licence (USGS The National Map, U.S. Government work):
+// USDA NAIP from USGS's level 9 in, NASA Blue Marble and Landsat below it
+// (the service's own description), all credited on the About page.
 export const IMG_TILES = ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'];
 export const IMG_ATTRIBUTION = 'Imagery: USGS The National Map (USDA NAIP)';
 export const IMG_SOURCES = ['usgsImg', 'usgsImgHD', 'usgsImgLo'];
