@@ -13,14 +13,22 @@
 name: Map browser tests
 on:
   push:
+    # The map page and the shared scripts it loads (../app.js, ../when.js and
+    # the rest), but not the data the updates save there.
     paths:
-      - 'site/map/**'
+      - 'site/**'
+      - '!site/data/**'
       - '!site/map/spots.json'
       - '!site/map/fc/**'
+      - '!site/map/ratings/**'
+      - '!site/map/rules/**'
       - 'tools/visual/**'
       - 'tests/visual/**'
       - 'tests/fixtures/visual-*/**'
+      - 'tests/fixtures/forecast-2026-12-19/**'
       - 'tests/*.browser.mjs'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/map-browser.yml'
   workflow_dispatch: {}
 permissions:
@@ -42,6 +50,14 @@ jobs:
       # tests were written and checked with.
       - run: npm i --no-save --no-audit --no-fund playwright@1.63.0
       - run: npx playwright install --with-deps chromium
+      # The fallback font the interface boxes were measured with (tests/visual/fonts.conf).
+      - name: The baselines' fallback font
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends fonts-inter
+          sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-prefer-inter.conf
+          fc-cache -f
+          fc-match system-ui
       - name: No interface element moved, and the Standard map is today's
         run: npm run test:visual
       - name: Quality tiers, the High picture, a failed imagery server, the flat map and credits
