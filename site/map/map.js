@@ -5,8 +5,9 @@
 // estimates or fills in a value.
 import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, peakOf, hourCaps, capFor, capsFor, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
 import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine, riversOf, nwsLink } from '../app.js';
-import { measured, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, regionView, partName, updateLine, LATE, runName } from '../when.js';
+import { measured, measuredText, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, regionView, partName, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
+import { livePath, loadLive, withLive, headerLine, alertsLabel, worksAgainst } from '../live.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
 import { WATER, WATER_FILL } from './water.js';
@@ -86,6 +87,14 @@ let viewTracked = false; // set once the saved view has been put back
 // hour and map position wait for the next ordinary visit.
 const LINK_SPOT = !!HASH.get('spot');
 
+// `report` is what the page shows: the update's report with the hourly
+// light file's readings and warnings in place when that file is for the
+// same update (owners, 18 Dec 2026: live.js withLive). `rated` is the
+// update's own report, which the ratings were made from: every explanation
+// of a rating reads it, so a reason never names a reading the rating did
+// not use. A newer reading that works against a rating is a note beside
+// the grade (sinceNote), never a change to it.
+let rated = null;
 let places, index, report, rules, R, map, hour = null, selected = null, species = store.get('nvr-hot-species', 'striped-bass');
 // The panel: which tab is open (remembered on this phone), the part of the
 // Bay chosen with the chips ('all' = no filter), what is open in context (a
@@ -148,11 +157,11 @@ const byId = new WeakMap();
 const indexOf = list => { if (!byId.has(list)) byId.set(list, new Map(list.map(x => [x.id, x]))); return byId.get(list); };
 const placeById = id => indexOf(places.spots).get(id);
 const rateById = id => indexOf(R.spots).get(id);
-const stationReading = (ref, kind) => readingFor(report, ref, kind);
+const stationReading = (ref, kind) => readingFor(rated || report, ref, kind);
 const YMD_F = new Intl.DateTimeFormat('en-CA', { timeZone: TZ });
 const dayAtMemo = new Map();
 const dayAt = i => { const k = R.hours[i]; if (!dayAtMemo.has(k)) dayAtMemo.set(k, YMD_F.format(new Date(k))); return dayAtMemo.get(k); };
-const ctxFor = (p, rs, i) => contextFrom(report, R, p, rs, dayAt(i));
+const ctxFor = (p, rs, i) => contextFrom(rated || report, R, p, rs, dayAt(i));
 // The word for a score at hour i: the lower of what the score earns on the
 // rules' thresholds and where it falls in that day's spread (score.js
 // grade). Every word, colour and pill on the page comes from here.
@@ -228,7 +237,7 @@ const TEMP_LACK = /^measured water temperature within [\d.]+ miles$/;
 function asideTemps(p) {
   const max = rules.factors?.temperature?.max_miles, seen = new Map();
   if (!max || !report) return [];
-  for (const r of report.regions) for (const st of r.stations) {
+  for (const r of (rated || report).regions) for (const st of r.stations) {
     const v = st.readings?.water_temperature;
     if (st.lat == null || !v?.ok || !v.disagrees || seen.has(st.id)) continue;
     const d = miles(p, st);
@@ -740,8 +749,8 @@ function renderMarkers() {
     const { lat, lon } = posOf(s), ok = vals.filter(l => s.readings[l.id]?.ok);
     if (now) {
       const ats = [...new Set(ok.map(l => s.readings[l.id].at))];
-      const parts = ok.map(l => `${SHORTV[l.id](s.readings[l.id])}${ats.length > 1 ? ` (${measured(s.readings[l.id].at)})` : ''}`);
-      const txt = parts.join(' · ') + (ats.length === 1 ? ` · ${measured(ats[0])}` : '');
+      const parts = ok.map(l => `${SHORTV[l.id](s.readings[l.id])}${ats.length > 1 ? ` (${measuredText(s.readings[l.id].at)})` : ''}`);
+      const txt = parts.join(' · ') + (ats.length === 1 ? ` · ${measuredText(ats[0])}` : '');
       add(lon, lat, h(`button.mk${ok.length ? '' : '.off'}`, { type: 'button', 'data-station': s.id, 'data-measured-mk': ats.length === 1 ? ats[0] : '', title: `${s.name}: ${ok.length ? `measured ${txt}` : 'not reporting'}` }, ok.length ? txt : '—'), 0);
     } else {
       const el = h('button.mk.fcst', { type: 'button', 'data-station': s.id, title: `${s.name}: forecast for ${fmtDay(t)} ${fmtTime(t)}` }, 'Forecast …');
@@ -953,6 +962,15 @@ function warningsFor(id, i = hour) {
   return alertsInForce(report.alerts, t).filter(a => (a.zones || []).includes(z))
     .sort((a, b) => (/Warning/.test(b.event) ? 1 : 0) - (/Warning/.test(a.event) ? 1 : 0));
 }
+// The note beside a grade when, since the rating, a newer reading from the
+// station the rating used would score that factor lower by the same rules
+// (score.js band), or a warning that was not in the update now covers the
+// place (live.js worksAgainst; owners, 18 Dec 2026). The grade is never
+// changed; with nothing working against it, there is no note.
+function sinceNote(p, rs, i = hour) {
+  if (!rs || i == null || !report?.live || !rated) return null;
+  return worksAgainst({ base: rated, shown: report, rs, rules, zone: zoneOf(p.id), t: Math.max(Date.parse(R.hours[i]), Date.now()) });
+}
 // "marine zone ANZ542 (Patuxent River to Broomes Island MD)", and for a
 // place outside every zone's shape, "the nearest marine zone, ... 1.7 mi away".
 const zoneLine = id => { const z = MZ.place[id], n = MZ.near?.[id]; return `${n != null ? 'the nearest marine zone, ' : 'marine zone '}${z} (${MZ.zones[z]})${n != null ? (n < 0.1 ? ', at its edge' : `, ${n} mi away`) : ''}`; };
@@ -1091,7 +1109,8 @@ function renderCtx() {
   if (!p) return box.append(h('p.sub', 'This place is not on today\'s map.'));
   const i = hour, s = i == null ? null : rs?.sc[i], dm = fmtMiles(milesTo(p.lat, p.lon));
   const part = s != null && partAt(rs, i);
-  box.append(h('div.head', h('h3', p.name), wordTag(s ?? null, i, part), flagEl(p.id, i)));
+  const since = s != null ? sinceNote(p, rs, i) : null;
+  box.append(h('div.head', h('h3', p.name), wordTag(s ?? null, i, part), flagEl(p.id, i), since ? h('p.since', { 'data-since': '' }, ...withAges(h, since.text)) : null));
   box.append(h('p.sub', `${TYPE[p.type]} · ${REGION[p.region]}${dm ? ` · ${dm} from you` : ''} · ${rules.name} · ${fmtDay(barAt())} ${fmtTime(barAt())}${ti > 0 ? ' (forecast)' : ' (now)'}`), ...(s != null ? [meter(s, i, part)] : []));
   // A partial rating says so first, with what it lacks and what it rests on.
   if (part) {
@@ -1121,7 +1140,7 @@ function renderCtx() {
     // Warnings and the place's own wind and waves for this hour. They are
     // not part of the rating (no approved rule for them), and say so.
     const warn = warningsFor(p.id, i).map(a => `${a.event} in force${a.until ? ` until ${fmtDay(a.until)} ${fmtTime(a.until)}` : ''} (National Weather Service, ${zoneLine(p.id)}; not part of the rating)`);
-    const hurts = [...ex.hurts, ...warn, ...ruleNotes(p).map(x => `${x} Not part of the rating.`)];
+    const hurts = [...(since ? [since.text] : []), ...ex.hurts, ...warn, ...ruleNotes(p).map(x => `${x} Not part of the rating.`)];
     const againstHead = h('h2', 'Working against it'), againstList = h('ul.hurts', ...hurts.map(x => h('li', ...withTerms(h, withAges(h, x))))), windLine = h('p.sub.wind', { hidden: true });
     if (!hurts.length) { againstHead.hidden = true; againstList.hidden = true; }
     box.append(againstHead, againstList, windLine);
@@ -1613,6 +1632,8 @@ function renderBanners() {
   // from which update. An overdue update is said on the update line below.
   const mixed = partsNote(); if (mixed) b.append(pill('info', mixed));
   if (stale) b.append(pill('info', `No signal: showing the copy saved on this device (${stale}).`));
+  // Warnings from the update, because the hourly check could not read them.
+  const from = alertsLabel(report); if (from) b.append(pill('info', from));
   const why = firstNote ? (firstNote.in_season ? `Striped bass are not rated today: the map follows ${agencyList(unknownParts(firstNote), true)} season rules, and today\'s are not entered yet.` : `Striped bass: ${NOT_YET.toLowerCase()}. ${notYetWhy(firstNote.name, index.day)}`) : null;
   const sn = $('#species-note'); sn.hidden = !why; sn.textContent = why || '';
   const n = $('#note'); n.replaceChildren();
@@ -1630,7 +1651,8 @@ function renderBanners() {
 // report from before updates had times (no next update named) once the
 // schedule's next update after it is overdue (when.js updateLine).
 function updText() {
-  const line = updateLine(report);
+  // With the hourly readings in: "Ratings updated 12:30 pm. Readings 2:30 pm." (live.js).
+  const line = headerLine(report);
   if (!line) return { text: '', late: false };
   return { text: line, late: LATE.test(line) };
 }
@@ -2050,7 +2072,7 @@ function renderAbout() {
   const n = $('#notice');
   if (n) n.textContent = GROUP.id === 'md' ? NOTICE : NOTICE.replace('Check Maryland\'s regulations', `Check ${agencyList(GROUP.regions.map(r => r.id))} regulations`);
   const ok = report.health.reduce((n, x) => n + x.ok, 0), bad = report.health.reduce((n, x) => n + x.failed, 0);
-  $('#source-sum').textContent = `At the latest update ${ok} readings came in good and ${bad} did not, from ${report.health.length} sources. ${updateLine(report)}.`;
+  $('#source-sum').textContent = `At the latest update ${ok} readings came in good and ${bad} did not, from ${report.health.length} sources. ${headerLine(report).replace(/\.$/, '')}.`;
 }
 
 // ---------- the sign-up: the NVR Baits waiting list ----------
@@ -2323,7 +2345,10 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && layersOpen()) showL
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
 const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map,
   // The group shown's forecast folder (Maryland's fc/).
-  base: () => (GROUP?.files.forecast ? gfile('forecast') : 'fc'), when: t => measured(t), whenEl, timeline: () => TL, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
+  base: () => (GROUP?.files.forecast ? gfile('forecast') : 'fc'), when: t => measured(t), whenEl,
+  // A buoy's latest single reading from the hourly light file, when the
+  // page has one for this update (its 24-hour graphs stay the forecast's).
+  liveReading: (id, kind) => (report?.live ? report.regions.flatMap(g => g.stations).find(s => s.id === id && s.readings?.[kind]?.live)?.readings[kind] || null : null), timeline: () => TL, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
   // Where the landmark, city and town names are on screen, so the numbers
@@ -2547,6 +2572,9 @@ function maybeTour() {
 // and the wind and warning flags (optional: the ratings show without them).
 async function fetchGroup(g) {
   // All asked for at once (load times, 18 Dec 2026): one wait, not four in a row.
+  // The hourly light file (live.js) with them: always from the network,
+  // never a saved copy, and used only when it is for the same update.
+  const liveAt = livePath(gfile('report', g)), liveRes = fetch(liveAt, { cache: 'no-store' }).catch(() => null);
   const [ix, rep, pl, pos, cond, mz, water] = await Promise.all([
     getJson(`${gfile('ratings', g)}/index.json`), getJson(gfile('report', g)), getJson(gfile('places', g)),
     getJson(`${gfile('ratings', g)}/stations.json`).catch(() => ({})),
@@ -2555,7 +2583,8 @@ async function fetchGroup(g) {
     groupWater(g).catch(() => ({ water: WATER, fill: WATER_FILL })),
   ]);
   pl.spots = (pl.spots || []).filter(x => !x.hidden); pl.zones = pl.zones || [];
-  return { ix, rep, pl, pos, cond, mz, water };
+  const live = await loadLive(liveAt, rep, () => liveRes);
+  return { ix, rep, pl, pos, cond, mz, water, live, liveAt };
 }
 // Files a group will need next, asked for while its first files load, so
 // they do not wait in line behind them (load times, 18 Dec 2026). Each is
@@ -2603,7 +2632,7 @@ function warmChart(g) {
 // The species a visit opens on, as start() picks it once the index is in.
 const openingSpecies = () => HASH.get('species') || (localStorage.getItem('nvr-hot-species') ? species : 'striped-bass');
 function useGroup(g, d) {
-  GROUP = g; index = d.ix; report = d.rep; places = d.pl; POS = d.pos; COND = d.cond; MZ = d.mz; GW = d.water; GFILL.set(g.id, GW.fill);
+  GROUP = g; index = d.ix; rated = d.rep; report = withLive(d.rep, d.live); liveAt = d.liveAt; places = d.pl; POS = d.pos; COND = d.cond; MZ = d.mz; GW = d.water; GFILL.set(g.id, GW.fill);
   gnis = null; firstNote = null; dayAtMemo.clear();
   if (setWater(GW.water) && map) waterImage().addEventListener('load', () => map?.triggerRepaint(), { once: true });
   { const sb = index.species.find(x => x.species === 'striped-bass'); if (sb && !sb.rated) firstNote = sb; }
@@ -2612,7 +2641,7 @@ function useGroup(g, d) {
 // Show another group's dataset: its spots, heat, lists, Conditions,
 // Report, warnings, forecast, tap card and search. `region` is the part of
 // the Bay chosen ('all' for all of the group); `fit` moves the map to it.
-let switching = false, switchSeq = 0;
+let switching = false, switchSeq = 0, liveAt = null;
 async function switchGroup(id, { region: rg = 'all', fit = true } = {}) {
   const g = groupById(id); if (!g || g.id === GROUP?.id) return;
   const seq = ++switchSeq; switching = true;
@@ -2776,13 +2805,26 @@ async function start() {
   let lastWarn = warnSig();
   setInterval(() => {
     refreshAges();
-    for (const m of markers) { const el = m.getElement(), t = el.dataset.measuredMk; if (t) el.textContent = el.textContent.replace(/[^·]*$/, ` ${measured(t)}`); }
+    for (const m of markers) { const el = m.getElement(), t = el.dataset.measuredMk; if (t) el.textContent = el.textContent.replace(/[^·]*$/, ` ${measuredText(t)}`); }
     if (hourStart() !== lastHour) { lastHour = hourStart(); buildTimeline(); renderBar(); refreshMap(); fc.setTime(barAt()); renderPanel(); }
     // A warning that ends leaves the warnings bar and screen, the Report, the grade flags in
     // the lists and an open spot's "Working against it" together (red team
     // P2, plan 1c), keeping the reader's place in the sheet.
     if (Date.now() - lastCheck >= 300000) {
-      lastCheck = Date.now(); renderBanners(); renderUpd();
+      lastCheck = Date.now();
+      // The hourly light file, read again: a newer one for the same update
+      // replaces the readings and warnings shown (never the ratings).
+      const g = GROUP, was = rated;
+      if (liveAt) loadLive(liveAt, was).then(live => {
+        if (!live || g !== GROUP || was !== rated || live.checked_at === report.live?.checked_at) return;
+        report = withLive(rated, live);
+        renderMarkers(); map?.getSource('stations')?.setData(stationsGeo());
+        const body = $('#sheet-body'), y = body.scrollTop;
+        if (ctx) renderCtx(); else renderTab();
+        body.scrollTop = y; renderBanners(); renderPeek(); lastWarn = warnSig();
+        if (!ctx && tab === 'spots') { renderLists(); renderTable(); }
+      });
+      renderBanners(); renderUpd();
       const sig = warnSig();
       if (sig !== lastWarn) {
         lastWarn = sig;

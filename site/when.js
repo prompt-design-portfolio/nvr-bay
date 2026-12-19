@@ -36,15 +36,36 @@ export function measured(t, now = Date.now()) {
   return at > now + 60000 ? when : `${when}, ${ago(Math.max(0, now - at))}`;
 }
 
-// The same, as an element whose age keeps up while the page is open.
+// A reading measured more than 2 hours ago is marked "old", a short word
+// beside its time (owners, 18 Dec 2026: the light refresh). Readings now
+// come in every hour, so one 2 hours behind is a station that has fallen
+// behind, and says so.
+export const OLD_AFTER = 2 * 3600000;
+export const isOld = (t, now = Date.now()) => { const at = ms(t); return Number.isFinite(at) && now - at > OLD_AFTER; };
+// The plain-text form, for a label that is one string: "9:12 am, 3 h ago, old".
+export const measuredText = (t, now = Date.now()) => `${measured(t, now)}${isOld(t, now) ? ', old' : ''}`;
+
+// The same, as an element whose age keeps up while the page is open. An old
+// reading gets the word "old" beside it (span.old, the element after it).
 export function measuredEl(h, t) {
   const at = new Date(ms(t)).toISOString();
-  return h('span.ago', { 'data-measured': at }, measured(at));
+  const el = h('span.ago', { 'data-measured': at }, measured(at));
+  if (!isOld(at)) return el;
+  const both = document.createDocumentFragment();
+  both.append(el, ' ', oldEl(h));
+  return both;
 }
+const oldEl = (h = null) => {
+  if (h) return h('span.old', { title: 'Measured more than 2 hours ago' }, 'old');
+  const s = document.createElement('span'); s.className = 'old'; s.title = 'Measured more than 2 hours ago'; s.textContent = 'old'; return s;
+};
 export function refreshAges(root = document) {
   for (const el of root.querySelectorAll('[data-measured]')) {
     const t = measured(el.dataset.measured);
     if (el.textContent !== t) el.textContent = t;
+    // A reading that turns 2 hours old while the page is open is marked then.
+    const next = el.nextElementSibling, has = !!next?.classList.contains('old');
+    if (isOld(el.dataset.measured) && !has) el.after(' ', oldEl());
   }
 }
 

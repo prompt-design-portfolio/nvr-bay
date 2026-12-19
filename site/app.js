@@ -2,7 +2,8 @@
 // each number with its station, time and link. Nothing is worked out here
 // except drawing the charts, formatting times in Maryland time, and how long
 // ago each reading was measured.
-import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName, ymd, weekday } from './when.js';
+import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, runName, ymd, weekday } from './when.js';
+import { livePath, loadLive, withLive, headerLine, alertsLabel } from './live.js';
 import { withTerms, initGlossary } from './glossary.js';
 import { loadRegions, groupById, groupOf, firstGroup, groups as allGroups, agencyOf, agencyName, agencyLink, agencyIds, agencyIn } from './regions.js';
 const $ = s => document.querySelector(s);
@@ -25,7 +26,10 @@ const issued = iso => `${ymd(iso) === ymd(Date.now()) ? '' : `${weekday(iso)} `}
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 const KIND = { water_temperature: 'Water temperature', wind: 'Wind', air_pressure: 'Pressure', salinity: 'Salinity', water_level: 'Water level', waves: 'Waves', oxygen: 'Dissolved oxygen', turbidity: 'Turbidity' };
 
-let report, regionId = new URLSearchParams(location.search).get('region') || localStorage.getItem('bay-region') || firstGroup().default_region || 'middle';
+// `report` is what the page shows: the update's report with the hourly light
+// file's readings and warnings in place (live.js withLive) when that file
+// is for the same update; `baseReport` is the update's own.
+let report, baseReport = null, liveUrl = null, regionId = new URLSearchParams(location.search).get('region') || localStorage.getItem('bay-region') || firstGroup().default_region || 'middle';
 
 function value(kind, r) {
   if (!r?.ok) return h('span.nr', r?.text || 'not reporting');
@@ -121,7 +125,9 @@ function tideNow(td) {
 // open), each with the area it covers.
 export function alertCards(rep = report, now = Date.now()) {
   if (!rep.alerts) return [h('div.alert', 'The Weather Service advisories could not be read at this update. ', link(nwsLink(rep), 'Check weather.gov'), ' before you go.')];
-  return alertsInForce(rep.alerts, now).map(a => h('div.alert', { role: 'alert' }, h('strong', `${a.event} ${alertUntil(a)}`), h('div', alertArea(a)), h('div.sub', a.headline, ' ', link(a.link, 'Details at weather.gov'))));
+  // The hourly check could not read them: the update's own, labelled with its time.
+  const from = alertsLabel(rep), list = alertsInForce(rep.alerts, now);
+  return [from && list.length ? h('p.warn-from', from) : null, ...list.map(a => h('div.alert', { role: 'alert' }, h('strong', `${a.event} ${alertUntil(a)}`), h('div', alertArea(a)), h('div.sub', a.headline, ' ', link(a.link, 'Details at weather.gov'))))].filter(Boolean);
 }
 // Where to read the warnings when they could not be read: the Weather
 // Service office for Maryland's water (Sterling), else the first marine
@@ -319,7 +325,9 @@ export function agenciesOf(rep = report) {
 export { chart, value, time, day, KIND };
 
 // "Mon 14 Dec · Updated 7:45 pm, next update 4:30 am".
-export const reportWhen = (rep = report, now = Date.now()) => `${rep.title.replace('Chesapeake Bay report, ', '')} · ${updateLine(rep, now)}`;
+// With the hourly readings in: "Mon 14 Dec · Ratings updated 12:30 pm.
+// Readings 2:30 pm." (live.js headerLine).
+export const reportWhen = (rep = report, now = Date.now()) => `${rep.title.replace('Chesapeake Bay report, ', '')} · ${headerLine(rep, now)}`;
 export { runName };
 // Which group's report this page shows: ?group=<id>, or the group of
 // ?region=<id>, else the first listed (Maryland's). Without
@@ -338,8 +346,14 @@ async function load() {
       if (group.id !== firstGroup().id && groupOf(regionId) !== group.id) regionId = group.default_region || group.regions[0].id;
       if (groupOf(regionId) && groupOf(regionId) !== group.id) regionId = group.default_region || group.regions[0].id;
     }
-    const res = await fetch(fixed || group.files.report || 'data/latest.json', { cache: 'no-store' });
-    report = await res.json();
+    const url = fixed || group.files.report || 'data/latest.json';
+    // The hourly light file is asked for at the same time, always fresh;
+    // it is used only when it is for this same update (live.js).
+    liveUrl = livePath(url);
+    const liveP = fetch(liveUrl, { cache: 'no-store' }).catch(() => null);
+    const res = await fetch(url, { cache: 'no-store' });
+    baseReport = await res.json();
+    report = withLive(baseReport, await loadLive(liveUrl, baseReport, () => liveP));
     // The striped bass lines by day, the same the Hot Map's spot cards show.
     if (!fixed) mapIndex = await fetch(`${group.files.ratings || 'map/ratings'}/index.json`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
   } catch {
@@ -351,7 +365,13 @@ async function load() {
   // While the page stays open: ages every minute; warnings that have ended
   // and the update line every five minutes.
   setInterval(() => refreshAges(), 60000);
-  setInterval(() => { $('#when').textContent = reportWhen(); renderAlerts(); }, 300000);
+  // The hourly light file is read again then too: a newer one replaces the
+  // readings and warnings shown (the update's own report stays the base).
+  setInterval(async () => {
+    const live = await loadLive(liveUrl, baseReport);
+    if (live && live.checked_at !== report.live?.checked_at) { showReport(withLive(baseReport, live)); return; }
+    $('#when').textContent = reportWhen(); renderAlerts();
+  }, 300000);
 }
 // The Hot Map page shows this report under the map and loads it itself, so
 // it can share the copy it already has.

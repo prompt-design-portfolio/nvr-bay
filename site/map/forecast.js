@@ -476,7 +476,8 @@ export function createForecast(deps) {
     await loadMeasured();
     const near = isNow ? nearestBuoy(lngLat.lat, lngLat.lng) : null;
     if (near) {
-      const r = near.b.readings?.wind;
+      // The hourly light file's reading when the page has one (deps.liveReading).
+      const r = deps.liveReading?.(near.id, 'wind') || near.b.readings?.wind;
       box.append(h('div.meas', h('p.fch', h('span.tag.m', 'Measured'), ` ${near.b.name}, ${near.mi.toFixed(1)} mi away`),
         h('p', r?.ok ? [`Wind ${r.dir || ''} ${sp(r.speed)}${r.gust != null ? `, gusts ${sp(r.gust)}` : ''}, `, deps.whenEl ? deps.whenEl(r.at) : when(r.at)] : 'Wind: not reporting'),
         link(near.b.link, 'NOAA buoy page')));
@@ -487,10 +488,10 @@ export function createForecast(deps) {
   function nearestBuoy(lat, lon) {
     if (!measured) return null;
     let best = null;
-    for (const b of Object.values(measured.stations)) {
+    for (const [id, b] of Object.entries(measured.stations)) {
       if (b.lat == null) continue;
       const mi = miles(lat, lon, b.lat, b.lon);
-      if (!best || mi < best.mi) best = { b, mi };
+      if (!best || mi < best.mi) best = { id, b, mi };
     }
     return best && best.mi <= 15 ? best : null;
   }
@@ -658,13 +659,16 @@ export function createForecast(deps) {
     const b = measured?.stations?.[id];
     const box = h('div.vs', h('h3', 'Forecast against measured'));
     if (!b) return box.append(h('p.nr', 'This buoy\'s readings could not be loaded.')), box;
+    // The latest single readings from the hourly light file when the page
+    // has one (deps.liveReading); the buoy's own file otherwise.
+    const lr = k => deps.liveReading?.(id, k) || b.readings[k];
     const pairs = [
-      ['Wind', b.readings.wind, r => r.speed, 'wspd', v => sp(v)],
-      ['Gust', b.readings.wind, r => r.gust, 'gust', v => sp(v)],
-      ['Waves', b.readings.waves, r => r.value, 'wave', v => `${v.toFixed(1)} ft`],
+      ['Wind', lr('wind'), r => r.speed, 'wspd', v => sp(v)],
+      ['Gust', lr('wind'), r => r.gust, 'gust', v => sp(v)],
+      ['Waves', lr('waves'), r => r.value, 'wave', v => `${v.toFixed(1)} ft`],
       ['Wave period', b.extra?.period, r => r.value, 'per', v => `${v.toFixed(1)} s`],
       ['Air', b.extra?.air, r => r.value, 'air', v => `${v.toFixed(1)}°F`],
-      ['Water', b.readings.water_temperature, r => r.value, 'water', v => `${v.toFixed(1)}°F`],
+      ['Water', lr('water_temperature'), r => r.value, 'water', v => `${v.toFixed(1)}°F`],
     ];
     const tb = h('tbody');
     for (const [name, m, get, f, fmt] of pairs) {
