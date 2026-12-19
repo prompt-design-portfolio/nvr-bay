@@ -564,6 +564,89 @@ and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit
 shows Top spots in 0.9 s from the phone's saved copy. First visit downloads
 about 940 KB including map tiles and fonts.
 
+### How the map is drawn: quality tiers (`quality.js`, `imagery.js`)
+
+The map has two quality tiers. **Standard** is the map exactly as it was
+drawn before the visual upgrade of December 2026. **High** adds the upgraded
+visuals, each behind a flag. The tier is chosen by measuring how fast the
+phone draws the map, never by guessing from the device (`site/map/quality.js`):
+
+- A phone with no saved tier starts on High. When the map is first still, the
+  page draws 40 frames back to back (at most 1.5 s). It stays on High if the
+  median frame takes 20 ms or less and nine frames in ten take 34 ms or less;
+  otherwise it steps down to Standard. If the frames are uneven (the median
+  is fast but more than one frame in ten is slow, as when data is still
+  arriving), it measures once more after 2 s.
+- The result is kept on the phone (`nvr-hot-quality`) and measured again after
+  two weeks or when `QUALITY_VERSION` changes.
+- On High, while the map moves, the page keeps the last 60 frame times. If
+  their median is over 33 ms (under 30 frames a second), it steps down to
+  Standard once, silently, and saves that.
+- The tier never steps up during a visit. A better measurement is saved for
+  the next visit.
+- The existing slow-phone step-down of the forecast streaks (fewer streaks,
+  then still arrows) and the reduced-motion still arrows work as before on
+  both tiers.
+
+The new visuals and their flags (`FLAGS` in `quality.js`). Set a flag to
+`false` and nobody gets that visual; no rollback is needed:
+
+| Flag | What it does on High |
+| --- | --- |
+| `hd` | The satellite picture at the screen's own density on 2x and 3x screens: the same USGS tiles, asked for one level deeper (`tileSize` 128, layer `base-img-hd`), from map zoom 8 in (`HD_MINZOOM`). It is added once the first view has loaded and the tier is settled, and fades in over 0.4 s when its tiles for the view are in; after that `base-img` is drawn only below zoom 8, so no tile is loaded twice. Below zoom 8 the deeper tiles would be USGS's patchwork of county photos and about ten times the bytes, so `base-img` stays there. Not on 1x screens, and not for a browser set to save data. |
+| `underlay` | A coarse copy of the picture (`tileSize` 2048, three levels shallower than `base-img`, layer `base-img-lo`) under the sharp one, so panning and zooming show a soft picture, not bare ground, while the sharp tiles arrive. Without it, High showed more bare ground while panning than Standard. Only with `hd`. |
+| `grade` | A colour grade instead of the old dulling (contrast 0.1, saturation 0.15, brightness 0.02 to 0.92; `GRADE` in `imagery.js`): saturation about 1.4 times today's, contrast about 1.13 times, brightness within 10%. White labels keep at least 1.6:1 against the brightest 5% of land before their dark halo, and no land pixel comes near the heat's gold. Found by `tools/visual/grade.py` (below). |
+| `fade` | New satellite tiles fade in (0.25 s for the sharp copy, 0.15 s as before for `base-img`; none with reduced motion), and the ground under the satellite picture is the picture's typical land colour (`GROUND`, #6a715c) instead of dark grey, so a tile still loading does not flash dark. |
+
+Switches in the address, for tests and support:
+`?quality=high` or `?quality=standard` pins a tier (no measuring and no
+step-down); `?quality=probe` measures as usual and shows a small readout in
+the bottom-left corner; `?fx=-hd,-grade` switches single visuals off for that
+visit. `window.nvrQuality.info()` gives the tier, how it was chosen and every
+step down.
+
+The map is flat and north up on every tier: two-finger rotation and the
+Shift+arrow keys that turn or tilt the map are switched off, and the map
+cannot be tilted (owners, 19 Dec 2026).
+
+**Sources and licences of the map's picture.** The satellite picture is USGS
+The National Map `USGSImageryOnly` (USDA NAIP; U.S. Government work, public
+domain), loaded from USGS as the map moves, on both tiers. The High tier asks
+for the same tiles at a finer level; it adds no source. The charts are NOAA's
+electronic navigational charts, used under NOAA's ENC user agreement, which
+the About page links (`site/map/about.html`, Licences). Land relief from USGS
+3DEP was built and tested in Stage 1 and left out: no version showed a
+visible gain at the five test views for a few MB.
+
+**Data cost** of the sharper picture: the satellite tiles for one screen at
+390 x 844, from first load until the map is still, measured with USGS's real
+tiles on 19 Dec 2026 (the same at 2x and 3x, since 3x phones get 2x density):
+
+| View | Standard (as before) | High |
+| --- | --- | --- |
+| Whole Bay (zoom 7.4) | 169 KB | 180 KB |
+| Bay Bridge | 209 KB | 1,195 KB |
+| Baltimore harbour | 242 KB | 989 KB |
+| Lower Potomac | 333 KB | 1,483 KB |
+| Tangier Sound | 241 KB | 983 KB |
+
+That is about 4 to 6 times the bytes at the close views. Standard, and a
+browser set to save data, load exactly what they loaded before. The sharp
+tiles are asked for only after the first view is in, so they do not delay
+the first load.
+
+**Tools** (`tools/visual/`, run on a computer; none is part of the page):
+
+    node tools/visual/grade-capture.mjs --tiles DIR --out DIR2   # the five views, real and magenta tiles
+    python3 tools/visual/grade.py DIR2 [--show '{"c":0.1,"s":0.15,"lo":0.02,"hi":0.92}']
+                                   # every grade in a grid, scored; --show one grade against today's
+    npm run test:quality           # the tiers, the High picture and its step down, a failed imagery
+                                   # server, the flat map and the credits, in a browser
+
+`.github/workflows/map-browser.yml` runs `test:visual` and `test:quality` on
+any push that changes the map's code or these tests, as a check of its own;
+it publishes nothing.
+
 ### The forecast files (`site/map/fc/`, data contract)
 
 Built by `forecast/build.py` and `forecast/pack.py` each update; a group's
@@ -886,6 +969,7 @@ is running at the time).
     npm run test:evening           # the 14 Dec evening, clock held
     npm run test:visual            # nothing in the interface moved, and ?quality=standard draws today's map,
                                    # against tests/visual/ (frozen data, clock held, stand-in imagery)
+    npm run test:quality           # the quality tiers and the High tier's picture (map-browser.yml runs both)
     node tools/visual/measure.mjs --out DIR [--query quality=high]
                                    # screenshots, frame rates and first load on a phone (top of the file)
     node tools/visual/sheet.mjs --out DIR SHOTS [SHOTS2]
