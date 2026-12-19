@@ -35,7 +35,7 @@ export const HD_MINZOOM = 8;
 const GRADE_KEYS = ['raster-contrast', 'raster-saturation', 'raster-brightness-min', 'raster-brightness-max'];
 
 export function createImagery({ getMap, quality, reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches, dpr = () => globalThis.devicePixelRatio || 1 }) {
-  let base = 'sat', hd = 'off'; // off | adding | shown
+  let base = 'sat', hd = 'off', ranged = false; // hd: off | adding | shown
   const map = () => getMap();
   const graded = () => quality.on('grade');
   // The paint for any copy of the picture.
@@ -53,7 +53,8 @@ export function createImagery({ getMap, quality, reduced = () => matchMedia('(pr
     base = b; const m = map(); if (!m?.getLayer) return;
     const sat = b === 'sat';
     setVis('base-img', sat); setVis('base-img-lo', sat); setVis('base-img-hd', sat);
-    m.setLayerZoomRange('base-img', 0, hd === 'shown' ? HD_MINZOOM : 24);
+    // Only once the sharp copy has been shown, so the standard tier's style stays as it was.
+    if (hd === 'shown' || ranged) { ranged = true; m.setLayerZoomRange('base-img', 0, hd === 'shown' ? HD_MINZOOM : 24); }
     if (m.getLayer('land')) m.setPaintProperty('land', 'background-color', ground());
   }
   // The grade on base-img follows the tier (a step down fades back to the old look).
