@@ -29,7 +29,7 @@
   "sat": {
    "camera": {
     "bearing": 0,
-    "maxPitch": 60,
+    "maxPitch": 0,
     "pitch": 0
    },
    "drawOrder": [
@@ -1413,7 +1413,7 @@
   "topo": {
    "camera": {
     "bearing": 0,
-    "maxPitch": 60,
+    "maxPitch": 0,
     "pitch": 0
    },
    "drawOrder": [
@@ -2797,7 +2797,7 @@
   "chart": {
    "camera": {
     "bearing": 0,
-    "maxPitch": 60,
+    "maxPitch": 0,
     "pitch": 0
    },
    "drawOrder": [

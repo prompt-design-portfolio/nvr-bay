@@ -29,8 +29,8 @@ let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = createRequire(process.cwd() + '/')('playwright')); }
 
 // New interface elements allowed (exact keys, or patterns, as uiBoxes
-// writes them). Empty for now: the on-map credit for the imagery and relief
-// is added here in Stage 1, and nothing else may be.
+// writes them). None: the owners put the source credits on the About page
+// only (19 Dec 2026), so nothing new appears on the map.
 const ALLOW_NEW = [];
 
 const read = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'visual', f), 'utf8'));
