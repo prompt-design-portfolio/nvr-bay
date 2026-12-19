@@ -2423,11 +2423,21 @@ function renderJoinbar() {
 const JB_FOLD = 'nvr-hot-jbfold';
 let jbUser = store.get(JB_FOLD, null)?.day === today ? 'fold' : null; // 'fold', 'open' (chip tapped) or null
 let jbWas = null;
-const jbAuto = () => !wide() && (sheet !== 'closed' || !!ctx);
-const jbNow = () => `${wide()}|${sheet}|${ctx?.kind ?? ''}|${ctx?.id ?? ''}|${ctx?.key ?? ''}`;
+// A short map (a phone on its side) also keeps it folded: the chip, not the bar (UI polish, decision 1).
+const jbShort = () => !!$('#mapwrap')?.classList.contains('short');
+const jbAuto = () => !wide() && (sheet !== 'closed' || !!ctx || jbShort());
+const jbNow = () => `${wide()}|${sheet}|${ctx?.kind ?? ''}|${ctx?.id ?? ''}|${ctx?.key ?? ''}|${jbShort()}`;
 // setSheet and renderPanel can run before these lines on load: until
 // then there is nothing to fold (var, so the check is safe that early).
 var jbReady = true;
+// On a short map with the panel raised there is no room for the chip
+// between the map's top buttons and the time bar: it steps aside, as the bar
+// always did on a short map, until there is room again (UI polish, decision 1).
+function jbRoom() {
+  const bar = $('#joinbar'), m = $('#mapwrap'); if (!bar || !m) return;
+  const room = !m.classList.contains('short') || $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom >= 58;
+  bar.classList.toggle('no-room', !room);
+}
 function foldJoinbar() {
   const bar = $('#joinbar'), chip = $('#jb-chip'); if (!jbReady || !bar || !chip || joined) return;
   const auto = jbAuto(), now = jbNow();
@@ -2484,7 +2494,7 @@ function renderPrompt() {
   // needed to read it: the warnings, the Hot Map switch and Layers at the
   // top, and a slimmer time bar. The sign-up bar, keys and zoom buttons step
   // aside until there is room again (red team P16, P28).
-  const short = () => $('#mapwrap').classList.toggle('short', !wide() && $('#mapwrap').clientHeight < 340);
+  const short = () => { const m = $('#mapwrap'), was = m.classList.contains('short'); if (m.classList.toggle('short', !wide() && m.clientHeight < 340) !== was) foldJoinbar(); jbRoom(); };
   short();
   if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
 })();

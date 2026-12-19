@@ -738,6 +738,11 @@ section.fc .fcsrc-list li.nr { color: var(--ash); }
   .joinbar label .offer-tx { font-size: var(--fs-2); }
   .joinbar button[type=submit] { padding: 0 16px; letter-spacing: .08em; }
 }
+/* On a landscape phone the map is short: the sign-up stays, folded to its
+   chip, and a tap opens it (decision 1). Open, it keeps a sensible width. */
+#mapwrap.short .joinbar { display: flex; }
+#mapwrap.short .joinbar.done, #mapwrap.short .joinbar.no-room { display: none; }
+@media (max-width: 767px) { .joinbar:not(.folded) { max-width: 560px; } }
 
 /* The join form in the panel: the same field and button language. A wrong
    email marks the field; "Joining…" reads in white; a button that cannot
