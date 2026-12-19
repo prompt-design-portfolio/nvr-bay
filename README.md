@@ -613,6 +613,22 @@ reads a newer forecast.
   temperature frames (`water/NN.png`); the names never meet.
   `meta.water` = `{"ok", "tile": 0.2, "per": 20, "files", "kb",
   "squares": {"n", "w", "c"}, "wind_water"}`.
+- **Wind squares on the water** (`water_side()` in `forecast/build.py`,
+  19 Dec 2026): each square reads one national grid point, its value as
+  given. A square the map's water outline calls water (as `fc/water/`
+  does) whose nearest point is on land on that outline reads instead the
+  nearest point on water, if that point is within 2.5 km of the square's
+  centre (haversine); otherwise its nearest point, as before. Land squares
+  are unchanged. One mapping for wind, gust, direction, air, sky cover, the
+  rain chance and the earlier issues' hours, so frames, tap card, tables
+  and `src` (which `check.py` asks api.weather.gov about) agree. Built 19
+  Dec 2026, 1:23 pm: Maryland 289 of 1,516 water squares moved (737 were
+  nearest a land point), Virginia 195 of 1,101 (432); water spots and buoys
+  reading a land point fell from 473 to 191 (Maryland) and 173 to 66
+  (Virginia); sizes unchanged within 2 KB. `meta.ndfd_water` =
+  `{"rule", "cap_km", "water_squares", "land_point_squares",
+  "moved_cells"}`; with no outline nothing moves, `cap_km` is null and a
+  note says so.
 - **Layers** `meta.layers` gains `sky` and `pop12` (`ok`, `issued`,
   `earlier`, `product`, `short`, `unit`, `link`; `pop12` adds
   `period_hours: 12`), each with its own issue time like `wind`; each is

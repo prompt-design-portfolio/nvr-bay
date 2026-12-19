@@ -457,8 +457,11 @@ class SkyAndRain(unittest.TestCase):
                     val = {'wspd': 5.0, 'wdir': 180.0, 'wgust': 8.0, 'temp': 280.0, 'sky': 42.0}[e]
                     ts = [hour + dt.timedelta(hours=k) for k in range(-2, 36)] + [hour + dt.timedelta(hours=k) for k in range(36, 72, 3)]
                     out[e] = [(t, np.full((ny, nx), val), issued, t) for t in ts]
-            return out, issued, grid
+            # The mapping as read_ndfd makes it: kept on water (water_side).
+            return out, issued, build.water_side(grid, build.NDFD_OUTLINE) if self.real_map else grid
         return fake
+
+    real_map = False
 
     def _build(self, fail=()):
         from unittest import mock
@@ -520,6 +523,23 @@ class SkyAndRain(unittest.TestCase):
         hrs = meta['table_hours']
         for h, v in zip(hrs, s['v']['sky']):
             self.assertEqual(v is not None, h - 2 < 36 or (h - 2 < 72 and (h - 2) % 3 == 0), h)
+
+    def test_meta_says_how_wind_squares_meet_the_grid(self):
+        from unittest import mock
+        self.real_map = True
+        d, fc, meta, s, err = self._build()
+        w = meta['ndfd_water']
+        self.assertEqual(w['cap_km'], 2.5)
+        self.assertGreater(w['moved_cells'], 0)
+        self.assertLessEqual(w['moved_cells'], w['land_point_squares'])
+        self.assertIn('NDFD on the water', err)
+        self.assertFalse(any(n.startswith('No water outline') for n in meta['notes']))
+        # No outline: every square reads its nearest point, as before, and a note says so.
+        with mock.patch.object(build, 'read_outline', return_value=None):
+            d, fc, meta, s, err = self._build()
+        self.assertEqual(meta['ndfd_water']['moved_cells'], 0)
+        self.assertIsNone(meta['ndfd_water']['cap_km'])
+        self.assertIn('No water outline: each wind square reads its nearest Weather Service grid point, on land or water.', meta['notes'])
 
     def test_periods_keep_their_ends(self):
         base = dt.datetime(2026, 12, 19, 0, tzinfo=UTC)
@@ -922,6 +942,116 @@ class GridpointCheck(unittest.TestCase):
         self.assertEqual(bad, 1, out)
         self.assertIn('3 values agree, 2 differ;', out[0])
         self.assertEqual(out[1], '  windSpeed 19 10Z ours 1 theirs 10.0')
+
+
+class WaterSide(unittest.TestCase):
+    """A water square whose nearest NDFD point is on land reads the nearest
+    NDFD point on water within 2.5 km instead (forecast/build.py water_side)."""
+
+    # A made-up outline over Maryland's grid: land west of -76.50, water east.
+    @staticmethod
+    def outline():
+        g = build.GRID
+        box = dict(lon0=g['lon0'] - 0.1, lon1=g['lon1'] + 0.1, lat0=g['lat0'] - 0.1, lat1=g['lat1'] + 0.1)
+        w, h = 2000, 2000
+        img = np.zeros((h, w), dtype=bool)
+        x = int((-76.50 - box['lon0']) / (box['lon1'] - box['lon0']) * w)
+        img[:, x:] = True
+        return img, box
+
+    @staticmethod
+    def square(lat, lon):
+        return pack.cell_of(lat, lon, build.GRID, build.NY, build.NX, pack.GROUP_STRIDE['n'])
+
+    def _map(self, la, lo, outline):
+        import contextlib
+        import io
+        with contextlib.redirect_stderr(io.StringIO()):
+            return build.water_side(build.nearest_map(np.array(la), np.array(lo)), outline)
+
+    def test_a_land_point_is_swapped_for_a_water_point_within_the_cap(self):
+        j, i = self.square(38.50, -76.49)  # a water square, 0.02 degree east of the shore
+        la, lo = build.LATS[j], build.LONS[i]
+        # Nearest: a land point 0.015 degree west (about 1.3 km); a water
+        # point 0.02 degree east (about 1.7 km).
+        m = self._map([la, la], [lo - 0.015, lo + 0.02], self.outline())
+        self.assertEqual(m[0][j, i], 1)
+        self.assertEqual(m[4]['cap_km'], 2.5)
+        self.assertGreaterEqual(m[4]['moved_cells'], 1)
+        # The same point, unblended: the tables' source is the water point.
+        self.assertEqual(pack.source_point({'wind': {'map': m}}, 'n', j, i), (float(la), float(lo + 0.02)))
+
+    def test_not_swapped_beyond_the_cap(self):
+        j, i = self.square(38.50, -76.49)
+        la, lo = build.LATS[j], build.LONS[i]
+        # The water point 0.032 degree east is about 2.8 km away: too far.
+        self.assertGreater(float(build.km(la, lo, la, lo + 0.032)), 2.5)
+        m = self._map([la, la], [lo - 0.015, lo + 0.032], self.outline())
+        self.assertEqual(m[0][j, i], 0)
+
+    def test_land_squares_and_water_points_unchanged(self):
+        # Points every 0.025 degree, one column just on land at -76.501.
+        la_, lo_ = np.meshgrid(np.arange(37.8, 39.7, 0.025), np.arange(-77.501, -75.6, 0.025), indexing='ij')
+        base = build.nearest_map(la_, lo_)
+        m = self._map(la_, lo_, self.outline())
+        changed = m[0] != base[0]
+        self.assertTrue(changed.any())
+        # Only water squares whose nearest point is on land change, and each
+        # to a water point within 2.5 km of its centre.
+        wet_sq = pack.outline_cells(self.outline(), build.GRID, build.NY, build.NX, 3)
+        wet_pt = build.on_water(self.outline(), base[2], base[3])
+        self.assertFalse((changed & ~(wet_sq & ~wet_pt[base[0]])).any())
+        jj, ii = np.nonzero(changed)
+        self.assertTrue(wet_pt[m[0][jj, ii]].all())
+        self.assertLessEqual(float(build.km(build.LATS[jj], build.LONS[ii], base[2][m[0][jj, ii]], base[3][m[0][jj, ii]]).max()), 2.5)
+        j, i = self.square(38.50, -77.20)  # inland: unchanged
+        self.assertEqual(m[0][j, i], base[0][j, i])
+
+    def test_no_outline_is_as_before(self):
+        la_, lo_ = np.meshgrid(np.arange(37.8, 39.7, 0.0225), np.arange(-77.5, -75.6, 0.0225), indexing='ij')
+        base = build.nearest_map(la_, lo_)
+        m = build.water_side(base, None)
+        self.assertTrue((m[0] == base[0]).all())
+        self.assertEqual(m[4]['moved_cells'], 0)
+
+    def test_every_element_shares_the_mapping(self):
+        # Two real GRIB messages on one made-up grid (a land point and a
+        # water point beside a water square): the first makes the mapping,
+        # the second (another element or an earlier issue) reuses it.
+        import eccodes
+        j, i = self.square(38.50, -76.49)
+        la, lo = float(build.LATS[j]), float(build.LONS[i])
+        h = eccodes.codes_grib_new_from_samples('regular_ll_sfc_grib2')
+        eccodes.codes_set_long(h, 'Ni', 2)
+        eccodes.codes_set_long(h, 'Nj', 1)
+        eccodes.codes_set(h, 'latitudeOfFirstGridPointInDegrees', la)
+        eccodes.codes_set(h, 'latitudeOfLastGridPointInDegrees', la)
+        eccodes.codes_set(h, 'longitudeOfFirstGridPointInDegrees', lo - 0.015 + 360)
+        eccodes.codes_set(h, 'longitudeOfLastGridPointInDegrees', lo + 0.02 + 360)
+        eccodes.codes_set(h, 'iDirectionIncrementInDegrees', 0.035)
+        eccodes.codes_set_values(h, [1.0, 2.0])
+        raw1 = eccodes.codes_get_message(h)
+        eccodes.codes_set_values(h, [3.0, 4.0])
+        raw2 = eccodes.codes_get_message(h)
+        eccodes.codes_release(h)
+        import contextlib
+        import io
+        from unittest import mock
+        with mock.patch.object(build, 'NDFD_OUTLINE', self.outline()), contextlib.redirect_stderr(io.StringIO()):
+            m1, mapping = build.decode_message(raw1, None)
+            m2, mapping2 = build.decode_message(raw2, mapping)
+        self.assertIs(mapping2, mapping)
+        self.assertEqual(mapping[4]['cap_km'], 2.5)
+        self.assertEqual((m1[1][j, i], m2[1][j, i]), (2.0, 4.0))  # the water point's own values
+        with mock.patch.object(build, 'NDFD_OUTLINE', None):
+            m0, _ = build.decode_message(raw1, None)
+        self.assertEqual(m0[1][j, i], 1.0)  # no outline: the nearest point, as before
+
+    def test_the_real_outline_moves_squares_off_land(self):
+        outline = build.read_outline('md')
+        self.assertIsNotNone(outline)
+        self.assertTrue(build.on_water(outline, 38.556, -76.415))   # Gooses Reef
+        self.assertFalse(build.on_water(outline, 39.40, -77.30))   # Frederick County
 
 
 class RowScan(unittest.TestCase):

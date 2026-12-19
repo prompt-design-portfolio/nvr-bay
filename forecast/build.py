@@ -20,7 +20,9 @@ the source's own square of water, converted to knots, feet or degrees F.
 
 Each square of our 0.01 degree grid takes the value of the source square
 nearest its centre (no smoothing, no averaging), so a number shown is always
-one the source gave. A source that fails is marked "not available" with the
+one the source gave. One exception, for the wind grid only: a water square
+whose nearest NDFD point is on land reads the nearest NDFD point on water
+within 2.5 km instead (water_side). A source that fails is marked "not available" with the
 reason; nothing is filled in.
 
   python3 forecast/build.py --out site/map/fc           (the job)
@@ -263,7 +265,7 @@ def message_info(h, mapping):
     if mapping is None or eccodes.codes_get(h, 'numberOfPoints') != mapping[2].size:
         la = eccodes.codes_get_array(h, 'latitudes')
         lo = eccodes.codes_get_array(h, 'longitudes')
-        mapping = nearest_map(la, lo)
+        mapping = ndfd_map(la, lo)
     valid = grib_time(h, 'validity')
     return (valid, grib_values(h)[mapping[0]], grib_time(h, 'data'), period_start(h, valid)), mapping
 
@@ -479,6 +481,85 @@ def read_outline(gid, root=None):
     return img, box
 
 
+# ---------------------------------------------------------------- NDFD on the water
+# The national forecast grid's points are about 2.5 km apart and cover land
+# and water alike. Near the shore the point nearest a water square's centre
+# can stand on land, and a land point reads warmer or colder and calmer than
+# the water beside it. So a square the map's water outline calls water, whose
+# nearest point is on land, reads instead the nearest point on water, but only
+# if that point is within 2.5 km of the square's centre (about one grid
+# point's spacing): further away it would be another stretch of water, and
+# the nearest point is kept as before. Land squares, and squares whose nearest
+# point is already on water, are unchanged. Still one point per square, its
+# value as the Weather Service gave it: nothing is blended or filled in. The
+# wind, gust, direction, air, sky cover, chance of rain and the earlier
+# issues' hours all use this one mapping (message_info), so the map's frames,
+# the tap card and the tables read the same point.
+WATER_CAP_KM = 2.5
+NDFD_OUTLINE = None  # the group's water outline (read_outline), set by main()
+
+
+def km(la1, lo1, la2, lo2):
+    """Distance in km along the earth's surface (haversine, radius 6371 km)."""
+    p1, p2 = np.radians(la1), np.radians(la2)
+    a = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(np.asarray(lo2) - lo1) / 2) ** 2
+    return 2 * 6371.0 * np.arcsin(np.sqrt(a))
+
+
+def on_water(outline, lat, lon):
+    """True where a point is water on the outline picture (the pixel it falls
+    in, red >= 128 as read_outline reads it); False on land and outside the
+    picture."""
+    img, box = outline
+    h, w = img.shape
+    lat, lon = np.asarray(lat, dtype=np.float64), np.asarray(lon, dtype=np.float64)
+    y = np.floor((box['lat1'] - lat) / (box['lat1'] - box['lat0']) * h).astype(np.int64)
+    x = np.floor((lon - box['lon0']) / (box['lon1'] - box['lon0']) * w).astype(np.int64)
+    ok = (y >= 0) & (y < h) & (x >= 0) & (x < w)
+    out = np.zeros(lat.shape, dtype=bool)
+    out[ok] = img[y[ok], x[ok]]
+    return out
+
+
+def water_side(mapping, outline, cap_km=WATER_CAP_KM):
+    """The NDFD mapping with water squares moved off land points (above).
+    Returns the mapping with a fifth item saying what was done (meta.json's
+    "ndfd_water"). The squares judged are the wind's sampled squares (every
+    GROUP_STRIDE['n'] cells), the ones the frames, tables and tap card read,
+    called water as fc/water/ calls them (pack.outline_cells). With no
+    outline nothing changes."""
+    best, dist, slat, slon = mapping[:4]
+    if outline is None:
+        return (best, dist, slat, slon, dict(rule='nearest point', cap_km=None, moved_cells=0,
+                                             why='no water outline: every square reads its nearest point, on land or water'))
+    best, dist = best.copy(), dist.copy()
+    wet_pt = on_water(outline, slat, slon)
+    wet_sq = pack.outline_cells(outline, GRID, NY, NX, pack.GROUP_STRIDE['n'])
+    jj, ii = np.nonzero(wet_sq & ~wet_pt[best])
+    # Water points near our box only (the same box nearest_map looks in).
+    cand = np.nonzero(wet_pt & (slat > GRID['lat0'] - 0.3) & (slat < GRID['lat1'] + 0.3)
+                      & (slon > GRID['lon0'] - 0.3) & (slon < GRID['lon1'] + 0.3))[0]
+    moved = 0
+    if cand.size:
+        for j, i in zip(jj, ii):
+            d = km(LATS[j], LONS[i], slat[cand], slon[cand])
+            k = int(d.argmin())
+            if d[k] <= cap_km:
+                best[j, i] = cand[k]
+                dist[j, i] = d[k] / 1.609344  # miles, as nearest_map gives
+                moved += 1
+    info = dict(rule='a water square whose nearest NDFD point is on land (map water outline) reads the nearest NDFD point on water, '
+                     f'if within {cap_km} km of its centre; otherwise its nearest point',
+                cap_km=cap_km, water_squares=int(wet_sq.sum()), land_point_squares=int(jj.size), moved_cells=moved)
+    log(f'NDFD on the water: {wet_sq.sum()} water squares, {jj.size} nearest a land point, {moved} moved to a water point within {cap_km} km')
+    return best, dist, slat, slon, info
+
+
+def ndfd_map(la, lo):
+    """The mapping every NDFD element uses: the nearest point, kept on water."""
+    return water_side(nearest_map(la, lo), NDFD_OUTLINE)
+
+
 # ---------------------------------------------------------------- NWPS
 def nwps_url(now, office='lwx'):
     base = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwps/prod'
@@ -661,6 +742,17 @@ def main():
     W = {}  # what each layer has, per hour, on our grid
     P = []  # the 12-hour chance of rain: (start, end, values on our grid, issue time)
     nmap = None
+    # The map's water outline: which wind squares are water (fc/water/), and
+    # which grid points are on land (water_side), read before the wind.
+    global NDFD_OUTLINE
+    try:
+        outline = read_outline(a.group)
+    except Exception as e:
+        log('no water outline:', repr(e))
+        outline = None
+    NDFD_OUTLINE = outline
+    if outline is None:
+        notes.append('No water outline: each wind square reads its nearest Weather Service grid point, on land or water.')
 
     with tempfile.TemporaryDirectory() as tmp:
         # Wind, gust, direction, air temperature.
@@ -765,15 +857,13 @@ def main():
     # Every water square's whole table, for a tap on the water (fc/water/).
     # The wind grid covers land too: its squares are kept only where the
     # map's own water outline has water inside the square.
-    try:
-        outline = read_outline(a.group)
-    except Exception as e:
-        log('no water outline:', repr(e))
-        outline = None
     if outline is None:
         notes.append('No water outline: wind squares for a tap on the water are kept only where the wave or Bay model has water.')
     water = pack.write_water(a.out, base, table_t, W, layers, GRID, NY, NX, TILE, pop=P, outline=outline, made=iso(now))
     meta = pack.meta(now, base, frame_t, table_t, layers, GRID, NY, NX, TILE, sizes, tsize, notes, run=a.run, water=water)
+    # How the wind squares were matched to the national grid's points (water_side).
+    meta['ndfd_water'] = next((m[4] for m in (layers[n].get('map') for n in ('wind', 'sky', 'pop12') if n in layers)
+                               if m is not None and len(m) > 4), None)
     if a.group != 'md':
         meta['group'] = a.group
     with open(os.path.join(a.out, 'meta.json'), 'w') as f:
