@@ -579,12 +579,15 @@ phone draws the map, never by guessing from the device (`site/map/quality.js`):
   arriving), it measures once more after 2 s. If the visitor leaves the page
   while it measures (another app, a locked screen), that run is thrown away
   and run again a second after they come back, up to three times; a run that
-  was cut short is never saved.
+  was cut short is never saved. If the moving watch (below) steps down while
+  it measures, the watch's record stands and the probe saves nothing.
 - The result is kept on the phone (`nvr-hot-quality`) and measured again after
   two weeks or when `QUALITY_VERSION` changes.
 - On High, while the map moves, the page keeps the last 60 frame times. If
-  their median is over 35 ms (under about 29 frames a second), it steps down to
-  Standard once, silently, and saves that.
+  their median is over 35 ms, it steps down to Standard once, silently, and
+  saves that. A steady 30 frames a second holds. On a 60 Hz screen frames come
+  in whole refreshes, so the line falls between about 25 and 28 frames a
+  second, depending on how even the frames are.
 - The tier never steps up during a visit. A better measurement is saved for
   the next visit.
 - The existing slow-phone step-down of the forecast streaks (fewer streaks,

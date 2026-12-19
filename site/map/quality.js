@@ -37,8 +37,10 @@ export const PROBE = Object.freeze({ frames: 40, warmup: 5, maxMs: 1500, retries
 // frames in ten take 34 ms or less (two 60 Hz frames).
 export const HIGH_IF = Object.freeze({ med: 20, p90: 34 });
 // While moving on high: step down if the median of the last 60 frames drawn
-// while moving is over 35 ms (under about 29 a second). A steady 30 a second
-// (33.3 ms, as on a phone in low-power mode) holds 30 and is not slow.
+// while moving is over 35 ms. A steady 30 a second (33.3 ms, as on a phone in
+// low-power mode) holds 30 and is not slow. On a 60 Hz screen frames come in
+// whole refreshes (33.3 or 50 ms), so this trips somewhere between about 25
+// and 28 a second, depending on how even the frames are.
 export const MOVING = Object.freeze({ frames: 60, med: 35 });
 
 export const quantile = (xs, q) => {
@@ -80,7 +82,7 @@ export function createQuality({ search = location.search, storage = globalThis.l
   const read = () => { try { return JSON.parse(storage?.getItem(QUALITY_KEY) || 'null'); } catch { return null; } };
   const write = v => { try { storage?.setItem(QUALITY_KEY, JSON.stringify(v)); } catch { /* private mode */ } };
   const st = startState({ search, saved: read(), now: now() });
-  let tier = st.tier, measured = null, steps = [], probing = false;
+  let tier = st.tier, measured = null, steps = [], probing = false, cuts = 0;
   const fns = new Set();
   // Resolves once the tier for this visit is known (at once, unless it is being measured).
   let settle; const settled = new Promise(r => { settle = r; });
@@ -115,21 +117,28 @@ export function createQuality({ search = location.search, storage = globalThis.l
 
   async function probe(map) {
     if (probing) return; probing = true; readout();
+    const from = tier;
     try {
       let r = null;
-      for (let i = 0, cuts = 0; ;) {
-        await visible();
+      for (let i = 0; ;) {
+        // Only on a visible page, and a second after the visitor comes back.
+        while (document.hidden) { await visible(); await wait(1000); }
         const f = await frames(map);
         // Left the page while measuring: throw the run away and measure again once back.
-        if (f.cut) { r = null; if (++cuts > PROBE.rerun) break; await visible(); await wait(1000); continue; }
+        if (f.cut) { r = null; if (++cuts > PROBE.rerun) break; readout(); continue; }
         r = decideTier(f.t);
         // A busy moment (data arriving) makes frames uneven: try once more.
         if (r.why !== 'uneven' || ++i > PROBE.retries) break;
         await wait(2000);
       }
-      // No clean run (the visitor kept leaving): nothing is saved, the visit
-      // stays on its tier with the moving watch, and the next visit measures.
+      // The last run was cut short and the visitor kept leaving: nothing is
+      // saved (not even an earlier uneven run, which only ever asks for a
+      // retry), the visit stays on its tier with the moving watch, and the
+      // next visit measures.
       if (!r) return;
+      // The moving watch stepped down while this ran: these frames are not
+      // High's, and the watch's record stands.
+      if (tier !== from) return;
       measured = r;
       save(r.tier, r, `probe-${r.why}`);
       // Down now if needed; up only from the next visit.
@@ -159,7 +168,7 @@ export function createQuality({ search = location.search, storage = globalThis.l
       document.body.append(box);
     }
     const m = measured, r = v => (v == null ? '-' : v.toFixed(1));
-    box.textContent = `quality ${tier} (${st.source})\nprobe ${m ? `${m.why} med ${r(m.med)} p90 ${r(m.p90)} n ${m.n}` : probing ? 'running' : 'not run'}\nsteps ${steps.map(s => `${s.to}:${s.why}`).join(' ') || 'none'}\noff ${[...st.fxOff].join(',') || 'none'}${saveData ? ' saveData' : ''}`;
+    box.textContent = `quality ${tier} (${st.source})\nprobe ${m ? `${m.why} med ${r(m.med)} p90 ${r(m.p90)} n ${m.n}` : probing ? 'running' : cuts ? 'not saved' : 'not run'}${cuts ? ` (cut ${cuts})` : ''}\nsteps ${steps.map(s => `${s.to}:${s.why}`).join(' ') || 'none'}\noff ${[...st.fxOff].join(',') || 'none'}${saveData ? ' saveData' : ''}`;
   }
 
   const api = {
@@ -181,7 +190,7 @@ export function createQuality({ search = location.search, storage = globalThis.l
       if (st.measure) map.once('idle', () => setTimeout(() => probe(map), 300));
     },
     stepDown(why = 'asked') { if (tier !== 'standard') { save('standard', null, why); set('standard', why); } },
-    info: () => ({ tier, source: st.source, measured, steps: steps.slice(), flags: { ...FLAGS }, off: [...st.fxOff], saveData, version: QUALITY_VERSION }),
+    info: () => ({ tier, source: st.source, measured, cuts, steps: steps.slice(), flags: { ...FLAGS }, off: [...st.fxOff], saveData, version: QUALITY_VERSION }),
   };
   return api;
 }

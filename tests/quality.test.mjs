@@ -213,3 +213,45 @@ test('probe: a visitor who keeps leaving gets no saved tier and stays on the wat
     assert.equal(store.getItem(QUALITY_KEY), null, 'nothing saved: the next visit measures');
   } finally { performance.now = realNow; delete globalThis.document; }
 });
+
+test('probe: back, away again within the second, back: measured a second after the last return', async () => {
+  const realNow = performance.now;
+  const doc = globalThis.document = fakeDocument();
+  try {
+    const map = fakeMap(() => 16.7, 5); performance.now = () => map.now();
+    const store = memory();
+    const q = createQuality({ search: '', storage: store, now: () => 5000, saveData: false });
+    q.start(map); map.emit('idle');
+    await new Promise(r => setTimeout(r, 330));
+    doc.set(true); await new Promise(r => setTimeout(r, 20)); doc.set(false);   // cut, back
+    await new Promise(r => setTimeout(r, 300)); doc.set(true);                   // away again inside the second
+    await new Promise(r => setTimeout(r, 20)); doc.set(false);                   // back for good
+    await new Promise(r => setTimeout(r, 600));
+    assert.equal(q.info().measured, null, 'no run yet: the page has only just come back');
+    assert.equal(store.getItem(QUALITY_KEY), null);
+    await q.settled();
+    assert.equal(q.info().measured.why, 'fast');
+    assert.equal(q.info().cuts, 1);
+  } finally { performance.now = realNow; delete globalThis.document; }
+});
+
+test('probe: a step down by the moving watch while the probe waits is kept, not overwritten', async () => {
+  const realNow = performance.now;
+  const doc = globalThis.document = fakeDocument();
+  try {
+    let ms = 16.7; const map = fakeMap(() => ms, 5); performance.now = () => map.now();
+    const store = memory();
+    const q = createQuality({ search: '', storage: store, now: () => 5000, saveData: false });
+    q.start(map); map.emit('idle');
+    await new Promise(r => setTimeout(r, 330));
+    doc.set(true); await new Promise(r => setTimeout(r, 20)); doc.set(false);   // cut: the rerun waits a second
+    ms = 50; map.emit('movestart');                                              // a slow pan meanwhile
+    for (let i = 0; i < MOVING.frames + 2; i++) { map.triggerRepaint(); await new Promise(r => setTimeout(r, 7)); }
+    map.emit('moveend'); ms = 16.7;
+    assert.equal(q.tier, 'standard');
+    await q.settled();
+    assert.equal(q.tier, 'standard');
+    assert.equal(JSON.parse(store.getItem(QUALITY_KEY)).why, 'moving', 'the watch\u2019s record stands');
+    assert.equal(q.info().measured, null);
+  } finally { performance.now = realNow; delete globalThis.document; }
+});
