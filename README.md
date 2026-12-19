@@ -576,11 +576,14 @@ phone draws the map, never by guessing from the device (`site/map/quality.js`):
   median frame takes 20 ms or less and nine frames in ten take 34 ms or less;
   otherwise it steps down to Standard. If the frames are uneven (the median
   is fast but more than one frame in ten is slow, as when data is still
-  arriving), it measures once more after 2 s.
+  arriving), it measures once more after 2 s. If the visitor leaves the page
+  while it measures (another app, a locked screen), that run is thrown away
+  and run again a second after they come back, up to three times; a run that
+  was cut short is never saved.
 - The result is kept on the phone (`nvr-hot-quality`) and measured again after
   two weeks or when `QUALITY_VERSION` changes.
 - On High, while the map moves, the page keeps the last 60 frame times. If
-  their median is over 33 ms (under 30 frames a second), it steps down to
+  their median is over 35 ms (under about 29 frames a second), it steps down to
   Standard once, silently, and saves that.
 - The tier never steps up during a visit. A better measurement is saved for
   the next visit.
@@ -593,8 +596,8 @@ The new visuals and their flags (`FLAGS` in `quality.js`). Set a flag to
 
 | Flag | What it does on High |
 | --- | --- |
-| `hd` | The satellite picture at the screen's own density on 2x and 3x screens: the same USGS tiles, asked for one level deeper (`tileSize` 128, layer `base-img-hd`), from map zoom 8 in (`HD_MINZOOM`). It is added once the first view has loaded and the tier is settled, and fades in over 0.4 s when its tiles for the view are in; after that `base-img` is drawn only below zoom 8, so no tile is loaded twice. Below zoom 8 the deeper tiles would be USGS's patchwork of county photos and about ten times the bytes, so `base-img` stays there. Not on 1x screens, and not for a browser set to save data. |
-| `underlay` | A coarse copy of the picture (`tileSize` 2048, three levels shallower than `base-img`, layer `base-img-lo`) under the sharp one, so panning and zooming show a soft picture, not bare ground, while the sharp tiles arrive. Without it, High showed more bare ground while panning than Standard. Only with `hd`. |
+| `hd` | The satellite picture at the screen's own density on 2x and 3x screens: the same USGS tiles, asked for one level deeper (`tileSize` 128, layer `base-img-hd`), from map zoom 8 in (`HD_MINZOOM`). It is added once the first view has loaded and the tier is settled, and fades in over 0.4 s when its tiles for the view are in; after that `base-img` is drawn only below zoom 8, so no tile is loaded twice. Below zoom 8 the deeper tiles would be USGS's patchwork of county photos and about ten times the bytes, so `base-img` stays there. Not on 1x screens, and not when the browser says it is set to save data (Chrome on Android and computers; Safari and Firefox do not tell the page, so an iPhone in Low Data Mode still gets it). |
+| `underlay` | A coarse copy of the picture (`tileSize` 2048, three levels shallower than `base-img`, layer `base-img-lo`) under both `base-img` and the sharp copy, so panning and zooming show a soft picture, not bare ground, while their tiles arrive. It shows only where neither has its tile yet. Without it, High showed more bare ground while panning than Standard. Only with `hd`, and likewise not when the browser says to save data. |
 | `grade` | A colour grade instead of the old dulling (contrast 0.1, saturation 0.15, brightness 0.02 to 0.92; `GRADE` in `imagery.js`): saturation about 1.4 times today's, contrast about 1.13 times, brightness within 10%. White labels keep at least 1.6:1 against the brightest 5% of land before their dark halo, and no land pixel comes near the heat's gold. Found by `tools/visual/grade.py` (below). |
 | `fade` | New satellite tiles fade in (0.25 s for the sharp copy, 0.15 s as before for `base-img`; none with reduced motion), and the ground under the satellite picture is the picture's typical land colour (`GROUND`, #6a715c) instead of dark grey, so a tile still loading does not flash dark. |
 
@@ -610,8 +613,10 @@ Shift+arrow keys that turn or tilt the map are switched off, and the map
 cannot be tilted (owners, 19 Dec 2026).
 
 **Sources and licences of the map's picture.** The satellite picture is USGS
-The National Map `USGSImageryOnly` (USDA NAIP; U.S. Government work, public
-domain), loaded from USGS as the map moves, on both tiers. The High tier asks
+The National Map `USGSImageryOnly` (USDA NAIP from USGS's level 9 in; NASA
+Blue Marble and Landsat when zoomed out, as the service describes itself;
+U.S. Government works, public domain), loaded from USGS as the map moves, on
+both tiers. The About page credits all three. The High tier asks
 for the same tiles at a finer level; it adds no source. The charts are NOAA's
 electronic navigational charts, used under NOAA's ENC user agreement, which
 the About page links (`site/map/about.html`, Licences). Land relief from USGS
@@ -631,7 +636,7 @@ tiles on 19 Dec 2026 (the same at 2x and 3x, since 3x phones get 2x density):
 | Tangier Sound | 241 KB | 983 KB |
 
 That is about 4 to 6 times the bytes at the close views. Standard, and a
-browser set to save data, load exactly what they loaded before. The sharp
+browser that says it is set to save data, load exactly what they loaded before. The sharp
 tiles are asked for only after the first view is in, so they do not delay
 the first load.
 
