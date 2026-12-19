@@ -32,7 +32,9 @@ The test checks the boxes on both tiers (`?quality=standard` at 1x,
 `?quality=high` at 2x, where the sharper picture is drawn) and allows no
 movement at all: the boxes repeat to the hundredth of a pixel here.
 `VISUAL_TOLERANCE` (CSS px) is for a machine whose text measures
-differently.
+differently. `VISUAL_SETTLE_MS` raises the 45 s the map has to be still at
+each view; the GitHub check sets 150 s, as its runner draws in software on
+two cores.
 
 The page is opened with the frozen data in `../fixtures/visual-2026-12-19`,
 the saved forecast in `../fixtures/forecast-2026-12-19` with the clock at

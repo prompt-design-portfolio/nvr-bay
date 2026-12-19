@@ -89,7 +89,10 @@ export async function openMap(ctx, url, { hold = true } = {}) {
 // Until the map is still with its tiles in, nothing has been asked for in
 // `quiet` ms and the fonts are in; then two frames for what follows a move.
 // The time it took in ms, or -1 if it never settled within `max`.
-export async function settle(page, { quiet = 600, max = 45000 } = {}) {
+// VISUAL_SETTLE_MS raises the limit on a slow machine (the GitHub runner
+// draws four 2x pages at once in software).
+export const SETTLE_MS = +(process.env.VISUAL_SETTLE_MS || 45000);
+export async function settle(page, { quiet = 600, max = SETTLE_MS } = {}) {
   const t0 = Date.now();
   let ms = -1;
   while (Date.now() - t0 < max) {
@@ -209,7 +212,7 @@ export async function collectBoxes(browser, url, { dpr = 3, query = '', views = 
       await setState(page, st);
       for (const v of views) {
         await goView(page, v, first);
-        if (await settle(page) < 0) errors.push(`${st.name}, ${v.name}: the map was not still within 45 s`);
+        if (await settle(page) < 0) errors.push(`${st.name}, ${v.name}: the map was not still within ${SETTLE_MS / 1000} s`);
         out[`${v.id}/${st.id}`] = await uiBoxes(page);
         await onView?.(page, v, st);
       }
@@ -225,7 +228,7 @@ export async function collectStyles(browser, url, { dpr = 3, query = 'quality=st
   try {
     const page = await openMap(ctx, `${url}/map/?${query ? query + '&' : ''}waves=0&tour=0`);
     const errors = [];
-    for (const b of BASES) { await setBase(page, b.id); if (await settle(page) < 0) errors.push(`${b.name}: the map was not still within 45 s`); styles[b.id] = await mapStyle(page); }
+    for (const b of BASES) { await setBase(page, b.id); if (await settle(page) < 0) errors.push(`${b.name}: the map was not still within ${SETTLE_MS / 1000} s`); styles[b.id] = await mapStyle(page); }
     return { styles, errors: [...errors, ...page.errors] };
   } finally { await ctx.close(); }
 }

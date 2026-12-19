@@ -59,7 +59,13 @@ jobs:
           sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-nvr-visual.conf
           fc-cache -f
           fc-match system-ui
+      # The runner draws in software on two cores, four phone pages at once:
+      # give the map up to 2.5 min to be still at each view (45 s locally).
       - name: No interface element moved, and the Standard map is today's
         run: npm run test:visual
+        env:
+          VISUAL_SETTLE_MS: '150000'
       - name: Quality tiers, the High picture, a failed imagery server, the flat map and credits
         run: npm run test:quality
+        env:
+          VISUAL_SETTLE_MS: '150000'
