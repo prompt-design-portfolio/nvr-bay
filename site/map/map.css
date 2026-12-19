@@ -674,6 +674,25 @@ section.fc .fcsrc-list li.nr { color: var(--ash); }
 @media (hover: hover) { .joinbar button[type=submit]:hover { background: var(--gold-hover); } }
 .joinbar button[type=submit]:active { background: var(--gold-press); }
 .joinbar button[type=submit]:focus-visible { outline: 2px solid var(--white); outline-offset: 1px; }
+/* ▾ is a quiet icon, not a third box; 44 px to touch (it reaches over the
+   bar's edge on its right). */
+.joinbar .jb-fold { position: relative; width: 40px; height: var(--tap); border: 0; border-radius: var(--r-ctl); background: none; color: var(--ash); font-size: var(--fs-4); line-height: 1; -webkit-tap-highlight-color: transparent; }
+.joinbar .jb-fold::before { content: ''; position: absolute; inset: 0 -4px 0 0; }
+.joinbar .jb-fold:hover, .joinbar .jb-fold:focus-visible { background: none; border-color: transparent; color: var(--ash); }
+@media (hover: hover) { .joinbar .jb-fold:hover { color: var(--white); } }
+.joinbar .jb-fold:active { background: var(--seam); color: var(--white); }
+.joinbar .jb-fold:focus-visible { outline: 2px solid var(--white); outline-offset: -2px; }
+/* The folded chip: 44 px tall, an 11 px name, the ▴ clear. */
+.joinbar .jb-chip { height: var(--tap); padding: 0 14px 0 12px; font-size: var(--fs-2); -webkit-tap-highlight-color: transparent; }
+.joinbar .jb-chip b { font-size: var(--fs-1); font-stretch: 100%; letter-spacing: .05em; font-weight: 700; }
+.joinbar .jb-chip .jb-up { font-size: var(--fs-2); line-height: 1; }
+.joinbar .jb-chip:hover, .joinbar .jb-chip:focus-visible { background: none; color: var(--white); }
+@media (hover: hover) { .joinbar .jb-chip:hover { color: var(--gold); } }
+.joinbar .jb-chip:active { background: var(--seam); }
+.joinbar .jb-chip:focus-visible { outline: 2px solid var(--white); outline-offset: 1px; }
+/* Joined: the check and words from the bar's left edge, 14 px. */
+.joinbar.done { justify-content: flex-start; min-height: var(--tap); padding: 0 14px; }
+.joinbar .done-tx { font-size: var(--fs-4); line-height: 20px; }
 
 /* Phones and tablets up to 1099 px: the name and offer on a row above the
    email box and button. The name is Archivo at its normal width: the
