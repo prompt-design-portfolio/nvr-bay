@@ -884,6 +884,12 @@ is running at the time).
     npm run test:forecast-browser  # the forecast layers on the built site/map/fc (skipped without one; the
                                    # one-layer-at-a-time test uses the saved 19 Dec forecast, clock held)
     npm run test:evening           # the 14 Dec evening, clock held
+    npm run test:visual            # nothing in the interface moved, and ?quality=standard draws today's map,
+                                   # against tests/visual/ (frozen data, clock held, stand-in imagery)
+    node tools/visual/measure.mjs --out DIR [--query quality=high]
+                                   # screenshots, frame rates and first load on a phone (top of the file)
+    node tools/visual/sheet.mjs --out DIR SHOTS [SHOTS2]
+                                   # contact sheets of those screenshots, before and after row by row
     node --test tests/fctable.browser.mjs tests/fctable-map.browser.mjs tests/va.browser.mjs
                                    # va's forecast checks need Virginia's forecast first:
                                    # python3 forecast/keep_live.py site/map/fc-va --group va

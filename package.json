@@ -10,7 +10,8 @@
     "test:forecast": "python3 -m unittest discover -s forecast -p 'test_*.py'",
     "test:forecast-browser": "node --test tests/forecast.browser.mjs",
     "test:evening": "node --test tests/evening.browser.mjs",
-    "test:live": "node --test tests/live.browser.mjs"
+    "test:live": "node --test tests/live.browser.mjs",
+    "test:visual": "node --test tests/visual.browser.mjs"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",
