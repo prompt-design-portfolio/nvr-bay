@@ -71,7 +71,7 @@ async function shots() {
         await page.waitForFunction(() => window.nvrQuality.imagery().hd === 'shown', null, { timeout: 60000 }).catch(() => console.error(`${file}: the sharp copy did not show`));
         await settle(page);
       }
-      await page.screenshot({ path: path.join(OUT, file) });
+      await page.screenshot({ path: path.join(OUT, file), timeout: 180000 });
       meta.gl ??= await glInfo(page);
       res.push({ view: v.id, state: st.id, dpr, file, ...(await page.evaluate(() => ({ view: window.nvrView(), fc: window.nvrForecastStats?.get() ?? null }))) });
       console.log('shot', file);
