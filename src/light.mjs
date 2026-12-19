@@ -186,8 +186,12 @@ export function buildLive({ raw, config, now, base, previous = null, slot, label
 }
 
 // NDBC's files hold 45 days; the history keeps the two header lines and the
-// newest 12 rows (the rows are newest first). Every other answer is whole.
-export const NDBC_ROWS = 12;
+// newest day of rows (the rows are newest first), the same 144 rows
+// (24 x 6, one each 10 minutes) the readings are taken from, so the history
+// gives back every reading the light file showed. The spec's 12 rows (2
+// hours) dropped wave readings older than that, which still count as fresh
+// for 3 hours. Every other answer is whole.
+export const NDBC_ROWS = 24 * 6;
 export function trimNdbc(body) {
   if (typeof body !== 'string') return body;
   const lines = body.split('\n').filter(Boolean);
@@ -205,13 +209,16 @@ export function historyRecord({ day, slot, checkedAt, groups }) {
 // Fetching with a time limit for the whole group, on top of each request's
 // own: the job has 4 minutes in all, and a slow source must not use them up.
 // After the limit every request still to go fails at once, and is shown as
-// not reporting.
+// not reporting: the request under way is stopped, and no try is waited for
+// or made (the fetch's `deadline`, passed on to fetchAll).
 export function limitedFetch(fetchImpl, ms) {
   const deadline = AbortSignal.timeout(ms);
-  return (url, opts = {}) => {
+  const f = (url, opts = {}) => {
     if (deadline.aborted) return Promise.reject(new Error('not fetched within the light refresh\u2019s time limit'));
     return fetchImpl(url, { ...opts, signal: opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline });
   };
+  f.deadline = deadline;
+  return f;
 }
 
 // The whole build for every public group. Writes nothing unless it can
@@ -235,7 +242,7 @@ export async function buildSite({ root = ROOT, site, now = () => new Date(), slo
   if (ids.length !== 1 || !ids[0]) return { ok: false, reason: `the base site's reports name different updates or none (${bases.map(b => `${b.group.id}: ${b.base?.run?.id || 'none'}`).join(', ')})` };
   const started = now();
   const label = fmtTime(mdAt(day, Number(slot.slice(0, 2)) * 60 + Number(slot.slice(3))));
-  const raws = await Promise.all(bases.map(b => fetchAll(livePlan(b.config, started), { tries, timeoutMs, fetchImpl: limitedFetch(fetchImpl, limitMs) })));
+  const raws = await Promise.all(bases.map(b => { const f = limitedFetch(fetchImpl, limitMs); return fetchAll(livePlan(b.config, started), { tries, timeoutMs, fetchImpl: f, deadline: f.deadline }); }));
   const answered = raws.reduce((n, raw) => n + Object.values(raw).filter(r => r.status === 200).length, 0);
   if (!answered) return { ok: false, reason: 'every request of every group failed' };
   // When the sources were read: the end of fetching, so a warning that ended

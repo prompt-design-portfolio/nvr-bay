@@ -41,6 +41,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      # The job's start, for the time check before the upload.
+      - name: Note the start time
+        run: date +%s > "$RUNNER_TEMP/light-started"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -69,6 +72,17 @@ jobs:
       - name: Check again that this is still the live site
         if: steps.should.outputs.go == 'true'
         run: node src/light-site.mjs --check "$RUNNER_TEMP/site"
+      # The fetches stop at 90 seconds, but finding the live site can be slow
+      # too. With more than 150 of the job's 240 seconds used, the uploads
+      # and the publish might not finish before the job is stopped, which
+      # would leave it unclear whether the page went live: nothing is
+      # published instead, and the next light refresh tries again.
+      - name: Enough time left to publish
+        if: steps.should.outputs.go == 'true'
+        run: |
+          used=$(( $(date +%s) - $(cat "$RUNNER_TEMP/light-started") ))
+          echo "$used of the job's 240 seconds used"
+          if [ "$used" -gt 150 ]; then echo "Too little time left to publish safely; nothing published."; exit 1; fi
       - name: Keep this run's history for 3 days
         if: steps.should.outputs.go == 'true'
         uses: actions/upload-artifact@v4

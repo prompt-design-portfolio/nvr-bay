@@ -120,6 +120,20 @@ test('the light file\u2019s readings, rivers and warnings are the report\u2019s,
     // Health: the same sources, in the report's shape, without the tide predictions and forecasts.
     for (const h of live.health) assert.deepEqual(Object.keys(h), ['name', 'ok', 'failed', 'notes']);
     assert.deepEqual(new Set(live.health.map(h => h.name)), new Set(fresh.health.map(h => h.name).filter(n => live.health.some(x => x.name === n))));
+    // and for each, the same count not reporting (on 18 Dec every failure
+    // was a measured reading). The buoys and gauges are read in full, so
+    // their reporting counts match too; the Weather Service's is the
+    // warnings alone and the tides' leaves out the predictions, which the
+    // light refresh does not read.
+    assert.ok(live.health.length >= 3, `${live.health.length} sources`);
+    for (const h of live.health) {
+      const f = fresh.health.find(x => x.name === h.name);
+      assert.ok(f, h.name);
+      assert.equal(h.failed, f.failed, h.name);
+      if (h.name === 'National Weather Service') assert.equal(h.ok, 1, h.name);
+      else if (h.name === 'NOAA tides and currents') assert.ok(h.ok > 0 && h.ok < f.ok, h.name);
+      else assert.equal(h.ok, f.ok, h.name);
+    }
     assert.equal(live.format, FORMAT);
     assert.equal(live.base_run, '2026-12-18T12:30');
     assert.ok(!('run' in live), 'the light file never uses "run"');
@@ -196,6 +210,35 @@ test('the build reads the readings again: a newer answer replaces the update\u20
   const { disagrees, ...got } = live.stations[st.id].readings.water_temperature;
   assert.deepEqual(got, { ok: true, at: '2026-12-18T19:24:00.000Z', value: was + 0.4, unit: '°F', flagged: false });
   assert.equal(MD_REPORT.regions.flatMap(r => r.stations).find(s => s.id === st.id).readings.water_temperature.value, was, 'the update had the older one');
+});
+
+test('the time limit for the fetches is a real limit: once it passes, no request waits to try again', async () => {
+  // Every source hangs until it is stopped. Before the fix each batch of 4
+  // still waited 3 seconds between its two tries after the limit (about 40
+  // seconds for Maryland's requests with a 1-second limit).
+  const hanging = (url, { signal } = {}) => new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+  // (A real request holds the process open; these stand-ins need a timer.)
+  const hold = setInterval(() => {}, 1000);
+  const dir = baseSite();
+  const before = snapshot(dir);
+  const t0 = Date.now();
+  const r = await buildSite({ site: dir, slot: '14:30', day: '2026-12-18', now: () => new Date('2026-12-18T19:31:00Z'), fetchImpl: hanging, tries: 2, timeoutMs: 8000, limitMs: 300 }).finally(() => clearInterval(hold));
+  const took = Date.now() - t0;
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /every request of every group failed/);
+  assert.ok(took < 2500, `took ${took} ms with a 300 ms limit`);
+  assert.deepEqual(snapshot(dir), before, 'nothing written');
+  // Answers that came before the limit are kept; the rest fail at once.
+  const { fetchAll } = await import('../src/sources.mjs');
+  let n = 0;
+  const some = (url, opts) => (n++ < 4 ? Promise.resolve(new Response('x', { status: 200 })) : Promise.reject(new Error('refused')));
+  const deadline = AbortSignal.timeout(200);
+  const reqs = Array.from({ length: 40 }, (_, i) => ({ key: `k${i}`, url: `https://example.invalid/${i}` }));
+  const t1 = Date.now();
+  const out = await fetchAll(reqs, { tries: 2, timeoutMs: 8000, fetchImpl: some, deadline });
+  assert.ok(Date.now() - t1 < 1500, `${Date.now() - t1} ms`);
+  assert.equal(Object.values(out).filter(o => o.status === 200).length, 4);
+  assert.equal(Object.keys(out).length, 40, 'every request is answered or shown as failed');
 });
 
 test('A failed refresh leaves the page untouched: every source failing writes no light file and exits non-zero', async () => {
@@ -337,15 +380,30 @@ test('--should-run from the command line writes go and slot for the job', () => 
   assert.deepEqual(run('2026-12-18T19:55:00Z'), { go: 'false' });
 });
 
-test('NDBC answers are trimmed to the two header lines and the newest 12 rows; the newest reading is the same', () => {
+test('NDBC answers are trimmed to the two header lines and the newest day of rows; every reading is the same', () => {
+  assert.equal(NDBC_ROWS, 144, 'the rows the readings are taken from (src/parse.mjs ndbcTable)');
   const k = Object.keys(MD_RAW).find(x => x.startsWith('ndbc:') && MD_RAW[x].status === 200);
   const body = MD_RAW[k].body;
   const t = trimNdbc(body);
   const lines = t.split('\n').filter(Boolean);
   assert.equal(lines.length, 2 + NDBC_ROWS);
-  assert.deepEqual(lines, body.split('\n').filter(Boolean).slice(0, 14));
-  assert.ok(body.length > 20 * t.length, 'the 45-day file is far bigger');
-  assert.deepEqual(P.ndbcLatest({ status: 200, body: t }), P.ndbcLatest(MD_RAW[k]));
+  assert.deepEqual(lines, body.split('\n').filter(Boolean).slice(0, 2 + NDBC_ROWS));
+  assert.ok(body.length > 5 * t.length, `the 45-day file is far bigger (${body.length} against ${t.length})`);
+  // Every NDBC answer of both groups gives the same newest values, and the
+  // light file built from the trimmed answers is the one built from the
+  // whole ones (the 12-row trim lost 44042's 14:54Z waves).
+  let n = 0;
+  for (const raw of [MD_RAW, VA_RAW]) for (const [key, v] of Object.entries(raw)) {
+    if (!/^ndbc(-ocean)?:/.test(key) || v.status !== 200) continue;
+    const tb = { ...v, body: trimNdbc(v.body) };
+    assert.deepEqual(P.ndbcLatest(tb), P.ndbcLatest(v), key);
+    n++;
+  }
+  assert.ok(n > 5, `${n} NDBC answers`);
+  for (const [config, raw, report, now, group] of [[md, MD_RAW, MD_REPORT, MD_NOW, 'md'], [va, VA_RAW, VA_REPORT, VA_NOW, 'va']]) {
+    const args = { config, now, base: { run: report.run, last_good: report.last_good }, slot: '12:30', label: '12:30 pm', group };
+    assert.deepEqual(buildLive({ ...args, raw: trimRaw(structuredClone(raw)) }), buildLive({ ...args, raw: structuredClone(raw) }), group);
+  }
   // A short file stays whole; a failed answer has no body to trim.
   assert.equal(trimNdbc('#A B\n#x y\n1 2\n'), '#A B\n#x y\n1 2\n');
   const raw = trimRaw({ 'ndbc:X': { status: 0, error: 'timed out' }, 'nws:alerts': MD_RAW['nws:alerts'], [k]: MD_RAW[k] });
@@ -392,8 +450,15 @@ test('the day\u2019s history is written once, for finished days only, and is nev
   assert.deepEqual(archivedRuns(root), []);
   const files = fs.readdirSync(path.join(root, 'archive'), { recursive: true }).map(String);
   assert.ok(!files.some(f => /run\.json$|report\.json$/.test(f)), files.join(', '));
-  // The writer itself refuses to overwrite.
-  assert.throws(() => fs.writeFileSync(lightDayFile(root, '2026-12-18'), 'x', { flag: 'wx' }));
+  // The writer itself refuses to overwrite, even past its own check: with
+  // the file made after that check (here, the check told it is not there),
+  // the write fails (flag wx) and the file stays as it was.
+  const exists = fs.existsSync;
+  fs.existsSync = () => false;
+  try {
+    assert.throws(() => writeLightDay(root, '2026-12-18', [rec('2026-12-18', '06:30')]), { code: 'EEXIST' });
+  } finally { fs.existsSync = exists; }
+  assert.ok(fs.readFileSync(lightDayFile(root, '2026-12-18')).equals(bytes));
 });
 
 // The live page, served by hand from a folder.
@@ -473,6 +538,11 @@ test('light.yml: should-run gates every later step; a failure skips the rest; th
   assert.ok(idx.every(i => i > at), JSON.stringify(idx));
   assert.deepEqual([...idx].sort((a, b) => a - b), idx, 'in this order');
   assert.equal(steps.filter(s => s.uses?.startsWith('actions/deploy-pages')).length, 1, 'published once, never retried');
+  // Nothing is uploaded or published with more than 150 of the 240 seconds used.
+  assert.equal(steps[0].run, 'date +%s > "$RUNNER_TEMP/light-started"');
+  const late = steps.findIndex(s => s.name === 'Enough time left to publish');
+  assert.ok(late > idx[2] && late < idx[3], 'after the check, before the uploads');
+  assert.match(steps[late].run, /-gt 150 \]; then .*exit 1/);
   const build = steps[idx[1]];
   assert.match(build.run, /--site "\$RUNNER_TEMP\/site"/);
   assert.match(build.run, /--slot "\$\{\{ steps\.should\.outputs\.slot \}\}"/);

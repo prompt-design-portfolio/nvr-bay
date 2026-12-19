@@ -62,11 +62,13 @@ readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm
   (each publish keeps its upload 3 days), takes it only if its update files
   match the live page byte for byte (`src/light-site.mjs`), adds only the
   light files and publishes. If anything fails, nothing is published and the
-  page stays as it was; it never retries. It never commits: each run's
-  trimmed answers (the buoys' newest 12 rows) and light files are kept 3 days
+  page stays as it was; it never retries. Its fetches stop at 90 seconds, and
+  it publishes nothing once 150 of its 4 minutes are used, so a publish is
+  never cut off half way. It never commits: each run's
+  trimmed answers (the buoys' newest day of rows) and light files are kept 3 days
   as a GitHub artifact, and the next update saves each finished day's in
   `archive/YYYY/MM/DD/light.json.gz` in its own commit (`src/light-day.mjs`;
-  about 14 KB gzipped a run for Maryland and Virginia, measured on the 18 Dec
+  about 33 KB gzipped a run for Maryland and Virginia, measured on the 18 Dec
   2026 12:30 pm answers). It has no GitHub timer: the owners' Claude
   scheduled task starts it at :31, and it does nothing more than 20 minutes
   after its slot, within 15 minutes of an update, or while the due update is

@@ -185,11 +185,6 @@ jobs:
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
           SHOPIFY_ADMIN_TOKEN: ${{ secrets.SHOPIFY_ADMIN_TOKEN }}
         run: node src/spots.mjs --always
-      # 3. Save the update in the archive, then publish it, once. The hourly
-      # count (spots.yml) may have saved its files while this update ran: if
-      # so, its files are kept in place of this update's count, so the two
-      # never clash in the save. They are the newer ones, and the next count
-      # works from them, so no held spot is lost or counted twice.
       # The light refreshes of each finished day (the last 3 days whose 6:30
       # pm refresh is over and that have no file yet), from their 3-day
       # artifacts into archive/YYYY/MM/DD/light.json.gz, written once and
@@ -202,6 +197,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node src/light-day.mjs --archive
+      # 3. Save the update in the archive, then publish it, once. The hourly
+      # count (spots.yml) may have saved its files while this update ran: if
+      # so, its files are kept in place of this update's count, so the two
+      # never clash in the save. They are the newer ones, and the next count
+      # works from them, so no held spot is lost or counted twice.
       - name: Save it in the archive
         if: steps.run.outputs.ran == 'true'
         run: |
