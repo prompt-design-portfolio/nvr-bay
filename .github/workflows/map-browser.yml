@@ -1,0 +1,48 @@
+# The Hot Map's browser tests (owners, 19 Dec 2026: "as a separate check").
+# They open the map in Chromium at phone size, with saved data and stand-in
+# pictures for USGS's tiles, so they never reach a live server:
+#   test:visual   no interface element moved or changed size in the five views
+#                 and four layer states, and the Standard tier's map style is
+#                 exactly today's (tests/visual/).
+#   test:quality  the quality tiers, the High tier's sharper graded picture and
+#                 its step down, a failed imagery server, the flat north-up map
+#                 and the credits (tests/quality.browser.mjs).
+# It runs when the map's code or these tests change, on any branch, so work
+# is checked before it reaches main. It never publishes or saves anything;
+# a failure here does not stop the Bay report or a publish.
+name: Map browser tests
+on:
+  push:
+    paths:
+      - 'site/map/**'
+      - '!site/map/spots.json'
+      - '!site/map/fc/**'
+      - 'tools/visual/**'
+      - 'tests/visual/**'
+      - 'tests/fixtures/visual-*/**'
+      - 'tests/*.browser.mjs'
+      - '.github/workflows/map-browser.yml'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: map-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      # Playwright is not one of the site's packages; the version these
+      # tests were written and checked with.
+      - run: npm i --no-save --no-audit --no-fund playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - name: No interface element moved, and the Standard map is today's
+        run: npm run test:visual
+      - name: Quality tiers, the High picture, a failed imagery server, the flat map and credits
+        run: npm run test:quality
