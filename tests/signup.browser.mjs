@@ -69,7 +69,8 @@ async function open({ w, h, phone = w < 1000 || h < 500, insets, first = false, 
   await ctx.addInitScript(o => { if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(o)) localStorage.setItem(k, JSON.stringify(v)); sessionStorage.setItem('seeded', '1'); } }, seed);
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   if (insets) { const cdp = await ctx.newCDPSession(page); await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets }); }
-  await page.goto(URL_ + '?waves=0' + (first ? '' : '&tour=0') + query);
+  // The map's own ready mark is the wait; the load event can lag behind a slow tile.
+  await page.goto(URL_ + '?waves=0' + (first ? '' : '&tour=0') + query, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForSelector('body[data-map-ready]', { timeout: 90000 });
   await page.waitForSelector('#joinbar label .jb-nm, #joinbar.done', { state: 'attached', timeout: 10000 });
   await page.waitForTimeout(600);
