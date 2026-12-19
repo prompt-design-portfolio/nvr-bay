@@ -5,6 +5,32 @@
 @font-face { font-family: 'Hanken Grotesk'; src: url('fonts/hanken-grotesk.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 :root { --black: #000; --coal: #0e0e0e; --seam: #262626; --gold: #ebb92a; --ash: #a3a3a3; --white: #fff; --alert: #ff6b5e;
   --w-prime: #fff1b8; --w-very_good: #ebb92a; --w-good: #b8860b; --w-fair: #6b5418; --w-poor: #3a3a3a; }
+/* Shared motion (agreed with the visual-quality branch) */
+:root { --dur-1: 120ms; --dur-2: 250ms; --dur-3: 400ms; --ease-out: cubic-bezier(.2,.8,.2,1); --ease-in-out: cubic-bezier(.4,0,.2,1); }
+/* ===== UI polish: shared settings (Corey, 19 Dec 2026) =====
+   One small scale for type, spacing, corners, edges and shadows, made only
+   from the colours above (or a mix of two of them). The sign-up uses them
+   first (stage 1); the rest of the page follows in stage 2. */
+:root {
+  --fs-1: 11px; --fs-2: 12px; --fs-3: 13px; --fs-4: 14px; --fs-5: 16px; --fs-6: 20px;
+  --lh-tight: 1.15; --lh-ctl: 1.3; --lh-text: 1.45;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px;
+  --r-tag: 6px; --r-ctl: 10px; --r-card: 14px; --r-pill: 999px;
+  --tap: 44px;
+  --edge: color-mix(in srgb, var(--ash) 60%, var(--black));       /* a field's edge: 3.4:1 on black */
+  --hint: color-mix(in srgb, var(--ash) 85%, var(--coal));        /* placeholder text: 5.8:1 on coal */
+  --glass: color-mix(in srgb, var(--black) 90%, transparent);     /* controls over the map */
+  --gold-hover: color-mix(in srgb, var(--gold) 85%, var(--white));
+  --gold-press: color-mix(in srgb, var(--gold) 80%, var(--black));
+  --alert-ink: color-mix(in srgb, var(--alert) 80%, var(--white)); /* error words: 9:1 on black */
+  --shadow-float: 0 8px 24px color-mix(in srgb, var(--black) 60%, transparent);
+  --shadow-small: 0 2px 8px color-mix(in srgb, var(--black) 50%, transparent);
+}
+/* A browser without colour mixing (before Safari 16.2, Firefox 113) gets the nearest plain colour. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root { --edge: var(--ash); --hint: var(--ash); --glass: var(--black); --gold-hover: var(--gold); --gold-press: var(--gold); --alert-ink: var(--alert); --shadow-float: 0 8px 24px var(--black); --shadow-small: 0 2px 8px var(--black); }
+}
+/* ===== end of shared settings ===== */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--black); color: var(--white); font: 16px/1.45 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
