@@ -204,8 +204,15 @@ test('Layers turns the forecast off; the Hot Map stays on', { skip }, async () =
 
 test('tapping open water: the forecast, labelled, and any buoy reading kept apart', { skip }, async () => {
   const { ctx, page } = await open(390, 844);
-  // Open water well away from any buoy marker (a buoy tap opens its table).
-  const at = await page.evaluate(() => window.nvrScreen(-76.28, 38.29));
+  // Open water well away from any buoy marker (a buoy tap opens its table),
+  // and clear of spot dots and zones, which change with each update's
+  // ratings: the first of a few open-water points where a tap opens nothing else.
+  let at = null;
+  for (const [lon, lat] of [[-76.28, 38.29], [-76.25, 38.2], [-76.33, 38.4], [-76.2, 38.1], [-76.35, 38.75]]) {
+    const p = await page.evaluate(([x, y]) => window.nvrScreen(x, y), [lon, lat]);
+    if (await page.evaluate(([x, y]) => window.nvrTapTarget(x, y) === null && document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas'), [p.x, p.y])) { at = p; break; }
+  }
+  assert.ok(at, 'a point of open water with nothing else under it');
   await page.mouse.click(at.x, at.y); await page.waitForTimeout(1500);
   const card = await page.$eval('#fc-tap', e => ({ hidden: e.hidden, text: e.innerText, r: e.getBoundingClientRect().toJSON() }));
   assert.equal(card.hidden, false);
