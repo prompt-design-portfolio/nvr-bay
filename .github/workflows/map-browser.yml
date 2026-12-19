@@ -50,14 +50,16 @@ jobs:
       # tests were written and checked with.
       - run: npm i --no-save --no-audit --no-fund playwright@1.63.0
       - run: npx playwright install --with-deps chromium
-      # The fallback font the interface boxes were measured with (tests/visual/fonts.conf).
-      - name: The baselines' fallback font
+      # Text drawn as on the machine the interface boxes were measured on:
+      # no hinting, and the same fallback font (tests/visual/fonts.conf).
+      - name: The baselines' text rendering and fallback font
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends fonts-inter
-          sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-prefer-inter.conf
+          sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-nvr-visual.conf
           fc-cache -f
           fc-match system-ui
+          fc-match -v sans-serif | grep -E 'hinting|hintstyle|rgba|antialias'
       - name: No interface element moved, and the Standard map is today's
         run: npm run test:visual
       - name: Quality tiers, the High picture, a failed imagery server, the flat map and credits
