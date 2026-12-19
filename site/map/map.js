@@ -2730,7 +2730,11 @@ const SOCIAL = { at: ['#mapwrap'], title: 'The bait isn\u2019t out yet.', social
 let tourAt = -1, tourBack = null, steps = TOUR;
 function wavesOn() { return document.body.classList.contains('fc-on') && !!document.querySelector('#layer-list input[data-layer="fc-waves"]:checked'); }
 const visible = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
-function tourTarget(step) { for (const s of step.at) { const el = $(s); if (visible(el)) return el; } return null; }
+// On a short map (a phone on its side) the sign-up is only its chip and the
+// card is taller than the room beside it: the card points at nothing there,
+// as when the sign-up was hidden on a short map (UI polish, decision 1).
+const tourSkips = el => el.id === 'joinbar' && $('#mapwrap').classList.contains('short');
+function tourTarget(step) { for (const s of step.at) { const el = $(s); if (visible(el) && !tourSkips(el)) return el; } return null; }
 function tourShow(i) {
   tourAt = i;
   let box = $('#tour');
