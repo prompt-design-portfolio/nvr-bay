@@ -443,7 +443,7 @@ class SkyAndRain(unittest.TestCase):
         issued = dt.datetime(2026, 12, 19, 1, tzinfo=UTC)
         grid = _wind_grid()
 
-        def fake(now_, tmp, elems=None, mapping=None):
+        def fake(now_, tmp, elems=None, mapping=None, need_from=None):
             elems = elems or build.NDFD
             if set(elems) & set(fail):
                 raise RuntimeError('no sky file (YAUZ98) found')
@@ -677,6 +677,223 @@ class WholeWater(unittest.TestCase):
             self.assertEqual(whole.missing(d), ['water/1-3.json'])
             open(os.path.join(d, 'water', '1-3.json'), 'w').close()
             self.assertEqual(whole.missing(d), [])
+
+
+class EarlierHours(unittest.TestCase):
+    """The table hours before the newest days 1-3 file starts: each from the
+    newest earlier file that holds it (forecast/build.py read_earlier)."""
+
+    NOW = dt.datetime(2026, 12, 19, 9, 33, tzinfo=UTC)
+    DAY = 'wmo/sky/2026/12/19/YAUZ98_KWBN_20261219'
+    # Today's files as the bucket lists them: a file ending :16 is the
+    # HH:30 issue, from the next hour; one ending :46 or :47 (and :06) the
+    # issue on the next hour or half hour, as seen on 19 Dec 2026.
+    FILES = {'0546': (6, 0, 7), '0606': (6, 30, 7), '0647': (7, 0, 8), '0716': (7, 30, 8), '0746': (8, 0, 9),
+             '0816': (8, 30, 9), '0846': (9, 0, 10), '0916': (9, 30, 10), '0946': (10, 0, 11)}
+
+    def _world(self, broken=(), listing_fails=False):
+        from unittest import mock
+        T = lambda h, mi=0: dt.datetime(2026, 12, 19, h, mi, tzinfo=UTC)  # noqa: E731
+        files = {}
+        for k, (ih, im, first) in self.FILES.items():
+            issue = T(ih, im)
+            files[self.DAY + k] = [(T(first) + dt.timedelta(hours=j), np.full((1, 1), ih * 100.0 + im), issue, T(first) + dt.timedelta(hours=j)) for j in range(30)]
+        late = T(3)  # the days 4-7 file
+        files['wmo/sky/2026/12/19/YAUZ97_KWBN_202612190534'] = [(T(0) + dt.timedelta(hours=h), np.full((1, 1), 1.0), late, T(0) + dt.timedelta(hours=h)) for h in range(78, 170, 6)]
+        self.looked, self.decoded, self.whole = [], [], []
+
+        def keys(elem, header, day):
+            if listing_fails and day.day == 18:
+                raise RuntimeError('listing failed')
+            if day.day != 19:
+                return []
+            return sorted(k for k in files if header in k)
+
+        def read_file(key, tmp, mapping):
+            self.whole.append(key[-4:])
+            return list(files[key]), 'map'
+
+        def head(key):
+            self.looked.append(key[-4:])
+            if key[-4:] in broken:
+                raise RuntimeError('byte range not served (HTTP 404)')
+            yield from files[key]
+
+        def decode(raw, mapping):
+            self.decoded.append(raw)
+            return raw, mapping
+
+        return mock.patch.multiple(build, ndfd_keys=keys, read_file=read_file, head_messages=head, decode_message=decode)
+
+    def _read(self, need_from, **kw):
+        import contextlib
+        import io
+        err = io.StringIO()
+        with self._world(**kw), contextlib.redirect_stderr(err):
+            out, issued, _ = build.read_ndfd(self.NOW, '/nonexistent', build.NDFD_SKY, None, need_from=need_from)
+        by_hour = {m[0].hour: m[2].strftime('%H%M') for m in out['sky'] if m[0].day == 19}
+        return by_hour, issued, err.getvalue()
+
+    def test_each_early_hour_from_the_newest_issue_that_holds_it(self):
+        got, issued, log = self._read(dt.datetime(2026, 12, 19, 7, tzinfo=UTC))
+        self.assertEqual(issued, dt.datetime(2026, 12, 19, 9, 30, tzinfo=UTC))  # the main file only
+        self.assertEqual((got[7], got[8], got[9]), ('0630', '0730', '0830'))
+        self.assertEqual(got[10], '0930')  # the newest file's own hours are untouched
+        self.assertEqual(sorted(self.whole), ['0534', '0916'])  # only the main files are downloaded whole
+        # Walking back stopped once 07Z was covered: 0546 was never looked at.
+        self.assertEqual(self.looked, ['0846', '0816', '0746', '0716', '0647', '0606'])
+        # Only the messages needed, plus the first one not needed, are read.
+        self.assertEqual(len(self.decoded), 9)
+        self.assertIn('3 hours before the newest file from 202612190816, 202612190716, 202612190606 (6 looked at, 3 messages', log)
+
+    def test_walking_back_stops_once_covered(self):
+        got, _, _ = self._read(dt.datetime(2026, 12, 19, 9, tzinfo=UTC))
+        self.assertEqual(got[9], '0830')
+        self.assertNotIn(8, got)
+        self.assertEqual(self.looked, ['0846', '0816'])
+        # Nothing before the newest file: no earlier file at all.
+        got, _, _ = self._read(dt.datetime(2026, 12, 19, 10, tzinfo=UTC))
+        self.assertEqual(self.looked, [])
+
+    def test_the_cap(self):
+        from unittest import mock
+        with mock.patch.object(build, 'EARLY_KEYS', 3):
+            got, _, log = self._read(dt.datetime(2026, 12, 19, 7, tzinfo=UTC))
+        self.assertEqual(self.looked, ['0846', '0816', '0746'])
+        self.assertEqual(got[9], '0830')
+        self.assertNotIn(8, got)  # left empty, never filled in
+        self.assertNotIn(7, got)
+        self.assertIn('stopped after 3 earlier files; 2026-12-19T07:00:00Z, 2026-12-19T08:00:00Z left empty', log)
+
+    def test_a_missing_earlier_file_does_not_stop_the_element(self):
+        got, issued, log = self._read(dt.datetime(2026, 12, 19, 7, tzinfo=UTC), broken=('0816', '0716'))
+        # 09Z and 08Z from the next newest files that hold them.
+        self.assertEqual((got[7], got[8], got[9], got[10]), ('0630', '0700', '0800', '0930'))
+        self.assertIn('earlier file ' + self.DAY + '0816 could not be read', log)
+
+    def test_a_failed_listing_of_yesterday_keeps_what_today_gave(self):
+        got, _, log = self._read(dt.datetime(2026, 12, 19, 5, tzinfo=UTC), listing_fails=True)
+        self.assertEqual(got[7], '0630')
+        self.assertNotIn(5, got)
+        self.assertIn('could not be listed', log)
+        self.assertIn('no earlier file holds 2026-12-19T05:00:00Z, 2026-12-19T06:00:00Z', log)
+
+    def test_rain_chance_periods(self):
+        from unittest import mock
+        T = lambda d, h, mi=0: dt.datetime(2026, 12, d, h, mi, tzinfo=UTC)  # noqa: E731
+        P = lambda s0, iss, v: (s0 + dt.timedelta(hours=12), np.full((1, 1), v), iss, s0)  # noqa: E731
+        files = {'p/YDUZ98_KWBN_202612190916': [P(T(19, 12), T(19, 9, 30), 30), P(T(20, 0), T(19, 9, 30), 40)],
+                 'p/YDUZ98_KWBN_202612190816': [P(T(19, 12), T(19, 8, 30), 20)],
+                 'p/YDUZ98_KWBN_202612190616': [P(T(19, 0), T(19, 6, 30), 10), P(T(19, 12), T(19, 6, 30), 15)],
+                 'p/YDUZ97_KWBN_202612190534': [P(T(22, 0), T(19, 6), 50)]}
+        looked = []
+
+        def head(key):
+            looked.append(key[-4:])
+            yield from files[key]
+        import contextlib
+        import io
+        with mock.patch.multiple(build, ndfd_keys=lambda e, h, d: sorted(k for k in files if h in k) if d.day == 19 else [],
+                                 read_file=lambda k, t, m: (list(files[k]), 'map'), head_messages=head,
+                                 decode_message=lambda raw, m: (raw, m)), contextlib.redirect_stderr(io.StringIO()):
+            out, issued, _ = build.read_ndfd(self.NOW, '/x', build.NDFD_POP, None, need_from=T(19, 7))
+        got = [(m[3].hour, m[0].hour, int(m[1][0, 0])) for m in out['pop12']]
+        # The period running 00-12Z comes from the newest earlier file that
+        # has it; 12Z-00Z stays the main file's own.
+        self.assertEqual(got[:3], [(0, 12, 10), (12, 0, 30), (0, 12, 40)])
+        self.assertEqual(looked, ['0816', '0616'])
+        periods = build.periods(out['pop12'], T(19, 7), T(26, 0))
+        self.assertEqual([(p[0].hour, p[1].hour) for p in periods][:2], [(0, 12), (12, 0)])
+
+    def test_messages_are_read_by_byte_range_and_only_as_needed(self):
+        from unittest import mock
+
+        def msg(body):
+            body += b'7777'
+            return b'GRIB\0\0\0\x02' + (16 + len(body)).to_bytes(8, 'big') + body
+
+        def wmo(n):  # the WMO heading before each message, as in the bucket
+            return b'****0000629344****\nYAUB1%d KWBN 191016\r\r\n' % n
+        m = [msg(b'a' * 400), msg(b'b' * 20), msg(b'c' * 300)]
+        blob = wmo(2) + m[0] + wmo(3) + m[1] + wmo(4) + m[2]
+        asked = []
+
+        class R:
+            def __init__(self, content, code=206):
+                self.content, self.status_code = content, code
+
+        def get(url, headers=None, **kw):
+            a, b = map(int, headers['Range'][6:].split('-'))
+            asked.append((a, b))
+            return R(blob[a:b + 1])
+        with mock.patch.object(build, 'get', side_effect=get):
+            self.assertEqual(list(build.head_messages('k')), m)
+            asked.clear()
+            g = build.head_messages('k')
+            self.assertEqual(next(g), m[0])
+            # The start of the file, then the first message and the next heading only.
+            self.assertEqual(asked, [(0, build.HEAD - 1), (40, 40 + len(m[0]) + build.HEAD - 1)])
+        with mock.patch.object(build, 'get', return_value=R(blob, 200)):
+            with self.assertRaises(RuntimeError):
+                next(build.head_messages('k'))  # a whole file instead of a range is refused, not read
+
+
+class GridpointCheck(unittest.TestCase):
+    """check.py: only the hours from our main issue are graded."""
+
+    def _run(self, ours_sky, ours_wind):
+        from unittest import mock
+        base = dt.datetime(2026, 12, 19, 7, tzinfo=UTC)
+        hrs = list(range(10))
+        earlier = {build.iso(base + dt.timedelta(hours=h)): '2026-12-19T06:30:00Z' for h in (0, 1, 2, 8, 9)}
+        meta = {'base': build.iso(base), 'table_hours': hrs,
+                'layers': {'wind': {'ok': True, 'issued': '2026-12-19T09:30:00Z', 'earlier': earlier},
+                           'sky': {'ok': True, 'issued': '2026-12-19T09:30:00Z', 'earlier': earlier}}}
+        n = len(hrs)
+        tiles = {'t': {'places': {'buoy:B': {'n': ['n:0,0']}},
+                       'series': {'n:0,0': {'src': [38.5, -76.4], 'v': {'wspd': ours_wind, 'gust': [None] * n, 'air': [None] * n, 'sky': ours_sky}}}}}
+
+        def vals(v):
+            return {'values': [{'validTime': (base + dt.timedelta(hours=h)).isoformat() + '/PT1H', 'value': v} for h in hrs]}
+        grid = {'updateTime': '2026-12-19T10:32:09+00:00', 'windSpeed': vals(18.52), 'windGust': {'values': []},
+                'temperature': {'values': []}, 'skyCover': vals(80)}
+        pts = {'gridId': 'LWX', 'gridX': 1, 'gridY': 2, 'forecastGridData': 'grid'}
+
+        class R:
+            def __init__(self, j):
+                self.j = j
+
+            def json(self):
+                return {'properties': self.j}
+        with mock.patch.object(check.requests.Session, 'get', side_effect=lambda url, **kw: R(grid if url == 'grid' else pts)):
+            out = []
+            bad = check.check_gridpoint(meta, tiles, out, ['B'])
+        return bad, out
+
+    def test_earlier_hours_never_fail(self):
+        # Every earlier-issue hour differs (5 of 10, more than a fifth); the main issue's agree.
+        sky = [10, 10, 10, 80, 80, 80, 80, 80, 10, 10]
+        wind = [1, 1, 1, 10, 10, 10, 10, 10, 1, 1]
+        bad, out = self._run(sky, wind)
+        self.assertEqual(bad, 0, out)
+        self.assertIn('5 values agree, 0 differ; earlier issue hours (not graded', out[0])
+        sky_line = next(i for i, l in enumerate(out) if 'sky cover' in l)
+        self.assertIn('5 hours agree within 5%, 0 differ', out[sky_line])
+        self.assertIn('not graded, the website may carry a newer forecaster update): 0 agree, 5 differ', out[sky_line])
+        self.assertTrue(all(l.startswith('  (information)') for l in out[1:sky_line] + out[sky_line + 1:]), out)
+        self.assertIn('(ours issued 2026-12-19T06:30)', out[sky_line + 1])
+
+    def test_main_issue_differences_still_fail_and_print_in_their_own_section(self):
+        sky = [80, 80, 80, 10, 10, 80, 80, 80, 80, 80]  # 2 of 5 main hours differ
+        wind = [10] * 10
+        bad, out = self._run(sky, wind)
+        self.assertEqual(bad, 1, out)
+        sky_line = next(i for i, l in enumerate(out) if 'sky cover' in l)
+        self.assertEqual(out[sky_line + 1:], ['  skyCover 19 10Z ours 10 theirs 80.0', '  skyCover 19 11Z ours 10 theirs 80.0'])
+        self.assertTrue(all('skyCover' not in l for l in out[:sky_line]))
+        bad, out = self._run([80] * 10, [10, 10, 10, 1, 1, 10, 10, 10, 10, 10])
+        self.assertEqual(bad, 1, out)
+        self.assertEqual(out[1], '  windSpeed 19 10Z ours 1 theirs 10.0')
 
 
 class RowScan(unittest.TestCase):

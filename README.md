@@ -611,6 +611,21 @@ reads a newer forecast.
   `pop12` (step 1, offset 0). Sources: the national grid's `wmo/sky/`
   (YAUZ98 days 1 to 3, YAUZ97 days 4 to 7) and `wmo/pop12/` (YDUZ98,
   YDUZ97), checked against the bucket's listing on 19 Dec 2026.
+- **Earlier hours** (`read_earlier()` in `forecast/build.py`, 19 Dec
+  2026): the table hours before the newest days 1 to 3 file starts (the 2
+  past hours and the hours up to that file's first, usually 3 or 4) come,
+  each hour on its own, from the newest earlier file in the bucket that
+  holds it, for wind, gust, direction, air temperature, sky cover and the
+  rain chance's periods. The earlier files are walked back newest first
+  (they come about twice an hour) and only the messages needed are read,
+  each with a byte range (about 0.6 to 2 MB a message), so a run reads
+  about 56 MB of earlier messages in all instead of six whole earlier files
+  (about 217 MB, measured 19 Dec 2026, 6:56 am). The walk stops once every
+  such hour is covered, or after 10 earlier files with a log line; an
+  earlier file that cannot be read is skipped, and an hour no file holds is
+  left empty. Each hour from an earlier issue is listed in its layer's
+  `earlier` with that issue's time (the days 4 to 7 file's hours too, when
+  that file is older than the main issue).
 - **Sizes** `meta.sizes_kb` adds `water_tables` (not `water`, which is
   already the water temperature frames). Measured on the Maryland build of
   18 Dec 2026, 9:28 pm: spot and buoy tables 3,183 KB (3,311 KB before
@@ -625,7 +640,14 @@ reads a newer forecast.
   whole as before.
 - **Checks** (`forecast/check.py`): the water squares against the frames
   and against the spot and buoy tables wherever both hold a square; sky
-  cover at each buoy against api.weather.gov's `skyCover` (within 5 %). The
+  cover at each buoy against api.weather.gov's `skyCover` (within 5 %).
+  For the wind, gust, air temperature and sky cover only the hours from our
+  main issue are graded (a buoy fails when more than a fifth differ); the
+  hours a layer lists in `earlier` are counted on the same line apart, with
+  up to 3 differing ones marked "(information)", and never fail the check:
+  the website may carry a newer forecaster update for them (on 19 Dec 2026
+  the main issue agreed at 315 of 315 buoy-hours, the differences were all
+  earlier-issue hours). The
   12-hour chance of rain is not checked that way: the gridpoint's
   `probabilityOfPrecipitation` comes in periods of its own length (an hour
   to several days), not 12-hour ones.
