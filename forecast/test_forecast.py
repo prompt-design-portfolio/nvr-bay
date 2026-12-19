@@ -317,6 +317,80 @@ class KeepLive(unittest.TestCase):
                 keep_live.base_for('va', root)  # not public: nothing live to keep
 
 
+class KeepLiveRetries(unittest.TestCase):
+    """One file failing once (GitHub Pages' 503) is tried again; a 404 is not."""
+
+    def _run(self, answers):
+        import keep_live
+        from unittest import mock
+        calls = []
+
+        class R:
+            def __init__(self, code, body=b'{}'):
+                self.status_code, self.content = code, body
+
+            def raise_for_status(self):
+                if self.status_code >= 400:
+                    raise keep_live.requests.HTTPError(str(self.status_code))
+
+        meta = json.dumps({'made': 'x', 'layers': {'wind': {'frames': [1]}}}).encode()
+        def get(url, timeout):
+            calls.append(url)
+            rel = url.split('/fc/', 1)[1]
+            if rel == 'meta.json':
+                return R(200, meta)
+            if rel == 'tables/index.json':
+                return R(200, b'{"a": "0-1"}')
+            return R(answers.pop(0) if answers and rel == 'wind/01.png' else 200, b'x')
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(keep_live.requests.Session, 'get', side_effect=get), mock.patch.object(keep_live.time, 'sleep'):
+            keep_live.main(out)
+            return calls, os.path.isfile(os.path.join(out, 'tables', '0-1.json'))
+
+    def test_a_503_is_tried_again(self):
+        calls, whole = self._run([503, 503])
+        self.assertEqual(sum(c.endswith('wind/01.png') for c in calls), 3)
+        self.assertTrue(whole)
+
+    def test_a_404_fails_at_once(self):
+        import keep_live
+        with self.assertRaises(keep_live.requests.HTTPError):
+            self._run([404])
+
+
+class Whole(unittest.TestCase):
+    """whole.py: a forecast folder with a frame or a table missing is not whole."""
+
+    def _folder(self, root, frames=(1, 2), tiles=('0-1', '0-2'), index=True):
+        os.makedirs(os.path.join(root, 'wind'))
+        os.makedirs(os.path.join(root, 'tables'))
+        with open(os.path.join(root, 'meta.json'), 'w') as f:
+            json.dump({'layers': {'wind': {'frames': [1, 2]}}}, f)
+        for k in frames:
+            open(os.path.join(root, 'wind', f'{k:02d}.png'), 'wb').close()
+        if index:
+            with open(os.path.join(root, 'tables', 'index.json'), 'w') as f:
+                json.dump({'a': '0-1', 'b': '0-2', 'c': '0-1'}, f)
+        for t in tiles:
+            open(os.path.join(root, 'tables', f'{t}.json'), 'w').close()
+
+    def test_whole_and_not(self):
+        import whole
+        with tempfile.TemporaryDirectory() as d:
+            self._folder(d)
+            self.assertEqual(whole.missing(d), [])
+        with tempfile.TemporaryDirectory() as d:
+            self._folder(d, frames=(1,))
+            self.assertEqual(whole.missing(d), ['wind/02.png'])
+        with tempfile.TemporaryDirectory() as d:
+            self._folder(d, tiles=('0-1',))
+            self.assertEqual(whole.missing(d), ['tables/0-2.json'])
+        with tempfile.TemporaryDirectory() as d:
+            self._folder(d, index=False)
+            self.assertEqual(whole.missing(d), ['tables/index.json'])
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(whole.missing(d), ['meta.json'])
+
+
 class RowScan(unittest.TestCase):
     def test_reversed_rows_are_put_back(self):
         # Map order 0..11 in 3 rows of 4; stored with rows 1 reversed.

@@ -33,6 +33,8 @@ on:
         default: ''
 permissions:
   contents: read
+  # To take the forecast from the latest Bay report run's own upload.
+  actions: read
   pages: write
   id-token: write
 # The Bay report's queue, shared with the light refresh; queue: max keeps
@@ -79,10 +81,29 @@ jobs:
           cache: pip
           cache-dependency-path: forecast/requirements.txt
       - run: pip install -r forecast/requirements.txt
+      # The forecast is the latest Bay report update's, taken whole from that
+      # run's own upload (exactly what it published), for Maryland and every
+      # public group. Copying it back from the live page is only the
+      # fallback: one file failing to copy once left the live map without
+      # its forecast tables (18 Dec 2026).
+      - id: from_report
+        name: The forecast from the latest Bay report update
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dirs="site/map/fc"
+          for g in $(node src/groups.mjs --public); do
+            [ "$g" = "md" ] && continue
+            dirs="$dirs $(node src/groups.mjs --path "$g" forecast)"
+          done
+          bash tools/forecast-from-report.sh $dirs
+      # Only a folder the Bay report's upload could not give whole is copied
+      # from the live page.
       - id: keep
         name: Keep the live forecast
         continue-on-error: true
-        run: rm -rf site/map/fc && python3 forecast/keep_live.py site/map/fc
+        run: python3 forecast/whole.py site/map/fc || { rm -rf site/map/fc && python3 forecast/keep_live.py site/map/fc; }
       - name: The buoys' last 24 hours, from the latest update
         continue-on-error: true
         run: node src/buoys.mjs --out site/map/fc
@@ -94,18 +115,27 @@ jobs:
           for g in $(node src/groups.mjs --public); do
             [ "$g" = "md" ] && continue
             fc=$(node src/groups.mjs --path "$g" forecast) || { failed="$failed $g"; continue; }
-            rm -rf "$fc" && python3 forecast/keep_live.py "$fc" --group "$g" || failed="$failed $g"
+            if ! python3 forecast/whole.py "$fc"; then
+              rm -rf "$fc" && python3 forecast/keep_live.py "$fc" --group "$g" || failed="$failed $g"
+            fi
             node src/buoys.mjs --group "$g" --out "$fc" || failed="$failed $g"
           done
           if [ -n "$failed" ]; then echo "::warning::Forecast or buoys not kept for:$failed"; exit 1; fi
-      # A new count of The First 1,000 never goes out with a forecast that
-      # could not be kept whole: the number waits for the next Bay report
-      # update instead, and this run shows as failed.
-      - name: Stop the count's publish if the forecast was not kept whole
-        if: github.event.inputs.from == 'spots' && (steps.keep.outcome == 'failure' || steps.keep_groups.outcome == 'failure')
+      # Nothing is published with a forecast that is not whole (a frame or a
+      # table missing), whoever started the run: the live page keeps its
+      # last good forecast, this run shows as failed, and the next Bay
+      # report update publishes everything.
+      - name: Stop if the forecast is not whole
         run: |
-          echo "::error::The live forecast could not be copied whole, so the new count is not published now. The next Bay report update publishes it."
-          exit 1
+          dirs="site/map/fc"
+          for g in $(node src/groups.mjs --public); do
+            [ "$g" = "md" ] && continue
+            dirs="$dirs $(node src/groups.mjs --path "$g" forecast)"
+          done
+          if ! python3 forecast/whole.py $dirs; then
+            echo "::error::The forecast is not whole, so nothing is published now; the live page keeps its last good one. The next Bay report update publishes the page."
+            exit 1
+          fi
       # The light refresh's readings and warnings on the live page, kept
       # only when they sit on this publish's own update (the same base_run as
       # site/data/latest*.json's run id). Otherwise they are left out and the

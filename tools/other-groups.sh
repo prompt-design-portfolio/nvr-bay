@@ -54,7 +54,7 @@ if [ "${1:-}" = "--wait" ]; then
         # Then the page as the publish job makes it (pages.yml): ratings from
         # the group's last saved update, its live forecast kept as it is.
         timeout 180 env GITHUB_OUTPUT= node src/run.mjs --group "$g" --rebuild-map || echo "Ratings for $g not rebuilt."
-        fc=$(node src/groups.mjs --path "$g" forecast) && rm -rf "$fc" && { timeout 300 python3 forecast/keep_live.py "$fc" --group "$g" || echo "No live forecast for $g could be kept."; }
+        fc=$(node src/groups.mjs --path "$g" forecast) && rm -rf "$fc" && { timeout 900 python3 forecast/keep_live.py "$fc" --group "$g" || echo "No live forecast for $g could be kept."; }
         [ -n "${fc:-}" ] && { timeout 60 node src/buoys.mjs --group "$g" --out "$fc" || echo "The buoys for $g could not be written."; }
       done
       echo "::warning::The other public groups did not finish in $((LIMIT / 60)) minutes; stopped, their half-made files removed and the last saved update put back. They did not update."

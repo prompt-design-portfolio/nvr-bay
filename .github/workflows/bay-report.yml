@@ -222,6 +222,30 @@ jobs:
             git pull --rebase origin main
             git push
           fi
+      # Nothing goes out with a forecast that is not whole (a frame or a
+      # table missing, after a failed build and a cut-short copy of the live
+      # one): such a folder is put back from the last update's own upload,
+      # and if it still is not whole this update is saved but not published,
+      # so the live page keeps its last good forecast.
+      - name: Publish only a whole forecast
+        if: steps.run.outputs.ran == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dirs="site/map/fc"
+          for g in $(node src/groups.mjs --public); do
+            [ "$g" = "md" ] && continue
+            dirs="$dirs $(node src/groups.mjs --path "$g" forecast)"
+          done
+          if python3 forecast/whole.py $dirs; then exit 0; fi
+          bad=""
+          for fc in $dirs; do python3 forecast/whole.py "$fc" >/dev/null || bad="$bad $fc"; done
+          echo "::warning::Not whole:$bad. Putting back the last update's forecast for them."
+          bash tools/forecast-from-report.sh $bad || true
+          if ! python3 forecast/whole.py $dirs; then
+            echo "::error::The forecast is still not whole, so this update is saved but not published; the live page keeps its last good one."
+            exit 1
+          fi
       - uses: actions/configure-pages@v5
         if: steps.run.outputs.ran == 'true'
       # Kept 3 days: the light refresh downloads the site live now from it
@@ -230,6 +254,8 @@ jobs:
         if: steps.run.outputs.ran == 'true'
         with:
           path: site
+          # The publish job takes the forecast from this upload (pages.yml),
+          # so it is kept 3 days, past the next two updates.
           retention-days: 3
       # GitHub Pages sometimes refuses a deployment ("Deployment failed, try
       # again later") although the upload worked. Wait 5 minutes (a refused

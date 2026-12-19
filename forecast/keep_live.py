@@ -13,6 +13,7 @@ update.
 import json
 import os
 import sys
+import time
 
 import requests
 
@@ -39,7 +40,18 @@ def main(out, base=BASE):
     S.headers['User-Agent'] = 'nvr-bay-forecast (public Chesapeake Bay page)'
 
     def get(rel):
-        r = S.get(base + rel, timeout=60)
+        # GitHub Pages sometimes answers 503 or drops a connection for one
+        # file; try again (4 tries, 2, 4 and 8 s apart) before giving up. A
+        # file that is not there (404) fails at once.
+        for i in range(4):
+            try:
+                r = S.get(base + rel, timeout=60)
+                if r.status_code < 500 or i == 3:
+                    break
+            except requests.RequestException:  # a dropped connection, a timeout, a body cut short
+                if i == 3:
+                    raise
+            time.sleep(2 ** (i + 1))
         r.raise_for_status()
         dest = os.path.join(out, rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
