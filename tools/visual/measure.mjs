@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { REPO, AT, VIEWS, STATES, phoneContext, openMap, settle, goView, setState, serveFixtures, collectBoxes } from './page.mjs';
+import { REPO, AT, VIEWS, STATES, phoneContext, openMap, settle, goView, setState, serveFixtures, collectBoxes, launchChromium } from './page.mjs';
 import { startServer } from './server.mjs';
 
 const require = createRequire(import.meta.url);
@@ -39,7 +39,7 @@ const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length 
 const r1 = x => (x == null ? null : Math.round(x * 10) / 10);
 const q = extra => `?${[QUERY, extra].filter(Boolean).join('&')}`;
 
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await launchChromium(chromium, { args: ['--ignore-gpu-blocklist'] });
 const srv = arg('snap') ? await startServer({ root: ROOT, snap: path.resolve(arg('snap')) }) : await serveFixtures(ROOT);
 const meta = { root: ROOT, git: null, query: QUERY, data: arg('snap') || 'tests/fixtures/visual-2026-12-19', tiles: TILES, at: AT_, chromium: browser.version(), gl: null };
 try { meta.git = execSync('git rev-parse --short HEAD && git status --porcelain -- site | wc -l', { cwd: ROOT }).toString().trim().replace('\n', ' site-files-changed:'); } catch { /* not git */ }

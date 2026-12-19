@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { VIEWS, STATES, BASES, serveFixtures, collectBoxes, collectStyles } from '../tools/visual/page.mjs';
+import { VIEWS, STATES, BASES, serveFixtures, collectBoxes, collectStyles, launchChromium } from '../tools/visual/page.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -42,7 +42,7 @@ const BOXES = read('ui-boxes.json'), STYLE = read('style-standard.json');
 const DPR = +(process.env.VISUAL_DPR || 1);
 
 const server = await serveFixtures(ROOT);
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launchChromium(chromium);
 after(async () => { await browser.close(); await server.close(); });
 
 const fmt = b => `[${b.join(', ')}]`;

@@ -10,7 +10,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { serveFixtures, phoneContext, openMap, settle, setState, STATES, REPO } from '../tools/visual/page.mjs';
+import { serveFixtures, phoneContext, openMap, settle, setState, STATES, REPO, launchChromium } from '../tools/visual/page.mjs';
 import { png, USGS } from '../tools/visual/tiles.mjs';
 
 const require = createRequire(import.meta.url);
@@ -18,7 +18,7 @@ let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = createRequire(process.cwd() + '/')('playwright')); }
 
 const server = await serveFixtures(REPO);
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launchChromium(chromium);
 after(async () => { await browser.close(); await server.close(); });
 
 const BRIDGE = { center: [-76.385, 38.99], zoom: 12.5 };

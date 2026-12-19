@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { serveFixtures, phoneContext, openMap, settle, VIEWS, REPO } from './page.mjs';
+import { serveFixtures, phoneContext, openMap, settle, VIEWS, REPO, launchChromium } from './page.mjs';
 import { png, routeTiles, USGS } from './tiles.mjs';
 
 const require = createRequire(import.meta.url);
@@ -28,7 +28,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const MAGENTA = png(256, 256, () => [255, 0, 255]);
 
 const server = await serveFixtures(REPO);
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launchChromium(chromium);
 try {
   for (const v of VIEWS.filter(x => !ONLY || ONLY.includes(x.id))) for (const mode of ['real', 'magenta']) {
     const store = { 'nvr-hot-base': 'sat', 'nvr-hot-tour': 'done', ...(v.center ? { 'nvr-hot-view': { center: v.center, zoom: v.zoom, layers: [], heat: true } } : {}) };

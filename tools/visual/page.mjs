@@ -38,6 +38,16 @@ export const STATES = [
 ];
 export const BASES = [{ id: 'sat', name: 'Satellite' }, { id: 'topo', name: 'Map' }, { id: 'chart', name: 'Dark' }];
 
+// The browser, started as the machine that took the visual baselines starts
+// its Chrome: fonts not hinted, no LCD text, colours in sRGB. With Chrome's
+// own defaults it hints fonts and rounds glyph widths to whole pixels, and 48
+// of the whole-Bay view's 157 boxes move by up to 4.5 px (Chrome 153 and 158
+// alike; with these switches both match the baselines exactly). The GL
+// switches are the forecast tests'.
+export const GL_ARGS = ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'];
+export const TEXT_ARGS = ['--font-render-hinting=none', '--disable-lcd-text', '--force-color-profile=srgb'];
+export const launchChromium = (chromium, { args = [] } = {}) => chromium.launch({ args: [...GL_ARGS, ...TEXT_ARGS, ...args] });
+
 // The server with the frozen data and the saved forecast over a working tree's site/.
 export const serveFixtures = (root = REPO, extra = {}) => startServer({ root, snap: DATA, overlays: [{ prefix: '/map/fc/', dir: FC }], ...extra });
 

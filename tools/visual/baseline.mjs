@@ -16,7 +16,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { REPO, AT, PHONE, VIEWS, STATES, BASES, EXCLUDED, serveFixtures, collectBoxes, collectStyles } from './page.mjs';
+import { REPO, AT, PHONE, VIEWS, STATES, BASES, EXCLUDED, serveFixtures, collectBoxes, collectStyles, launchChromium } from './page.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -35,7 +35,7 @@ const srv = await serveFixtures(ROOT);
 const runs = [];
 let version = null;
 for (let i = 0; i < RUNS; i++) {
-  const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await launchChromium(chromium);
   version = browser.version();
   const t0 = Date.now();
   const b = ONLY === 'styles' ? { boxes: {}, errors: [] } : await collectBoxes(browser, srv.url, { dpr: DPR });

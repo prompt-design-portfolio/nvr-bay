@@ -21,6 +21,13 @@ browser, written only because the three were identical.
   harness found that a filter on the canvas, a new zoom limit or a changed
   fill picture went unnoticed.
 
+The boxes depend on how the browser draws text. The tools and tests start
+Chromium as the machine that took them starts its Chrome
+(`tools/visual/page.mjs` TEXT_ARGS: fonts not hinted, no LCD text, sRGB);
+with Chrome's defaults, glyph widths round to whole pixels and 48 of the
+whole-Bay view's 157 boxes move. With the switches, Chrome 153 and 158 both
+match exactly. `fonts.conf` gives a GitHub runner the same fallback font.
+
 The test checks the boxes on both tiers (`?quality=standard` at 1x,
 `?quality=high` at 2x, where the sharper picture is drawn) and allows no
 movement at all: the boxes repeat to the hundredth of a pixel here.
