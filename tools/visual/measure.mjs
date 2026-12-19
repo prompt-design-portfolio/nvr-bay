@@ -66,6 +66,11 @@ async function shots() {
   for (const dpr of DPRS) {
     const { boxes, errors } = await collectBoxes(browser, srv.url, { dpr, query: QUERY, views: VIEW_LIST, ctxOptions: { tiles: TILES, at: AT_ }, onView: async (page, v, st) => {
       const file = `shot-${v.id}-${st.id}-${dpr}x.png`;
+      // On High, the sharp copy of the picture is added after the first view: wait for it.
+      if (await page.evaluate(() => { const s = window.nvrQuality?.imagery?.(); return !!s && s.wantHd && s.hd !== 'shown'; })) {
+        await page.waitForFunction(() => window.nvrQuality.imagery().hd === 'shown', null, { timeout: 60000 }).catch(() => console.error(`${file}: the sharp copy did not show`));
+        await settle(page);
+      }
       await page.screenshot({ path: path.join(OUT, file) });
       meta.gl ??= await glInfo(page);
       res.push({ view: v.id, state: st.id, dpr, file, ...(await page.evaluate(() => ({ view: window.nvrView(), fc: window.nvrForecastStats?.get() ?? null }))) });
