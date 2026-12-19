@@ -502,7 +502,7 @@ function initMap() {
   map = new maplibregl.Map({
     container: 'map', attributionControl: false,
     ...(at ? { center: at.center, zoom: at.zoom } : { bounds: box, fitBoundsOptions: { padding: 10 } }),
-    maxBounds: MAX_BOUNDS(), minZoom: 6.5, maxZoom: 15.5, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+    maxBounds: MAX_BOUNDS(), minZoom: 6.5, maxZoom: 15.5, maxPitch: 0, dragRotate: false, pitchWithRotate: false, touchPitch: false,
     style: {
       version: 8,
       sources,
@@ -510,6 +510,9 @@ function initMap() {
       layers: CHART_LAYERS().flatMap(d => groupLayer(d, GROUP)).filter(l => !l.source || l.source in sources),
     },
   });
+  // Flat and north up only (owners, 19 Dec 2026): no two-finger twist, and no
+  // Shift+arrow keys turning or tilting the map.
+  map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, trackUserLocation: false }), 'bottom-right');
   // The Forecast button is in the top row, left of Layers (Corey, 19 Dec
@@ -2755,6 +2758,8 @@ window.nvrDrawOrder = () => (map?.style?._order ? [...map.style._order] : null);
 window.nvrFly = c => map?.jumpTo({ center: c });
 // For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
 window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
+// The map's camera, for the test that it stays flat and north up.
+window.nvrCamera = () => (map ? { bearing: map.getBearing(), pitch: map.getPitch(), maxPitch: map.getMaxPitch() } : null);
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
 // For the tests: the group shown, its part of the Bay chosen, and how many spots it has.
 window.nvrGroup = () => (GROUP ? { id: GROUP.id, region, spots: places?.spots.length ?? 0, switching } : null);
