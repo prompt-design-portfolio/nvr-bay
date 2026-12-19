@@ -66,6 +66,10 @@ def main(out, base=BASE):
     index = json.loads(get('tables/index.json'))
     for tile in sorted(set(index.values())):
         get(f'tables/{tile}.json')
+    # The water squares' tables, when the live forecast has them.
+    if (meta.get('water') or {}).get('ok'):
+        for key in json.loads(get('water/index.json')):
+            get(f'water/{key}.json')
     try:
         get('measured.json')
     except requests.HTTPError:

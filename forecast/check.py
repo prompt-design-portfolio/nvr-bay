@@ -10,7 +10,13 @@ reading code where possible:
 3. Bay model: the table at a buoy against the model file read again, at the
    source square the table names, for three hours.
 4. The map frames and the tables hold the same value for the same square and
-   hour.
+   hour, and so do the water squares' tables (fc/water/), which also agree
+   with the spot and buoy tables wherever both hold the same square.
+5. Sky cover: the table at each buoy against the gridpoint's skyCover for the
+   same hour, like the wind. The 12-hour chance of rain is not checked this
+   way: the gridpoint's probabilityOfPrecipitation comes in periods of its
+   own length (an hour to several days, checked 19 Dec 2026), not the
+   national grid's 12-hour periods, so the two cannot be set side by side.
 
 Prints what agreed and what did not. Exit code 1 if anything disagrees by
 more than one packing step (or 1 knot for the gridpoint, which rounds).
@@ -76,6 +82,14 @@ def load(d):
     return meta, tiles
 
 
+def load_water(d):
+    water = {}
+    for p in glob.glob(os.path.join(d, 'water', '*.json')):
+        if os.path.basename(p) != 'index.json':
+            water[os.path.basename(p)[:-5]] = json.load(open(p))
+    return water
+
+
 def place(tiles, pid):
     for t in tiles.values():
         if pid in t['places']:
@@ -132,6 +146,23 @@ def check_gridpoint(meta, tiles, out, wind_buoys):
                     differ += 1
                     worst.append(f'  {name} {t:%d %H}Z ours {mine} theirs {conv(theirs):.1f}')
         share = differ / max(1, agree + differ)
+        if meta['layers'].get('sky', {}).get('ok') and 'sky' in s['v'] and 'skyCover' in g:
+            # Sky cover, on its own line: its own issue time.
+            blocks = [(parse_dur(v['validTime']), v['value']) for v in g['skyCover']['values']]
+            sa = sd = 0
+            for t, mine in zip(hours(meta), s['v']['sky']):
+                theirs = next((v for (a, b2), v in blocks if a <= t < b2), None)
+                if mine is None or theirs is None:
+                    continue
+                if abs(theirs - mine) <= 5:
+                    sa += 1
+                else:
+                    sd += 1
+                    worst.append(f'  skyCover {t:%d %H}Z ours {mine} theirs {theirs}')
+            out.append(f"NWS grid sky cover at buoy {b} (ours {meta['layers']['sky']['issued'][:16]}): {sa} hours agree within 5%, {sd} differ")
+            if sd / max(1, sa + sd) > 0.2:
+                bad += 1
+                out += worst[-6:]
         out.append(f"NWS grid at buoy {b} ({pt['gridId']} {pt['gridX']},{pt['gridY']}, their copy {g['updateTime'][:16]}Z, ours {meta['layers']['wind']['issued'][:16]}): "
                    f'{agree} values agree, {differ} differ')
         if share > 0.2:
@@ -235,7 +266,41 @@ def check_frames(d, meta, tiles, out):
                         good += same
                         bad += not same
     out.append(f'frames against tables: {good} values the same, {bad} differ')
-    return bad
+    # The water squares' tables: against the frames, and against the spot and
+    # buoy tables wherever both hold the same square.
+    water = load_water(d)
+    if (meta.get('water') or {}).get('ok') and not water:
+        out.append('water squares: meta.json names them but none were found')
+        return bad + 1
+    wg = wb = sg = sb = 0
+    for layer, group, fields in (('wind', 'n', ['wspd', 'wdir', 'gust']), ('waves', 'w', ['wave', 'per', 'wvdir']), ('current', 'c', ['cur', 'curdir']), ('water', 'c', ['water', 'salt', 'level'])):
+        lay = meta['layers'][layer]
+        if not lay.get('ok'):
+            continue
+        st = lay['stride']
+        for key in sorted(water)[::5]:
+            for cell, s in list(water[key][group].items())[:20]:
+                j, i = map(int, cell.split(','))
+                for k in lay['frames'][::7]:
+                    px = np.array(Image.open(os.path.join(d, layer, f'{k:02d}.png')))[j // st, i // st]
+                    for c, f in enumerate(fields):
+                        fv = pack.from_byte(f, px[c])
+                        tv = s['v'][f][k]
+                        same = (tv is None and np.isnan(fv)) or (tv is not None and abs(fv - tv) < 1e-6)
+                        wg += same
+                        wb += not same
+    by_cell = {(g, c): s for t in water.values() for g in ('n', 'w', 'c') for c, s in t[g].items()}
+    for t in tiles.values():
+        for key, s in t['series'].items():
+            w = by_cell.get((key[0], key[2:]))
+            if w is None:
+                continue
+            same = w['v'] == s['v'] and w.get('pop12') == s.get('pop12')
+            sg += same
+            sb += not same
+    out.append(f'frames against water squares: {wg} values the same, {wb} differ; '
+               f'water squares against spot and buoy tables: {sg} squares the same, {sb} differ')
+    return bad + wb + sb
 
 
 def main():

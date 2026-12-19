@@ -16,6 +16,7 @@
 import { createFcGl } from './fcgl.js';
 import { isWater } from './watermask.js';
 import { withTerms, termButton } from '../glossary.js';
+import { renderStrip, chipColours, stepOf, inkFor } from './fctable.js';
 
 const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = d => (d == null ? '' : DIRS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16]);
@@ -39,6 +40,9 @@ const WASH = [[28, 22, 74], [48, 75, 137], [63, 122, 182], [97, 166, 214], [152,
 const WASH_ALPHA = 0.65;
 const CHIP = WASH.map(c => `rgb(${c.map(x => Math.round(x * WASH_ALPHA)).join(',')})`);
 const BREAKS = { wind: [5, 10, 15, 20, 25], waves: [1, 2, 3, 4, 6], current: [0.25, 0.5, 0.75, 1, 1.5] };
+// The same scale for the forecast table's cells (fctable.js), so a colour
+// means the same thing in the table as on the map.
+export const SCALES = { wash: WASH, alpha: WASH_ALPHA, breaks: BREAKS };
 // How each layer is drawn: the field the wash shows, the slowest "fastest
 // value" the pace is set from (so calm water looks calm), and what carries
 // direction.
@@ -132,7 +136,14 @@ export function createForecast(deps) {
     if (k) { checking = p.catch(() => {}).finally(() => { if (metaP === p || !metaP) checking = null; }); }
     return p;
   }
-  const loadMeasured = () => (measuredP ||= getJson(`${base()}/measured.json`).then(m => (measured = m)).catch(() => (measured = null)));
+  // Asked for again after a failure (no signal earlier in the visit). A
+  // table asks afresh (force) each time it opens, so a reading held from
+  // earlier in the visit is never shown when nothing loads now: measured
+  // readings are not kept for no signal (owners, 19 Dec 2026).
+  const loadMeasured = (force = false) => {
+    if (force) { const p = measuredP = getJson(`${base()}/measured.json`).then(m => (measuredP === p ? (measured = m) : m)).catch(() => { if (measuredP === p) { measuredP = null; measured = null; } return null; }); return p; }
+    return (measuredP ||= getJson(`${base()}/measured.json`).then(m => (measured = m)).catch(() => { measuredP = null; return (measured = null); }));
+  };
   function loadIndex() {
     if (indexP) return indexP;
     if (checking) return checking.then(loadIndex);
@@ -392,7 +403,7 @@ export function createForecast(deps) {
     }
   }
   // The page's time bar moved.
-  function setTime(t) { barMs = t; if (active) show(); else renderBar(); }
+  function setTime(t) { barMs = t; if (active) show(); else renderBar(); followBar(); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) glw.stop(); else glw.kick(); });
 
   async function setLayer(id, on) {
@@ -460,8 +471,10 @@ export function createForecast(deps) {
   function srcLine(name, at) { const l = lay(name); if (!l?.ok) return l?.why || 'not available'; const is = issuedFor(name, at); return `${l.short}, ${is ? `issued ${fmtDay(is)} ${fmtTime(is)}` : `${fmtDay(l.run)} ${fmtTime(l.run)} run`}`; }
   const sp = kn => `${Math.round(settings.speed(kn))} ${settings.su()}`;
   // Tap anywhere on the water: the forecast there for the bar's hour, on
-  // every view (red team P30). The nearest buoy's measured wind is added only
-  // when the bar is on the current hour, with its time and age.
+  // every view (red team P30). The nearest reporting buoy's measured wind is
+  // added only when the bar is on the current hour, with its time and age.
+  // The card is the table's folded first state: "Full table" opens the
+  // hour-by-hour table for exactly this point (Corey, 19 Dec 2026).
   async function tapCard(lngLat, t = barMs, isNow = false) {
     let d;
     try { await loadMeta(); d = await valuesAt(lngLat.lng, lngLat.lat, t); } catch { return h('div.fcpop', h('p.sub', 'The forecast could not be loaded. Try again with a signal.')); }
@@ -471,69 +484,200 @@ export function createForecast(deps) {
     rows.push(['Waves', v.wave != null ? `${v.wave.toFixed(1)} ft${v.per != null ? `, period ${v.per.toFixed(1)} s` : ''}${v.wvdir != null ? ` from ${compass(v.wvdir)}` : ''}` : v.why, v.src || '']);
     rows.push(['Current', c.cur != null ? `${c.cur.toFixed(2)} kn toward ${compass(c.curdir)}` : c.why, c.src || '']);
     rows.push(['Water', tw.water != null ? `${tw.water.toFixed(1)}°F${tw.salt != null ? `, salinity ${tw.salt.toFixed(1)} PSU` : ''}` : tw.why, tw.src || '']);
-    const box = h('div.fcpop', h('p.fch', h('span.tag', 'Forecast'), ` ${fmtDay(d.at)} ${fmtTime(d.at)}`),
+    // The whole table for this point, first under the hour so it is in sight
+    // without scrolling: only where the job wrote the water squares' tables
+    // (a forecast built before them has none).
+    const full = meta?.water?.ok ? h('button.fcfull', { type: 'button', 'data-fcfull': `${lngLat.lat},${lngLat.lng}` }, 'Full table, hour by hour ›') : null;
+    const box = h('div.fcpop', h('p.fch', h('span.tag', 'Forecast'), ` ${fmtDay(d.at)} ${fmtTime(d.at)}`), full,
       h('dl', ...rows.flatMap(([a, b, s2]) => [h('dt', a), h('dd', ...withTerms(h, b), s2 ? h('span.sub', s2) : null)])));
     await loadMeasured();
-    const near = isNow ? nearestBuoy(lngLat.lat, lngLat.lng) : null;
-    if (near) {
-      const r = near.b.readings?.wind;
-      box.append(h('div.meas', h('p.fch', h('span.tag.m', 'Measured'), ` ${near.b.name}, ${near.mi.toFixed(1)} mi away`),
+    const near = isNow ? nearestReporting(lngLat.lat, lngLat.lng) : null;
+    if (near?.rep) {
+      const r = near.rep.b.readings?.wind;
+      box.append(h('div.meas', h('p.fch', h('span.tag.m', 'Measured'), ` ${near.rep.b.name}, ${near.rep.mi.toFixed(1)} mi ${near.rep.dir}`),
+        near.silent ? h('p.sub', `${near.silent.b.name} is not reporting; this is the nearest reporting buoy.`) : null,
         h('p', r?.ok ? [`Wind ${r.dir || ''} ${sp(r.speed)}${r.gust != null ? `, gusts ${sp(r.gust)}` : ''}, `, deps.whenEl ? deps.whenEl(r.at) : when(r.at)] : 'Wind: not reporting'),
-        link(near.b.link, 'NOAA buoy page')));
-    }
+        link(near.rep.b.link, 'NOAA buoy page')));
+    } else if (near?.silent) box.append(h('div.meas', h('p.sub', `${near.silent.b.name}, ${near.silent.mi.toFixed(1)} mi ${near.silent.dir}, is not reporting, and no other buoy within 15 miles is.`)));
     box.append(h('p.sub', 'Each forecast is the source\'s value for its own square of water. Not for navigation.'));
     return box;
   }
-  function nearestBuoy(lat, lon) {
+  // A buoy is reporting when its wind, waves or water temperature came in.
+  const reporting = b => ['wind', 'waves', 'water_temperature'].some(k => b?.readings?.[k]?.ok);
+  // The buoys nearest a point: the nearest reporting one within `max` miles
+  // (rep), and the nearest of all when it is nearer and not reporting
+  // (silent), each with its distance and the compass way to it from the point.
+  function nearestReporting(lat, lon, max = 15) {
     if (!measured) return null;
-    let best = null;
-    for (const b of Object.values(measured.stations)) {
+    let all = null, rep = null;
+    for (const [id, b] of Object.entries(measured.stations || {})) {
       if (b.lat == null) continue;
-      const mi = miles(lat, lon, b.lat, b.lon);
-      if (!best || mi < best.mi) best = { b, mi };
+      const mi = miles(lat, lon, b.lat, b.lon), x = { id, b, mi, dir: compass(bearing(lat, lon, b.lat, b.lon)) };
+      if (!all || mi < all.mi) all = x;
+      if (reporting(b) && (!rep || mi < rep.mi)) rep = x;
     }
-    return best && best.mi <= 15 ? best : null;
+    const ok = rep && rep.mi <= max ? rep : null;
+    const silent = all && all !== rep && all.mi <= max && (!ok || all.mi < ok.mi) ? all : null;
+    return ok || silent ? { rep: ok, silent } : null;
   }
 
-  // ---------- tables for a spot or a buoy ----------
+  // ---------- tables for a spot, a buoy or any point on the water ----------
+  // A network failure (no signal), as against a file the server does not
+  // have (the forecast was not built): the first shows a saved copy, the
+  // second "Forecast not available".
+  const noSignal = e => !navigator.onLine || e instanceof TypeError || e?.offline;
+  // The rows of one place from its three series, for the list view, the
+  // daily view, the gold marks under the time bar and the wind flags.
+  function rowsFrom(M, s) {
+    const b = Date.parse(M.base);
+    return M.table_hours.map((hr, x) => {
+      const g = (o, f) => { const v = o?.v?.[f]?.[x]; return v == null ? null : v; };
+      return { hr, at: new Date(b + hr * 3600000).toISOString(),
+        wspd: g(s.n, 'wspd'), gust: g(s.n, 'gust'), wdir: g(s.n, 'wdir'), air: g(s.n, 'air'), sky: g(s.n, 'sky'),
+        wave: g(s.w, 'wave'), per: g(s.w, 'per'), wvdir: g(s.w, 'wvdir'),
+        water: g(s.c, 'water'), cur: g(s.c, 'cur'), curdir: g(s.c, 'curdir'), salt: g(s.c, 'salt') };
+    });
+  }
+  // Each table file carries its run's "made" time. A page left open across
+  // a new publish can get a newer run's file while it holds the older
+  // meta.json: that file is read only with its own run's meta (fetched
+  // again), never with the older one's hours, so two runs are never mixed.
+  // If the files on the server are themselves from two runs (a publish
+  // under way), nothing is shown.
+  const runMetas = new Map();
+  const stale = () => Object.assign(new Error('the forecast files are from two different runs'), { stale: true });
+  async function metaOfRun(made) {
+    if (!made || made === meta?.made) return meta;
+    if (!runMetas.has(made)) {
+      const p = getJson(`${base()}/meta.json`).then(m => { if (m.made !== made) throw stale(); return m; });
+      runMetas.set(made, p); p.catch(() => runMetas.delete(made));
+    }
+    return runMetas.get(made);
+  }
   async function placeRows(pid) {
     await Promise.all([loadMeta(), loadIndex()]);
     const key = index[pid]; if (!key) return null;
     const T = await loadTile(key), ref = T.places[pid];
+    if (!ref) return null;
+    const M = await metaOfRun(T.made);
     const get = g => (ref[g] ? T.series[ref[g][0]] : null);
-    const n = get('n'), w = get('w'), c = get('c'), isos = tableHours()[1];
-    const rows = meta.table_hours.map((hr, x) => ({
-      hr, at: isos[x],
-      wspd: n?.v.wspd[x] ?? null, gust: n?.v.gust[x] ?? null, wdir: n?.v.wdir[x] ?? null, air: n?.v.air[x] ?? null,
-      wave: w?.v.wave[x] ?? null, per: w?.v.per[x] ?? null, wvdir: w?.v.wvdir[x] ?? null,
-      water: c?.v.water[x] ?? null, cur: c?.v.cur[x] ?? null, curdir: c?.v.curdir[x] ?? null,
-    }));
-    return { rows, ref };
+    const series = { n: get('n'), w: get('w'), c: get('c') };
+    return { rows: rowsFrom(M, series), ref, series, M };
   }
-  // One place's forecast row for an hour (an ISO time on the hour), for the
-  // wind and wave line and the "Strong wind" flag beside a rating. Null when
-  // the forecast has no row for that exact hour (past its end, or between
-  // the 3-hourly rows after the first day and a half): nothing is filled in.
-  async function rowAt(pid, iso) {
-    let d;
-    try { d = await placeRows(pid); } catch { return null; }
-    if (!d) return null;
-    const x = tableHours()[2].indexOf(Date.parse(iso));
-    return x >= 0 ? d.rows[x] : null;
+  // The water squares' tables (fc/water/): every water square's whole
+  // table, keyed by exactly the square the tap card samples.
+  let waterIx = null;
+  const loadWaterIndex = () => (waterIx ||= getJson(`${base()}/water/index.json`).then(x => new Set(x)).catch(e => { waterIx = null; throw e; }));
+  const waterTiles = {};
+  function loadWaterTile(key) {
+    const k = `${base()}/${key}`;
+    if (!waterTiles[k]) { waterTiles[k] = getJson(`${base()}/water/${key}.json`); waterTiles[k].catch(() => { delete waterTiles[k]; }); }
+    return waterTiles[k];
   }
-  // One hue, darker to brighter gold as the value rises; the number in the
-  // cell carries the value. The text is black or white, whichever reads
-  // better on that shade over the black panel (red team P33).
-  const lum = c => { const l = c.map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
-  const shade = (v, max) => {
-    if (v == null) return '';
-    const a = Math.min(0.85, 0.08 + 0.77 * Math.min(1, v / max)), y = lum([235, 185, 42].map(c => c * a));
-    return `background: rgba(235,185,42,${a.toFixed(2)}); color: ${(y + 0.05) / 0.05 > 1.05 / (y + 0.05) ? '#000' : '#fff'}`;
+  // The square of each group (n wind grid, w waves, c Bay model) at a
+  // point, as sample() takes it: the same rounding and the same stride.
+  const GROUP_OF = { n: 'wind', w: 'waves', c: 'water' };
+  function squareOf(M, g, lat, lon) {
+    const G = M.grid, st = M.layers?.[GROUP_OF[g]]?.stride || 1, d = G.step * st;
+    const r = Math.round((G.lat1 - lat) / d), c = Math.round((lon - G.lon0) / d);
+    const j = r * st, i = c * st;
+    if (r < 0 || c < 0 || j >= G.ny || i >= G.nx) return null;
+    const per = M.water?.per || Math.round((G.tile || 0.2) / G.step);
+    return { key: `${Math.floor(j / per)}-${Math.floor(i / per)}`, sq: `${j},${i}` };
+  }
+  async function pointRows(lat, lon) {
+    await loadMeta();
+    let d = await pointFrom(meta, lat, lon);
+    if (d.stale) {
+      // A newer run's file: start again on that run's meta and files.
+      waterIx = null; for (const k of Object.keys(waterTiles)) delete waterTiles[k];
+      const M = await getJson(`${base()}/meta.json`);
+      d = await pointFrom(M, lat, lon);
+      if (d.stale) throw stale();
+    }
+    return d;
+  }
+  async function pointFrom(M, lat, lon) {
+    if (!M.water?.ok) return { none: 'no-water' };
+    const ix = await loadWaterIndex(), series = {}, ref = {};
+    for (const g of ['n', 'w', 'c']) {
+      const s = squareOf(M, g, lat, lon);
+      if (!s || !ix.has(s.key)) { series[g] = null; continue; }
+      const T = await loadWaterTile(s.key);
+      if (T.made && T.made !== M.made) return { stale: true };
+      series[g] = T[g]?.[s.sq] || null;
+      if (series[g]) ref[g] = [`${g}:${s.sq}`, series[g].src ? +miles(lat, lon, series[g].src[0], series[g].src[1]).toFixed(1) : null];
+    }
+    if (!series.n && !series.w && !series.c) return { none: 'land' };
+    return { rows: rowsFrom(M, series), ref, series, M };
+  }
+
+  // ---------- the last forecasts opened, kept for no signal ----------
+  // Owners, 19 Dec 2026: the network first; each place's forecast, once
+  // loaded, is kept whole on this device (the run's own times and steps
+  // with that place's three series, all from one run), for the last 8
+  // places opened. With no signal the kept copy shows, with "No signal.
+  // Forecast issued ..." and the hours already gone greyed. A buoy's
+  // measured readings are never kept: with no signal they say "No signal".
+  const SAVE_KEY = 'nvr-hot-fc-saved', SAVE_N = 8, SAVE_CACHE = 'nvr-hot-fc-saved';
+  const saveUrl = k => new URL(`fc-saved/${encodeURIComponent(k)}`, location.href).href;
+  const slimMeta = M => ({ format: M.format, made: M.made, run: M.run, base: M.base, frames: M.frames, table_hours: M.table_hours, grid: M.grid,
+    ...(M.water ? { water: { ok: M.water.ok, per: M.water.per } } : {}),
+    layers: Object.fromEntries(Object.entries(M.layers || {}).map(([k, l]) => [k, { ok: l.ok, why: l.why, short: l.short, product: l.product, issued: l.issued, earlier: l.earlier, run: l.run, period_hours: l.period_hours, stride: l.stride }])) });
+  // A point on the water is kept under its forecast squares (wind grid,
+  // waves, Bay model), not the exact spot tapped, so a tap a few metres away
+  // with no signal still finds it. The grid to work the squares out offline
+  // is kept with the copies.
+  const GRID_KEY = 'nvr-hot-fc-grid';
+  const gridOf = M => ({ grid: M.grid, water: M.water ? { per: M.water.per } : null, layers: Object.fromEntries(Object.keys(GROUP_OF).map(g => [GROUP_OF[g], { stride: M.layers?.[GROUP_OF[g]]?.stride }])) });
+  const pointKey = (M, lat, lon) => (M?.grid ? `sq:${['n', 'w', 'c'].map(g => squareOf(M, g, lat, lon)?.sq ?? '-').join('|')}` : null);
+  const savedPointKey = (lat, lon) => pointKey(meta || store.get(GRID_KEY, {})[base()], lat, lon);
+  async function keepCopy(pid, d) {
+    if (!('caches' in self)) return;
+    const k = `${base()}|${pid}`;
+    try {
+      const c = await caches.open(SAVE_CACHE);
+      await c.put(saveUrl(k), new Response(JSON.stringify({ pid, base: base(), saved: new Date().toISOString(), meta: slimMeta(d.M), series: d.series, ref: d.ref }), { headers: { 'content-type': 'application/json' } }));
+      const list = [k, ...store.get(SAVE_KEY, []).filter(x => x !== k)].slice(0, SAVE_N);
+      store.set(SAVE_KEY, list);
+      store.set(GRID_KEY, { ...store.get(GRID_KEY, {}), [base()]: gridOf(d.M) });
+      // Anything kept that is no longer on the list (older ones, or the
+      // list itself cleared) is removed.
+      const want = new Set(list.map(saveUrl));
+      for (const req of await c.keys()) if (!want.has(req.url)) await c.delete(req);
+    } catch { /* no room on this device: nothing kept */ }
+  }
+  async function keptCopy(pid) {
+    if (!('caches' in self)) return null;
+    try {
+      const r = await (await caches.open(SAVE_CACHE)).match(saveUrl(`${base()}|${pid}`));
+      if (!r) return null;
+      const x = await r.json();
+      return { rows: rowsFrom(x.meta, x.series), ref: x.ref || {}, series: x.series, M: x.meta, offline: true };
+    } catch { return null; }
+  }
+
+  // ---------- the table, its switches and what goes round it ----------
+  // The issue time line of a source, for any run (a kept copy's own).
+  function srcLineOf(M, name, at) {
+    const l = M.layers?.[name]; if (!l?.ok) return l?.why || 'not available at this update';
+    const is = (at && l.earlier?.[at.replace('.000Z', 'Z')]) || l.issued;
+    return `${l.short}, ${is ? `issued ${fmtDay(is)} ${fmtTime(is)}` : `${fmtDay(l.run)} ${fmtTime(l.run)} run`}`;
+  }
+  // Values coloured from the map's own scale (the legend's chips), with
+  // black or white text, whichever reads better. Never gold: gold is for the
+  // chosen hour, headings and the visitor's limits (brief, 19 Dec 2026).
+  const CHIPS = chipColours(SCALES);
+  const shade = (v, scale) => {
+    if (v == null || !scale) return '';
+    const rgb = CHIPS[Math.min(CHIPS.length - 1, stepOf(v, scale))];
+    return `background: rgb(${rgb.join(',')}); color: ${inkFor(rgb)}`;
   };
-  function cell(v, txt, max) { return h('td', { style: max ? shade(v, max) : null }, v == null ? '—' : txt); }
-  // The table in its box. If it is still wider than the screen (a narrow
-  // phone with large text, or Your limits added), a line says it scrolls
-  // sideways; the time column and the day names stay in view (red team P29).
+  function cell(v, txt, scale) { return h('td', { style: scale ? shade(v, scale) : null }, v == null ? '—' : txt); }
+  // The list view's table in its box. If it is still wider than the screen
+  // (a narrow phone with large text, or Your limits added), a line says it
+  // scrolls sideways; the time column and the day names stay in view (red
+  // team P29).
   function scrollable(table) {
     const wrap = h('div.fcwrap', { tabindex: '0', role: 'region', 'aria-label': 'Forecast table' }, table);
     const hint = h('p.sub.scrollhint', { hidden: true }, 'Swipe the table sideways for more columns ›');
@@ -553,93 +697,265 @@ export function createForecast(deps) {
     }
     return null;
   }
+  // The visitor's choices, kept on this device: the view (Hourly, Daily,
+  // 7 days), the sideways table or the list down the page, and Basic or
+  // Detailed. Speed units are nvr-hot-units, shared with the map.
   let views = store.get('nvr-hot-fcview', 'hours');
-  function section(pid, { buoy = null } = {}) {
+  const listOn = () => store.get('nvr-hot-fclist', false) === true;
+  const detailOf = () => (store.get('nvr-hot-fcdetail', 'basic') === 'detailed' ? 'detailed' : 'basic');
+  // The tables open now: each follows the time bar without being drawn again.
+  const live = new Set();
+  function followBar() {
+    for (const e of [...live]) {
+      if (!e.box.isConnected) { live.delete(e); continue; }
+      const hr = Math.round((barMs - Date.parse(e.M.base)) / 3600000);
+      if (e.hr === hr) continue;
+      e.hr = hr; e.strip?.select(hr, { scroll: true });
+    }
+  }
+  // The point's own words: "38.290° N, 76.280° W".
+  const where = (lat, lon) => `${Math.abs(lat).toFixed(3)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(3)}° ${lon >= 0 ? 'E' : 'W'}`;
+  // A measured reading's time and age, or "not reporting since ...".
+  const at = r => (deps.whenEl ? deps.whenEl(r.at) : when(r.at));
+  const notSince = r => (r?.last_good ? `not reporting since ${fmtDay(r.last_good)} ${fmtTime(r.last_good)}` : 'not reporting');
+  // A buoy's newest measured reading, on top of its table: wind, waves,
+  // water temperature, and pressure where the buoy reports it. Measured,
+  // with the buoy and the time; never kept for no signal.
+  function measuredHead(id, offline) {
+    const box = h('div.fcmeas', h('p.fch', h('span.tag.m', 'Measured'), ` ${measured?.stations?.[id]?.name || `NOAA buoy ${id}`}`));
+    if (offline) return box.append(h('p.nr', 'No signal. Measured readings are shown only with a signal.')), box;
+    const b = measured?.stations?.[id];
+    if (!b) return box.append(h('p.nr', 'This buoy\'s readings could not be loaded.')), box;
+    if (!reporting(b)) box.append(h('p.nr', `${b.name} is not reporting.`));
+    const line = (k, r, txt) => h('div.row', h('span.k', k), h('span.v', r?.ok ? [txt(r), h('span.sub', ' · ', at(r))] : h('span.nr', notSince(r))));
+    const R = b.readings || {};
+    if (R.wind) box.append(line('Wind', R.wind, r => `${r.dir ? `${r.dir} ` : ''}${sp(r.speed)}${r.gust != null ? `, gusts ${sp(r.gust)}` : ''}`));
+    if (R.waves) box.append(line('Waves', R.waves, r => `${r.value.toFixed(1)} ft`));
+    // The wave period is its own reading, with its own time.
+    if (b.extra?.period) box.append(line('Period', b.extra.period, r => `${r.value.toFixed(1)} s`));
+    if (R.water_temperature) box.append(line('Water', R.water_temperature, r => `${r.value.toFixed(1)}°F`));
+    if (b.extra?.pressure) box.append(line('Pressure', b.extra.pressure, r => `${r.value.toFixed(1)} mb`));
+    box.append(h('p.sub', link(b.link, 'NOAA buoy page')));
+    return box;
+  }
+  // A point on the water: the nearest reporting buoy, how far and which way,
+  // its newest measured wind and waves with the time, and a button to its
+  // own table. A nearer buoy that is not reporting is named as such.
+  function pointHead(lat, lon, offline) {
+    const box = h('div.fcmeas');
+    if (offline) return box.append(h('p.fch', h('span.tag.m', 'Measured')), h('p.nr', 'No signal. Buoy readings are shown only with a signal.')), box;
+    if (!measured) return box.append(h('p.nr', 'The buoys\' readings could not be loaded.')), box;
+    const n = nearestReporting(lat, lon);
+    if (!n) return box.append(h('p.sub', 'No buoy within 15 miles of this point.')), box;
+    if (!n.rep) return box.append(h('p.sub', `${n.silent.b.name}, ${n.silent.mi.toFixed(1)} mi ${n.silent.dir}, is not reporting, and no reporting buoy is within 15 miles of this point.`)), box;
+    const b = n.rep.b, R = b.readings || {};
+    box.append(h('p.fch', h('span.tag.m', 'Measured'), ` ${b.name}, ${n.rep.mi.toFixed(1)} mi ${n.rep.dir} of this point`));
+    if (n.silent) box.append(h('p.sub', `${n.silent.b.name} (${n.silent.mi.toFixed(1)} mi ${n.silent.dir}) is not reporting; nearest reporting: ${b.name}.`));
+    const part = (k, r, txt) => h('div.row', h('span.k', k), h('span.v', r?.ok ? [txt(r), h('span.sub', ' · ', at(r))] : h('span.nr', notSince(r))));
+    if (R.wind) box.append(part('Wind', R.wind, r => `${r.dir ? `${r.dir} ` : ''}${sp(r.speed)}${r.gust != null ? `, gusts ${sp(r.gust)}` : ''}`));
+    if (R.waves) box.append(part('Waves', R.waves, r => `${r.value.toFixed(1)} ft`));
+    box.append(h('button.fcbtn', { type: 'button', 'data-fcbuoy-open': n.rep.id }, `${b.name}'s table ›`));
+    return box;
+  }
+  // The sources under the table, each with its issue time.
+  function sourceList(M, d) {
+    const L = M.layers || {}, srcs = [];
+    const dist = g => (d.ref[g]?.[1] != null ? `, its square's centre ${d.ref[g][1]} mi away` : '');
+    // The times that come from an earlier issue of the same source, counted
+    // by issue: anywhere in the table, not only the first hours (the 6-hourly
+    // days can come from another file).
+    const early = (name, one, many) => {
+      if (!L[name]?.ok) return '';
+      const by = new Map();
+      for (const is of Object.values(L[name].earlier || {})) by.set(is, (by.get(is) || 0) + 1);
+      return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([is, n]) => ` ${n} ${n === 1 ? `${one} comes` : `${many} come`} from its earlier issue of ${fmtDay(is)} ${fmtTime(is)}.`).join('');
+    };
+    if (d.series.n) {
+      srcs.push(h('li', `Wind, gust and air: ${srcLineOf(M, 'wind')}${dist('n')}.${early('wind', 'hour', 'hours')}`));
+      srcs.push(h(`li${L.sky?.ok ? '' : '.nr'}`, `Sky: ${srcLineOf(M, 'sky')}.${early('sky', 'hour', 'hours')}`));
+      srcs.push(h(`li${L.pop12?.ok ? '' : '.nr'}`, `Rain chance: ${srcLineOf(M, 'pop12')}, one value for each ${L.pop12?.period_hours || 12}-hour period, never spread over its hours.${early('pop12', 'period', 'periods')}`));
+    } else srcs.push(h('li.nr', `Wind: ${L.wind?.ok ? 'the forecast grid has no value here.' : L.wind?.why || 'not available'}`));
+    if (d.series.w) srcs.push(h('li', `Waves: ${srcLineOf(M, 'waves')}${dist('w')}.`));
+    else srcs.push(h('li.nr', L.waves?.ok ? 'Waves: the wave model has no water within 2 squares of this place.' : `Waves: ${L.waves?.why || 'not available'}`));
+    if (d.series.c) srcs.push(h('li', `Water temperature, current and salinity: ${srcLineOf(M, 'water')}${dist('c')}. The Bay model runs 48 hours ahead.`));
+    else srcs.push(h('li.nr', L.water?.ok ? 'Water: the Bay model has no water within 2 squares of this place.' : `Water: ${L.water?.why || 'not available'}`));
+    return h('ul.sub.fcsrc-list', ...srcs);
+  }
+  // The table for a place: a spot (its id), a buoy ("buoy:<id>") or a
+  // point on the water ({point: {lat, lon}}, "pt:<lat>,<lon>"). Sideways
+  // by default, or the list down the page; it follows the time bar, and a
+  // tap on a column moves the bar.
+  function section(pid, { buoy = null, point = null } = {}) {
     const box = h('section.fc', { 'data-fc': pid });
     box.append(h('h2', 'Forecast'), h('p.sub', 'Loading the forecast…'));
+    const entry = { box, M: null, hr: null, strip: null };
     (async () => {
-      let d;
-      try { d = await placeRows(pid); if (buoy) await loadMeasured(); } catch { box.replaceChildren(h('h2', 'Forecast'), h('p.nr', 'The forecast could not be loaded. Try again with a signal.')); return; }
-      if (!d) { box.replaceChildren(h('h2', 'Forecast'), h('p.nr', 'No forecast for this place.')); return; }
-      bandRows = d.rows.slice(0, meta.frames); renderBand();
-      const draw = () => {
+      let d = null, why = null;
+      try {
+        // No signal: the copy kept on this device, even when this visit
+        // still holds the files in memory, so the page says so and shows
+        // no measured reading.
+        if (navigator.onLine === false) throw Object.assign(new Error('offline'), { offline: true });
+        d = point ? await pointRows(point.lat, point.lon) : await placeRows(pid);
+        if (d?.none) { why = d.none; d = null; }
+      } catch (e) {
+        if (noSignal(e)) { const k = point ? savedPointKey(point.lat, point.lon) : pid; d = k ? await keptCopy(k) : null; if (!d) why = 'signal'; } else why = 'failed';
+      }
+      if ((buoy || point) && !d?.offline && why !== 'signal') await loadMeasured(true);
+      const head = buoy ? measuredHead(buoy, !!d?.offline || why === 'signal') : point ? pointHead(point.lat, point.lon, !!d?.offline || why === 'signal') : null;
+      const title = h('h2', h('span.tag', 'Forecast'), point ? ' at this point' : buoy ? ' at this buoy' : ' for this place');
+      if (!d) {
+        const say = why === 'signal' ? 'No signal. This forecast has not been opened on this device before, so there is nothing to show until there is a signal.'
+          : why === 'land' ? 'No forecast for this point: none of the forecasts has a square of water here.'
+            : why === 'no-water' ? 'The hour-by-hour table for any point on the water is not in this forecast yet. Tap a spot or a buoy for its table.'
+              : pid && !why ? 'No forecast for this place.' : 'Forecast not available. The forecast could not be built or loaded at this update, and nothing is filled in.';
+        box.replaceChildren(...(head ? [head] : []), title, h('p.nr', say), h('p.sub', 'Not for navigation.'));
+        return;
+      }
+      const L = d.M.layers || {};
+      if (!['wind', 'waves', 'water'].some(k => L[k]?.ok)) {
+        box.replaceChildren(...(head ? [head] : []), title, h('p.nr', 'Forecast not available. No forecast could be built at this update, and nothing is filled in.'), h('p.sub', 'Not for navigation.'));
+        return;
+      }
+      if (!d.offline) keepCopy(point ? pointKey(d.M, point.lat, point.lon) : pid, d);
+      entry.M = d.M; entry.hr = Math.round((barMs - Date.parse(d.M.base)) / 3600000);
+      bandRows = d.offline ? null : d.rows.slice(0, d.M.frames); renderBand();
+      const holder = h('div.fchold');
+      const pickHour = hr => {
+        const ms = Date.parse(d.M.base) + hr * 3600000;
+        entry.hr = hr;
+        // The bar moves to the column's hour; an hour the bar does not have
+        // (already gone) puts the mark back on the bar's own hour.
+        if (!deps.pickTime?.(ms)) { entry.hr = Math.round((barMs - Date.parse(d.M.base)) / 3600000); entry.strip?.select(entry.hr); }
+      };
+      const stripOpts = () => ({ series: d.series, meta: d.M, selectedHour: entry.hr, limits: settings.limits(), units: settings.units(), detail: detailOf(),
+        onPickHour: pickHour, offline: d.offline ? { issued: L.wind?.issued || d.M.made, now: Date.now() } : null, scales: SCALES,
+        place: point || (d.series.n?.src ? { lat: d.series.n.src[0], lon: d.series.n.src[1] } : null), sources: false });
+      const draw = (keepScroll = false) => {
         const lim = settings.limits();
         const hasLim = Object.values(lim).some(v => v != null);
+        const list = listOn();
         const tabs = h('div.fcviews', { role: 'group', 'aria-label': 'Forecast view' }, ...[['hours', 'Hourly'], ['days', 'Daily'], ['week', '7 days']].map(([id, t]) => h('button', { type: 'button', 'data-fcview': id, 'aria-pressed': String(views === id) }, t)));
-        const now = Date.now() - 3600000;
-        let table;
-        // Units go on a second line under each heading, so all eight columns
-        // fit a 360 px phone (red team P29).
-        const head = (...c) => h('thead', h('tr', ...c.map(x => { const [l, u] = Array.isArray(x) ? x : [x]; return h('th', ...withTerms(h, l), u ? h('span.u', u) : ''); })));
-        const su = settings.su();
-        const limCell = r => { const c = checkLimits(r, lim, settings); return c ? h(`td.lim.${c.state}`, c.text) : null; };
+        const switches = h('div.fcunits.fcswitch',
+          h('button', { type: 'button', role: 'switch', 'data-fclist': '', 'aria-checked': String(list) }, 'List view'),
+          ...(list ? [] : [h('span.sub', 'Rows: '), ...[['basic', 'Basic'], ['detailed', 'Detailed']].map(([id, t]) => h('button', { type: 'button', 'data-fcdetail': id, 'aria-pressed': String(detailOf() === id) }, t))]));
+        const now = (d.offline ? -Infinity : Date.now() - 3600000);
+        let main;
         if (views === 'days') {
           const days = new Map();
+          const head2 = (...c) => h('thead', h('tr', ...c.map(x => { const [l, u] = Array.isArray(x) ? x : [x]; return h('th', ...withTerms(h, l), u ? h('span.u', u) : ''); })));
+          const su = settings.su();
           for (const r of d.rows) { if (r.hr >= 72 || Date.parse(r.at) < now) continue; const day = fmtDay(r.at); if (!days.has(day)) days.set(day, []); days.get(day).push(r); }
           const mx = (rs, f) => rs.reduce((a, r) => (r[f] != null && (a == null || r[f] > a[f]) ? r : a), null);
           const mn = (rs, f) => rs.reduce((a, r) => (r[f] != null && (a == null || r[f] < a[f]) ? r : a), null);
-          table = h('table.fct', h('caption', 'Highest forecast hour of each day'), head('Day', ['Wind', su], ['Gust', su], ['Waves', 'ft'], ['Air', '°F'], ['Water', '°F']),
+          main = scrollable(h('table.fct', h('caption', 'Highest forecast hour of each day'), head2('Day', ['Wind', su], ['Gust', su], ['Waves', 'ft'], ['Air', '°F'], ['Water', '°F']),
             h('tbody', ...[...days.entries()].slice(0, 3).map(([day, rs]) => {
               const a = mx(rs, 'wspd'), g = mx(rs, 'gust'), wv = mx(rs, 'wave'), lo = mn(rs, 'air'), hi = mx(rs, 'air'), wl = mn(rs, 'water'), wh = mx(rs, 'water');
               return h('tr', h('th', day),
-                cell(a?.wspd, a ? `${Math.round(settings.speed(a.wspd))} at ${fmtTime(a.at)}` : '', 30), cell(g?.gust, g ? `${Math.round(settings.speed(g.gust))} at ${fmtTime(g.at)}` : '', 35),
-                cell(wv?.wave, wv ? `${wv.wave.toFixed(1)} at ${fmtTime(wv.at)}` : '', 5), h('td', lo ? `${Math.round(lo.air)}–${Math.round(hi.air)}` : '—'), h('td', wl ? `${wl.water.toFixed(1)}–${wh.water.toFixed(1)}` : '—'));
-            })));
+                cell(a?.wspd, a ? `${Math.round(settings.speed(a.wspd))} at ${fmtTime(a.at)}` : '', SCALES.breaks.wind), cell(g?.gust, g ? `${Math.round(settings.speed(g.gust))} at ${fmtTime(g.at)}` : '', SCALES.breaks.wind),
+                cell(wv?.wave, wv ? `${wv.wave.toFixed(1)} at ${fmtTime(wv.at)}` : '', SCALES.breaks.waves), h('td', lo ? `${Math.round(lo.air)}–${Math.round(hi.air)}` : '—'), h('td', wl ? `${wl.water.toFixed(1)}–${wh.water.toFixed(1)}` : '—'));
+            }))));
+          entry.strip = null;
+        } else if (list) {
+          main = listTable(d, lim, hasLim, now);
+          entry.strip = null;
         } else {
-          // Hourly runs as far as the grid is hourly; after that, every 3 then 6 hours.
-          const th = meta.table_hours, hourlyEnd = th.find((x, i) => i > 0 && x - th[i - 1] > 1) ?? Infinity;
-          const rs = d.rows.filter(r => (views === 'hours' ? r.hr < hourlyEnd : r.hr >= hourlyEnd) && Date.parse(r.at) >= now);
-          let lastDay = null;
-          // After about a day and a half the Weather Service grid gives wind
-          // every 3 hours. The hours between stay empty (nothing is filled
-          // in); they show a dot, and one line says why where it starts.
-          const gapAt = threeHourly(rs), cols = hasLim ? 9 : 8;
-          const wcell = (r, i, v, txt, max) => (v == null && gapAt != null && i >= gapAt ? h('td.gap', { title: 'No value for this hour: the Weather Service grid gives wind and air every 3 hours here' }, '·') : cell(v, txt, max));
-          table = h('table.fct', h('caption', views === 'hours' ? 'Hour by hour, next 48 hours' : 'Every 3 hours, then every 6 hours, as the forecast grid gives them'),
-            head('Time', ['Wind', su], ['Gust', su], 'Dir', ['Waves', 'ft'], ['Period', 's'], ['Air', '°F'], ['Water', '°F'], ...(hasLim ? ['Your limits'] : [])),
-            h('tbody', ...rs.flatMap((r, i) => {
-              const day = fmtDay(r.at), out = [];
-              if (day !== lastDay) { out.push(h('tr.day', h('th', { colspan: cols }, h('span.d', day)))); lastDay = day; }
-              if (i === gapAt) out.push(h('tr.gapnote', h('td', { colspan: cols }, h('span.d', 'Wind and air every 3 hours from here: that is how often the Weather Service grid gives them.'))));
-              const c = checkLimits(r, lim, settings);
-              out.push(h(`tr${c ? `.${c.state}` : ''}`, h('th', fmtTime(r.at)),
-                wcell(r, i, r.wspd, String(Math.round(settings.speed(r.wspd))), 30), wcell(r, i, r.gust, String(Math.round(settings.speed(r.gust ?? 0))), 35), r.wdir == null ? wcell(r, i, null) : h('td', compass(r.wdir)),
-                cell(r.wave, r.wave?.toFixed(1), 5), cell(r.per, r.per?.toFixed(1), 10), r.air == null ? wcell(r, i, null) : h('td', String(Math.round(r.air))), h('td', r.water == null ? '—' : r.water.toFixed(1)), limCell(r)));
-              return out;
-            })));
+          const el = h('div.fcstrip');
+          entry.strip = renderStrip(el, stripOpts());
+          // Once on the page: Hourly opens at the time bar's hour (gold),
+          // 7 days where the forecast turns 3-hourly.
+          if (!keepScroll) {
+            const th = d.M.table_hours, end = th.find((x, i) => i > 0 && x - th[i - 1] > 1);
+            const k = views === 'week' ? entry.strip.columns.findIndex(hr => hr >= (end ?? Infinity)) : -1;
+            const strip = entry.strip;
+            // As soon as the table has its width (a closed sheet has none yet).
+            const go = () => {
+              if (entry.strip !== strip) return true;
+              const w = el.querySelector('.fcs-wrap'), c = el.querySelector('th.fcs-hr');
+              if (!w?.clientWidth || !c) return false;
+              if (k >= 0) w.scrollLeft = Math.max(0, k * c.getBoundingClientRect().width);
+              else strip.select(entry.hr, { scroll: true });
+              return true;
+            };
+            if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => { if (go()) ro.disconnect(); }); ro.observe(el); } else requestAnimationFrame(go);
+          }
+          main = [el];
         }
-        const srcs = [];
-        const dist = g => (d.ref[g]?.[1] != null ? `, its square's centre ${d.ref[g][1]} mi away` : '');
-        const early = Object.values(lay('wind')?.earlier || {});
-        if (d.ref.n) srcs.push(h('li', `Wind, gust and air: ${srcLine('wind')}${dist('n')}.${early.length ? ` The first ${early.length === 1 ? 'hour comes' : `${early.length} hours come`} from its earlier issue (${fmtTime(early[0])}).` : ''}`));
-        else srcs.push(h('li.nr', `Wind: ${lay('wind')?.why || 'not available'}`));
-        if (d.ref.w) srcs.push(h('li', `Waves: ${srcLine('waves')}${dist('w')}.`));
-        else srcs.push(h('li.nr', lay('waves')?.ok ? 'Waves: the wave model has no water within 2 squares of this place.' : `Waves: ${lay('waves')?.why || 'not available'}`));
-        if (d.ref.c) srcs.push(h('li', `Water temperature: ${srcLine('water')}${dist('c')}. The Bay model runs 48 hours ahead.`));
-        else srcs.push(h('li.nr', lay('water')?.ok ? 'Water: the Bay model has no water within 2 squares of this place.' : `Water: ${lay('water')?.why || 'not available'}`));
-        box.replaceChildren(h('h2', h('span.tag', 'Forecast'), ' for this place'), tabs,
-          ...(buoy ? [versus(buoy, d.rows)] : []),
-          ...scrollable(table),
+        holder.replaceChildren(...main);
+        box.replaceChildren(...(head ? [head] : []), title, tabs, holder,
           h('div.fcunits', h('span.sub', 'Speed in '), ...['kn', 'mph'].map(u => h('button', { type: 'button', 'data-fcunit': u, 'aria-pressed': String(settings.units() === u) }, u)),
             h('button', { type: 'button', 'data-fclimits': '' }, hasLim ? 'Change my limits' : 'Set my limits')),
+          switches,
           limitsForm(),
-          ...(buoy ? [graphs(buoy)] : []),
-          h('ul.sub', ...srcs),
+          ...(buoy && !d.offline ? [versus(buoy, d.rows), graphs(buoy)] : []),
+          sourceList(d.M, d),
           h('p.sub', 'Your limits only compare your numbers with the forecast. They say nothing about whether to head out. Check the official marine forecast. Not for navigation.'));
       };
       box.addEventListener('click', e => {
-        const t = e.target.closest('[data-fcview],[data-fcunit],[data-fclimits],[data-fcsave],[data-fcclear]');
+        const t = e.target.closest('[data-fcview],[data-fcunit],[data-fclimits],[data-fcsave],[data-fcclear],[data-fclist],[data-fcdetail]');
         if (!t) return;
         if (t.dataset.fcview) { views = t.dataset.fcview; store.set('nvr-hot-fcview', views); }
         else if (t.dataset.fcunit) { settings.setUnits(t.dataset.fcunit); if (active) { renderBar(); renderBubbles(); } }
         else if (t.hasAttribute('data-fclimits')) { const f = box.querySelector('.limform'); f.hidden = !f.hidden; return; }
         else if (t.hasAttribute('data-fcsave')) { const f = box.querySelector('.limform'); const num = n => f.querySelector(`[name=${n}]`).value; settings.setLimits({ wind: settings.fromSpeed(num('wind')), gust: settings.fromSpeed(num('gust')), wave: num('wave') === '' ? null : Number(num('wave')), period: num('period') === '' ? null : Number(num('period')) }); }
         else if (t.hasAttribute('data-fcclear')) settings.setLimits({});
-        draw(); renderBand();
+        else if (t.hasAttribute('data-fclist')) store.set('nvr-hot-fclist', !listOn());
+        else if (t.dataset.fcdetail) store.set('nvr-hot-fcdetail', t.dataset.fcdetail);
+        // kn/mph, Basic/Detailed and limits keep the table where it was.
+        const sx = box.querySelector('.fcs-wrap')?.scrollLeft;
+        const same = !!entry.strip && !t.dataset.fcview && !t.hasAttribute('data-fclist');
+        draw(same);
+        if (same && sx != null) { const w = box.querySelector('.fcs-wrap'); if (w) w.scrollLeft = sx; }
+        // The switch tapped keeps the keyboard's place.
+        const again = box.querySelector([...t.attributes].filter(a => a.name.startsWith('data-fc')).map(a => `[${a.name}${a.value ? `="${a.value}"` : ''}]`).join('') || 'x-none');
+        again?.focus?.({ preventScroll: true });
+        renderBand();
       });
       draw();
+      live.add(entry);
     })();
     return box;
+  }
+  // The list down the page (the earlier table): one row per hour, kept for
+  // screen readers and large text, behind "List view".
+  function listTable(d, lim, hasLim, now) {
+    const head = (...c) => h('thead', h('tr', ...c.map(x => { const [l, u] = Array.isArray(x) ? x : [x]; return h('th', ...withTerms(h, l), u ? h('span.u', u) : ''); })));
+    const su = settings.su();
+    const limCell = r => { const c = checkLimits(r, lim, settings); return c ? h(`td.lim.${c.state}`, c.text) : null; };
+    // Hourly runs as far as the grid is hourly; after that, every 3 then 6 hours.
+    const th = d.M.table_hours, hourlyEnd = th.find((x, i) => i > 0 && x - th[i - 1] > 1) ?? Infinity;
+    const rs = d.rows.filter(r => (views === 'hours' ? r.hr < hourlyEnd : r.hr >= hourlyEnd) && Date.parse(r.at) >= now);
+    let lastDay = null;
+    // After about a day and a half the Weather Service grid gives wind
+    // every 3 hours. The hours between stay empty (nothing is filled
+    // in); they show a dot, and one line says why where it starts.
+    const gapAt = threeHourly(rs), cols = hasLim ? 9 : 8;
+    const wcell = (r, i, v, txt, scale) => (v == null && gapAt != null && i >= gapAt ? h('td.gap', { title: 'No value for this hour: the Weather Service grid gives wind and air every 3 hours here' }, '·') : cell(v, txt, scale));
+    const B = SCALES.breaks;
+    return scrollable(h('table.fct', h('caption', views === 'hours' ? 'Hour by hour, next 48 hours' : 'Every 3 hours, then every 6 hours, as the forecast grid gives them'),
+      head('Time', ['Wind', su], ['Gust', su], 'Dir', ['Waves', 'ft'], ['Period', 's'], ['Air', '°F'], ['Water', '°F'], ...(hasLim ? ['Your limits'] : [])),
+      h('tbody', ...rs.flatMap((r, i) => {
+        const day = fmtDay(r.at), out = [];
+        if (day !== lastDay) { out.push(h('tr.day', h('th', { colspan: cols }, h('span.d', day)))); lastDay = day; }
+        if (i === gapAt) out.push(h('tr.gapnote', h('td', { colspan: cols }, h('span.d', 'Wind and air every 3 hours from here: that is how often the Weather Service grid gives them.'))));
+        const c = checkLimits(r, lim, settings);
+        out.push(h(`tr${c ? `.${c.state}` : ''}`, h('th', fmtTime(r.at)),
+          wcell(r, i, r.wspd, String(Math.round(settings.speed(r.wspd))), B.wind), wcell(r, i, r.gust, String(Math.round(settings.speed(r.gust ?? 0))), B.wind), r.wdir == null ? wcell(r, i, null) : h('td', compass(r.wdir)),
+          cell(r.wave, r.wave?.toFixed(1), B.waves), cell(r.per, r.per?.toFixed(1)), r.air == null ? wcell(r, i, null) : h('td', String(Math.round(r.air))), h('td', r.water == null ? '—' : r.water.toFixed(1)), limCell(r)));
+        return out;
+      }))));
+  }
+  // One place's forecast row for an hour (an ISO time on the hour), for the
+  // wind and wave line and the "Strong wind" flag beside a rating. Null when
+  // the forecast has no row for that exact hour (past its end, or between
+  // the 3-hourly rows after the first day and a half): nothing is filled in.
+  async function rowAt(pid, iso) {
+    let d;
+    try { d = await placeRows(pid); } catch { return null; }
+    if (!d) return null;
+    const ms = Date.parse(iso);
+    const x = d.M === meta ? tableHours()[2].indexOf(ms) : d.rows.findIndex(r => Date.parse(r.at) === ms);
+    return x >= 0 ? d.rows[x] : null;
   }
   function limitsForm() {
     const l = settings.limits(), su = settings.su();
@@ -734,7 +1050,7 @@ export function createForecast(deps) {
     const holder = h('div');
     const draw = async () => holder.replaceChildren(await section(`buoy:${pick}`, { buoy: pick }));
     chips.addEventListener('click', e => { const t = e.target.closest('[data-fcbuoy]'); if (!t) return; pick = t.dataset.fcbuoy; store.set('nvr-hot-fcbuoy', pick); for (const b of chips.children) b.setAttribute('aria-pressed', String(b.dataset.fcbuoy === pick)); draw(); });
-    box.append(h('p.sub', 'Hour-by-hour forecast at each buoy, beside what the buoy is measuring now. Tap a spot on the map for its own forecast.'), chips, holder);
+    box.append(h('p.sub', 'Hour-by-hour forecast at each buoy, beside what the buoy is measuring now. Tap a buoy or the water on the map for its own forecast.'), chips, holder);
     if (ids.length) draw(); else box.append(h('p.nr', 'No buoy in this part of the Bay.'));
     return box;
   }
@@ -749,19 +1065,25 @@ export function createForecast(deps) {
     if (meta && Date.now() - metaAt < KEEP_MS) kept.set(base(), { meta, index, tiles: Object.fromEntries(Object.entries(tiles).filter(([, p]) => tileOk.has(p))), frames, at: metaAt });
     else kept.delete(base());
     meta = null; metaP = null; measured = null; measuredP = null; index = null; indexP = null; cur = null; bandRows = null;
-    tiles = {}; frames = {}; checking = null; metaAt = 0;
-    prefetching = null;
+    tiles = {}; frames = {}; checking = null; metaAt = 0; waterIx = null; for (const k of Object.keys(waterTiles)) delete waterTiles[k]; live.clear();
+    prefetching = null; runMetas.clear();
     return was;
   }
   // Frame timings, for the tests that measure how smoothly the layer draws.
   window.nvrForecastStats = { get: () => glw.stats(), reset: () => glw.resetStats(), holdMoving: on => glw.holdMoving(on) };
-  return { reset, setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, active: () => active, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
+  return { reset, setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, nearestReporting, loadMeasured, measured: () => measured, reporting, active: () => active, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
     // For the page's time bar: does the shown layer have a frame for hour t;
     // the forecast's run id and when it was made; the last hour it covers.
     hasFrame: t => !!active && exactFrame(LAYER_OF[active], t) != null, meta: () => meta, lastHour,
     pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats() };
 }
 
+// The compass bearing (degrees from north) from one point to another.
+function bearing(la1, lo1, la2, lo2) {
+  const r = Math.PI / 180, y = Math.sin((lo2 - lo1) * r) * Math.cos(la2 * r);
+  const x = Math.cos(la1 * r) * Math.sin(la2 * r) - Math.sin(la1 * r) * Math.cos(la2 * r) * Math.cos((lo2 - lo1) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
 function miles(la1, lo1, la2, lo2) {
   const r = Math.PI / 180, a = Math.sin((la2 - la1) * r / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin((lo2 - lo1) * r / 2) ** 2;
   return 2 * 3958.8 * Math.asin(Math.sqrt(a));

@@ -85,6 +85,17 @@ let viewTracked = false; // set once the saved view has been put back
 // A shared spot link opens on that spot, as it was sent: the saved spot,
 // hour and map position wait for the next ordinary visit.
 const LINK_SPOT = !!HASH.get('spot');
+// A forecast table link (#fc=buoy:<id> or #fc=<lat>,<lon>) opens that
+// table, as sent, the same way.
+const parseFcLink = v => {
+  if (!v) return null;
+  let m = /^buoy:([A-Za-z0-9]{3,8})$/.exec(v);
+  if (m) return { kind: 'buoy', id: m[1] };
+  m = /^(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/.exec(v);
+  if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) return { kind: 'point', lat: +m[1], lon: +m[2] };
+  return null;
+};
+const LINK_FC = parseFcLink(HASH.get('fc'));
 
 let places, index, report, rules, R, map, hour = null, selected = null, species = store.get('nvr-hot-species', 'striped-bass');
 // The panel: which tab is open (remembered on this phone), the part of the
@@ -285,7 +296,7 @@ function stationsGeo() {
     const { lat, lon } = posOf(s);
     const kinds = Object.entries(s.readings || {});
     f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: {
-      id: s.id, ok: kinds.some(([, v]) => v.ok) ? 1 : 0,
+      id: s.id, ok: kinds.some(([, v]) => v.ok) ? 1 : 0, buoy: s.source === 'ndbc' ? 1 : 0,
       water_temperature: s.readings.water_temperature?.ok ? 1 : s.readings.water_temperature ? 0 : -1,
       salinity: s.readings.salinity?.ok ? 1 : s.readings.salinity ? 0 : -1,
       wind: s.readings.wind?.ok ? 1 : s.readings.wind ? 0 : -1,
@@ -464,7 +475,7 @@ function addGroupMap(g) {
 function initMap() {
   pmProtocol();
   // Back where the visitor left it, unless a shared spot link or a #region= link says otherwise.
-  const at = !LINK_SPOT && !LINK_REGION && Array.isArray(saved.center) && saved.center.length === 2 && saved.center.every(Number.isFinite) && Number.isFinite(saved.zoom) ? saved : null;
+  const at = !LINK_SPOT && !LINK_FC && !LINK_REGION && Array.isArray(saved.center) && saved.center.length === 2 && saved.center.every(Number.isFinite) && Number.isFinite(saved.zoom) ? saved : null;
   // The group shown's chart and names are its own sources (Maryland's are
   // "bay" and "names", as always), drawn with CHART_LAYERS. Another group's
   // are added only once it is shown (addGroupMap), so a visitor never loads a
@@ -492,6 +503,11 @@ function initMap() {
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, trackUserLocation: false }), 'bottom-right');
+  // The Forecast button (brief, 19 Dec 2026): always in sight, over the zoom
+  // and locate buttons (added last: MapLibre stacks a corner's later controls
+  // above the earlier ones), so the free map, the tap card and the labels keep
+  // clear of it as they do of them.
+  map.addControl({ onAdd: () => h('div.maplibregl-ctrl.maplibregl-ctrl-group.fc-open-ctl', h('button.fc-open', { type: 'button', id: 'fc-open', 'aria-label': 'Forecast table: hour by hour' }, h('span.fc-open-ic', { 'aria-hidden': 'true' }, '\u25a6'), 'Forecast')), onRemove: () => {} }, 'bottom-right');
   // A part of the Bay chosen: framed before the first tiles are asked for,
   // so the whole group's view is not loaded first and then left (load times).
   if (region !== 'all' && !at) fitRegion(region, false);
@@ -547,6 +563,11 @@ function initMap() {
       'circle-radius': 8, 'circle-color': ['case', ['==', ['get', k], 1], '#fff', '#555'], 'circle-stroke-color': '#000', 'circle-stroke-width': 2 } });
     map.addLayer({ id: 'st-tide', type: 'circle', source: 'tidest', layout: { visibility: 'none' }, paint: { 'circle-radius': 5, 'circle-color': '#000', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
     map.addLayer({ id: 'st-current', type: 'circle', source: 'curst', layout: { visibility: 'none' }, paint: { 'circle-radius': 4, 'circle-color': '#fff', 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } });
+    // The buoys, always on: a ring with a dot, white when reporting and grey
+    // when not (several are pulled for winter). A tap opens the buoy's table.
+    const buoyCol = ['case', ['==', ['get', 'ok'], 1], '#fff', '#8a8a8a'];
+    map.addLayer({ id: 'buoy', type: 'circle', source: 'stations', filter: ['==', ['get', 'buoy'], 1], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 5.5, 12, 8], 'circle-color': '#000', 'circle-stroke-color': buoyCol, 'circle-stroke-width': 2.5 } });
+    map.addLayer({ id: 'buoy-dot', type: 'circle', source: 'stations', filter: ['==', ['get', 'buoy'], 1], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 1.6, 12, 2.6], 'circle-color': buoyCol } });
     for (const l of LAYERS) {
       const done = setLayer(l.id, l.on);
       // No wave forecast this run: open on the Hot Map rather than an empty layer.
@@ -563,8 +584,18 @@ function initMap() {
         .filter(x => x.layer.id === 'spot-fc' || map.getZoom() >= 10.5 || x.properties.big)
         .sort((a, b) => near(a) - near(b))[0] || null;
     };
+    // A buoy: anything within 22 px counts (a 44 px target), the nearest wins.
+    const buoyAt = pt => {
+      if (!map.getLayer('buoy')) return null;
+      const r = 22, near = d => { const q = map.project(d.geometry.coordinates); return (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2; };
+      return map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers: ['buoy'] }).filter(f => near(f) <= r * r).sort((a, b) => near(a) - near(b))[0] || null;
+    };
     const tap = e => {
-      const f = dotAt(e.point);
+      // A buoy and a spot dot side by side (Gooses Reef): the nearer wins.
+      const f = dotAt(e.point), b = buoyAt(e.point);
+      const d2 = x => { const q = map.project(x.geometry.coordinates); return (q.x - e.point.x) ** 2 + (q.y - e.point.y) ** 2; };
+      if (f && !(b && d2(b) < d2(f))) { select(f.properties.id, { fly: false }); return setSheet('half'); }
+      if (b && openFc({ kind: 'buoy', id: b.properties.id })) return;
       if (f) { select(f.properties.id, { fly: false }); return setSheet('half'); }
       const st = map.queryRenderedFeatures(e.point, { layers: LAYERS.filter(l => l.on && l.id !== 'restricted').map(l => `st-${l.id}`).filter(id => map.getLayer(id)) })[0];
       if (st) { openCtx({ kind: 'station', id: st.properties.id ?? null, key: st.properties.key ?? null }); return setSheet('half'); }
@@ -576,7 +607,8 @@ function initMap() {
       // On a phone the card floats across the map, with a gold ring at the
       // point; a popup does not fit beside the point on a narrow screen.
       if (innerWidth < 600) return showTapCard(e.lngLat);
-      const pop = new maplibregl.Popup({ maxWidth: '300px', className: 'fc-popup' }).setLngLat(e.lngLat).setDOMContent(h('p.sub', 'Loading the forecast…')).addTo(map);
+      tapPop?.remove();
+      const pop = tapPop = new maplibregl.Popup({ maxWidth: '300px', className: 'fc-popup' }).setLngLat(e.lngLat).setDOMContent(h('p.sub', 'Loading the forecast…')).addTo(map);
       fc.tapCard(e.lngLat, barAt(), ti === 0).then(node => pop.setDOMContent(node));
     };
     // A double tap zooms on every view (red team P41): a single tap waits
@@ -594,7 +626,10 @@ function initMap() {
     const cancelTap = () => { clearTimeout(tapWait); tapWait = null; };
     map.on('dblclick', cancelTap); map.on('zoomstart', cancelTap);
     map.getCanvasContainer().addEventListener('touchstart', e => { if (tapWait && e.touches.length >= 1) cancelTap(); }, { passive: true });
-    for (const id of ['spot', 'zone-fill']) { map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; }); }
+    for (const id of ['spot', 'zone-fill', 'buoy']) { map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; }); }
+    syncPointMark();
+    // A forecast table link: the map moves to its buoy or point.
+    if (LINK_FC) { const p = LINK_FC.kind === 'point' ? LINK_FC : posOfId(LINK_FC.id); if (p) map.jumpTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 9.5) }); }
     document.body.dataset.mapReady = '1';
     if (region !== 'all' && !at) fitRegion(region, false);
     // From here on, where the visitor moves the map is kept for next time.
@@ -628,7 +663,7 @@ function refreshMap() {
   map.getSource('curst')?.setData(predGeo('current'));
   map.setFilter('spot-sel', ['==', ['get', 'id'], selected || '']);
 }
-let tapMark = null, tapAt = null;
+let tapMark = null, tapAt = null, tapPop = null;
 // On a short map (a short phone with the sheet raised) there is no room for
 // the card and the ring between the top controls and the time bar: the sheet
 // drops to its one line while the card is open, as it does for Layers, and
@@ -683,8 +718,8 @@ function placeTapCard() {
   else { el.style.bottom = 'auto'; el.style.top = `${Math.round(T - wrap.top)}px`; }
   // The locate and zoom buttons stay uncovered: a card that would reach
   // them stops short of them, narrower, beside them.
-  const zb = document.querySelector('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group');
-  const z = zb?.offsetParent ? zb.getBoundingClientRect() : null;
+  const zb = [...document.querySelectorAll('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group')].filter(x => x.offsetParent);
+  const z = zb.length ? zb.map(x => x.getBoundingClientRect()).reduce((a, b) => ({ top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom), left: Math.min(a.left, b.left), right: Math.max(a.right, b.right), width: 1 })) : null;
   if (z?.width) {
     const c = el.getBoundingClientRect();
     if (c.top < z.bottom && c.bottom > z.top && c.right > z.left) {
@@ -1080,10 +1115,33 @@ const nextRated = () => { for (let i = ti + 1; i < TL.length; i++) if (hourFor(T
 function renderDetail() { if (ctx) renderCtx(); }
 function backBtn() { return h('button.back', { type: 'button', 'data-back': '' }, `‹ Back to ${tab[0].toUpperCase()}${tab.slice(1)}`); }
 function renderCtx() {
-  const box = $('#ctx'); box.replaceChildren(backBtn());
+  const box = $('#ctx');
+  // A forecast table already open for the same place is kept as it is (its
+  // scroll, its chosen hour): the time bar moving never draws it again.
+  const oldFc = new Map([...box.querySelectorAll('section.fc[data-fc]')].map(el => [el.dataset.fc, { el, x: el.querySelector('.fcs-wrap')?.scrollLeft }]));
+  const fcSection = (pid, o) => {
+    const k = oldFc.get(pid);
+    if (!k) return fc.section(pid, o);
+    requestAnimationFrame(() => { const w = k.el.querySelector('.fcs-wrap'); if (w && k.x != null && Math.abs(w.scrollLeft - k.x) > 1) w.scrollLeft = k.x; });
+    return k.el;
+  };
+  box.replaceChildren(backBtn());
+  if (ctx.kind === 'station' && ctx.id && isBuoy(ctx.id)) {
+    // A buoy: its newest measured reading on top, its forecast table below.
+    const s = stationById(ctx.id);
+    box.append(h('h3', s?.name || `NOAA buoy ${ctx.id}`), h('p.sub', `NOAA buoy ${ctx.id}. Not for navigation.`),
+      fcSection(`buoy:${ctx.id}`, { buoy: ctx.id }), fcActs({ kind: 'buoy', id: ctx.id }));
+    return;
+  }
   if (ctx.kind === 'station') {
     box.append(...stationView(ctx.id, ctx.key), h('p.sub', 'Readings are the station\'s own numbers, with the time measured. Not for navigation.'));
-    if (ctx.id && isBuoy(ctx.id)) box.append(fc.section(`buoy:${ctx.id}`, { buoy: ctx.id }));
+    return;
+  }
+  if (ctx.kind === 'point') {
+    // A point on the water: the forecast for exactly its squares (the same
+    // squares as its tap card).
+    box.append(h('h3', 'A point on the water'), h('p.sub', `${fmtLatLon(ctx.lat, ctx.lon)}. Each forecast is the source's value for its own square of water. Not for navigation.`),
+      fcSection(fcPid(ctx), { point: { lat: ctx.lat, lon: ctx.lon } }), fcActs({ kind: 'point', lat: ctx.lat, lon: ctx.lon }));
     return;
   }
   if (ctx.kind === 'join') return box.append(...joinView());
@@ -1153,7 +1211,7 @@ function renderCtx() {
   if (MZ) sources.push(h('li', noZone(p.id) ? `Warnings: ${NO_ZONE}` : MZ.place[p.id] ? `Warnings: National Weather Service, ${zoneLine(p.id)}` : 'Warnings: no Weather Service marine zone within 5 miles of this place, so none is shown; check the forecast for the nearest shore'));
   sources.push(h('li', `Chart: ${p.depth_ft?.[0] != null ? `${p.depth_ft[0]}${p.depth_ft[1] != null ? `–${p.depth_ft[1]}` : '+'} ft charted depth` : 'depth not charted here'}${p.edge_ft ? `, ${p.edge_ft} ft change in charted depth within 300 m` : ''}. ${p.source}.`));
   box.append(h('h2', 'Where the numbers come from'), h('ul.sub', ...sources));
-  box.append(fc.section(p.id));
+  box.append(fcSection(p.id));
   const isMine = mine.has(p.id);
   box.append(h('div.acts',
     h(`button${isMine ? '' : '.gold'}`, { type: 'button', 'data-mine': p.id, 'aria-pressed': String(isMine) }, isMine ? 'Saved in My spots' : 'Save to My spots'),
@@ -1162,11 +1220,76 @@ function renderCtx() {
   box.append(h('p.sub', 'A rating is NVR\'s model, not a measurement and not a promise of fish. Not for navigation.'));
 }
 function select(id, { fly = true } = {}) {
-  selected = id; ctx = { kind: 'spot', id }; renderPanel(); refreshMap();
+  selected = id; ctx = { kind: 'spot', id }; $('#ctx').replaceChildren(); renderPanel(); refreshMap();
+  if (viewTracked) rememberFc({ kind: 'spot', id });
   if (fly) { const p = placeById(id); map?.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), p.type === 'ground' ? 11 : 12.5), speed: 1.6 }); }
   $('#sheet-body').scrollTop = 0;
 }
-function openCtx(c) { ctx = c; selected = c.kind === 'spot' ? c.id : null; renderPanel(); refreshMap(); $('#sheet-body').scrollTop = 0; }
+// Opened afresh: nothing of what was open before is kept (renderCtx keeps
+// a forecast table only while the same thing stays open).
+function openCtx(c) { ctx = c; selected = c.kind === 'spot' ? c.id : null; $('#ctx').replaceChildren(); renderPanel(); refreshMap(); $('#sheet-body').scrollTop = 0; }
+
+// ---------- the forecast table: a buoy, a point, the Forecast button ----------
+const stationById = id => { for (const g of report?.regions || []) for (const x of g.stations) if (x.id === id) return x; return null; };
+const posOfId = id => { const s = stationById(id); return s ? posOf(s) : null; };
+const fmtLatLon = (lat, lon) => `${Math.abs(lat).toFixed(3)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(3)}° ${lon >= 0 ? 'E' : 'W'}`;
+const fcPid = t => (t.kind === 'buoy' ? `buoy:${t.id}` : `pt:${(+t.lat).toFixed(4)},${(+t.lon).toFixed(4)}`);
+const fcHash = t => (t.kind === 'buoy' ? `buoy:${t.id}` : `${(+t.lat).toFixed(4)},${(+t.lon).toFixed(4)}`);
+// The last place whose forecast was opened, kept on this device for the
+// Forecast button (a spot, a buoy or a point; never the visitor's position).
+const FC_LAST = 'nvr-hot-fc-last';
+function rememberFc(t) { store.set(FC_LAST, t.kind === 'point' ? { kind: 'point', lat: +(+t.lat).toFixed(4), lon: +(+t.lon).toFixed(4) } : { kind: t.kind, id: t.id }); }
+// Open a forecast table: a buoy's or a point's in the panel (the bottom
+// sheet, raised, on a phone; the side panel on a wide screen), a spot's card.
+function openFc(t, { remember = true } = {}) {
+  if (!t || !report) return false;
+  if (t.kind === 'spot') {
+    if (!placeById(t.id)) return false;
+    select(t.id, { fly: false }); if (!wide()) setSheet('full');
+    requestAnimationFrame(() => $('#ctx section.fc')?.scrollIntoView({ block: 'start' }));
+    return true;
+  }
+  if (t.kind === 'buoy' && !isBuoy(t.id)) return false;
+  if (t.kind === 'point' && !(Number.isFinite(+t.lat) && Number.isFinite(+t.lon))) return false;
+  closeTapCard(); tapPop?.remove(); tapPop = null;
+  openCtx(t.kind === 'buoy' ? { kind: 'station', id: t.id } : { kind: 'point', lat: +t.lat, lon: +t.lon });
+  if (!wide()) setSheet('full');
+  if (remember) rememberFc(t);
+  return true;
+}
+// A gold ring at the point whose table is open.
+let pointMark = null;
+function syncPointMark() {
+  if (!map || typeof maplibregl === 'undefined') return;
+  if (ctx?.kind !== 'point') { pointMark?.remove(); pointMark = null; return; }
+  if (!pointMark) pointMark = new maplibregl.Marker({ element: h('div.tapring', { 'aria-hidden': 'true' }) });
+  pointMark.setLngLat([ctx.lon, ctx.lat]).addTo(map);
+}
+// Share and Show on map, under a buoy's or a point's table.
+function fcActs(t) {
+  return h('div.acts', h('button', { type: 'button', 'data-fcshare': fcHash(t) }, 'Share'), h('button', { type: 'button', 'data-fcfly': fcHash(t) }, 'Show on map'), h('span.sub.fcshared', { role: 'status' }));
+}
+async function shareFc(v, btn) {
+  const t = parseFcLink(v); if (!t) return;
+  const rg = t.kind === 'buoy' ? report.regions.find(g => g.stations.some(s => s.id === t.id))?.id : (region !== 'all' ? region : homeRegion());
+  const url = `https://nvrbaits.com/#fc=${encodeURIComponent(v)}${GROUP.id !== firstGroup().id && rg ? `&region=${encodeURIComponent(rg)}` : ''}`;
+  const title = t.kind === 'buoy' ? `${stationById(t.id)?.name || 'Buoy'}: NVR Hot Map forecast` : 'NVR Hot Map forecast';
+  if (navigator.share) { try { await navigator.share({ title, url }); return; } catch { /* cancelled */ } }
+  let ok = false; try { await navigator.clipboard?.writeText(url); ok = !!navigator.clipboard; } catch { /* not allowed */ }
+  const st = btn?.parentElement?.querySelector('.fcshared'); if (st) st.textContent = ok ? ' Link copied.' : ` ${url}`;
+}
+// The Forecast button: the visitor's position if they shared it on this
+// visit, else the last place opened, else the reporting buoy nearest the
+// middle of the map.
+async function forecastButton() {
+  if (here && openFc({ kind: 'point', lat: here.lat, lon: here.lon }, { remember: false })) return;
+  const last = store.get(FC_LAST, null);
+  if (last && typeof last === 'object' && openFc(last)) return;
+  await fc.loadMeasured();
+  const c = viewCentre(), n = fc.nearestReporting(c.lat, c.lng, Infinity);
+  if (n?.rep && openFc({ kind: 'buoy', id: n.rep.id })) return;
+  $('#banners').append(pill('info', fc.measured() ? 'No buoy is reporting in this part of the Bay. Tap the water for its forecast.' : 'No signal. Tap the water, a buoy or a spot opened before for its forecast.'));
+}
 
 // ---------- find a place (red team P18) ----------
 // Search the named spots (places.json, with the landmark names above) and
@@ -1351,7 +1474,9 @@ function setTi(i, { fromUser = true } = {}) {
   ti = i; hour = hourFor(TL[ti]);
   renderBar(); refreshMap(); fc.setTime(barAt());
   if (LAYERS.some(l => l.on && l.id !== 'restricted' && !l.fc)) renderMarkers();
-  if (ctx?.kind === 'spot') renderCtx(); else if (!ctx && tab === 'spots') { renderLists(); renderTable(); } else if (!ctx && tab === 'conditions') renderConditions();
+  // An open spot's card is drawn again for the new hour; its forecast table
+  // is kept as it is and only marks the new hour (renderCtx, fc.setTime).
+  if (ctx?.kind === 'spot') renderCtx(); else if (!ctx && tab === 'spots') { renderLists(); renderTable(); } else if (!ctx && tab === 'conditions') renderConditions(true);
   renderPeek();
   if (!$('#fc-tap').hidden && tapAt) showTapCard(tapAt);
 }
@@ -1719,6 +1844,7 @@ function renderPeek() {
     const p = placeById(ctx.id), s = rateById(ctx.id)?.sc[hour];
     pk.replaceChildren(p ? p.name : '', wordTag(s ?? null, hour, s != null && partAt(rateById(ctx.id))), flagEl(ctx.id), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ▲') : '');
   } else if (ctx?.kind === 'station') { const n = stationView(ctx.id, ctx.key)[0]?.textContent; pk.replaceChildren(n || 'Station', open); }
+  else if (ctx?.kind === 'point') pk.replaceChildren('A point on the water', open);
   else pk.replaceChildren(...summary(), open);
   fitClosed();
   // The warnings bar names the same part of the Bay as the line above.
@@ -1889,11 +2015,13 @@ addEventListener('resize', () => chipsCue());
 // ---------- the panel: tabs, or something open in context ----------
 function renderPanel() {
   if (!ctx || ctx.kind === 'join') fc.clearBand();
+  syncPointMark();
   // The open spot is kept for next time; nothing open, nothing kept.
   if (viewTracked) saveView({ spot: ctx?.kind === 'spot' ? ctx.id : null });
   for (const b of document.querySelectorAll('.sheet-tabs [data-tab]')) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on && !ctx)); b.tabIndex = on ? 0 : -1; }
   for (const t of TABS) $(`#pane-${t}`).hidden = !!ctx || t !== tab;
   $('#ctx').hidden = !ctx;
+  if (!ctx) $('#ctx').replaceChildren();
   // On a phone the part-of-the-Bay chips step aside while a spot or station
   // is open: they sort the lists, and the room goes to the reasons (P28).
   $('#panel').classList.toggle('has-ctx', !!ctx);
@@ -1972,7 +2100,7 @@ function cardData(id, rr) {
   const day = YMD_F.format(new Date(t)), sun = R.sun?.[rr.id]?.[day] || (ti === 0 ? rr.sun : null);
   return { big: sun ? `${fmtTime(sun.rise).replace(/ am/, '')}–${fmtTime(sun.set).replace(/ pm/, '')}` : '—', line: `${sun ? `Sunrise and sunset${ti ? `, ${fmtDay(t)}` : ''}, ${sun.at}` : 'Sun times missing'} · ${report.moon?.text || 'moon missing'}` };
 }
-function renderConditions() {
+function renderConditions(keepTable = false) {
   const rr = regionReport(inView()), t = barAt();
   $('#cond-where').textContent = `${rr.name}${region === 'all' ? ' (the part of the Bay in view)' : ''}, ${fmtDay(t)} ${fmtTime(t)}. ${ti === 0 ? 'Measured values are the station\'s own number with when it was measured.' : 'Forecast values are the forecast grid\'s own for that hour at the station; the tide is NOAA\'s prediction.'}`;
   $('#cards').replaceChildren(...CARDS.map(c => { const d = cardData(c.id, rr); const big = h(`span.bigv${d.nr ? '.nr' : ''}`, d.big), ln = h('span.ln', d.line);
@@ -1987,7 +2115,10 @@ function renderConditions() {
     }
     return h('button.ccard', { type: 'button', role: 'listitem', 'data-card': c.id, 'aria-pressed': String(cond === c.id) },
     h('span.lbl', c.label), big, ln); }));
-  const box = $('#cond-detail'); box.replaceChildren();
+  const box = $('#cond-detail');
+  // The time bar moved: the Forecast card's buoy table follows it as it is.
+  if (keepTable && cond === 'forecast' && box.querySelector('section.fc')) return;
+  box.replaceChildren();
   if (!cond) return box.append(h('p.sub', 'Tap a card for its detail. Tide, wind, water temperature, waves and salinity also switch on that layer on the map.'));
   const c = CARDS.find(x => x.id === cond);
   box.append(h('h2', c.label));
@@ -2225,6 +2356,15 @@ initGlossary(h);
 
 // ---------- start ----------
 document.addEventListener('click', e => {
+  const ft = e.target.closest('[data-fcfull],[data-fcbuoy-open],[data-fcshare],[data-fcfly]');
+  if (ft) {
+    if (ft.dataset.fcfull) { const [lat, lon] = ft.dataset.fcfull.split(',').map(Number); openFc({ kind: 'point', lat, lon }); }
+    else if (ft.dataset.fcbuoyOpen) openFc({ kind: 'buoy', id: ft.dataset.fcbuoyOpen });
+    else if (ft.dataset.fcshare) shareFc(ft.dataset.fcshare, ft);
+    else { const t = parseFcLink(ft.dataset.fcfly), p = t?.kind === 'point' ? t : t && posOfId(t.id); if (p && map) { map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 10), speed: 1.6 }); if (!wide()) setSheet('closed'); } }
+    return;
+  }
+  if (e.target.closest('#fc-open')) { forecastButton(); return; }
   const mk = e.target.closest('[data-station],[data-pred]');
   if (mk) { openCtx({ kind: 'station', id: mk.dataset.station || null, key: mk.dataset.pred || null }); if (sheet === 'closed') setSheet('half'); return; }
   const t = e.target.closest('[data-spot],[data-back],[data-mine],[data-share],[data-fly],[data-species],[data-open-species],[data-close],[data-tab],[data-region],[data-card],[data-join],[data-showall],[data-sort],[data-goto],a.skip');
@@ -2323,7 +2463,9 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && layersOpen()) showL
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
 const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map,
   // The group shown's forecast folder (Maryland's fc/).
-  base: () => (GROUP?.files.forecast ? gfile('forecast') : 'fc'), when: t => measured(t), whenEl, timeline: () => TL, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
+  base: () => (GROUP?.files.forecast ? gfile('forecast') : 'fc'), when: t => measured(t), whenEl, timeline: () => TL,
+  // A tap on a column of the forecast table moves the time bar to its hour.
+  pickTime: ms => { const i = TL.indexOf(ms); if (i < 0) return false; if (playing) play(); setTi(i); return true; }, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
   // Where the landmark, city and town names are on screen, so the numbers
@@ -2407,13 +2549,16 @@ const mapLib = Promise.all([loadScript('vendor/maplibre-gl.js'), pmLib]);
 // device (seen or skipped) and replayed from About (Corey, 15 Dec 2026,
 // red team P4). "Show me the map" on the first card closes it at once; the
 // waiting-list ask stays on that first card (owners, 14 Dec 2026).
-const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 5;
+const TOUR_KEY = 'nvr-hot-tour', TOUR_EDITION = 6;
 const TOUR = [
   { at: ['#joinbar'], title: 'Built for this water.', ask: true,
     text: 'We\u2019re NVR Baits, out of Maryland. We made the Hot Map for the people who fish the Bay, and it\u2019s yours, free. If it earns a place in your mornings, we hope our baits earn a place in your tackle box.',
     more: 'Our first drop is coming. The first 1,000 on the list get in a week early.' },
   { at: ['#heat-btn', '#mapwrap'], title: 'Gold is where it lines up',
     text: () => `Gold glow and dots are where conditions and structure line up best for your fish at the hour shown; brighter is better.${wavesOn() ? ' The blue wash is the wave forecast: paler means higher waves.' : ''} The Hot Map switch, top left, turns the gold off and on. Tap a dot to see why, or the water for its forecast.` },
+  // The forecast table (brief, 19 Dec 2026): one card, edition 6.
+  { at: ['#fc-open', '#mapwrap'], title: 'Hour by hour',
+    text: 'Tap the water for the hour-by-hour forecast.' },
   { at: ['#timebar', '#slider'], title: 'The time bar and the Report', last: true,
     text: 'The bar at the bottom sets the hour for everything: Now is the latest measured, later hours are forecasts. Report, top right, is the written Bay report.' },
 ];
@@ -2478,6 +2623,12 @@ addEventListener('resize', () => { if (tourAt >= 0) tourShow(tourAt); });
 window.nvrHour = () => hour;
 // For the tests: which map layers are showing.
 window.nvrLayerVis = id => map?.getLayer(id) ? map.getLayoutProperty(id, 'visibility') ?? 'visible' : null;
+// For the tests: whether a buoy marker is within a finger's width (26 px) of a screen point.
+window.nvrBuoyNear = (x, y) => {
+  if (!map?.getLayer('buoy')) return false;
+  const r = map.getContainer().getBoundingClientRect(), px = x - r.x, py = y - r.y;
+  return map.queryRenderedFeatures([[px - 26, py - 26], [px + 26, py + 26]], { layers: ['buoy'] }).length > 0;
+};
 // For the tests: the map's zoom and centre.
 // For the tests: where on screen a gold top-spot dot is, to tap it like a finger.
 window.nvrDotPoint = () => {
@@ -2487,6 +2638,8 @@ window.nvrDotPoint = () => {
   return { x: r.x + q.x, y: r.y + q.y, id: f.properties.id };
 };
 window.nvrHot = () => hot.stats();
+// For the tests: where a [lon, lat] point is on screen (page coordinates), to tap it like a finger.
+window.nvrScreen = (lon, lat) => { if (!map) return null; const q = map.project([lon, lat]), r = map.getContainer().getBoundingClientRect(); return { x: r.x + q.x, y: r.y + q.y }; };
 // For the tests: how many places are rated at the bar's hour, and how many of them partially.
 // For the tests: the best word (5 Prime to 1 Poor) of the full-data and the
 // partial places of a part of the Bay at the hour shown, as the dots show them.
@@ -2528,7 +2681,7 @@ function maybeTour() {
     return setTimeout(() => { if (tourAt < 0 && !$('#tour')) tourStart([SOCIAL]); }, 600);
   }
   if (store.get(TOUR_KEY, 0) >= TOUR_EDITION) return;
-  if (QS.get('joined') || QS.get('joinerr') || HASH.get('spot')) return;
+  if (QS.get('joined') || QS.get('joinerr') || HASH.get('spot') || LINK_FC) return;
   // Wait until the opening layer has settled (the waves are on, or they could
   // not be loaded and the box was unticked), so the tour talks about what is
   // actually on screen. Give up waiting after 10 seconds.
@@ -2745,21 +2898,29 @@ async function start() {
   if (EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1' || QS.get('join') === '1')) openJoin('');
   const spot = hash.get('spot') && placeById(hash.get('spot')) ? hash.get('spot') : null;
   // The spot open last time, unless a link or the sign-up says otherwise.
-  const back = !spot && !(EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1' || QS.get('join') === '1')) && saved.spot && placeById(saved.spot) ? saved.spot : null;
+  const back = !spot && !LINK_FC && !(EMBED && (QS.get('joined') === '1' || QS.get('joinerr') === '1' || QS.get('join') === '1')) && saved.spot && placeById(saved.spot) ? saved.spot : null;
   viewTracked = true;
   if (spot) select(spot, { fly: false }); else if (back) select(back, { fly: false });
   // A spot sent as a link opens its card on a phone (half the sheet), so
   // the first tap on the sheet's head stays on that spot.
   if (spot && !wide()) setSheet('half');
+  // A forecast table link opens that table.
+  if (!spot && LINK_FC) openFc(LINK_FC, { remember: false });
   // A link opened while the map is already open (only the #part changes).
   addEventListener('hashchange', () => {
-    // #region=<id>: that part of the Bay, from its own group.
+    // #region=<id>: that part of the Bay, from its own group. A table link
+    // with a region (a Virginia buoy's) opens the table once that group is
+    // the one shown.
     const rg = new URLSearchParams(location.hash.slice(1)).get('region');
+    const f = parseFcLink(new URLSearchParams(location.hash.slice(1)).get('fc'));
+    const openLink = () => { openFc(f, { remember: false }); const p = f.kind === 'point' ? f : posOfId(f.id); if (p && map?.loaded?.()) map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 9.5), speed: 1.6 }); };
     if (rg && groupOf(rg)) {
-      if (groupOf(rg) !== GROUP.id) switchGroup(groupOf(rg), { region: rg, fit: true });
-      else if (rg !== region) { region = rg; store.set('nvr-hot-region', region); ctx = null; selected = null; lastView = null; renderPanel(); refreshMap(); fitRegion(region); }
+      if (groupOf(rg) !== GROUP.id) { switchGroup(groupOf(rg), { region: rg, fit: !f }).then(() => { if (f && GROUP.id === groupOf(rg)) openLink(); }); return; }
+      if (rg !== region) { region = rg; store.set('nvr-hot-region', region); ctx = null; selected = null; lastView = null; renderPanel(); refreshMap(); if (!f) fitRegion(region); }
+      if (f) openLink();
       return;
     }
+    if (f) { openLink(); return; }
     const id = new URLSearchParams(location.hash.slice(1)).get('spot');
     if (!id || !placeById(id) || (ctx?.kind === 'spot' && ctx.id === id)) return;
     select(id, { fly: !!map?.loaded?.() }); if (!wide() && sheet === 'closed') setSheet('half');

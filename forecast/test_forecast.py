@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import math
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -55,6 +56,31 @@ class Times(unittest.TestCase):
         self.assertEqual(build.held(msgs, t0)[1], 'a')
         self.assertIsNone(build.held(msgs, t0 + dt.timedelta(hours=3)))
         self.assertEqual(build.held(msgs, t0 + dt.timedelta(hours=6))[1], 'b')
+
+    def test_table_times_past_48_hours_sit_on_the_grids_utc_times(self):
+        # The national grid gives values at 00, 03, 06 ... UTC (3-hourly) and
+        # 00, 06, 12, 18 UTC (6-hourly) after 48 hours: a build at any hour
+        # has its later slots on those times, so days 3 to 7 are not empty.
+        for hr in range(24):
+            hour = dt.datetime(2026, 12, 19, hr, tzinfo=UTC)
+            base = hour - dt.timedelta(hours=build.PAST)
+            t = build.table_times(hour, base)
+            self.assertEqual(t[:build.PAST + 48], [base + dt.timedelta(hours=k) for k in range(build.PAST + 48)])
+            later = t[build.PAST + 48:]
+            self.assertEqual(later, sorted(set(later)))
+            three = [x for x in later if x < hour + dt.timedelta(hours=72)]
+            six = [x for x in later if x >= hour + dt.timedelta(hours=72)]
+            self.assertTrue(three and six)
+            self.assertTrue(all(x.hour % 3 == 0 for x in three), hr)
+            self.assertTrue(all(x.hour % 6 == 0 for x in six), hr)
+            self.assertTrue(all(b - a == dt.timedelta(hours=3) for a, b in zip(three, three[1:])))
+            self.assertTrue(all(b - a == dt.timedelta(hours=6) for a, b in zip(six, six[1:])))
+            self.assertLessEqual(six[-1], hour + dt.timedelta(hours=168))
+            self.assertGreater(six[-1], hour + dt.timedelta(hours=162))
+        # A build on a 6-hour time keeps exactly the times it had before.
+        hour = dt.datetime(2026, 12, 19, 0, tzinfo=UTC)
+        old = list(range(48)) + list(range(48, 72, 3)) + list(range(72, 169, 6))
+        self.assertEqual(build.table_times(hour, hour - dt.timedelta(hours=2))[2:], [hour + dt.timedelta(hours=k) for k in old])
 
 
 class Cells(unittest.TestCase):
@@ -333,7 +359,7 @@ class KeepLiveRetries(unittest.TestCase):
                 if self.status_code >= 400:
                     raise keep_live.requests.HTTPError(str(self.status_code))
 
-        meta = json.dumps({'made': 'x', 'layers': {'wind': {'frames': [1]}}}).encode()
+        meta = json.dumps({'made': 'x', 'layers': {'wind': {'frames': [1]}}, 'water': {'ok': True}}).encode()
         def get(url, timeout):
             calls.append(url)
             rel = url.split('/fc/', 1)[1]
@@ -341,10 +367,12 @@ class KeepLiveRetries(unittest.TestCase):
                 return R(200, meta)
             if rel == 'tables/index.json':
                 return R(200, b'{"a": "0-1"}')
+            if rel == 'water/index.json':
+                return R(200, b'["3-4"]')
             return R(answers.pop(0) if answers and rel == 'wind/01.png' else 200, b'x')
         with tempfile.TemporaryDirectory() as out, mock.patch.object(keep_live.requests.Session, 'get', side_effect=get), mock.patch.object(keep_live.time, 'sleep'):
             keep_live.main(out)
-            return calls, os.path.isfile(os.path.join(out, 'tables', '0-1.json'))
+            return calls, os.path.isfile(os.path.join(out, 'tables', '0-1.json')) and os.path.isfile(os.path.join(out, 'water', '3-4.json'))
 
     def test_a_503_is_tried_again(self):
         calls, whole = self._run([503, 503])
@@ -389,6 +417,266 @@ class Whole(unittest.TestCase):
             self.assertEqual(whole.missing(d), ['tables/index.json'])
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(whole.missing(d), ['meta.json'])
+
+
+def _rj(p):
+    with open(p) as f:
+        return json.load(f)
+
+
+def _wind_grid():
+    """A made-up wind grid on Maryland's cells: each cell its own source point."""
+    ny, nx = build.NY, build.NX
+    la, lo = np.meshgrid(build.LATS, build.LONS, indexing='ij')
+    return (np.arange(ny * nx).reshape(ny, nx), np.zeros((ny, nx)), la.ravel(), lo.ravel())
+
+
+class SkyAndRain(unittest.TestCase):
+    """Sky cover and the 12-hour chance of rain (NDFD sky and pop12)."""
+
+    NOW = '2026-12-19T02:20:00Z'
+
+    def _fake_ndfd(self, fail=()):
+        ny, nx = build.NY, build.NX
+        now = dt.datetime(2026, 12, 19, 2, 20, tzinfo=UTC)
+        hour = now.replace(minute=0)
+        issued = dt.datetime(2026, 12, 19, 1, tzinfo=UTC)
+        grid = _wind_grid()
+
+        def fake(now_, tmp, elems=None, mapping=None):
+            elems = elems or build.NDFD
+            if set(elems) & set(fail):
+                raise RuntimeError('no sky file (YAUZ98) found')
+            out = {}
+            for e in elems:
+                if e == 'pop12':
+                    # 12-hour periods ending at 00Z and 12Z; validity is the end.
+                    ends = [dt.datetime(2026, 12, 19, 12, tzinfo=UTC) + dt.timedelta(hours=12 * k) for k in range(6)]
+                    out[e] = [(t, np.full((ny, nx), 10.0 * (k + 1)), issued, t - dt.timedelta(hours=12)) for k, t in enumerate(ends)]
+                else:
+                    val = {'wspd': 5.0, 'wdir': 180.0, 'wgust': 8.0, 'temp': 280.0, 'sky': 42.0}[e]
+                    ts = [hour + dt.timedelta(hours=k) for k in range(-2, 36)] + [hour + dt.timedelta(hours=k) for k in range(36, 72, 3)]
+                    out[e] = [(t, np.full((ny, nx), val), issued, t) for t in ts]
+            return out, issued, grid
+        return fake
+
+    def _build(self, fail=()):
+        from unittest import mock
+        import contextlib
+        import io
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        places = os.path.join(d, 'places.json')
+        with open(places, 'w') as f:
+            json.dump({'spots': [{'id': 'x', 'name': 'X', 'lat': 38.556, 'lon': -76.415}]}, f)
+        out, err = io.StringIO(), io.StringIO()
+        argv = ['build.py', '--out', os.path.join(d, 'fc'), '--now', self.NOW, '--places', places]
+        with mock.patch.object(build, 'read_ndfd', side_effect=self._fake_ndfd(fail)), \
+                mock.patch.object(build, 'read_nwps', side_effect=RuntimeError('no NWPS run')), \
+                mock.patch.object(build, 'read_cbofs', side_effect=RuntimeError('no CBOFS run')), \
+                mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            build.main()
+        fc = os.path.join(d, 'fc')
+        meta = _rj(os.path.join(fc, 'meta.json'))
+        idx = _rj(os.path.join(fc, 'tables', 'index.json'))
+        tile = _rj(os.path.join(fc, 'tables', idx['x'] + '.json'))
+        s = tile['series'][tile['places']['x']['n'][0]]
+        return d, fc, meta, s, err.getvalue()
+
+    def test_a_missing_sky_file_still_gives_wind(self):
+        d, fc, meta, s, _ = self._build(fail=('sky',))
+        self.assertTrue(meta['layers']['wind']['ok'])
+        self.assertFalse(meta['layers']['sky']['ok'])
+        self.assertIn('sky cover', meta['layers']['sky']['why'])
+        self.assertTrue(meta['layers']['pop12']['ok'])
+        self.assertEqual(s['v']['wspd'][2], pack.same_steps('wspd', 5.0 * build.KN))
+        self.assertTrue(all(v is None for v in s['v']['sky']))  # nothing filled in
+        self.assertTrue(os.path.isfile(os.path.join(fc, 'wind', '02.png')))
+
+    def test_a_missing_rain_file_still_gives_wind_and_sky(self):
+        d, fc, meta, s, _ = self._build(fail=('pop12',))
+        self.assertTrue(meta['layers']['wind']['ok'] and meta['layers']['sky']['ok'])
+        self.assertFalse(meta['layers']['pop12']['ok'])
+        self.assertEqual(s['pop12'], [])
+        self.assertEqual(s['v']['sky'][2], 42)
+
+    def test_each_has_its_own_issue_time_and_steps(self):
+        d, fc, meta, s, _ = self._build()
+        for name in ('sky', 'pop12'):
+            self.assertTrue(meta['layers'][name]['ok'])
+            self.assertEqual(meta['layers'][name]['issued'], '2026-12-19T01:00:00Z')
+            self.assertNotIn('map', meta['layers'][name])
+            self.assertEqual(meta['steps'][name], {'step': 1, 'offset': 0})
+        self.assertEqual(meta['format'], 'nvr-hot-forecast/1')
+
+    def test_rain_chance_only_in_its_own_periods(self):
+        d, fc, meta, s, _ = self._build()
+        # base is 00Z (2 hours before 02Z): periods 00-12Z, 12-24Z, ... in hours from base.
+        self.assertEqual(s['pop12'][:3], [[0, 12, 10], [12, 24, 20], [24, 36, 30]])
+        self.assertNotIn('pop12', s['v'])  # never in the hourly slots
+        self.assertEqual(sorted(s['v']), ['air', 'gust', 'sky', 'wdir', 'wspd'])
+        self.assertTrue(all(len(col) == len(meta['table_hours']) for col in s['v'].values()))
+        # Sky cover only at the hours the file gives: 3-hourly from 36 hours on.
+        hrs = meta['table_hours']
+        for h, v in zip(hrs, s['v']['sky']):
+            self.assertEqual(v is not None, h - 2 < 36 or (h - 2 < 72 and (h - 2) % 3 == 0), h)
+
+    def test_periods_keep_their_ends(self):
+        base = dt.datetime(2026, 12, 19, 0, tzinfo=UTC)
+        mk = lambda s0, e: (e, np.zeros((1, 1)), base, s0)  # noqa: E731
+        a = mk(base - dt.timedelta(hours=12), base)            # ends at base: before the table
+        b = mk(base, base + dt.timedelta(hours=12))
+        c = mk(base + dt.timedelta(hours=200), base + dt.timedelta(hours=212))  # after the last slot
+        got = build.periods([b, a, c], base, base + dt.timedelta(hours=170))
+        self.assertEqual([(p[0], p[1]) for p in got], [(b[3], b[0])])
+
+    def test_sizes_are_logged(self):
+        d, fc, meta, s, err = self._build()
+        self.assertIn('tables', meta['sizes_kb'])
+        self.assertIn('water_tables', meta['sizes_kb'])
+        self.assertEqual(meta['sizes_kb']['water_tables'], meta['water']['kb'])
+        self.assertTrue(meta['water']['ok'])
+        self.assertEqual(meta['water']['tile'], 0.2)
+        self.assertEqual(meta['water']['files'], len(_rj(os.path.join(fc, 'water', 'index.json'))))
+        self.assertIn('water tables KB', err)
+        import whole
+        self.assertEqual(whole.missing(fc), [])
+
+
+class WaterSquares(unittest.TestCase):
+    """fc/water/: every water square's table, keyed by the tap card's own square."""
+
+    def _write(self, W, layers, outline=None, pop=None, t=None):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        g, ny, nx = build.GRID, build.NY, build.NX
+        info = pack.write_water(d, t[0], t, W, layers, g, ny, nx, 0.2, pop=pop, outline=outline)
+        tiles = {k: _rj(os.path.join(d, 'water', k + '.json')) for k in _rj(os.path.join(d, 'water', 'index.json'))}
+        return d, info, tiles
+
+    @staticmethod
+    def tap_cell(lat, lon, stride):
+        # site/map/forecast.js sample(): r = round((lat1 - lat) / d), c = round((lon - lon0) / d), d = step * stride.
+        g = build.GRID
+        d = g['step'] * stride
+        return round((g['lat1'] - lat) / d) * stride, round((lon - g['lon0']) / d) * stride
+
+    def test_the_tap_cards_exact_square_not_a_nearer_wet_one(self):
+        g, ny, nx = build.GRID, build.NY, build.NX
+        base = dt.datetime(2026, 12, 14, 0, tzinfo=UTC)
+        t = [base + dt.timedelta(hours=k) for k in range(3)]
+        lat, lon = 38.556, -76.415
+        j, i = self.tap_cell(lat, lon, 2)
+        wave = np.full((ny, nx), np.nan)
+        wave[j, i + 2] = 1.3    # the nearest wet square, one sample east
+        wave[j + 4, i] = 2.0
+        W = {tt: {'wave': wave, 'per': wave * 3, 'wvdir': wave * 90} for tt in t}
+        layers = {'wind': {'ok': False}, 'waves': {'ok': True, 'map': _wind_grid()}, 'current': {'ok': False}, 'water': {'ok': False}}
+        d, info, tiles = self._write(W, layers, t=t)
+        allw = {c: s for T in tiles.values() for c, s in T['w'].items()}
+        self.assertNotIn(f'{j},{i}', allw)          # the tap's own square has no wave value: none shown
+        self.assertIn(f'{j},{i + 2}', allw)         # never moved there
+        self.assertEqual(allw[f'{j},{i + 2}']['v']['wave'], [1.3, 1.3, 1.3])
+        self.assertEqual(len(allw), 2)              # squares with no value in any slot are left out
+        # The spot table moves a shore spot to the nearest wet square; the water squares do not.
+        tdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tdir, True)
+        pack.write_tables(tdir, base, t, W, layers, {'spots': [{'id': 'x', 'name': 'X', 'lat': lat, 'lon': lon}]}, {'regions': []}, g, ny, nx, 0.2)
+        idx = _rj(os.path.join(tdir, 'tables', 'index.json'))
+        T = _rj(os.path.join(tdir, 'tables', idx['x'] + '.json'))
+        self.assertEqual(T['places']['x']['w'][0], f'w:{j},{i + 2}')
+        # ...and where both hold a square, they hold the same values.
+        self.assertEqual(T['series'][f'w:{j},{i + 2}']['v'], allw[f'{j},{i + 2}']['v'])
+        self.assertEqual(info['squares'], {'w': 2})
+
+    def test_each_file_carries_its_runs_made_time(self):
+        g, ny, nx = build.GRID, build.NY, build.NX
+        base = dt.datetime(2026, 12, 14, 0, tzinfo=UTC)
+        t = [base + dt.timedelta(hours=k) for k in range(2)]
+        lat, lon = 38.556, -76.415
+        j, i = self.tap_cell(lat, lon, 2)
+        wave = np.full((ny, nx), np.nan)
+        wave[j, i] = 1.0
+        W = {tt: {'wave': wave, 'per': wave, 'wvdir': wave} for tt in t}
+        layers = {'wind': {'ok': False}, 'waves': {'ok': True, 'map': _wind_grid()}, 'current': {'ok': False}, 'water': {'ok': False}}
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        pack.write_water(d, base, t, W, layers, g, ny, nx, 0.2, made='2026-12-14T02:10:00Z')
+        pack.write_tables(d, base, t, W, layers, {'spots': [{'id': 'x', 'name': 'X', 'lat': lat, 'lon': lon}]}, {'regions': []}, g, ny, nx, 0.2, made='2026-12-14T02:10:00Z')
+        for k in _rj(os.path.join(d, 'water', 'index.json')):
+            self.assertEqual(_rj(os.path.join(d, 'water', k + '.json'))['made'], '2026-12-14T02:10:00Z')
+        idx = _rj(os.path.join(d, 'tables', 'index.json'))
+        self.assertEqual(_rj(os.path.join(d, 'tables', idx['x'] + '.json'))['made'], '2026-12-14T02:10:00Z')
+
+    def test_the_file_comes_from_the_squares_own_row_and_column(self):
+        g = build.GRID
+        self.assertEqual(pack.tile_key(0, 0, g, 0.2), '0-0')
+        self.assertEqual(pack.tile_key(19, 20, g, 0.2), '0-1')
+        self.assertEqual(pack.tile_key(180, 175, g, 0.2), '9-8')
+
+    def test_wind_squares_only_on_water_and_same_as_the_frames(self):
+        g, ny, nx = build.GRID, build.NY, build.NX
+        base = dt.datetime(2026, 12, 14, 0, tzinfo=UTC)
+        t = [base + dt.timedelta(hours=k) for k in range(3)]
+        rng = np.random.default_rng(2)
+        W = {tt: {'wspd': rng.uniform(0, 30, (ny, nx)), 'wdir': rng.uniform(0, 360, (ny, nx)), 'gust': rng.uniform(0, 40, (ny, nx)),
+                  'air': rng.uniform(30, 60, (ny, nx)), 'sky': rng.uniform(0, 100, (ny, nx))} for tt in t}
+        layers = {'wind': {'ok': True, 'map': _wind_grid()}, 'sky': {'ok': True}, 'pop12': {'ok': True},
+                  'waves': {'ok': False}, 'current': {'ok': False}, 'water': {'ok': False}}
+        # A made-up outline: water only in one small box around Gooses Reef.
+        box = dict(lon0=-78.2, lon1=-75.0, lat0=37.4, lat1=40.1)
+        img = np.zeros((270, 320), dtype=bool)
+        y, x = int((box['lat1'] - 38.556) * 100), int((-76.415 - box['lon0']) * 100)
+        img[y, x] = True
+        pop = [(base, base + dt.timedelta(hours=12), np.full((ny, nx), 30.0), base)]
+        d, info, tiles = self._write(W, layers, outline=(img, box), pop=pop, t=t)
+        alln = {c: s for T in tiles.values() for c, s in T['n'].items()}
+        j, i = self.tap_cell(38.556, -76.415, 3)
+        self.assertIn(f'{j},{i}', alln)
+        self.assertLessEqual(len(alln), 4)  # only squares whose area touches the outline's water
+        s = alln[f'{j},{i}']
+        self.assertEqual(s['pop12'], [[0, 12, 30]])
+        self.assertEqual(sorted(s['v']), ['air', 'gust', 'sky', 'wdir', 'wspd'])
+        pack.write_frames(d, t, W, layers)
+        for k in range(3):
+            px = np.array(Image.open(os.path.join(d, 'wind', f'{k:02d}.png')))[j // 3, i // 3]
+            self.assertAlmostEqual(float(pack.from_byte('wspd', px[0])), s['v']['wspd'][k])
+            self.assertAlmostEqual(float(pack.from_byte('gust', px[2])), s['v']['gust'][k])
+        self.assertEqual(s['v']['sky'][0], float(pack.same_steps('sky', W[t[0]]['sky'][j, i])))
+
+    def test_the_real_outline_keeps_open_water_and_drops_land(self):
+        outline = build.read_outline('md')
+        self.assertIsNotNone(outline)
+        g, ny, nx = build.GRID, build.NY, build.NX
+        wet = pack.outline_cells(outline, g, ny, nx, 3)
+        on = lambda la, lo: wet[self.tap_cell(la, lo, 3)]  # noqa: E731
+        self.assertTrue(on(38.556, -76.415))     # Gooses Reef
+        self.assertTrue(on(38.30, -76.20))       # open water, mid Bay
+        self.assertFalse(on(39.40, -77.30))      # inland Maryland (Frederick County)
+        self.assertGreater(int(wet.sum()), 500)
+        self.assertLess(int(wet.sum()), int(((ny + 2) // 3) * ((nx + 2) // 3)))
+
+
+class WholeWater(unittest.TestCase):
+    def test_water_files_are_part_of_a_whole_forecast(self):
+        import whole
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, 'tables'))
+            os.makedirs(os.path.join(d, 'water'))
+            with open(os.path.join(d, 'tables', 'index.json'), 'w') as f:
+                json.dump({}, f)
+            with open(os.path.join(d, 'meta.json'), 'w') as f:
+                json.dump({'layers': {}}, f)
+            self.assertEqual(whole.missing(d), [])  # built before water squares: whole as before
+            with open(os.path.join(d, 'meta.json'), 'w') as f:
+                json.dump({'layers': {}, 'water': {'ok': True}}, f)
+            self.assertEqual(whole.missing(d), ['water/index.json'])
+            with open(os.path.join(d, 'water', 'index.json'), 'w') as f:
+                json.dump(['1-2', '1-3'], f)
+            open(os.path.join(d, 'water', '1-2.json'), 'w').close()
+            self.assertEqual(whole.missing(d), ['water/1-3.json'])
+            open(os.path.join(d, 'water', '1-3.json'), 'w').close()
+            self.assertEqual(whole.missing(d), [])
 
 
 class RowScan(unittest.TestCase):

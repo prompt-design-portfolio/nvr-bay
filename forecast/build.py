@@ -8,7 +8,11 @@ buoy. No AI anywhere: every value written is the value the source gave, in
 the source's own square of water, converted to knots, feet or degrees F.
 
   NWS National Digital Forecast Database (NDFD): wind, gust, direction, air
-    temperature. The Weather Service's own forecast grid, 2.5 km.
+    temperature, sky cover, and the 12-hour chance of rain (kept as its own
+    12-hour periods, never spread over hours). The Weather Service's own
+    forecast grid, 2.5 km. Sky cover and rain chance are read on their own,
+    each with its own issue time, so a missing sky or rain file never stops
+    the wind.
   NWS Nearshore Wave Prediction System (NWPS), Sterling VA office: wave
     height, period and direction, about 2 km.
   NOAA Chesapeake Bay Operational Forecast System (CBOFS): surface current,
@@ -74,7 +78,27 @@ NWPS_OFFICE = {'lwx': 'Sterling VA', 'akq': 'Wakefield VA'}
 
 PAST = 2   # hours before this hour
 FRAMES = 48                      # hourly frames for the map
-TABLE = list(range(48)) + list(range(48, 72, 3)) + list(range(72, 169, 6))  # hours for the tables
+def table_times(hour, base):
+    """The tables' times: PAST hours before this hour, every hour for 48
+    hours, then every 3 hours to 72 hours, then every 6 hours to 7 days.
+    Past 48 hours the national grid gives values only at 00, 03, 06 ... UTC
+    (3-hourly) and 00, 06, 12, 18 UTC (6-hourly), so those slots sit on
+    those UTC times; slots offset from them would match nothing."""
+    h = dt.timedelta(hours=1)
+    out = [base + k * h for k in range(PAST)] + [hour + k * h for k in range(48)]
+
+    def up(t, step):  # the first UTC time on the step at or after t
+        return t + ((-t.hour) % step) * h
+
+    t = up(hour + 48 * h, 3)
+    while t < hour + 72 * h:
+        out.append(t)
+        t += 3 * h
+    t = up(max(t, hour + 72 * h), 6)
+    while t <= hour + 168 * h:
+        out.append(t)
+        t += 6 * h
+    return out
 TILE = 0.2                       # table files cover 0.2 x 0.2 degree
 
 S = requests.Session()
@@ -140,6 +164,12 @@ def nearest_map(src_lat, src_lon, valid=None):
 
 # ---------------------------------------------------------------- NDFD
 NDFD = {'wspd': ('YCUZ98', 'YCUZ97'), 'wdir': ('YBUZ98', 'YBUZ97'), 'wgust': ('YWUZ98', 'YWUZ97'), 'temp': ('YEUZ98', 'YEUZ97')}
+# Read apart from the wind, each with its own issue time (headers checked
+# against the bucket's listing, wmo/sky/ and wmo/pop12/, 19 Dec 2026): sky
+# cover is hourly, then 3-hourly, then 6-hourly like the wind; the chance of
+# rain is given only for 12-hour periods ending at 00Z and 12Z.
+NDFD_SKY = {'sky': ('YAUZ98', 'YAUZ97')}
+NDFD_POP = {'pop12': ('YDUZ98', 'YDUZ97')}
 
 
 def ndfd_key(elem, header, now):
@@ -198,12 +228,28 @@ def grib_time(h, key):
     return dt.datetime(int(d[:4]), int(d[4:6]), int(d[6:]), t // 100, t % 100, tzinfo=UTC)
 
 
-def read_ndfd(now, tmp):
-    """{elem: [(valid time, values on our grid)]}, the issue time, the
-    source square each of our cells uses."""
+def period_start(h, valid):
+    """When the value's period starts: its own time for an hourly value, the
+    start of the period for one given over a period (the 12-hour chance of
+    rain, whose validity time is the period's end)."""
     import eccodes
-    out, issued, mapping = {}, None, None
-    for elem, headers in NDFD.items():
+    if not eccodes.codes_is_defined(h, 'lengthOfTimeRange'):
+        return valid
+    unit = eccodes.codes_get(h, 'indicatorOfUnitForTimeRange')
+    hours = {0: 1 / 60, 1: 1, 2: 24, 10: 3, 11: 6, 12: 12}.get(unit)
+    if hours is None:
+        raise RuntimeError(f'time range unit {unit} is not handled')
+    return valid - dt.timedelta(hours=eccodes.codes_get(h, 'lengthOfTimeRange') * hours)
+
+
+def read_ndfd(now, tmp, elems=None, mapping=None):
+    """{elem: [(valid time, values on our grid, issue time, period start)]},
+    the issue time, the source square each of our cells uses. `elems`
+    defaults to the wind's four; `mapping` (from an earlier read of the same
+    grid) is reused when the file is on the same grid."""
+    import eccodes
+    out, issued = {}, None
+    for elem, headers in (elems or NDFD).items():
         msgs = []
         keys = []
         for header in headers:
@@ -223,7 +269,7 @@ def read_ndfd(now, tmp):
             with open(path, 'wb') as f:
                 f.write(get('https://noaa-ndfd-pds.s3.amazonaws.com/' + key, timeout=300).content)
             for h in grib_messages(path):
-                if mapping is None:
+                if mapping is None or eccodes.codes_get(h, 'numberOfPoints') != mapping[2].size:
                     la = eccodes.codes_get_array(h, 'latitudes')
                     lo = eccodes.codes_get_array(h, 'longitudes')
                     mapping = nearest_map(la, lo)
@@ -231,15 +277,16 @@ def read_ndfd(now, tmp):
                 if key != early:
                     issued = ref if issued is None or ref > issued else issued
                 valid = grib_time(h, 'validity')
-                part.append((valid, grib_values(h)[mapping[0]], ref))
+                part.append((valid, grib_values(h)[mapping[0]], ref, period_start(h, valid)))
             os.remove(path)
             msgs += part
-        # For each hour, the newest issue that gives it.
+        # For each hour (or period), the newest issue that gives it.
         best = {}
         for m in msgs:
-            if m[0] not in best or m[2] > best[m[0]][2]:
-                best[m[0]] = m
-        out[elem] = sorted(best.values(), key=lambda m: m[0])
+            k = (m[3], m[0])
+            if k not in best or m[2] > best[k][2]:
+                best[k] = m
+        out[elem] = sorted(best.values(), key=lambda m: (m[0], m[3]))
     return out, issued, mapping
 
 
@@ -252,6 +299,38 @@ def held(msgs, t):
         if m[0] == t:
             return m
     return None
+
+
+def periods(msgs, base, last):
+    """The 12-hour chance of rain as its own periods: [(start, end, values on
+    our grid, issue time)] for every period that overlaps base..last. A
+    period's chance is never given to the hours inside it."""
+    return [(m[3], m[0], m[1], m[2]) for m in sorted(msgs, key=lambda m: (m[3], m[0])) if m[0] > base and m[3] <= last]
+
+
+def outline_path(gid, root=None):
+    """The map's water outline for a group (made by tools/build-water-mask.mjs,
+    the picture the page clips the forecast colour to and asks "is this
+    water?"): its file and its corners."""
+    root = root or ROOT
+    if gid == 'md':
+        src = open(os.path.join(root, 'site', 'map', 'water.js')).read()
+        m = re.search(r"WATER = \{ src: '([^']+)', lon0: ([-\d.]+), lon1: ([-\d.]+), lat0: ([-\d.]+), lat1: ([-\d.]+) \}", src)
+        if not m:
+            raise RuntimeError('site/map/water.js does not name the water outline')
+        return os.path.join(root, 'site', 'map', m.group(1)), dict(lon0=float(m.group(2)), lon1=float(m.group(3)), lat0=float(m.group(4)), lat1=float(m.group(5)))
+    g = groups.load_group(root, gid)['group']
+    wm = g['map']['water_mask']
+    return groups.out_paths(root, g)['water'], dict(lon0=wm['lon0'], lon1=wm['lon1'], lat0=wm['lat0'], lat1=wm['lat1'])
+
+
+def read_outline(gid, root=None):
+    """(water True / land False picture, its corners), or None without one."""
+    path, box = outline_path(gid, root)
+    if not os.path.isfile(path):
+        return None
+    img = np.asarray(Image.open(path).convert('L')) >= 128  # as watermask.js: red >= 128 is water
+    return img, box
 
 
 # ---------------------------------------------------------------- NWPS
@@ -431,9 +510,11 @@ def main():
     hour = now.replace(minute=0, second=0, microsecond=0)
     base = hour - dt.timedelta(hours=PAST)
     frame_t = [base + dt.timedelta(hours=k) for k in range(PAST + FRAMES)]
-    table_t = [base + dt.timedelta(hours=k) for k in range(PAST)] + [hour + dt.timedelta(hours=k) for k in TABLE]
+    table_t = table_times(hour, base)
     layers, notes = {}, []
     W = {}  # what each layer has, per hour, on our grid
+    P = []  # the 12-hour chance of rain: (start, end, values on our grid, issue time)
+    nmap = None
 
     with tempfile.TemporaryDirectory() as tmp:
         # Wind, gust, direction, air temperature.
@@ -458,6 +539,34 @@ def main():
         except Exception as e:  # a failed source is shown as such, never filled in
             log('NDFD failed:', repr(e))
             layers['wind'] = dict(ok=False, why=f'The Weather Service forecast grid could not be read this run ({type(e).__name__}).')
+        # Sky cover: its own files and issue time, read apart from the wind.
+        try:
+            sk, sk_issued, smap = read_ndfd(now, tmp, NDFD_SKY, nmap)
+            nmap = nmap or smap
+            earlier = {}
+            for t in table_t:
+                m = held(sk['sky'], t)
+                if m:
+                    W.setdefault(t, {})['sky'] = m[1]
+                    if m[2] != sk_issued:
+                        earlier[iso(t)] = iso(m[2])
+            layers['sky'] = dict(ok=True, product='NWS National Digital Forecast Database (NDFD), sky cover', short='NWS forecast grid',
+                                 issued=iso(sk_issued), earlier=earlier, detail='2.5 km', unit='%', link='https://digital.weather.gov/', map=smap)
+        except Exception as e:
+            log('NDFD sky cover failed:', repr(e))
+            layers['sky'] = dict(ok=False, why=f'The Weather Service sky cover forecast could not be read this run ({type(e).__name__}).')
+        # The chance of rain: 12-hour periods only, kept as periods.
+        try:
+            pp, pp_issued, pmap = read_ndfd(now, tmp, NDFD_POP, nmap)
+            P = periods(pp['pop12'], base, table_t[-1])
+            earlier = {iso(e): iso(ref) for s0, e, _, ref in P if ref != pp_issued}
+            layers['pop12'] = dict(ok=True, product='NWS National Digital Forecast Database (NDFD), 12-hour chance of precipitation', short='NWS forecast grid',
+                                   issued=iso(pp_issued), earlier=earlier, detail='2.5 km', unit='%', period_hours=12,
+                                   link='https://digital.weather.gov/', map=pmap)
+        except Exception as e:
+            log('NDFD rain chance failed:', repr(e))
+            P = []
+            layers['pop12'] = dict(ok=False, why=f'The Weather Service chance of rain could not be read this run ({type(e).__name__}).')
         # Waves.
         try:
             nw, nrun, nurl, wmap = read_nwps(now, tmp, G['office'])
@@ -494,6 +603,8 @@ def main():
 
     if G['keep'] is not None:
         empty = apply_keep(W, *G['keep'])
+        for p in P:  # the rain chance's periods too
+            p[2][empty] = np.nan
         log('Bay only:', int(empty.sum()), 'cells left empty')
         notes.append('Bay only: the Atlantic beyond the Bay mouth line (Fishermans Island to Cape Henry) and the water on its side of the Eastern Shore are left empty (forecast/masks/%s.json).' % a.group)
     os.makedirs(a.out, exist_ok=True)
@@ -504,13 +615,25 @@ def main():
         log('no places file', a.places, '- tables for buoys only')
         notes.append('No places file yet: tables for buoys only.')
         places = {'spots': []}
-    tsize = pack.write_tables(a.out, base, table_t, W, layers, places, stations, GRID, NY, NX, TILE)
-    meta = pack.meta(now, base, frame_t, table_t, layers, GRID, NY, NX, TILE, sizes, tsize, notes, run=a.run)
+    tsize = pack.write_tables(a.out, base, table_t, W, layers, places, stations, GRID, NY, NX, TILE, pop=P, made=iso(now))
+    # Every water square's whole table, for a tap on the water (fc/water/).
+    # The wind grid covers land too: its squares are kept only where the
+    # map's own water outline has water inside the square.
+    try:
+        outline = read_outline(a.group)
+    except Exception as e:
+        log('no water outline:', repr(e))
+        outline = None
+    if outline is None:
+        notes.append('No water outline: wind squares for a tap on the water are kept only where the wave or Bay model has water.')
+    water = pack.write_water(a.out, base, table_t, W, layers, GRID, NY, NX, TILE, pop=P, outline=outline, made=iso(now))
+    meta = pack.meta(now, base, frame_t, table_t, layers, GRID, NY, NX, TILE, sizes, tsize, notes, run=a.run, water=water)
     if a.group != 'md':
         meta['group'] = a.group
     with open(os.path.join(a.out, 'meta.json'), 'w') as f:
         json.dump(meta, f, separators=(',', ':'))
-    log('frames KB', {k: round(v / 1024) for k, v in sizes.items()}, 'tables KB', round(tsize / 1024))
+    log('frames KB', {k: round(v / 1024) for k, v in sizes.items()}, 'tables KB', round(tsize / 1024),
+        'water tables KB', water['kb'], 'in', water['files'], 'files')
     bad = [k for k, l in layers.items() if not l['ok']]
     print(json.dumps({'ok': not bad, 'failed': bad}))
 

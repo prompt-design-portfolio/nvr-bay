@@ -40,16 +40,23 @@ export function measured(config, raw, now, run = null) {
       const j = judge(v, { kind, now, config, lastGood: null });
       readings[kind] = j.ok ? { ok: true, ...v, at: v.at.toISOString() } : { ok: false, why: j.why, last_good: j.last_good };
     }
-    const rows = ndbcRows(raw[`ndbc:${s.id}`], { wspd: 'WSPD', gst: 'GST', wdir: 'WDIR', wvht: 'WVHT', dpd: 'DPD', atmp: 'ATMP', wtmp: 'WTMP' });
+    const rows = ndbcRows(raw[`ndbc:${s.id}`], { wspd: 'WSPD', gst: 'GST', wdir: 'WDIR', wvht: 'WVHT', dpd: 'DPD', atmp: 'ATMP', wtmp: 'WTMP', pres: 'PRES' });
     // Wave period and air temperature (not in the morning report), from the
     // newest row that has them, judged by the same freshness rule as waves.
+    // Pressure (mb, NDBC's PRES; "MM" is no reading) has its own rule: the
+    // report's air pressure freshness and range (config/stations.json). A
+    // buoy whose rows hold no pressure gets no pressure entry at all (most
+    // Bay buoys send "MM"; Thomas Point Light reports it).
     const extra = {};
     if (!rows.error) {
-      for (const [name, col, conv, kind] of [['period', 'dpd', v => v, 'waves'], ['air', 'atmp', cToF, 'water_temperature']]) {
+      for (const [name, col, conv, kind, range] of [['period', 'dpd', v => v, 'waves'], ['air', 'atmp', cToF, 'water_temperature'],
+        ['pressure', 'pres', v => v, 'air_pressure', config.ranges?.air_pressure]]) {
         const row = rows.rows.find(r => r[col] != null);
         if (!row) continue;
-        const age = (now - row.at) / 60000;
-        extra[name] = age <= config.fresh_minutes[kind] && age >= -15 ? { ok: true, value: r2(conv(row[col])), at: row.at.toISOString() } : { ok: false, why: `last reading ${Math.round(age / 60)} hours old`, last_good: row.at.toISOString() };
+        const age = (now - row.at) / 60000, v = r2(conv(row[col]));
+        const unit = name === 'pressure' ? { unit: 'mb' } : {};
+        if (range && (v < range[0] || v > range[1])) extra[name] = { ok: false, why: `reading ${v} out of range`, last_good: null, ...unit };
+        else extra[name] = age <= config.fresh_minutes[kind] && age >= -15 ? { ok: true, value: v, ...unit, at: row.at.toISOString() } : { ok: false, why: `last reading ${Math.round(age / 60)} hours old`, last_good: row.at.toISOString(), ...unit };
       }
     }
     const series = rows.error ? [] : rows.rows.slice().reverse().map(r => ({

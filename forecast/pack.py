@@ -1,5 +1,7 @@
-"""Packing the forecast for the page: hourly image frames for the map and
-per-area tables for spots and buoys.
+"""Packing the forecast for the page: hourly image frames for the map,
+per-area tables for spots and buoys, and per-area tables for every water
+square (fc/water/), so a tap on the water has the whole table of the square
+its tap card reads.
 
 Each frame is a small PNG whose colour channels carry numbers in fixed steps
 (written in meta.json, so the page decodes them the same way). A channel
@@ -24,11 +26,15 @@ LAYERS = {
 }
 # Fields kept in the tables, with the layer whose steps they use.
 TABLE_FIELDS = {
-    'n': [('wspd', 'wind'), ('gust', 'wind'), ('wdir', 'wind'), ('air', None)],
+    'n': [('wspd', 'wind'), ('gust', 'wind'), ('wdir', 'wind'), ('air', None), ('sky', None)],
     'w': [('wave', 'waves'), ('per', 'waves'), ('wvdir', 'waves')],
     'c': [('cur', 'current'), ('curdir', 'current'), ('water', 'water'), ('salt', 'water'), ('level', 'water')],
 }
 GROUP_LAYER = {'n': 'wind', 'w': 'waves', 'c': 'water'}
+# The layers whose values a group's series hold: the wind grid's squares also
+# carry sky cover and the 12-hour chance of rain, each read on its own.
+GROUP_LAYERS = {'n': ('wind', 'sky', 'pop12'), 'w': ('waves',), 'c': ('water',)}
+TILE_FILES = 'water'  # folder of the per-square tables
 # Each layer's frames sample our 0.01 degree grid every `stride` cells, close
 # to the source's own detail (NDFD 2.5 km, NWPS about 2 km), which keeps a
 # frame to about 5 KB. Tables use the same cells, so a spot's table and a tap
@@ -37,6 +43,8 @@ STRIDE = {'wind': 3, 'waves': 2, 'current': 2, 'water': 2}
 GROUP_STRIDE = {'n': 3, 'w': 2, 'c': 2}
 STEP = {f: (st, off) for chans in LAYERS.values() for (f, st, off, _) in chans}
 STEP['air'] = (0.5, -40)
+STEP['sky'] = (1, 0)     # cloud cover, %
+STEP['pop12'] = (1, 0)   # chance of rain over a 12-hour period, %
 
 
 def to_byte(field, arr):
@@ -130,8 +138,12 @@ def miles(la1, lo1, la2, lo2):
     return 2 * 3958.8 * math.asin(math.sqrt(a))
 
 
+def group_ok(layers, group):
+    return any(layers.get(name, {}).get('ok') for name in GROUP_LAYERS[group])
+
+
 def source_point(layers, group, j, i):
-    m = layers.get(GROUP_LAYER[group], {}).get('map')
+    m = next((layers[n]['map'] for n in GROUP_LAYERS[group] if layers.get(n, {}).get('map')), None)
     if not m:
         return None
     idx = m[0][j, i]
@@ -140,17 +152,41 @@ def source_point(layers, group, j, i):
     return float(la), float(lo)
 
 
+def num(y):
+    """A value as written: two decimals at most, and a whole number without
+    its ".0" (the same number to the page, two bytes fewer)."""
+    y = round(float(y), 2)
+    return int(y) if y.is_integer() else y
+
+
 def series(W, table_t, field, j, i):
     out = []
     for t in table_t:
         v = W.get(t, {}).get(field)
         x = None if v is None else v[j, i]
         y = None if x is None or not np.isfinite(x) else float(same_steps(field, x))
-        out.append(None if y is None or not np.isfinite(y) else round(y, 2))
+        out.append(None if y is None or not np.isfinite(y) else num(y))
     return out
 
 
-def write_tables(out, base, table_t, W, layers, places, stations, grid, ny, nx, tile):
+def pop_series(pop, base, j, i):
+    """The 12-hour chance of rain at a square, as its own periods:
+    [[start, end, %]] with start and end in hours from base. A period with no
+    value at the square is left out; nothing is spread over hours."""
+    out = []
+    for start, end, v, _ in pop or []:
+        x = v[j, i]
+        if not np.isfinite(x):
+            continue
+        y = float(same_steps('pop12', x))
+        if np.isfinite(y):
+            out.append([round((start - base).total_seconds() / 3600), round((end - base).total_seconds() / 3600), int(round(y))])
+    return out
+
+
+def write_tables(out, base, table_t, W, layers, places, stations, grid, ny, nx, tile, pop=None, made=None):
+    """made: the run's time (meta.json's "made"), written into every file so
+    the page can tell a file of a newer run from one of the run it holds."""
     d = os.path.join(out, 'tables')
     os.makedirs(d, exist_ok=True)
     # Tables left from an earlier build into the same folder (a local
@@ -172,10 +208,10 @@ def write_tables(out, base, table_t, W, layers, places, stations, grid, ny, nx, 
         if cell_of(lat, lon, grid, ny, nx) is None:
             continue
         key = f"{int((grid['lat1'] - lat) // tile)}-{int((lon - grid['lon0']) // tile)}"
-        T = tiles.setdefault(key, {'series': {}, 'places': {}})
+        T = tiles.setdefault(key, {'series': {}, 'places': {}, **({'made': made} if made else {})})
         ref = {}
         for g in ('n', 'w', 'c'):
-            if not layers.get(GROUP_LAYER[g], {}).get('ok'):
+            if not group_ok(layers, g):
                 continue
             c = cell_of(lat, lon, grid, ny, nx, GROUP_STRIDE[g])
             if c is None:
@@ -188,6 +224,8 @@ def write_tables(out, base, table_t, W, layers, places, stations, grid, ny, nx, 
                 sp = source_point(layers, g, *cell)
                 T['series'][sk] = {'src': [round(sp[0], 4), round(sp[1], 4)] if sp else None,
                                    'v': {f: series(W, table_t, f, *cell) for f, _ in TABLE_FIELDS[g]}}
+                if g == 'n':
+                    T['series'][sk]['pop12'] = pop_series(pop, base, *cell)
             sp = T['series'][sk]['src']
             ref[g] = [sk, round(miles(lat, lon, sp[0], sp[1]), 1) if sp else None]
         T['places'][pid] = ref
@@ -206,7 +244,122 @@ def write_tables(out, base, table_t, W, layers, places, stations, grid, ny, nx, 
     return total
 
 
-def meta(now, base, frame_t, table_t, layers, grid, ny, nx, tile, sizes, tsize, notes, run=None):
+def outline_cells(outline, grid, ny, nx, stride):
+    """True for each sampled square (every `stride` cells) whose area on the
+    map (the area the page's sample() gives that square) holds water on the
+    map's water outline; False elsewhere and for cells between samples."""
+    out = np.zeros((ny, nx), dtype=bool)
+    if outline is None:
+        return out
+    img, box = outline
+    h, w = img.shape
+    # A running sum, so each square's water pixels are counted at once.
+    S = np.zeros((h + 1, w + 1), dtype=np.int64)
+    S[1:, 1:] = img.astype(np.int64).cumsum(0).cumsum(1)
+    d = grid['step'] * stride
+    for j in range(0, ny, stride):
+        lat = grid['lat1'] - j * grid['step']
+        y0 = int(math.floor((box['lat1'] - (lat + d / 2)) / (box['lat1'] - box['lat0']) * h))
+        y1 = int(math.ceil((box['lat1'] - (lat - d / 2)) / (box['lat1'] - box['lat0']) * h))
+        y0, y1 = max(0, y0), min(h, y1)
+        if y1 <= y0:
+            continue
+        for i in range(0, nx, stride):
+            lon = grid['lon0'] + i * grid['step']
+            x0 = int(math.floor((lon - d / 2 - box['lon0']) / (box['lon1'] - box['lon0']) * w))
+            x1 = int(math.ceil((lon + d / 2 - box['lon0']) / (box['lon1'] - box['lon0']) * w))
+            x0, x1 = max(0, x0), min(w, x1)
+            if x1 > x0 and S[y1, x1] - S[y0, x1] - S[y1, x0] + S[y0, x0] > 0:
+                out[j, i] = True
+    return out
+
+
+def tile_key(j, i, grid, tile):
+    """The water file of a square, from its own row and column: rows and
+    columns of `per` cells (0.2 degree of 0.01 degree cells is 20), counted
+    from the grid's north-west corner. Whole numbers, so a square on a
+    file's edge is never put in the neighbouring file by rounding."""
+    per = round(tile / grid['step'])
+    return f'{j // per}-{i // per}'
+
+
+def write_water(out, base, table_t, W, layers, grid, ny, nx, tile, pop=None, outline=None, made=None):
+    """Every water square's whole table (the same fields, steps and slots as
+    the spot tables), in files of 0.2 degree: water/<row>-<col>.json holds
+    {"n": {"j,i": series}, "w": {...}, "c": {...}}, keyed by exactly the
+    square the page's tap card samples (no move to a nearer wet square), so
+    a tap's table and its card never disagree. A square with no value in any
+    slot is left out. The wind grid covers land as well, so its squares are
+    kept only where the map's water outline has water inside the square, or
+    (with no outline) where the wave or Bay model has water. Each file also
+    carries the run's "made" time, as the spot tables do."""
+    d = os.path.join(out, TILE_FILES)
+    os.makedirs(d, exist_ok=True)
+    for old in os.listdir(d):
+        if old.endswith('.json'):
+            os.remove(os.path.join(d, old))
+    tiles = {}
+    wet = {}
+    for g in ('w', 'c'):
+        a = np.zeros((ny, nx), dtype=bool)
+        for f, _ in TABLE_FIELDS[g]:
+            a |= any_values(W, table_t, f, ny, nx)
+        wet[g] = a
+    if outline is not None:
+        wet['n'] = outline_cells(outline, grid, ny, nx, GROUP_STRIDE['n'])
+    else:
+        model = wet['w'] | wet['c']
+        st = GROUP_STRIDE['n']
+        wet['n'] = np.zeros((ny, nx), dtype=bool)
+        for j in range(0, ny, st):
+            for i in range(0, nx, st):
+                wet['n'][j, i] = model[max(0, j - 1):j + 2, max(0, i - 1):i + 2].any()
+    counts = {}
+    for g in ('n', 'w', 'c'):
+        if not group_ok(layers, g):
+            continue
+        st = GROUP_STRIDE[g]
+        js, iis = np.arange(0, ny, st), np.arange(0, nx, st)
+        # Each field's values in the page's steps, all hours at once.
+        V = {}
+        for f, _ in TABLE_FIELDS[g]:
+            arr = np.full((len(table_t), len(js), len(iis)), np.nan)
+            for k, t in enumerate(table_t):
+                v = W.get(t, {}).get(f)
+                if v is not None:
+                    arr[k] = same_steps(f, np.asarray(v, dtype=np.float64)[::st, ::st])
+            V[f] = arr
+        n = 0
+        for a, j in enumerate(js):
+            for b, i in enumerate(iis):
+                if not wet[g][j, i]:
+                    continue
+                v = {f: [None if not np.isfinite(x) else num(x) for x in V[f][:, a, b]] for f in V}
+                s = {'v': v}
+                if g == 'n':
+                    s['pop12'] = pop_series(pop, base, j, i)
+                if not any(x is not None for col in v.values() for x in col) and not s.get('pop12'):
+                    continue
+                sp = source_point(layers, g, j, i)
+                s = {'src': [round(sp[0], 4), round(sp[1], 4)] if sp else None, **s}
+                tiles.setdefault(tile_key(j, i, grid, tile), {'n': {}, 'w': {}, 'c': {}, **({'made': made} if made else {})})[g][f'{j},{i}'] = s
+                n += 1
+        counts[g] = n
+    total = 0
+    keys = sorted(tiles)
+    with open(os.path.join(d, 'index.json'), 'w') as f:
+        json.dump(keys, f, separators=(',', ':'))
+    total += os.path.getsize(os.path.join(d, 'index.json'))
+    for key in keys:
+        p = os.path.join(d, f'{key}.json')
+        with open(p, 'w') as f:
+            json.dump(tiles[key], f, separators=(',', ':'))
+        total += os.path.getsize(p)
+    return {'ok': bool(keys), 'tile': tile, 'per': round(tile / grid['step']), 'files': len(keys), 'kb': round(total / 1024),
+            'squares': counts, 'wind_water': 'map water outline' if outline is not None else 'wave or Bay model water'}
+
+
+def meta(now, base, frame_t, table_t, layers, grid, ny, nx, tile, sizes, tsize, notes, run=None, water=None):
     clean = {}
     for name, lay in layers.items():
         l = {k: v for k, v in lay.items() if k != 'map'}
@@ -227,6 +380,8 @@ def meta(now, base, frame_t, table_t, layers, grid, ny, nx, tile, sizes, tsize, 
         'missing': MISSING,
         'steps': {f: {'step': st, 'offset': off} for f, (st, off) in STEP.items()},
         'layers': clean,
-        'sizes_kb': {k: round(v / 1024) for k, v in sizes.items()} | {'tables': round(tsize / 1024)},
+        'sizes_kb': {k: round(v / 1024) for k, v in sizes.items()} | {'tables': round(tsize / 1024)}
+        | ({'water_tables': water['kb']} if water else {}),
+        **({'water': water} if water is not None else {}),
         'notes': notes,
     }

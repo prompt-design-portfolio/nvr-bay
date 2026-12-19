@@ -227,8 +227,8 @@ wave-height key. The switch reads "Hot Map" beside a small track and knob:
 gold with the knob right when on, grey with the knob left when off. It keeps
 its place, size, words and full contrast either way; off, only the key's
 dots dim. It is a `role="switch"` with `aria-checked`, has a white focus
-ring, and its tap area reaches 44 px tall. The tour's second card names it. Tap a dot for the spot, the water for the
-forecast at the bar's hour; a double tap only zooms.
+ring, and its tap area reaches 44 px tall. The tour's second card names it. Tap a dot for the spot, a buoy marker for its forecast table, the water
+for the forecast at the bar's hour; a double tap only zooms.
 
 **Weather warnings: one bar, one screen** (Corey, 16 Dec 2026: "I want one
 warning at a time ... one bar at the top of the screen for weather
@@ -330,8 +330,8 @@ Hot Map switch, Layers, and the keys row under them with the wave key and
 "Not for navigation", which stays in sight at all times, also on a short
 map) and the sign-up bar or time bar, above or below the
 tapped ring, whichever side has more room, so it covers none of them nor
-the ring; where it would reach the locate and zoom buttons it stops short
-of them, narrower, beside them; a longer one scrolls with the same "More" cue. On a short map
+the ring; where it would reach the Forecast, locate and zoom buttons it
+stops short of them, narrower, beside them; a longer one scrolls with the same "More" cue. On a short map
 (sheet raised) the sheet drops to its one line while the card is open and
 comes back when it is closed. The wave numbers keep off every place name
 on the map, waters, rivers and islands included; a fixed point whose own
@@ -392,11 +392,116 @@ the name and word and the first reasons that fit (the rest are one tap or
 drag up), and the map moves so the spot sits between the keys and the time
 bar. A spot sent as
 a link (`#spot=...`) opens its card the same way, also when the map is
-already open. In the hourly table, units sit under the
-headings and the time column stays in place. If the table is wider than the
-screen, a "swipe sideways" hint shows. Where the Weather Service grid turns
-3-hourly, a note says so and the hours in between show "·". They are not
-filled in. When the map area is under 340 px tall, the sign-up bar, keys and
+already open.
+
+**The forecast table** (brief and owners, 19 Dec 2026; `site/map/fctable.js`
+and `fctable.css`, wired in `forecast.js` and `map.js`). Time runs left to
+right, one narrow column per forecast time (about 12 across a 390 px
+phone), the row names fixed on the left with their units under them, a day
+band on top and a line at each midnight. Rows: Hour; Wind (speed in a
+block coloured from the map's own wind scale, an arrow the way the wind
+blows, compass letters); Gust; Waves (height, period under it); Sky (an
+icon drawn from cloud cover, a night icon after sunset); Rain chance; Air.
+Detailed adds water temperature, current, salinity and the bearing in
+degrees. Wind, gust and wave cells take their colours from the same scales
+as the map's layers, with black or white text; gold marks only the chosen
+hour (its header filled, its column outlined), the headings and the hours
+inside the visitor's own limits (a gold line under the hour), never a
+value. Rain chance is one cell over its own 12-hour period, labelled
+"12 h", never repeated per hour; a column with no period shows "—". Where
+the Weather Service grid turns 3-hourly, and from day 4 6-hourly, a note
+says so; a slot the grid skips shows "·" and a missing value "—", and
+nothing is filled in. Under the table a thin ribbon of the whole forecast,
+coloured by wind, shows the day names and a frame round the hours on
+screen; it follows the scroll, and a tap on a day (or the arrow keys)
+jumps there. Under that each source is named with its issue time (NWS grid
+for wind, gust, air, sky and rain, with how far its square's centre is;
+the NWS nearshore wave model; the NOAA Bay model), and "Not for
+navigation" is shown above and below the table. Hourly, Daily and 7 days,
+the visitor's limits, forecast against measured at a buoy and the buoy's
+last 24 hours stay. Basic or Detailed, kn or mph (for the whole table and
+a buoy's measured wind) and "List view" (the old table down the page,
+units under the headings, the time column fixed, a "swipe sideways" hint)
+are remembered on the device.
+
+**Getting to it.** One tap on a buoy marker (always on, white when
+reporting and grey when not; Thomas Point Light is among them) opens the
+buoy's table: in the bottom sheet raised full on a phone, in the side
+panel from 768 px. The buoy's newest Measured wind, waves and period,
+water temperature, and pressure where it reports it (on 18 Dec 2026 only
+Thomas Point Light did), each with its time and age, sit above the
+Forecast and are never mixed into it; a buoy not reporting says "<name> is
+not reporting." and its forecast still shows. A buoy counts as tapped
+within 22 px of its centre (a 44 px target); beside a spot dot (Gooses
+Reef) the nearer one wins. A tap on the water still opens the tap card,
+which is the table's folded first state: the bar's hour, each source's own
+value for that square, and at its top a 44 px "Full table, hour by hour ›"
+button that opens "A point on the water" for exactly the card's squares
+(`fc/water/`). Its header names the nearest reporting buoy with its
+distance and direction, its newest wind and waves with their time, and a
+"<buoy>'s table ›" button; a nearer buoy that is not reporting is named
+("<name> (<miles> mi <direction>) is not reporting; nearest reporting:
+<name>."); with
+no buoy within 15 miles it says "No buoy within 15 miles of this point.";
+a point with no water square says "No forecast for this point". The
+Forecast button (48 x 48, above the zoom and locate buttons, in sight also
+on a short map) opens the visitor's position if they shared it on this
+visit (Near me; it is never saved), else the last place they opened on
+this device (`nvr-hot-fc-last`: a spot, a buoy or a point tapped), else
+the reporting buoy nearest the middle of the map. Links: `#fc=buoy:<id>`
+and `#fc=<lat>,<lon>` open that table on load or when the hash changes,
+as sent (they are not kept as the last place); the table's Share button
+gives `https://nvrbaits.com/#fc=...` and "Show on map" moves the map to the
+place (on a phone the sheet drops to its one line). The first-visit tour has a fourth card, "Hour
+by hour": "Tap the water for the hour-by-hour forecast." (`TOUR_EDITION`
+6). The table opens scrolled to the time bar's hour; only a tap on a
+column moves the bar (scrolling never does), and the bar moving moves the
+gold without drawing the table again, so the scroll stays where it was.
+Virginia runs the same code on `fc-va/`; until its forecast is built with
+the water squares, sky and rain, its tap card has no "Full table" button
+and a point link there says the hour-by-hour table for any point is not
+in this forecast yet.
+
+Known limits, for the owners: the hour columns are 26 px wide (the whole
+column, 44 px tall, is the target), as 12 columns of 44 px cannot fit
+across 390 px; the ribbon's days are sized by their number of forecast
+times, so a 6-hourly day is about 18 px of it (the whole ribbon is a 44 px
+tall target, and the arrow keys step a day at a time); with a forecast
+layer on, its number bubbles can sit over a buoy marker.
+
+**No signal** (Corey, 19 Dec 2026). Forecast files are always fetched from
+the network first, and the service worker never keeps them (`sw.js`:
+everything under `fc/` and `fc-xx/` is network only). Each place opened
+with a signal keeps one copy of its forecast, the three series with a
+slimmed `meta` from the same run, in the browser's Cache API
+(`nvr-hot-fc-saved`, the last 8 places; the Cache API works only over
+HTTPS or on localhost, and elsewhere nothing is kept). A point on the
+water is kept under its three forecast squares, not the exact spot tapped
+(the grid to work them out offline is kept too, `nvr-hot-fc-grid`), so a
+tap a few metres away finds it; a copy no longer on the list is removed,
+and the service worker removes the forecast files earlier versions saved.
+Without a signal the kept copy shows with "No signal. Forecast issued <time>." and the
+hours already gone greyed; measured readings are never kept, and say "No
+signal. Measured readings are shown only with a signal." (a point's buoy
+line likewise). A place never opened on the device shows "No signal" and
+no numbers; a forecast that failed to build shows "Forecast not
+available" with nothing filled in. A table asks for the buoys' readings
+afresh each time it opens, so a reading held from earlier in the visit is
+never shown when nothing loads. "Not for navigation" is above the table
+and under its ribbon, held at the foot of the screen while the table is
+in view.
+
+`tests/fctable.browser.mjs` checks the table on its own with made-up
+numbers (columns, notes, rain, the ribbon, colours and contrast, CIEDE2000
+between neighbouring steps, offline greying); `npm run test:layout` and
+`tests/fctable-map.browser.mjs` check it on the map with the real forecast
+kept in `tests/fixtures/forecast-2026-12-19` at 360, 390, 430 px and
+desktop: one tap from a buoy, the water and the Forecast button, 44 px
+targets, nothing cut off, the fixed row names, links, no signal, a silent
+buoy, a point over 15 miles from a buoy or on land, night hours, the 3- and
+6-hourly stretch and a failed forecast.
+
+When the map area is under 340 px tall, the sign-up bar, keys and
 zoom buttons step aside, so the middle of the map stays clear.
 
 **Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
@@ -404,6 +509,87 @@ zoom buttons step aside, so the middle of the map stays clear.
 and the map usable at 3.4 s; on slow 4G, 3.3 s and 7.2 s; a return visit
 shows Top spots in 0.9 s from the phone's saved copy. First visit downloads
 about 940 KB including map tiles and fonts.
+
+### The forecast files (`site/map/fc/`, data contract)
+
+Built by `forecast/build.py` and `forecast/pack.py` each update; a group's
+are the same in its own folder (`fc-va/`). `meta.json` stays
+`nvr-hot-forecast/1`: fields are only ever added, so an older page still
+reads a newer forecast.
+
+- **Frames** `<layer>/NN.png` (wind, waves, current, water), hourly, 2 past
+  hours and 48 ahead, as before.
+- **Spot and buoy tables** `tables/index.json` (place id to file) and
+  `tables/<row>-<col>.json`: `{"series": {"<g>:j,i": {"src": [lat, lon],
+  "v": {field: [75 slots]}}}, "places": {...}, "made": "<meta.made>"}`, one slot per
+  `meta.table_hours`, `null` where the source gives no value for exactly
+  that time. The slots are the 2 past hours, every hour for 48 hours, then
+  every 3 hours on 00, 03, 06 ... UTC to 72 hours, then every 6 hours on
+  00, 06, 12, 18 UTC to 7 days (`table_times()` in `forecast/build.py`):
+  the national grid's own times past 48 hours, so a build at any hour has
+  days 3 to 7. `made` is the run's `meta.made`; the page reads a file only
+  with the meta of the same run, so a page left open across a new publish
+  never shows one run's values under another run's hours. Group `n` (the Weather Service grid, every 3rd cell) holds
+  `wspd`, `gust`, `wdir`, `air` and **`sky`** (cloud cover, %, 0 to 100),
+  and beside `v` a **`pop12`** list: `[[h0, h1, pct], ...]`, one entry per
+  12-hour chance-of-rain period, `h0` and `h1` its start and end in hours
+  from `meta.base`. The chance of rain is only ever given for its own
+  12-hour period (the national grid has no hourly chance of rain); it is
+  never put into hourly slots or repeated per hour, and a period with no
+  value there is left out. Groups `w` (waves) and `c` (Bay model) are as
+  before. A whole number is written without ".0" (`13`, not `13.0`).
+- **Water squares' tables** `water/index.json` (a list of file keys) and
+  `water/<row>-<col>.json`: `{"n": {"j,i": series}, "w": {...}, "c":
+  {...}, "made": "<meta.made>"}`, a full series (the same fields, steps and slots as the tables,
+  `pop12` on `n`) for every water square at each group's own step (`n`
+  every 3rd cell, `w` and `c` every 2nd). The key is exactly the square
+  the tap card samples (`sample()` in `site/map/forecast.js`:
+  `j = round((lat1 - lat) / (step * stride)) * stride`, likewise `i`), with
+  no move to a nearer wet square, so a tap's table equals its tap card.
+  The file is the square's own row and column divided by `meta.water.per`
+  (20 cells of 0.01 degree = 0.2 degree), as whole numbers: `<j div 20>-<i
+  div 20>` (worked from the square's row and column rather than from a
+  latitude, so a square on a file's edge is never put in the next file by
+  rounding). A square with no value in any slot is left out. The wind grid
+  covers land, so an `n` square is kept only where the map's own water
+  outline (`site/map/water.png`, a group's `files.water`, the picture the
+  page clips the forecast colour to) has water inside the square's area;
+  with no outline, where the wave or Bay model has water. `w` and `c`
+  squares are the models' own water. The folder is shared with the water
+  temperature frames (`water/NN.png`); the names never meet.
+  `meta.water` = `{"ok", "tile": 0.2, "per": 20, "files", "kb",
+  "squares": {"n", "w", "c"}, "wind_water"}`.
+- **Layers** `meta.layers` gains `sky` and `pop12` (`ok`, `issued`,
+  `earlier`, `product`, `short`, `unit`, `link`; `pop12` adds
+  `period_hours: 12`), each with its own issue time like `wind`; each is
+  read on its own, so a missing sky or rain file never stops the wind, and
+  a failed one is `ok: false` with `why`. `meta.steps` gains `sky` and
+  `pop12` (step 1, offset 0). Sources: the national grid's `wmo/sky/`
+  (YAUZ98 days 1 to 3, YAUZ97 days 4 to 7) and `wmo/pop12/` (YDUZ98,
+  YDUZ97), checked against the bucket's listing on 19 Dec 2026.
+- **Sizes** `meta.sizes_kb` adds `water_tables` (not `water`, which is
+  already the water temperature frames). Measured on the Maryland build of
+  18 Dec 2026, 9:28 pm: spot and buoy tables 3,183 KB (3,311 KB before
+  sky and rain; sky and rain add about 370 KB, and writing whole numbers
+  without ".0" saves more than that); water squares 8,110 KB in 72 files
+  (largest 353 KB, 39 KB compressed), about 0.9 MB compressed in all; the
+  whole `fc/` folder 12.4 MB. A tap fetches one water file.
+- **Whole**: `forecast/whole.py` (and `keep_live.py`) treat the water
+  squares like the tables: when `meta.water.ok`, its index and every file it
+  names must be there, or the forecast is not whole and is not published.
+  A forecast built before the water squares has no `water` entry and is
+  whole as before.
+- **Checks** (`forecast/check.py`): the water squares against the frames
+  and against the spot and buoy tables wherever both hold a square; sky
+  cover at each buoy against api.weather.gov's `skyCover` (within 5 %). The
+  12-hour chance of rain is not checked that way: the gridpoint's
+  `probabilityOfPrecipitation` comes in periods of its own length (an hour
+  to several days), not 12-hour ones.
+- **Measured** `measured.json`: a buoy's `extra` gains `pressure` (`value`
+  in mb, `unit`, its own `at`), judged by the report's air pressure
+  freshness (`fresh_minutes.air_pressure`) and range; NDBC's "MM" is no
+  reading, and a buoy whose rows hold none has no `pressure` at all (on 18
+  Dec 2026 only Thomas Point Light reported it).
 
 ## Virginia (Stage 1: public from 17 Dec 2026)
 
@@ -611,6 +797,10 @@ is running at the time).
     npm ci
     npm test                       # tests on real recorded answers (also run by checks.yml on every code push)
     npm run test:forecast          # the forecast program's tests (likewise)
+    npm run test:layout            # the page in a real browser (Playwright's Chromium; not run by the checks)
+    npm run test:forecast-browser  # the forecast layers on the built site/map/fc (skipped without one)
+    npm run test:evening           # the 14 Dec evening, clock held
+    node --test tests/fctable.browser.mjs tests/fctable-map.browser.mjs tests/va.browser.mjs
     node src/run.mjs               # the update that is due (does nothing if archived)
     node src/runs.mjs --due        # which update is due, and whether it is archived
     node src/run.mjs --rebuild-map # the page's ratings from the latest archived update

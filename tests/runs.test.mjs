@@ -307,6 +307,25 @@ test('the buoys\' file is built from the update\'s own answers and carries its i
   assert.ok(Object.keys(m.stations).length > 0);
 });
 
+test('a buoy\'s pressure comes with its own time, only where the buoy reports it', () => {
+  const now = new Date('2026-12-14T12:18:06Z');
+  const m = measured(config, DEC14(), now);
+  // Thomas Point Light reports PRES; the Bay buoys send "MM" (no reading) in every row.
+  assert.deepEqual(m.stations.TPLM2.extra.pressure, { ok: true, value: 1021.3, unit: 'mb', at: '2026-12-14T12:00:00.000Z' });
+  for (const id of ['44062', '44063', '44042']) assert.equal(m.stations[id].extra.pressure, undefined, id);
+  // Judged by the report's air pressure rule (fresh_minutes.air_pressure), not by waves'.
+  const later = measured(config, DEC14(), new Date(now.getTime() + (config.fresh_minutes.air_pressure + 30) * 60000));
+  assert.equal(later.stations.TPLM2.extra.pressure.ok, false);
+  assert.equal(later.stations.TPLM2.extra.pressure.last_good, '2026-12-14T12:00:00.000Z');
+  // A row with "MM" is no reading: the newest row that has a value is used.
+  const raw = DEC14(), body = raw['ndbc:TPLM2'].body.split('\n');
+  const col = body[0].replace(/^#/, '').trim().split(/\s+/).indexOf('PRES');
+  body[2] = body[2].trim().split(/\s+/).map((v, i) => (i === col ? 'MM' : v)).join(' ');
+  raw['ndbc:TPLM2'] = { ...raw['ndbc:TPLM2'], body: body.join('\n') };
+  const p = measured(config, raw, now).stations.TPLM2.extra.pressure;
+  assert.ok(p.ok && p.at < '2026-12-14T12:00:00.000Z', JSON.stringify(p));
+});
+
 // Red team P35: a report kept before reports held their calendar takes the
 // calendar file as it is, for every day, its own included; the index the page
 // reads carries the ratings' own striped bass lines, the one source for the

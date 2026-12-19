@@ -1,0 +1,73 @@
+/* The sideways forecast table (fctable.js). NVR black and gold, the map's
+   own fonts (set on the page). Cell colours come from the map's wind and
+   wave scale, set inline; gold is only for the chosen hour, headings and the
+   visitor's limits, never a cell's fill for a value. */
+.fcs { --fcs-col: 26px; --fcs-lab: 50px; margin: 6px 0; position: relative; }
+.fcs-off { margin: 0 0 6px; padding: 8px 10px; border: 1px solid var(--seam, #262626); border-radius: 10px; color: var(--white, #fff); font-weight: 700; font-size: 14px; }
+.fcs-head { margin: 0 0 4px; font-size: 13px; color: var(--ash, #a3a3a3); }
+.fcs-head b { color: var(--white, #fff); font-weight: 700; }
+.fcs-wrap { position: relative; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; outline-offset: 2px; }
+.fcs-wrap:focus-visible, .fcs-rib:focus-visible { outline: 2px solid var(--gold, #ebb92a); }
+table.fcs-t { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: max-content; font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+table.fcs-t col.fcs-labcol { width: var(--fcs-lab); }
+table.fcs-t col.fcs-col { width: var(--fcs-col); }
+table.fcs-t th, table.fcs-t td { padding: 3px 0; border: 0; border-top: 1px solid #161616; text-align: center; vertical-align: middle; white-space: nowrap; color: var(--white, #fff); font-weight: 600; }
+/* The row names stay in view: units under each name. */
+table.fcs-t .fcs-lab { position: sticky; left: 0; z-index: 3; background: var(--black, #000); text-align: left; padding: 3px 4px 3px 0; border-right: 1px solid var(--seam, #262626); box-shadow: 4px 0 6px -4px rgba(0,0,0,.9); }
+table.fcs-t .fcs-l { display: block; font-size: 12px; font-weight: 700; color: var(--white, #fff); white-space: normal; }
+table.fcs-t .fcs-u { display: block; font-size: 10px; font-weight: 600; color: var(--ash, #a3a3a3); }
+table.fcs-t .fcs-corner { border-top: 0; }
+/* Day band and the notes where the step changes. */
+table.fcs-t th.fcs-day { text-align: left; color: var(--gold, #ebb92a); font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; text-transform: uppercase; font-size: 11px; font-weight: 800; letter-spacing: .02em; padding: 6px 0 4px 4px; border-top: 0; }
+table.fcs-t .fcs-sticky { position: sticky; left: calc(var(--fcs-stick, var(--fcs-lab)) + 4px); display: inline-block; }
+table.fcs-t td.fcs-note { text-align: left; color: var(--ash, #a3a3a3); font-size: 11px; font-weight: 600; padding: 2px 0 2px 4px; border-top: 0; }
+table.fcs-t .fcs-mid { border-left: 1px solid var(--ash, #a3a3a3); }
+/* Hours: a button each, the whole column is the tap target. */
+table.fcs-t th.fcs-hr { padding: 0; height: 44px; }
+table.fcs-t th.fcs-hr button { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 44px; padding: 0; margin: 0; border: 0; background: none; color: var(--white, #fff); cursor: pointer; font: inherit; font-weight: 700; }
+table.fcs-t .fcs-n { display: block; font-size: 13px; font-weight: 700; }
+table.fcs-t .fcs-ap { display: block; font-size: 10px; font-weight: 600; color: inherit; opacity: 1; }
+table.fcs-t th.fcs-hr .fcs-ap { color: var(--ash, #a3a3a3); }
+table.fcs-t th.fcs-hr button:focus-visible { outline: 2px solid var(--white, #fff); outline-offset: -2px; }
+/* Inside the visitor's limits: a gold bar under the hour, never a fill. */
+table.fcs-t th.fcs-hr.fcs-in { box-shadow: inset 0 -4px 0 var(--gold, #ebb92a); }
+/* The chosen hour: the hour in gold, its column outlined in gold. */
+table.fcs-t th.fcs-hr.fcs-sel { background: var(--gold, #ebb92a); }
+table.fcs-t th.fcs-hr.fcs-sel button, table.fcs-t th.fcs-hr.fcs-sel .fcs-ap { color: var(--black, #000); }
+table.fcs-t th.fcs-hr.fcs-sel.fcs-in { box-shadow: inset 0 -4px 0 var(--black, #000), inset 0 -6px 0 var(--gold, #ebb92a); }
+table.fcs-t td.fcs-sel { box-shadow: inset 2px 0 0 var(--gold, #ebb92a), inset -2px 0 0 var(--gold, #ebb92a); }
+table.fcs-t tbody tr:last-child td.fcs-sel { box-shadow: inset 2px 0 0 var(--gold, #ebb92a), inset -2px 0 0 var(--gold, #ebb92a), inset 0 -2px 0 var(--gold, #ebb92a); }
+/* Values. */
+table.fcs-t td.fcs-na { color: var(--ash, #a3a3a3); font-weight: 400; }
+table.fcs-t tr.fcs-wind td { height: 58px; padding: 2px 0; }
+table.fcs-t tr.fcs-wind .fcs-n { font-size: 14px; font-weight: 800; }
+table.fcs-t .fcs-dir { display: block; font-size: 9px; font-weight: 700; letter-spacing: -.02em; }
+table.fcs-t .fcs-arr { display: block; width: 14px; height: 14px; margin: 1px auto; }
+table.fcs-t tr.fcs-cur td { height: 52px; }
+table.fcs-t tr.fcs-waves td { height: 40px; }
+table.fcs-t .fcs-per { display: block; font-size: 10px; font-weight: 600; }
+/* Four-character values (44.3) a size smaller, so neighbours stay apart. */
+table.fcs-t td.fcs-sm { font-size: 11px; letter-spacing: -.03em; }
+table.fcs-t .fcs-sky { display: block; width: 20px; height: 20px; margin: 0 auto; }
+table.fcs-t td.fcs-rain { text-align: left; padding: 3px 0 3px 3px; border-left: 1px solid var(--seam, #262626); border-right: 1px solid var(--seam, #262626); background: #0b0b0b; }
+table.fcs-t td.fcs-rain .fcs-sticky { left: calc(var(--fcs-stick, var(--fcs-lab)) + 3px); }
+table.fcs-t td.fcs-rain .fcs-n { display: inline; font-size: 12px; }
+table.fcs-t td.fcs-rain .fcs-ap { display: inline; color: var(--ash, #a3a3a3); }
+/* Offline: hours already gone lose their colour and go grey. */
+table.fcs-t .fcs-past, table.fcs-t .fcs-past button { color: var(--ash, #a3a3a3) !important; }
+table.fcs-t th.fcs-hr.fcs-past { background: #111; }
+table.fcs-t td.fcs-past .fcs-sky { opacity: .4; filter: grayscale(1); }
+table.fcs-t td.fcs-rain.fcs-past { background: #111; }
+/* The ribbon of the whole forecast. */
+.fcs-rib { position: relative; height: 44px; margin: 6px 0 2px; cursor: pointer; touch-action: manipulation; }
+.fcs-rib-bar { position: absolute; left: 0; right: 0; top: 4px; height: 12px; display: flex; border-radius: 3px; overflow: hidden; background: #0b0b0b; }
+.fcs-rib-bar i { flex: 1 1 0; min-width: 0; }
+.fcs-rib-bar i.fcs-mid { box-shadow: inset 1px 0 0 var(--ash, #a3a3a3); }
+.fcs-rib-days { position: absolute; left: 0; right: 0; top: 20px; height: 20px; }
+.fcs-rib-days span { position: absolute; top: 0; font-size: 11px; font-weight: 700; color: var(--ash, #a3a3a3); padding-left: 3px; overflow: hidden; white-space: nowrap; box-sizing: border-box; border-left: 1px solid var(--seam, #262626); }
+.fcs-rib-frame { position: absolute; top: 0; height: 20px; border: 2px solid var(--white, #fff); border-radius: 4px; pointer-events: none; box-sizing: border-box; min-width: 6px; }
+.fcs-nav { position: sticky; bottom: 0; z-index: 4; margin: 0; padding: 4px 0; background: var(--black, #000); font-size: 13px; color: var(--ash, #a3a3a3); }
+.fcs-nav b { color: var(--white, #fff); font-weight: 700; }
+.fcs-src { margin: 6px 0 0; padding-left: 16px; }
+.fcs .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .fcs-wrap { scroll-behavior: auto; } }

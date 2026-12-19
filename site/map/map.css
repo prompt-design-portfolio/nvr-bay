@@ -397,7 +397,7 @@ section.fc { margin-top: 14px; border-top: 1px solid var(--seam); padding-top: 1
 #ctx .head .flag { white-space: normal; } .spots li .flag { justify-self: start; }
 .peek .flag, .head .flag { margin-left: 6px; }
 .fcviews, .fcunits { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
-.fcviews button, .fcunits button { min-height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--seam); background: var(--black); color: var(--white); font-weight: 700; font-size: 13px; cursor: pointer; }
+.fcviews button, .fcunits button { min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--seam); background: var(--black); color: var(--white); font-weight: 700; font-size: 13px; cursor: pointer; }
 .fcviews button[aria-pressed="true"], .fcunits button[aria-pressed="true"] { background: var(--gold); color: var(--black); border-color: var(--gold); }
 .fcwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-height: 60vh; overflow-y: auto; }
 table.fct { border-collapse: collapse; font-size: 13px; width: 100%; font-variant-numeric: tabular-nums; }
@@ -434,7 +434,7 @@ table.vst td { text-align: left; white-space: normal; }
    "More" at its bottom edge. */
 .fc-tap { top: 8px; max-height: calc(100% - var(--tb, 92px) - 16px); }
 .fc-tap.more::after { content: 'More \25BE'; position: sticky; bottom: -10px; display: flex; align-items: flex-end; justify-content: center; height: 40px; margin: -40px -12px -10px; padding-bottom: 4px; font-size: 12px; font-weight: 700; color: var(--gold); background: linear-gradient(rgba(0,0,0,0), var(--black) 70%); pointer-events: none; }
-.fc-tap-x { position: absolute; top: 4px; right: 4px; width: 40px; height: 40px; border: 0; background: none; color: var(--white); font-size: 22px; cursor: pointer; }
+.fc-tap-x { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; border: 0; background: none; color: var(--white); font-size: 22px; cursor: pointer; }
 .tapring { pointer-events: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--gold); box-shadow: 0 0 0 2px var(--black), 0 0 12px var(--gold); }
 
 /* The NVR Baits waiting list */
@@ -533,7 +533,8 @@ button.term:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px;
    one-line summary above it steps aside and the grip alone stays (P28). */
 @media (max-width: 767px) { .panel.has-ctx:not([data-state="closed"]) .sheet-head { min-height: 22px; padding: 8px 14px 6px; } .panel.has-ctx:not([data-state="closed"]) .peek { display: none; } }
 /* "Not for navigation" stays in sight even on a short map; the wave key does not. */
-.mapwrap.short :is(.joinbar, .keys .fc-legend, #fc-still, #zoomhint, .maplibregl-ctrl-bottom-right) { display: none; }
+/* The Forecast button stays: it is how the table opens without a tap on the map. */
+.mapwrap.short :is(.joinbar, .keys .fc-legend, #fc-still, #zoomhint, .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group:not(.fc-open-ctl)) { display: none; }
 .mapwrap.short .timebar { grid-template-areas: "prev head next" "prev track next"; row-gap: 0; padding: 2px 4px; }
 .mapwrap.short .thead { min-height: 24px; }
 .mapwrap.short .thead .info-btn { width: 24px; height: 24px; }
@@ -572,3 +573,22 @@ table.fct td.gap { color: var(--ash); text-align: center; }
 /* A partial rating (some data missing, held at Good at most): the word keeps its colour, with "Partial" beside it, and the card says what is missing. */
 .word .pt { font-weight: 600; text-transform: none; letter-spacing: 0; font-stretch: 100%; }
 .partial-note { border-left: 3px solid var(--w-good); padding: 4px 0 4px 10px; margin: 8px 0; }
+
+/* ---------- the forecast table's ways in (brief, 19 Dec 2026) ---------- */
+/* The Forecast button: over the zoom and locate buttons, always in sight. */
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group.fc-open-ctl { background: none; box-shadow: none; border-radius: 12px; }
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group.fc-open-ctl button.fc-open { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 48px; height: 48px; padding: 0; border: 1px solid var(--gold); border-radius: 12px; background: var(--black); color: var(--white); font: 800 10px/1 'Hanken Grotesk', system-ui, sans-serif; letter-spacing: .01em; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.6); }
+/* A narrow tile, so the spots framed beside the zoom buttons keep their room. */
+.fc-open .fc-open-ic { color: var(--gold); font-size: 17px; line-height: 1; }
+.fc-open:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+/* The tap card's "Full table", and the buoy table button in a point's header. */
+button.fcfull, button.fcbtn { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--gold); border-radius: 22px; background: var(--black); color: var(--white); font-weight: 800; font-size: 14px; cursor: pointer; }
+button.fcfull { width: 100%; margin: 8px 0 4px; }
+button.fcbtn { margin: 6px 0 2px; }
+/* Measured on top of a buoy's table, or the nearest buoy over a point's. */
+.fcmeas { margin: 6px 0 10px; }
+.fcmeas .row { padding: 6px 0; }
+.fcmeas .fch { margin: 4px 0; font-weight: 700; }
+/* List view, Basic and Detailed: switches, the pressed one in gold. */
+.fcswitch button[role="switch"][aria-checked="true"] { background: var(--gold); color: var(--black); border-color: var(--gold); }
+section.fc .fcsrc-list li.nr { color: var(--ash); }

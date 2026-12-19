@@ -181,7 +181,9 @@ test('Layers turns the forecast off; the Hot Map stays on', { skip }, async () =
 
 test('tapping open water: the forecast, labelled, and any buoy reading kept apart', { skip }, async () => {
   const { ctx, page } = await open(390, 844);
-  await page.mouse.click(250, 300); await page.waitForTimeout(1500);
+  // Open water well away from any buoy marker (a buoy tap opens its table).
+  const at = await page.evaluate(() => window.nvrScreen(-76.28, 38.29));
+  await page.mouse.click(at.x, at.y); await page.waitForTimeout(1500);
   const card = await page.$eval('#fc-tap', e => ({ hidden: e.hidden, text: e.innerText, r: e.getBoundingClientRect().toJSON() }));
   assert.equal(card.hidden, false);
   assert.ok(card.r.x >= 0 && card.r.x + card.r.width <= 390, 'the card fits the screen');
@@ -197,10 +199,20 @@ test('tapping open water: the forecast, labelled, and any buoy reading kept apar
 test('a spot\'s forecast table: views, units, limits kept on the phone, no "safe"', { skip }, async () => {
   const { ctx, page } = await open(390, 844);
   await full(page); await page.click('#tab-spots'); await page.click('#sheet-body [data-spot]'); await page.waitForTimeout(1200); await full(page);
+  // It opens on the sideways table; the old list is behind "List view", remembered.
+  await page.waitForSelector('section.fc .fcs-t', { timeout: 20000 });
+  await page.click('section.fc [data-fclist]');
   await page.waitForSelector('section.fc table.fct', { timeout: 20000 });
-  assert.ok(await page.$$eval('section.fc tbody tr:not(.day):not(.gapnote)', e => e.length) >= 48, 'at least 48 hourly rows');
+  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-fclist')), 'true', 'List view is remembered');
+  // Every hourly slot still ahead: 48 on a fresh build, fewer as the built
+  // forecast in site/map/fc ages (the hours gone are not listed).
+  const M = JSON.parse(fs.readFileSync(path.join(SITE, 'map/fc/meta.json'), 'utf8'));
+  const hourNow = Math.floor(Date.now() / 3600000) * 3600000, b0 = Date.parse(M.base);
+  const ahead = Math.min(48, M.table_hours.filter((hr, i) => i > 0 && hr - M.table_hours[i - 1] === 1 && b0 + hr * 3600000 >= hourNow).length);
+  const rows = await page.$$eval('section.fc tbody tr:not(.day):not(.gapnote)', e => e.length);
+  assert.ok(ahead > 0 && rows >= ahead, `at least ${ahead} hourly rows (${rows})`);
   await page.click('section.fc [data-fcunit="mph"]');
-  assert.match(await page.$eval('section.fc thead', e => e.textContent), /Wind mph/);
+  assert.match(await page.$eval('section.fc thead', e => e.textContent), /Wind\s*mph/);
   await page.click('section.fc [data-fcunit="kn"]');
   for (const v of ['days', 'week', 'hours']) { await page.click(`section.fc [data-fcview="${v}"]`); assert.ok(await page.$('section.fc table.fct')); }
   await page.click('section.fc [data-fclimits]');

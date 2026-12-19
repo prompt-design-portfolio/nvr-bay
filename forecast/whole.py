@@ -1,7 +1,8 @@
 """Is a forecast folder whole? Every frame meta.json names, the table index
-and every table it names must be there. A page is never published with a
-forecast that is not (18 Dec 2026: a publish once went out with its tables
-missing after one file failed to copy).
+and every table it names, and (when meta.json says they were built) the
+water squares' index and every file it names must be there. A page is
+never published with a forecast that is not (18 Dec 2026: a publish once
+went out with its tables missing after one file failed to copy).
 
     python3 forecast/whole.py site/map/fc [site/map/fc-va ...]
 """
@@ -25,6 +26,16 @@ def missing(folder):
     except (OSError, ValueError):
         return gone + ['tables/index.json']
     gone += [f'tables/{t}.json' for t in sorted(set(index.values())) if not os.path.isfile(os.path.join(folder, 'tables', f'{t}.json'))]
+    # The water squares' tables (a tap on the water), when meta.json says the
+    # build made them: their index and every file it names, as for the
+    # tables. A forecast built before they existed has no "water" entry.
+    if (meta.get('water') or {}).get('ok'):
+        try:
+            with open(os.path.join(folder, 'water', 'index.json')) as f:
+                keys = json.load(f)
+        except (OSError, ValueError):
+            return gone + ['water/index.json']
+        gone += [f'water/{k}.json' for k in keys if not os.path.isfile(os.path.join(folder, 'water', f'{k}.json'))]
     return gone
 
 

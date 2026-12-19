@@ -215,7 +215,9 @@ test('tapping open water on the Hot Map gives the forecast for the bar\'s hour',
   const m = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
   // A dot within a finger's width opens its spot instead, so try a few
   // points of open water until one has no dot near it.
+  // A buoy marker opens the buoy's table, so points by a buoy are skipped too.
   for (const [fx, fy] of [[0.62, 0.45], [0.55, 0.3], [0.75, 0.25], [0.68, 0.36], [0.45, 0.22]]) {
+    if (await page.evaluate(([x, y]) => window.nvrBuoyNear(x, y), [m.x + m.w * fx, m.y + m.h * fy])) continue;
     await page.mouse.click(m.x + m.w * fx, m.y + m.h * fy); await page.waitForTimeout(1500);
     if (!(await page.$eval('#fc-tap', e => e.hidden))) break;
   }
@@ -672,10 +674,12 @@ for (const [w, hgt] of [[360, 740], [390, 844], [390, 580]]) for (const half of 
     // goes low, where it used to cover the locate and zoom buttons.
     for (const fy of half ? [0.55] : [0.55, 'free 0.3']) {
     const m = await rect(page, '#map');
-    if (fy === 0.55) await page.touchscreen.tap(m.x + m.w / 2 + 20, m.y + m.h * fy);
+    // A buoy marker opens the buoy's table, so a tap by a buoy moves aside.
+    const clear = async y => { for (const dx of [20, -50, 80, -110]) if (!(await page.evaluate(([x, yy]) => window.nvrBuoyNear(x, yy), [m.x + m.w / 2 + dx, y]))) return m.x + m.w / 2 + dx; return m.x + m.w / 2 + 20; };
+    if (fy === 0.55) await page.touchscreen.tap(await clear(m.y + m.h * fy), m.y + m.h * fy);
     else {
       const top = Math.max(m.y, (await rect(page, '.tools')).b), jOn = await page.$eval('#joinbar', e => e.offsetParent !== null && !e.hidden), bot = Math.min(m.y + m.h, (await rect(page, jOn ? '#joinbar' : '#timebar')).y);
-      await page.touchscreen.tap(m.x + m.w / 2 + 20, top + (bot - top) * 0.3);
+      await page.touchscreen.tap(await clear(top + (bot - top) * 0.3), top + (bot - top) * 0.3);
     }
     await page.waitForTimeout(1800);
     assert.equal(await page.$eval('#fc-tap', e => e.hidden), false, 'the card is open');

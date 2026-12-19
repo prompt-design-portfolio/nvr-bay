@@ -417,12 +417,12 @@ test('first visit: striped bass is the fish shown', async () => {
 // Skip on every one, "Show me the map" closes it at once, shown once per
 // device (seen or skipped), replayed from About.
 const fresh = async (w = 390, h = 844) => { const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }); await routeSpots(ctx, null); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message)); return { ctx, page }; };
-test('first visit: three tour cards with Skip on each; Show me the map closes it; not shown again', async () => {
+test('first visit: four tour cards with Skip on each; Show me the map closes it; not shown again', async () => {
   const { ctx, page } = await fresh();
   await page.goto(URL_); await page.waitForSelector('#tour', { timeout: 60000 });
   assert.equal(await page.getAttribute('#tour', 'role'), 'dialog');
   const first = await page.innerText('#tour');
-  assert.match(first, /1 of 3/);
+  assert.match(first, /1 of 4/);
   assert.match(first, /Built for this water\./i);
   assert.match(first, /it’s yours, free/);
   // Corey's own wording for the first card, put back on 16 Dec 2026.
@@ -433,12 +433,14 @@ test('first visit: three tour cards with Skip on each; Show me the map closes it
   assert.deepEqual(await page.$$eval('#tour button', b => b.map(x => x.textContent.trim())), ['Skip', 'Join the list', 'How it works', 'Show me the map']);
   assert.equal(await page.$eval('#tour button.gold', b => b.textContent.trim()), 'Show me the map', 'Show me the map is the gold main button');
   const seen = [first];
-  for (let i = 2; i <= 3; i++) { await page.click('#tour [data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 3`)); assert.doesNotMatch(t, /\bnull\b/);
+  for (let i = 2; i <= 4; i++) { await page.click('#tour [data-tour-next]'); await page.waitForTimeout(150); const t = await page.innerText('#tour'); seen.push(t); assert.match(t, new RegExp(`${i} of 4`)); assert.doesNotMatch(t, /\bnull\b/);
     assert.equal(await page.$eval('#tour .tskip', b => b.textContent.trim()), 'Skip', `Skip on card ${i}`);
     assert.equal(await page.$('#tour [data-tour-join]'), null, `no second waiting-list ask (card ${i})`);
     assert.doesNotMatch(t, /15% off|First 1,000/i, `the offer is not repeated (card ${i})`); }
   assert.match(seen[1], /gold/i); assert.match(seen[1], /dot/i); assert.match(seen[1], /wave forecast/i, 'the second card says what the gold and the wave colour mean'); assert.match(seen[1], /tap/i);
-  assert.match(seen[2], /bar/i); assert.match(seen[2], /Report/);
+  // The forecast table's card (brief, 19 Dec 2026).
+  assert.match(seen[2], /Tap the water for the hour-by-hour forecast\./);
+  assert.match(seen[3], /bar/i); assert.match(seen[3], /Report/);
   // The first card is Corey's own words (16 Dec 2026), so it may run a little longer; the rest stay short.
   seen.forEach((t, i) => assert.ok(t.split(/\s+/).length < (i === 0 ? 85 : 75), `card ${i + 1} is short (${t.split(/\s+/).length} words)`));
   await page.click('#tour button.gold'); await page.waitForTimeout(200);
@@ -455,7 +457,7 @@ test('first visit: three tour cards with Skip on each; Show me the map closes it
   await page.reload(); await page.waitForSelector('#tour', { timeout: 60000 });
   await page.click('#tour button.gold'); await page.waitForTimeout(200);
   assert.equal(await page.$('#tour'), null, 'Show me the map closes it');
-  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '5', 'and counts as seen');
+  assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-tour')), '6', 'and counts as seen');
   // Skip on the first card, and Join the list (which opens the sign-up), close it too.
   for (const sel of ['#tour .tskip', '#tour [data-tour-join]']) {
     await page.evaluate(() => localStorage.clear());
@@ -932,6 +934,8 @@ for (const [w, h, need] of [[390, 844, 2], [390, 664, 2], [390, 580, 1], [360, 7
 // ahead) show a dot and one line saying why; nothing is filled in.
 test('360 x 740: the hourly table fits, and says where wind turns 3-hourly', async () => {
   const { ctx, page } = await open(360, 740);
+  // The list down the page is the "List view" now (brief, 19 Dec 2026).
+  await page.evaluate(() => localStorage.setItem('nvr-hot-fclist', 'true'));
   await page.goto(URL_ + '?waves=0&tour=0&t=1#spot=breedens-point-point'); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 }); await page.waitForTimeout(800);
   await raise(page); await page.waitForTimeout(300); await raise(page); await page.waitForTimeout(400);
   await page.waitForSelector('#ctx .fcwrap table', { timeout: 20000 });
@@ -983,5 +987,265 @@ for (const sel of ['#layers', '.sheet-in']) test(`no flat background on the scro
   const { ctx, page } = await open(1440, 900, false);
   const bg = await page.$eval(sel, e => getComputedStyle(e).backgroundImage);
   assert.match(bg, /gradient/, 'painted with a one-colour gradient');
+  await ctx.close();
+});
+
+// ---------- the sideways forecast table and its ways in (brief, 19 Dec 2026) ----------
+// A real Maryland forecast with the table's data (tests/fixtures/
+// forecast-2026-12-19) stands in for site/map/fc, and the clock is set to
+// just after it was built (9:40 pm Fri 18 Dec, Maryland time), so these
+// checks need no network and no build. One tap reaches the table from a
+// buoy, from the water (the card's "Full table") and from the Forecast
+// button; every target is 44 px; the row names stay put; nothing is cut
+// off; gold marks only the chosen hour; Forecast and Measured stay apart.
+const FCX = path.join(ROOT, 'tests', 'fixtures', 'forecast-2026-12-19', 'fc');
+const FC_AT = new Date('2026-12-19T02:40:00Z');
+const GOOSES = [-76.415, 38.556], OPEN_WATER = [-76.28, 38.29];
+async function routeFc(ctx, { fail = false } = {}) {
+  await ctx.route('**/map/fc/**', r => {
+    const rel = decodeURIComponent(new URL(r.request().url()).pathname).replace(/^\/map\/fc\//, '');
+    if (fail && rel === 'meta.json') return r.fulfill({ status: 404, body: '' });
+    const f = path.join(FCX, rel);
+    if (fs.existsSync(f) && fs.statSync(f).isFile()) return r.fulfill({ contentType: rel.endsWith('.png') ? 'image/png' : 'application/json', body: fs.readFileSync(f) });
+    if (fs.existsSync(`${f}.gz`)) return r.fulfill({ contentType: 'application/json', body: zlib.gunzipSync(fs.readFileSync(`${f}.gz`)) });
+    return r.fulfill({ status: 404, body: '' });
+  });
+}
+async function openFc(width, height, { hash = '', fail = false, store = {} } = {}) {
+  const phone = width < 768;
+  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
+  await routeSpots(ctx, null); await routeFc(ctx, { fail });
+  await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
+  await ctx.addInitScript(s => { for (const [k, v] of Object.entries(s)) if (localStorage.getItem(k) == null) localStorage.setItem(k, JSON.stringify(v)); }, { 'nvr-hot-species': 'white-perch', ...store });
+  const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+  await page.clock.install({ time: FC_AT });
+  await page.goto(`${URL_}?waves=0&tour=0${hash}`); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
+  await page.waitForTimeout(1200);
+  return { ctx, page };
+}
+// A tap like a finger on a place on the map, after the map is still.
+async function tapAt(page, [lon, lat], zoom = 9.5) {
+  await page.evaluate(([c, z]) => window.nvrJump(c, z), [[lon, lat], zoom]); await page.waitForTimeout(700);
+  const p = await page.evaluate(([x, y]) => window.nvrScreen(x, y), [lon, lat]);
+  await page.mouse.click(p.x, p.y); await page.waitForTimeout(900);
+}
+const tableOpen = page => page.waitForSelector('#ctx section.fc .fcs-t', { timeout: 20000 });
+// What the table looks like, measured in the page.
+const tableFacts = page => page.evaluate(() => {
+  const sec = document.querySelector('#ctx section.fc'), wrap = sec.querySelector('.fcs-wrap');
+  const r = e => e.getBoundingClientRect();
+  const cut = [...sec.querySelectorAll('.fcs-t td, .fcs-t th')].filter(e => getComputedStyle(e).display !== 'none' && !e.classList.contains('fcs-rain') && !e.classList.contains('fcs-note') && !e.classList.contains('fcs-day'))
+    .filter(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map(e => e.textContent.trim()).slice(0, 5);
+  const small = [...sec.querySelectorAll('button, [role="switch"], .fcs-rib')].filter(e => e.offsetParent)
+    .map(e => ({ t: e.textContent.trim().slice(0, 20), w: r(e).width, h: r(e).height, hour: !!e.closest('th.fcs-hr') }))
+    .filter(b => b.h < 44 || (!b.hour && b.w < 44));
+  const gold = [...sec.querySelectorAll('td.fcs-v')].filter(e => /rgb\(235, 185, 42\)/.test(getComputedStyle(e).backgroundColor)).length;
+  const sel = sec.querySelector('th.fcs-hr.fcs-sel button');
+  return { cut, small, gold, sel: sel ? sel.getAttribute('aria-label') : null, label: document.getElementById('time-label').textContent,
+    lab0: r(sec.querySelector('.fcs-lab')).left, wrapW: wrap.clientWidth, cols: sec.querySelectorAll('th.fcs-hr').length,
+    pageW: document.scrollingElement.scrollWidth, text: sec.innerText };
+});
+
+for (const [w, hgt] of [[360, 740], [390, 844], [430, 932], [1440, 900]]) {
+  test(`${w} x ${hgt}: one tap on a buoy opens its forecast table, measured on top`, async () => {
+    const { ctx, page } = await openFc(w, hgt);
+    await tapAt(page, GOOSES); await tableOpen(page); await page.waitForTimeout(400);
+    const f = await tableFacts(page);
+    assert.match(f.text, /MEASURED[\s\S]*Gooses Reef buoy[\s\S]*Wind[\s\S]*FORECAST/i, 'Measured on top, then the Forecast table');
+    assert.ok(f.text.search(/MEASURED/i) < f.text.search(/FORECAST Hour by hour/i));
+    assert.match(f.text, /Not for navigation/);
+    assert.match(f.text, /NWS forecast grid, issued/);
+    assert.deepEqual(f.cut, [], 'no text is cut off in the table');
+    assert.deepEqual(f.small, [], 'every target is at least 44 px (hour columns: 44 px tall, the whole column)');
+    assert.equal(f.gold, 0, 'no value cell is filled gold');
+    assert.ok(f.pageW <= w, `the page never scrolls sideways (${f.pageW})`);
+    // The chosen column is the time bar's hour.
+    assert.ok(f.sel && f.label && f.sel.startsWith(f.label), `the gold column is the bar's hour (${f.sel} / ${f.label})`);
+    // The row names stay put while the table scrolls.
+    await page.$eval('#ctx .fcs-wrap', e => { e.scrollLeft = 300; }); await page.waitForTimeout(150);
+    assert.ok(Math.abs((await tableFacts(page)).lab0 - f.lab0) < 1, 'the row names stay fixed on the left');
+    // Wide: the side panel; phone: the bottom sheet, raised.
+    const panel = await page.$eval('#panel', e => ({ state: e.dataset.state, r: e.getBoundingClientRect().toJSON() }));
+    if (w < 768) assert.equal(panel.state, 'full'); else assert.ok(panel.r.width <= 440 && panel.r.width < w / 2, `in the side panel (${panel.r.width})`);
+    // The table itself is in sight in the panel.
+    const t = await box(page, '#ctx .fcs-t');
+    assert.ok(t.y < hgt - 60, 'the table starts on screen');
+    assert.deepEqual(page.errors, []);
+    if (w === 390) await page.screenshot({ path: path.join(process.env.FCS_SHOTS || '/tmp', 'fc-table-44062-390.png') });
+    await ctx.close();
+  });
+
+  test(`${w} x ${hgt}: the Forecast button is in sight, 44 px, clear of the controls, and opens a table in one tap`, async () => {
+    const { ctx, page } = await openFc(w, hgt);
+    const b = await box(page, '#fc-open');
+    assert.ok(b.w >= 44 && b.h >= 44, `${Math.round(b.w)} x ${Math.round(b.h)}`);
+    assert.ok(b.x >= 0 && b.r <= w && b.y >= 0 && b.b <= hgt, 'on screen');
+    const over = await page.evaluate(sel => {
+      const a = document.querySelector(sel).getBoundingClientRect(), hit = [];
+      for (const s of ['#joinbar', '#timebar', '.top-dock .tools', '.keys', '#fc-legend', '.maplibregl-ctrl-group:not(.fc-open-ctl)']) for (const e of document.querySelectorAll(s)) {
+        if (!e.offsetParent) continue; const r = e.getBoundingClientRect();
+        if (a.left < r.right && a.right > r.left && a.top < r.bottom && a.bottom > r.top) hit.push(s);
+      }
+      return hit;
+    }, '#fc-open');
+    assert.deepEqual(over, [], 'it covers nothing');
+    // Nothing opened before on this device: the reporting buoy nearest the middle of the map.
+    await page.evaluate(c => window.nvrJump(c, 9), GOOSES); await page.waitForTimeout(500);
+    await page.click('#fc-open'); await tableOpen(page);
+    assert.match(await page.$eval('#ctx h3', e => e.textContent), /Gooses Reef buoy/i);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  });
+
+  test(`${w} x ${hgt}: a tap on the water, then "Full table": the same squares as the card, and the nearest reporting buoy`, async () => {
+    const { ctx, page } = await openFc(w, hgt);
+    await tapAt(page, OPEN_WATER);
+    const card = w < 600 ? '#fc-tap' : '.fc-popup';
+    await page.waitForSelector(`${card} [data-fcfull]`, { timeout: 20000 });
+    const cardText = await page.$eval(card, e => e.innerText);
+    const fb = await box(page, `${card} [data-fcfull]`);
+    assert.ok(fb.h >= 44 && fb.w >= 44, 'the Full table button is 44 px');
+    const windKn = Number(/Wind\s+[NSEW]{1,3} (\d+) kn/.exec(cardText)?.[1]);
+    await page.click(`${card} [data-fcfull]`); await tableOpen(page); await page.waitForTimeout(300);
+    const f = await tableFacts(page);
+    // 18 miles from the nearest buoy (44042): no buoy within 15 miles.
+    assert.match(f.text, /No buoy within 15 miles of this point|no reporting buoy is within 15 miles/);
+    assert.deepEqual(f.cut, []); assert.deepEqual(f.small, []);
+    // The card's hour, in the table: the same wind number (the same square).
+    const tableWind = await page.$eval('#ctx tr.fcs-wind td.fcs-sel .fcs-n', e => Number(e.textContent)).catch(() => null);
+    if (Number.isFinite(windKn) && tableWind != null) assert.equal(tableWind, windKn, 'the table and the card read the same square');
+    assert.ok(await page.$eval(card, e => e.closest('[hidden]') != null || !e.isConnected).catch(() => true), 'the card steps aside for the table');
+    if (w === 390) await page.screenshot({ path: path.join(process.env.FCS_SHOTS || '/tmp', 'fc-table-water-390.png') });
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  });
+}
+
+test('forecast table: a double tap on the water still only zooms', async () => {
+  const { ctx, page } = await openFc(390, 844);
+  await page.evaluate(c => window.nvrJump(c, 9.5), OPEN_WATER); await page.waitForTimeout(700);
+  const p = await page.evaluate(([x, y]) => window.nvrScreen(x, y), OPEN_WATER);
+  const z0 = await page.evaluate(() => window.nvrView().zoom);
+  await page.mouse.dblclick(p.x, p.y); await page.waitForTimeout(1200);
+  assert.equal(await page.$eval('#fc-tap', e => e.hidden), true, 'no card');
+  assert.equal(await page.$eval('#ctx', e => e.hidden), true, 'no table');
+  assert.ok(await page.evaluate(() => window.nvrView().zoom) > z0, 'it zoomed');
+  await ctx.close();
+});
+
+test('forecast table: a buoy that is not reporting says so, and its forecast still shows', async () => {
+  const { ctx, page } = await openFc(390, 844);
+  // Gooses Reef as if pulled for the winter: every reading not reporting.
+  const m = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FCX, 'measured.json.gz'))));
+  for (const r of Object.values(m.stations['44062'].readings)) Object.assign(r, { ok: false, last_good: '2026-12-10T15:00:00.000Z' });
+  await page.route('**/map/fc/measured.json', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(m) }));
+  await page.evaluate(() => { location.hash = 'fc=buoy:44062'; });
+  await tableOpen(page);
+  const t = await page.$eval('#ctx section.fc', e => e.innerText);
+  assert.match(t, /Gooses Reef buoy is not reporting/);
+  assert.match(t, /not reporting since|not reporting/i);
+  assert.match(t, /FORECAST Hour by hour/i);
+  await ctx.close();
+});
+
+test('forecast table: a point by a silent buoy names it and the nearest reporting one; a point with no water table says so', async () => {
+  const { ctx, page } = await openFc(390, 844, { hash: '#fc=39.15,-76.39' });
+  await page.waitForSelector('#ctx section.fc .fcmeas', { timeout: 20000 }); await page.waitForTimeout(500);
+  const t = await page.$eval('#ctx section.fc', e => e.innerText);
+  assert.match(t, /Patapsco buoy \([\d.]+ mi [NSEW]{1,3}\) is not reporting; nearest reporting: /);
+  assert.ok(await page.$('#ctx [data-fcbuoy-open]'), 'a button to the reporting buoy\'s table');
+  // The fixture keeps only two water files: no forecast here, nothing filled in.
+  assert.match(t, /No forecast for this point/);
+  assert.equal(await page.$('#ctx .fcs-t'), null);
+  await page.click('#ctx [data-fcbuoy-open]'); await page.waitForSelector('#ctx section.fc .fcmeas', { timeout: 20000 });
+  assert.match(await page.$eval('#ctx h3', e => e.textContent), /Annapolis|Thomas Point/);
+  await ctx.close();
+});
+
+test('forecast table: night hours, the 3- and 6-hourly stretch, rain over its own 12 hours', async () => {
+  const { ctx, page } = await openFc(390, 844, { hash: '#fc=buoy:44062' });
+  await tableOpen(page);
+  const f = await page.evaluate(() => ({
+    notes: [...document.querySelectorAll('#ctx td.fcs-note')].map(e => e.textContent),
+    night: [...document.querySelectorAll('#ctx .fcs-t td[title*="cloud cover"]')].map(e => e.title).filter(t => /night/.test(t)).length,
+    day: [...document.querySelectorAll('#ctx .fcs-t td[title*="cloud cover"]')].map(e => e.title).filter(t => !/night/.test(t)).length,
+    rain: [...document.querySelectorAll('#ctx td.fcs-rain')].map(e => [e.colSpan, e.textContent]),
+  }));
+  assert.ok(f.notes.some(n => /every 3 hours/i.test(n)) && f.notes.some(n => /Every 6 hours from here/.test(n)), `step notes: ${f.notes}`);
+  assert.ok(f.night > 0 && f.day > 0, 'night and day sky icons');
+  assert.ok(f.rain.length && f.rain.every(([, t]) => /\d+% ?12 h/.test(t)), 'each rain cell is one 12-hour value');
+  await ctx.close();
+});
+
+test('forecast table: a forecast that failed to build shows "Forecast not available", nothing filled in', async () => {
+  const { ctx, page } = await openFc(390, 844, { hash: '#fc=buoy:44062', fail: true });
+  await page.waitForSelector('#ctx section.fc p.nr', { timeout: 20000 });
+  assert.match(await page.$eval('#ctx section.fc', e => e.innerText), /Forecast not available/);
+  assert.equal(await page.$('#ctx .fcs-t'), null);
+  assert.equal(await page.$('#ctx table.fct'), null);
+  await ctx.close();
+});
+
+test('forecast table: no signal shows the kept copy with its issue time, greys the hours gone, and no measured reading', async () => {
+  const { ctx, page } = await openFc(390, 844, { hash: '#fc=buoy:44062' });
+  await tableOpen(page); await page.waitForTimeout(800);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('nvr-hot-fc-saved'))), ['fc|buoy:44062']);
+  await page.click('#ctx [data-back]');
+  await ctx.setOffline(true);
+  await page.evaluate(() => { location.hash = 'fc=buoy:44062&again=1'; }); await tableOpen(page); await page.waitForTimeout(300);
+  const t = await page.$eval('#ctx section.fc', e => e.innerText);
+  assert.match(t, /No signal\. Forecast issued Fri 9:30 pm\./);
+  assert.match(t, /No signal\. Measured readings are shown only with a signal/);
+  assert.doesNotMatch(t, /gusts \d+ kn · /, 'no measured wind');
+  assert.ok(await page.$$eval('#ctx th.fcs-hr.fcs-past', e => e.length) > 0, 'the hours already gone are greyed');
+  // A place never opened on this device: no numbers.
+  await page.evaluate(() => { location.hash = 'fc=buoy:44063'; }); await page.waitForTimeout(1200);
+  const u = await page.$eval('#ctx section.fc', e => e.innerText);
+  assert.match(u, /No signal/);
+  assert.equal(await page.$('#ctx .fcs-t'), null);
+  await ctx.close();
+});
+
+test('forecast table: a column tap moves the time bar; the bar moving moves the gold without drawing the table again', async () => {
+  const { ctx, page } = await openFc(390, 844, { hash: '#fc=buoy:44062' });
+  await tableOpen(page); await page.waitForTimeout(500);
+  await page.$eval('#ctx .fcs-t', e => { e.dataset.same = '1'; });
+  const btn = await page.$$('#ctx th.fcs-hr button');
+  const target = await btn[12].getAttribute('aria-label');
+  await page.$eval('#ctx .fcs-wrap', e => { e.scrollLeft = 200; });
+  await btn[12].evaluate(b => b.click()); await page.waitForTimeout(300);
+  assert.ok(target.startsWith(await page.$eval('#time-label', e => e.textContent)), `the bar went to ${target}`);
+  const x0 = await page.$eval('#ctx .fcs-wrap', e => e.scrollLeft);
+  assert.equal(x0, 200, 'a tap keeps the table where it was');
+  // The slider: one drag step at a time.
+  for (let k = 0; k < 3; k++) await page.evaluate(() => { const s = document.querySelector('#slider'); s.value = String(Number(s.value) + 1); s.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(300);
+  const lab = await page.$eval('#time-label', e => e.textContent);
+  assert.ok((await page.$eval('#ctx th.fcs-hr.fcs-sel button', e => e.getAttribute('aria-label'))).startsWith(lab), 'the gold follows the bar');
+  assert.equal(await page.$eval('#ctx .fcs-t', e => e.dataset.same), '1', 'the same table, not drawn again');
+  await ctx.close();
+});
+
+test('forecast table: a spot\'s card has the new table; kn/mph, Basic/Detailed and List view are kept on the device', async () => {
+  const { ctx, page } = await openFc(390, 844, { hash: '#spot=gooses-reef-artificial-reef-reef' });
+  await page.waitForSelector('#ctx section.fc .fcs-t', { timeout: 20000 });
+  await page.click('#ctx section.fc [data-fcunit="mph"]'); await page.waitForTimeout(200);
+  await page.click('#ctx section.fc [data-fcdetail="detailed"]'); await page.waitForTimeout(200);
+  assert.match(await page.$eval('#ctx .fcs-t', e => e.innerText), /mph[\s\S]*Salinity/);
+  await page.reload(); await page.waitForSelector('#ctx section.fc .fcs-t', { timeout: 20000 });
+  assert.match(await page.$eval('#ctx .fcs-t', e => e.innerText), /mph[\s\S]*Salinity/, 'remembered on this device');
+  await page.click('#ctx section.fc [data-fclist]'); await page.waitForSelector('#ctx section.fc table.fct');
+  assert.equal(await page.$eval('#ctx [data-fclist]', e => e.getAttribute('aria-checked')), 'true');
+  await page.reload(); await page.waitForSelector('#ctx section.fc table.fct', { timeout: 20000 });
+  await ctx.close();
+});
+
+test('forecast table: the tour has the new card', async () => {
+  const { ctx, page } = await openFc(390, 844);
+  await page.evaluate(() => document.querySelector('[data-tour]').click()); await page.waitForSelector('#tour');
+  const seen = [];
+  for (let i = 0; i < 6 && await page.$('#tour'); i++) { seen.push(await page.$eval('#tour', e => e.innerText)); const n = await page.$('#tour [data-tour-next]'); if (!n) break; await n.click(); await page.waitForTimeout(150); }
+  assert.ok(seen.some(t => /Tap the water for the hour-by-hour forecast\./.test(t)), seen.join(' | '));
+  assert.ok(seen.every(t => !/of 3/.test(t)), 'four cards');
   await ctx.close();
 });
