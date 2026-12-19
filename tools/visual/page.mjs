@@ -10,6 +10,7 @@
 // tests/fixtures/visual-2026-12-19 (made by freeze.mjs), so a later update
 // does not move a line of text and fail the comparison.
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './server.mjs';
 import { routeTiles } from './tiles.mjs';
@@ -135,16 +136,50 @@ export async function uiBoxes(page) {
 // As MapLibre reports it (map.getStyle()), with the drawing order that
 // includes the page's own drawn layers (the heat, the forecast colour),
 // which getStyle leaves out. Made comparable: keys in order, the local
-// server's address as <site>, inline data and data: URLs as placeholders.
+// server's address as <site>, inline data and data: URLs as a SHA-256 of their content.
 const LAYER_KEYS = ['id', 'type', 'source', 'source-layer', 'filter', 'layout', 'paint', 'minzoom', 'maxzoom'];
+const sha = v => crypto.createHash('sha256').update(v).digest('hex').slice(0, 16);
 const sorted = v => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v);
+// Also kept, for what the style itself does not show (the visual harness's
+// check, 19 Dec 2026): the map's options that limit where it can go and how
+// it can be turned; the CSS on the map's canvas and its containers (a filter
+// there would recolour everything); the images the style can draw; and a
+// SHA-256 of every file of this site that the style loads (the water's fill
+// picture, the charts' tiles), so a changed file shows as a changed style.
 export async function mapStyle(page) {
-  const { style, order, camera, origin } = await page.evaluate(() => { const m = window.__nvrMap(); return { style: m.getStyle(), order: window.nvrDrawOrder(), camera: { pitch: m.getPitch(), bearing: m.getBearing(), maxPitch: m.getMaxPitch() }, origin: location.origin }; });
-  const clean = v => (typeof v === 'string' ? (v.startsWith('data:') ? '<data url>' : v.split(origin).join('<site>')) : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
+  const { style, order, camera, origin, options, css, images } = await page.evaluate(() => {
+    const m = window.__nvrMap(), b = m.getMaxBounds();
+    const look = el => { const c = getComputedStyle(el); return Object.fromEntries(['filter', 'opacity', 'transform', 'mix-blend-mode', 'image-rendering', 'background-color'].map(k => [k, c.getPropertyValue(k)])); };
+    const canvas = m.getCanvas();
+    return {
+      style: m.getStyle(), order: window.nvrDrawOrder(), origin: location.origin,
+      camera: { pitch: m.getPitch(), bearing: m.getBearing(), maxPitch: m.getMaxPitch() },
+      options: { minZoom: m.getMinZoom(), maxZoom: m.getMaxZoom(), maxBounds: b ? b.toArray() : null, renderWorldCopies: m.getRenderWorldCopies(), dragRotate: m.dragRotate.isEnabled(), touchPitch: m.touchPitch.isEnabled(), pixelRatioPerDevicePixel: m.getPixelRatio() / devicePixelRatio },
+      css: { canvas: look(canvas), container: look(canvas.parentElement), map: look(m.getContainer()) },
+      images: m.listImages().filter(id => !id.startsWith('maplibre')).sort(),
+    };
+  });
+  const clean = v => (typeof v === 'string' ? (v.startsWith('data:') ? `<data url ${sha(v)}>` : v.split(origin).join('<site>')) : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
   const { sources = {}, layers = [], ...top } = style;
-  const src = Object.fromEntries(Object.entries(sources).map(([id, s]) => [id, { ...s, ...(s.type === 'geojson' && typeof s.data !== 'string' ? { data: '<inline data>' } : {}) }]));
+  const src = Object.fromEntries(Object.entries(sources).map(([id, s]) => [id, { ...s, ...(s.type === 'geojson' && typeof s.data !== 'string' ? { data: `<inline data ${sha(JSON.stringify(sorted(s.data)))}>` } : {}) }]));
   const lay = layers.map(l => Object.fromEntries(LAYER_KEYS.filter(k => k in l).map(k => [k, l[k]])));
-  return sorted(clean({ ...top, sources: src, layers: lay, drawOrder: order, camera }));
+  const files = await siteFiles(page, { sources, sprite: style.sprite }, origin);
+  return sorted(clean({ ...top, sources: src, layers: lay, drawOrder: order, camera, options, css, images, files }));
+}
+// SHA-256 (first 16 hex digits) of each of this site's files a style loads, by path.
+async function siteFiles(page, refs, origin) {
+  const urls = new Set();
+  const walk = v => { if (typeof v === 'string') { const u = v.replace(/^pmtiles:\/\//, ''); if (u.startsWith(origin + '/') && !/[{}]/.test(u)) urls.add(u.split(/[?#]/)[0]); } else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+  walk(refs);
+  return page.evaluate(async list => {
+    const out = {};
+    for (const u of list.sort()) {
+      const r = await fetch(u); if (!r.ok) { out[new URL(u).pathname] = `HTTP ${r.status}`; continue; }
+      const h = new Uint8Array(await crypto.subtle.digest('SHA-256', await r.arrayBuffer()));
+      out[new URL(u).pathname] = [...h.slice(0, 8)].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+    return out;
+  }, [...urls]);
 }
 
 // ---------- what the baselines and the tests read ----------
