@@ -32,13 +32,17 @@ const RATED = JSON.parse(fs.readFileSync(path.join(SITE, 'map/ratings/striped-ba
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.pmtiles': 'application/octet-stream' };
 // The site as GitHub Pages serves it; the light file is whatever the test
 // sets in `serve.live` (none: not found, as before the light refresh).
-const serve = { live: null };
+// `serve.report` replaces data/latest.json when set; `serve.hang` holds the
+// light file's answer back (a slow or hanging request).
+const serve = { live: null, report: null, hang: false };
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/data/live.json') {
+    if (serve.hang) return; // never answers
     if (!serve.live) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(serve.live));
   }
+  if (p === '/data/latest.json' && serve.report) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(serve.report)); }
   let f = path.join(SITE, p);
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
   if (!f.startsWith(SITE) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -75,7 +79,7 @@ function liveFile(over = {}) {
   };
 }
 
-async function open(live, hash = '') {
+async function open(live, hash = '', qs = '') {
   serve.live = live;
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
   await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
@@ -83,7 +87,7 @@ async function open(live, hash = '') {
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   page.asked = []; page.on('request', r => { if (r.url().includes('/data/live')) page.asked.push(r.url()); });
   await page.clock.install({ time: new Date(AT) });
-  await page.goto(`${BASE}/map/?tour=0&waves=0${hash}`); await page.waitForSelector('body[data-ready]', { timeout: 60000 });
+  await page.goto(`${BASE}/map/?tour=0&waves=0${qs}${hash}`); await page.waitForSelector('body[data-ready]', { timeout: 60000 });
   await page.waitForTimeout(1200);
   return { ctx, page };
 }
@@ -173,7 +177,9 @@ test('works against: a note beside the unchanged grade, and first under "Working
   assert.equal(await text(page, '#ctx .head .word'), gradeBefore, 'the grade is not changed');
   assert.equal(await page.$eval('#ctx .meter', e => e.dataset.pills), meterBefore, 'nor its pills');
   const note = await text(page, '#ctx .head [data-since]');
-  assert.match(note, /^Since the 12:30 pm rating: water now 41\.0°F at Annapolis \(2:24 pm, 16 min ago\); Gale Warning now in force until Sat 6 am\. Grade not changed\.$/);
+  // Colder by the temperature band and, in December, colder than most of the
+  // Bay by the seasonal rule: one item for the one reading.
+  assert.match(note, /^Since the 12:30 pm rating: water now 41\.0°F at Annapolis \(2:24 pm, 16 min ago\), colder than most of the Bay; Gale Warning now in force until Sat 6 am\. Grade not changed\.$/);
   assert.equal(await text(page, '#ctx .head .flag'), 'Gale Warning', 'the flag beside the grade is the light file\'s warning');
   const against = await page.$$eval('#ctx ul.hurts li', els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
   assert.equal(against[0], note, 'the same note heads "Working against it"');
@@ -214,5 +220,107 @@ test('the Bay report page: the same header, readings and warnings from the light
   await page.reload(); await page.waitForSelector('#region [data-glance]'); await page.waitForTimeout(500);
   assert.match(await text(page, '#when'), /· Updated 12:32 pm, next update 7:45 pm$/);
   assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// The 3:30 pm light file, for the five-minute re-read: Annapolis' wind is newer.
+const at330 = () => { const l = liveFile({ slot: '15:30', label: '3:30 pm', checked_at: '2026-12-18T15:31:05-05:00' }); l.stations[ANNAPOLIS].readings.wind = { ok: true, at: '2026-12-18T20:24:00.000Z', speed: 9.9, gust: 12.0, dir: 'N', deg: 0, unit: 'kn', flagged: false }; return l; };
+
+test('the five-minute re-read: the header moves with the readings, and the waiting-list form keeps what is typed', async () => {
+  // As on nvrbaits.com (embed=store), where the form takes an address.
+  const { ctx, page } = await open(liveFile(), '', '&embed=store');
+  assert.equal(await text(page, '#t-upd'), 'Ratings updated 12:30 pm. Readings 2:30 pm.');
+  await page.evaluate(() => document.getElementById('joinbar').requestSubmit());
+  await page.waitForSelector('#join-email');
+  await page.fill('#join-email', 'angler@example.com');
+  await page.evaluate(() => document.activeElement?.blur());
+  serve.live = at330();
+  await page.clock.runFor(5 * 60000 + 1000); await page.waitForTimeout(800);
+  assert.equal(await text(page, '#t-upd'), 'Ratings updated 12:30 pm. Readings 3:30 pm.', 'the header says the new readings\' time at once');
+  assert.equal(await page.$eval('#join-email', e => e.value), 'angler@example.com', 'the form is not drawn again');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('the five-minute re-read: an open spot card shows the newer file, the grade unchanged', async () => {
+  const { ctx, page } = await open(liveFile(), `#spot=${SPOT}`);
+  await page.waitForSelector('#ctx .head .word');
+  const grade = await text(page, '#ctx .head .word');
+  serve.live = at330();
+  await page.clock.runFor(5 * 60000 + 1000); await page.waitForTimeout(800);
+  assert.equal(await text(page, '#t-upd'), 'Ratings updated 12:30 pm. Readings 3:30 pm.');
+  assert.equal(await text(page, '#ctx .head .word'), grade);
+  assert.ok(await page.$('#ctx .head [data-since]'), 'the note is still there');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+test('a light file that never answers does not hold up the map or the report page', async () => {
+  serve.hang = true;
+  try {
+    const { ctx, page } = await open(null);
+    assert.equal(await text(page, '#t-upd'), 'Updated 12:32 pm, next update 7:45 pm', 'shown without it, as before the light refresh');
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+    const c2 = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    const p2 = await c2.newPage(); p2.errors = []; p2.on('pageerror', e => p2.errors.push(e.message));
+    await p2.clock.install({ time: new Date(AT) });
+    await p2.goto(`${BASE}/?region=upper`);
+    await p2.clock.runFor(3000);
+    await p2.waitForSelector('#region [data-glance]', { timeout: 10000 });
+    assert.match(await text(p2, '#when'), /· Updated 12:32 pm, next update 7:45 pm$/);
+    assert.deepEqual(p2.errors, []);
+    await c2.close();
+  } finally { serve.hang = false; }
+});
+
+test('Water quality: a newer oxygen reading from the same buoy never reads as "no NOAA buoy is reporting"', async () => {
+  // A report where the Annapolis buoy (44063) had dissolved oxygen at 11 am,
+  // and the 2:30 pm light file has a newer one from it.
+  const rep = structuredClone(REPORT);
+  const mid = rep.regions.find(r => r.stations.some(s => s.id === '44063'));
+  mid.stations.find(s => s.id === '44063').readings.oxygen = { ok: true, at: '2026-12-18T16:00:00.000Z', value: 9.1, unit: 'mg/L' };
+  mid.lines.oxygen = 'Dissolved oxygen 9.1 mg/L at Annapolis buoy, 11:00 am';
+  const live = liveFile(); live.stations['44063'] = { readings: { oxygen: { ok: true, at: '2026-12-18T19:00:00.000Z', value: 8.7, unit: 'mg/L' } } };
+  serve.report = rep; serve.live = live;
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+    await page.clock.install({ time: new Date(AT) });
+    await page.goto(`${BASE}/?region=${mid.id}`); await page.waitForSelector('#region [data-glance]'); await page.waitForTimeout(500);
+    assert.match(await text(page, '#when'), /Readings 2:30 pm\.$/);
+    assert.doesNotMatch(await text(page, '#water'), /no NOAA buoy is reporting/);
+    assert.match(await text(page, '#region'), /Dissolved oxygen 8\.7 mg\/L at Annapolis buoy/);
+    // Without oxygen anywhere it is still said.
+    serve.report = null; serve.live = liveFile();
+    await page.reload(); await page.waitForSelector('#region [data-glance]'); await page.waitForTimeout(500);
+    assert.match(await text(page, '#water'), /no NOAA buoy is reporting/);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  } finally { serve.report = null; }
+});
+
+test('the five-minute re-read keeps the reader\'s place: open sections stay open (report page and the map\'s Report)', async () => {
+  serve.live = liveFile();
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const page = await c.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+  await page.clock.install({ time: new Date(AT) });
+  await page.goto(`${BASE}/?region=upper`); await page.waitForSelector('#region details'); await page.waitForTimeout(500);
+  const name = await page.$eval('#region details', d => { d.open = true; return d.querySelector('summary').textContent; });
+  serve.live = at330();
+  await page.clock.runFor(5 * 60000 + 1000); await page.waitForTimeout(800);
+  assert.match(await text(page, '#when'), /Readings 3:30 pm\.$/, 'the newer file is shown');
+  assert.equal(await page.$eval('#region details', d => [d.open, d.querySelector('summary').textContent]).then(([o, n]) => o && n), name, 'the open station stays open');
+  assert.deepEqual(page.errors, []);
+  await c.close();
+
+  const { ctx, page: map } = await open(liveFile());
+  await tab(map, 'report');
+  await map.$$eval('#pane-report details.rsec', ds => { for (const d of ds) if (/Water quality/.test(d.querySelector('summary').textContent)) d.open = true; });
+  serve.live = at330();
+  await map.clock.runFor(5 * 60000 + 1000); await map.waitForTimeout(800);
+  assert.match(await text(map, '#pane-report'), /Readings 3:30 pm\./);
+  assert.ok(await map.$$eval('#pane-report details.rsec', ds => ds.find(d => /Water quality/.test(d.querySelector('summary').textContent))?.open), 'Water quality stays open');
+  assert.deepEqual(map.errors, []);
   await ctx.close();
 });

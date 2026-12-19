@@ -4,10 +4,10 @@
 // (../data/latest.json) with its station, time and distance; nothing here
 // estimates or fills in a value.
 import { scoreAt, explain, grade, gradeAt, WORD_LABEL, PILLS, TEMP_NOTE, lacksTemperature, bestWindow, peakOf, hourCaps, capFor, capsFor, readingFor, contextFrom, partialText, conditionFlags } from './score.js';
-import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine, riversOf, nwsLink } from '../app.js';
+import { regionCards, seasonParts, seasonByDay, seasonLine, dnrReportCard, waterParts, chart, alertCards, reportWhen, levelLine, riversOf, nwsLink, keepPlace } from '../app.js';
 import { measured, measuredText, measuredEl, refreshAges, mark, withAges, plainAges, alertsInForce, alertArea, alertUntil, alertGroups, groupArea, warnBar, warningsHere, regionView, partName, updateLine, LATE, runName } from '../when.js';
 import { createForecast, FC_LAYERS, compass } from './forecast.js';
-import { livePath, loadLive, withLive, headerLine, alertsLabel, worksAgainst } from '../live.js';
+import { livePath, loadLive, withLive, headerLine, alertsLabel, worksAgainst, LIVE_WAIT } from '../live.js';
 import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
 import { WATER, WATER_FILL } from './water.js';
@@ -969,7 +969,7 @@ function warningsFor(id, i = hour) {
 // changed; with nothing working against it, there is no note.
 function sinceNote(p, rs, i = hour) {
   if (!rs || i == null || !report?.live || !rated) return null;
-  return worksAgainst({ base: rated, shown: report, rs, rules, zone: zoneOf(p.id), t: Math.max(Date.parse(R.hours[i]), Date.now()) });
+  return worksAgainst({ base: rated, shown: report, rs, rules, zone: zoneOf(p.id), t: Math.max(Date.parse(R.hours[i]), Date.now()), seasonal: { spot: p, ratings: R, day: dayAt(i) } });
 }
 // "marine zone ANZ542 (Patuxent River to Broomes Island MD)", and for a
 // place outside every zone's shape, "the nearest marine zone, ... 1.7 mi away".
@@ -1097,11 +1097,14 @@ function noRatingText(t = barAt()) {
 const nextRated = () => { for (let i = ti + 1; i < TL.length; i++) if (hourFor(TL[i]) != null) return i; return null; };
 function renderDetail() { if (ctx) renderCtx(); }
 function backBtn() { return h('button.back', { type: 'button', 'data-back': '' }, `‹ Back to ${tab[0].toUpperCase()}${tab.slice(1)}`); }
-function renderCtx() {
-  const box = $('#ctx'); box.replaceChildren(backBtn());
+// keepFc: a station's readings are drawn again but its forecast section, and
+// whatever the reader has open there, is kept (the hourly re-read).
+function renderCtx({ keepFc = false } = {}) {
+  const box = $('#ctx'), kept = keepFc ? box.querySelector(':scope > section.fc') : null;
+  box.replaceChildren(backBtn());
   if (ctx.kind === 'station') {
     box.append(...stationView(ctx.id, ctx.key), h('p.sub', 'Readings are the station\'s own numbers, with the time measured. Not for navigation.'));
-    if (ctx.id && isBuoy(ctx.id)) box.append(fc.section(`buoy:${ctx.id}`, { buoy: ctx.id }));
+    if (ctx.id && isBuoy(ctx.id)) box.append(kept || fc.section(`buoy:${ctx.id}`, { buoy: ctx.id }));
     return;
   }
   if (ctx.kind === 'join') return box.append(...joinView());
@@ -2583,7 +2586,9 @@ async function fetchGroup(g) {
     groupWater(g).catch(() => ({ water: WATER, fill: WATER_FILL })),
   ]);
   pl.spots = (pl.spots || []).filter(x => !x.hidden); pl.zones = pl.zones || [];
-  const live = await loadLive(liveAt, rep, () => liveRes);
+  // A slow light file never holds up the map: after LIVE_WAIT the map shows
+  // without it, and the five-minute re-read adds it.
+  const live = await loadLive(liveAt, rep, () => liveRes, { timeout: LIVE_WAIT });
   return { ix, rep, pl, pos, cond, mz, water, live, liveAt };
 }
 // Files a group will need next, asked for while its first files load, so
@@ -2815,23 +2820,30 @@ async function start() {
       // The hourly light file, read again: a newer one for the same update
       // replaces the readings and warnings shown (never the ratings).
       const g = GROUP, was = rated;
-      if (liveAt) loadLive(liveAt, was).then(live => {
+      if (liveAt) loadLive(liveAt, was, undefined, { timeout: 60000 }).then(live => {
         if (!live || g !== GROUP || was !== rated || live.checked_at === report.live?.checked_at) return;
         report = withLive(rated, live);
         renderMarkers(); map?.getSource('stations')?.setData(stationsGeo());
-        const body = $('#sheet-body'), y = body.scrollTop;
-        if (ctx) renderCtx(); else renderTab();
-        body.scrollTop = y; renderBanners(); renderPeek(); lastWarn = warnSig();
-        if (!ctx && tab === 'spots') { renderLists(); renderTable(); }
-      });
+        const body = $('#sheet-body');
+        // The reader's place is kept: open sections stay open, the sheet
+        // stays where it was scrolled, and the waiting-list form (what is
+        // typed in it) is never drawn again. A station keeps its forecast.
+        keepPlace(body, () => {
+          if (ctx?.kind === 'spot') renderCtx();
+          else if (ctx?.kind === 'station') renderCtx({ keepFc: true });
+          else if (!ctx) renderTab();
+        }, body);
+        // renderBanners also draws the header (renderUpd), so it names the
+        // new readings' time at once; renderTab redraws About's sentence.
+        renderBanners(); renderPeek(); lastWarn = warnSig();
+      }, () => {});
       renderBanners(); renderUpd();
       const sig = warnSig();
       if (sig !== lastWarn) {
         lastWarn = sig;
-        const body = $('#sheet-body'), y = body.scrollTop;
-        if (ctx?.kind === 'spot') renderCtx(); else if (!ctx && tab === 'spots') { renderLists(); renderTable(); } else if (!ctx && tab === 'report') renderReport();
-        body.scrollTop = y;
-      } else if (!ctx && tab === 'report') renderReport();
+        const body = $('#sheet-body');
+        keepPlace(body, () => { if (ctx?.kind === 'spot') renderCtx(); else if (!ctx && tab === 'spots') { renderLists(); renderTable(); } else if (!ctx && tab === 'report') renderReport(); }, body);
+      } else if (!ctx && tab === 'report') { const body = $('#sheet-body'); keepPlace(body, renderReport, body); }
       renderPeek();
     }
   }, 60000);

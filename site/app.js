@@ -3,7 +3,7 @@
 // except drawing the charts, formatting times in Maryland time, and how long
 // ago each reading was measured.
 import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, runName, ymd, weekday } from './when.js';
-import { livePath, loadLive, withLive, headerLine, alertsLabel } from './live.js';
+import { livePath, loadLive, withLive, headerLine, alertsLabel, LIVE_WAIT } from './live.js';
 import { withTerms, initGlossary } from './glossary.js';
 import { loadRegions, groupById, groupOf, firstGroup, groups as allGroups, agencyOf, agencyName, agencyLink, agencyIds, agencyIn } from './regions.js';
 const $ = s => document.querySelector(s);
@@ -313,7 +313,9 @@ export function waterParts(rep = report) {
   // Eyes on the Bay is Maryland DNR's, for Maryland's water only.
   const md = agenciesOf(report).includes('md-dnr');
   return [h('h2', 'Water quality'),
-    report.regions.some(r => r.lines.oxygen || r.lines.turbidity) ? null : h('p.line', 'Dissolved oxygen and clarity: no NOAA buoy is reporting them right now.'),
+    // From the stations too: with the hourly light file a newer reading
+    // leaves the region's line empty (live.js withLive) while it still reports.
+    report.regions.some(r => r.lines.oxygen || r.lines.turbidity || r.stations.some(s => s.readings?.oxygen?.ok || s.readings?.turbidity?.ok)) ? null : h('p.line', 'Dissolved oxygen and clarity: no NOAA buoy is reporting them right now.'),
     off.length ? h('p.sub', `Not reporting (several buoys are taken out for winter): ${off.join(', ')}.`) : null,
     md ? h('p.sub', 'From Maryland DNR: ', link(L.eotb_gauges, 'Eyes on the Bay real-time data gauges'), ' · ', link(L.eotb_satellite, 'Eyes on the Bay Satellite Maps'), '. Maryland DNR, eyesonthebay.net.') : null].filter(Boolean);
 }
@@ -353,7 +355,9 @@ async function load() {
     const liveP = fetch(liveUrl, { cache: 'no-store' }).catch(() => null);
     const res = await fetch(url, { cache: 'no-store' });
     baseReport = await res.json();
-    report = withLive(baseReport, await loadLive(liveUrl, baseReport, () => liveP));
+    // A slow light file does not hold up the report: after LIVE_WAIT it is
+    // shown without it, and the five-minute re-read adds it.
+    report = withLive(baseReport, await loadLive(liveUrl, baseReport, () => liveP, { timeout: LIVE_WAIT }));
     // The striped bass lines by day, the same the Hot Map's spot cards show.
     if (!fixed) mapIndex = await fetch(`${group.files.ratings || 'map/ratings'}/index.json`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
   } catch {
@@ -368,8 +372,8 @@ async function load() {
   // The hourly light file is read again then too: a newer one replaces the
   // readings and warnings shown (the update's own report stays the base).
   setInterval(async () => {
-    const live = await loadLive(liveUrl, baseReport);
-    if (live && live.checked_at !== report.live?.checked_at) { showReport(withLive(baseReport, live)); return; }
+    const live = await loadLive(liveUrl, baseReport, undefined, { timeout: 60000 });
+    if (live && live.checked_at !== report.live?.checked_at) { keepPlace(document, () => showReport(withLive(baseReport, live))); return; }
     $('#when').textContent = reportWhen(); renderAlerts();
   }, 300000);
 }
@@ -386,6 +390,20 @@ function renderGroups() {
   const gs = allGroups();
   nav.hidden = gs.length < 2;
   nav.replaceChildren(...(gs.length < 2 ? [] : gs.map(g => h('a', { href: `?group=${encodeURIComponent(g.id)}`, 'aria-current': g.id === (report.group || 'md') ? 'page' : null }, g.name))));
+}
+// Re-draw without losing the reader's place: the sections they had open
+// (each <details>, known by its data-* key or its summary's words) stay open
+// and the page stays where it was scrolled to (`scroller`, else the window).
+const detailsKey = d => { const k = Object.entries(d.dataset || {}).map(([a, b]) => `${a}=${b}`).join('&'); return k || d.querySelector(':scope > summary')?.textContent || ''; };
+export function keepPlace(root, draw, scroller = null) {
+  const open = new Set([...root.querySelectorAll('details')].map(d => `${d.open ? 1 : 0}|${detailsKey(d)}`));
+  const y = scroller ? scroller.scrollTop : globalThis.scrollY;
+  draw();
+  for (const d of root.querySelectorAll('details')) {
+    const k = detailsKey(d);
+    if (open.has(`1|${k}`)) d.open = true; else if (open.has(`0|${k}`)) d.open = false;
+  }
+  if (scroller) scroller.scrollTop = y; else if (Math.abs(globalThis.scrollY - y) > 1) globalThis.scrollTo(0, y);
 }
 export function showReport(r) {
   report = r;

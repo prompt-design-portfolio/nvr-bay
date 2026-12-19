@@ -22,7 +22,7 @@
 //
 // Pure functions only, so the Node tests can check them (tests/live-page.test.mjs).
 import { clock, weekday, ymd, mark, alertsInForce, updateLine, LATE } from './when.js';
-import { band } from './map/score.js';
+import { band, scoreAt, contextFrom } from './map/score.js';
 
 export const LIVE_FORMAT = 'nvr-live/1';
 
@@ -38,8 +38,20 @@ export const liveFits = (live, report) => !!live && typeof live === 'object' && 
 
 // Read the light file: always from the network (no-store), and null when it
 // is missing, broken or for another update. The page then shows the report
-// alone, as before the light refresh.
-export async function loadLive(url, report, fetchImpl = globalThis.fetch) {
+// alone, as before the light refresh. With `timeout` (ms), a file that has
+// not come by then counts as missing, so a slow answer never holds up the
+// page (the five-minute re-read picks it up later).
+export async function loadLive(url, report, fetchImpl = globalThis.fetch, { timeout = 0 } = {}) {
+  const read = readLive(url, report, fetchImpl);
+  if (!(timeout > 0)) return read;
+  let timer;
+  const late = new Promise(res => { timer = setTimeout(() => res(null), timeout); });
+  try { return await Promise.race([read, late]); } finally { clearTimeout(timer); }
+}
+// How long the first paint waits for the light file before showing the
+// report without it.
+export const LIVE_WAIT = 2500;
+async function readLive(url, report, fetchImpl) {
   try {
     const res = await fetchImpl(url, { cache: 'no-store' });
     if (!res?.ok) return null;
@@ -171,7 +183,12 @@ export function alertsLabel(report) {
 // place's zone and no warning of the same kind was in force there by the
 // report. Returns { items, text } with measured times marked (when.js
 // mark), or null when nothing works against it.
-export function worksAgainst({ base, shown, rs, rules, zone = null, t = Date.now(), now = Date.now() }) {
+//
+// seasonal ({ spot, ratings, day }, optional): also the seasonal water rule
+// (rules' seasonal_temp: the place's water against the Bay's middle), worked
+// out by the same scoring code (score.js scoreAt with contextFrom) from the
+// rating's report and from the newer readings; a lower score is a note.
+export function worksAgainst({ base, shown, rs, rules, zone = null, t = Date.now(), now = Date.now(), seasonal = null }) {
   if (!base || !shown?.live || !rs || !rules) return null;
   const f = rules.factors || {}, items = [];
   const reading = (rep, ref, kind) => {
@@ -187,6 +204,27 @@ export function worksAgainst({ base, shown, rs, rules, zone = null, t = Date.now
   };
   check(rs.temp, 'water_temperature', f.temperature, r => `water now ${Number(r.value).toFixed(1)}°F at ${r.name} (${mark(r.at)})`);
   check(rs.sal, 'salinity', f.salinity, r => `salinity now ${Number(r.value).toFixed(1)} PSU at ${r.name} (${mark(r.at)})`);
+  // The seasonal rule: the same reading against the Bay's middle. Said in the
+  // water item when that is already there, else as its own.
+  if (seasonal?.spot && seasonal.ratings && seasonal.day && f.seasonal_temp && rs.temp) {
+    const part = rep => {
+      try {
+        const c = contextFrom(rep, seasonal.ratings, seasonal.spot, rs, seasonal.day);
+        return c.temp ? { c, p: scoreAt(seasonal.spot, rules, c, t).parts.find(x => x.key === 'seasonal_temp') } : null;
+      } catch { return null; }
+    };
+    const was = part(base), is = part(shown);
+    if (was?.p && is?.p && is.p.s < was.p.s && (is.c.temp.at !== was.c.temp.at || is.c.bayMid !== was.c.bayMid)) {
+      const cool = is.p.season === 'cool';
+      const how = is.p.v === 'worse' ? `${cool ? 'colder' : 'warmer'} than most of the Bay` : `no longer ${cool ? 'warmer' : 'cooler'} than most of the Bay`;
+      const lead = `water now ${Number(is.c.temp.value).toFixed(1)}°F at ${is.c.temp.name} (${mark(is.c.temp.at)})`;
+      const n = items.indexOf(lead);
+      if (n >= 0) items[n] = `${lead}, ${how}`;
+      else if (is.c.temp.at !== was.c.temp.at) items.unshift(`${lead}, ${how}`);
+      // The place's reading is the rating's own; newer readings elsewhere moved the Bay's middle.
+      else items.unshift(`water at ${is.c.temp.name} (${Number(is.c.temp.value).toFixed(1)}°F, ${mark(is.c.temp.at)}) now ${how}`);
+    }
+  }
   if (zone && shown.alerts_from === 'live') {
     const had = new Set((alertsInForce(base.alerts || [], t) || []).filter(a => (a.zones || []).includes(zone)).map(a => a.event));
     for (const a of alertsInForce(shown.alerts || [], Math.max(t, now)) || []) {

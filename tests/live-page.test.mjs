@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { livePath, liveFits, loadLive, withLive, headerLine, alertsLabel, worksAgainst, ratedAt, LIVE_FORMAT } from '../site/live.js';
+import { livePath, liveFits, loadLive, withLive, headerLine, alertsLabel, worksAgainst, ratedAt, LIVE_FORMAT, LIVE_WAIT } from '../site/live.js';
 import { isOld, measuredText, OLD_AFTER, alertsInForce, updateLine, mark, plainAges } from '../site/when.js';
 import { loadRules } from '../src/hotmap.mjs';
 
@@ -54,6 +54,11 @@ test('overlay choice: used only when it loaded, is nvr-live/1 and is for the sam
   assert.ok(!liveFits(liveFile({ format: 'nvr-live/2' }), REPORT), 'another format');
   assert.ok(!liveFits(liveFile({ base_run: '2026-12-18T04:30' }), REPORT), 'another update');
   assert.ok(!liveFits({ ...liveFile(), base_run: undefined, run: REPORT.run }, REPORT), 'a file naming `run` is not a light file');
+  // `run` alone, without base_run, never makes a file fit, and a fitting
+  // light file's own `run`, if one were there, never becomes the page's.
+  assert.ok(!liveFits({ ...liveFile(), base_run: undefined, run: { ...REPORT.run } }, REPORT));
+  const withRun = withLive(REPORT, { ...liveFile(), run: { id: 'light', at: '2026-12-18T14:30:00-05:00' } });
+  assert.deepEqual(withRun.run, REPORT.run, 'the update id stays the report\'s');
   // Without a fitting file the report is shown exactly as it is (the same object).
   assert.equal(withLive(REPORT, null), REPORT);
   assert.equal(withLive(REPORT, liveFile({ base_run: 'nope' })), REPORT);
@@ -108,6 +113,13 @@ test('rivers: matched by USGS id to the report\'s gauge', () => {
   const r = upper(REPORT).river;
   const live = liveFile({ rivers: { 'USGS-01578310': { ok: true, name: r.name, link: r.link, at: '2026-12-18T19:15:00.000Z', value: 81000, unit: 'cfs', provisional: true, text: 'x' } } });
   assert.equal(upper(withLive(REPORT, live)).river.value, 81000);
+  // Matched by the id alone: the light file's link differs from the report's.
+  const id = /monitoring-location\/(?:USGS-)?(\d+)\//.exec(r.link)?.[1];
+  assert.ok(id, `the report's gauge link names its USGS id: ${r.link}`);
+  const byId = liveFile({ rivers: { [`USGS-${id}`]: { ok: true, name: r.name, link: 'https://example.invalid/other', at: '2026-12-18T19:15:00.000Z', value: 82000, unit: 'cfs', text: 'x' } } });
+  assert.equal(upper(withLive(REPORT, byId)).river.value, 82000);
+  const other = liveFile({ rivers: { 'USGS-99999999': { ok: true, name: 'Elsewhere', link: 'https://example.invalid/other', at: '2026-12-18T19:15:00.000Z', value: 1, unit: 'cfs', text: 'x' } } });
+  assert.equal(upper(withLive(REPORT, other)).river, r, 'another gauge is not matched');
   assert.equal(upper(withLive(REPORT, liveFile())).river, r, 'no live gauge: the report\'s');
 });
 
@@ -145,7 +157,13 @@ test('warnings: the light file\'s when it read them, the update\'s (labelled) wh
   const none = withLive(REPORT, liveFile({ alerts: null, alerts_error: 'answered 500' }));
   assert.equal(none.alerts, REPORT.alerts, 'the update\'s own warnings');
   assert.equal(none.alerts_from, 'update');
-  assert.equal(alertsLabel(none), 'Warnings as read at the 12:30 pm update: the 2:30 pm check could not read them.'.replace('12:30 pm', ratedAt(REPORT)));
+  // Written out in full, the day included, so a wrong time or day from ratedAt fails.
+  assert.equal(REPORT.run.at.slice(0, 16), '2026-12-18T12:30');
+  const today = 'Warnings as read at the 12:30 pm update: the 2:30 pm check could not read them.';
+  const label = alertsLabel(none);
+  assert.ok(label === today || label === today.replace('the 12:30 pm', 'the Fri 12:30 pm'), label);
+  assert.equal(ratedAt(none, AT), '12:30 pm');
+  assert.equal(ratedAt(none, Date.parse('2026-12-19T09:00:00-05:00')), 'Fri 12:30 pm');
   assert.equal(alertsLabel(REPORT), null, 'no label without a light file');
 });
 
@@ -194,4 +212,58 @@ test('works against: a warning in the light file that was not in the report now 
   // The light job could not read warnings: the report's are shown, nothing new.
   const unread = withLive(REPORT, liveFile({ stations: {}, alerts: null }));
   assert.equal(worksAgainst({ base: REPORT, shown: unread, rs, rules: STRIPER, zone: 'ANZ531', t: AT, now: AT }), null);
+});
+
+test('a slow light file never holds up the page: with a timeout it counts as missing', async () => {
+  const hang = () => new Promise(() => {});
+  const t0 = Date.now();
+  assert.equal(await loadLive('data/live.json', REPORT, hang, { timeout: 50 }), null);
+  assert.ok(Date.now() - t0 < 1000);
+  const quick = async () => ({ ok: true, headers: { get: () => null }, json: async () => liveFile() });
+  assert.deepEqual(await loadLive('data/live.json', REPORT, quick, { timeout: 1000 }), liveFile(), 'one in time is used');
+  assert.ok(LIVE_WAIT > 0 && LIVE_WAIT <= 5000);
+});
+
+test('oxygen and clarity: a newer reading empties the line, but the station still reports', () => {
+  // A report whose Annapolis buoy (44063) has dissolved oxygen at 11 am.
+  const rep = structuredClone(REPORT);
+  const mid = rep.regions.find(r => r.stations.some(s => s.id === '44063'));
+  const buoy = mid.stations.find(s => s.id === '44063');
+  buoy.readings.oxygen = { ok: true, at: '2026-12-18T16:00:00.000Z', value: 9.1, unit: 'mg/L' };
+  mid.lines.oxygen = 'Dissolved oxygen 9.1 mg/L at Annapolis buoy, 11:00 am';
+  const shown = withLive(rep, liveFile({ stations: { 44063: { readings: { oxygen: { ok: true, at: '2026-12-18T19:00:00.000Z', value: 8.7, unit: 'mg/L' } } } } }));
+  const m = shown.regions.find(r => r.id === mid.id);
+  assert.equal(m.lines.oxygen, null, 'the line named the older value');
+  assert.equal(m.stations.find(s => s.id === '44063').readings.oxygen.value, 8.7, 'the station reports the newer one');
+  // app.js waterParts decides "no NOAA buoy is reporting" from the stations
+  // too (checked in the browser: tests/live.browser.mjs).
+});
+
+// The seasonal rule (rules' seasonal_temp: in the cool months, warmer water
+// than most of the Bay is better), by the same scoring code.
+const RATINGS = fs.existsSync(path.join(ROOT, 'site/map/ratings/striped-bass.json')) ? JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/ratings/striped-bass.json'), 'utf8')) : null;
+const PLACES = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/places.json'), 'utf8'));
+test('works against: the seasonal water rule, by the same scoring code', { skip: !RATINGS && 'ratings not built (node src/run.mjs --rebuild-map)' }, () => {
+  const spot = PLACES.spots.find(x => x.id === 'ninefoot-knoll-shoal');
+  const rsA = RATINGS.spots.find(x => x.id === spot.id); // rated on Annapolis (8575512), 49.1°F
+  assert.equal(rsA.temp.st, '8575512');
+  const seasonal = { spot, ratings: RATINGS, day: '2026-12-18' };
+  // Annapolis' own reading unchanged, but newer, warmer readings elsewhere
+  // lift the Bay's middle: Annapolis is now colder than most of the Bay.
+  const warmer = {};
+  for (const id of ['8573364', '8571892', '44063', '8571421', '8594900', '8635027']) warmer[id] = { readings: { water_temperature: { ok: true, at: '2026-12-18T19:18:00.000Z', value: 60, unit: '°F' } } };
+  const shown = withLive(REPORT, liveFile({ alerts: [], stations: warmer }));
+  const w = worksAgainst({ base: REPORT, shown, rs: rsA, rules: STRIPER, t: AT, now: AT, seasonal });
+  assert.ok(w, 'the seasonal factor scores lower');
+  assert.equal(w.items.length, 1);
+  assert.match(plainAges(w.items[0]), /^water at Annapolis \(49\.1°F, 12:24 pm[^)]*\) now colder than most of the Bay$/);
+  // Without the seasonal option: as before (the temperature band alone).
+  assert.equal(worksAgainst({ base: REPORT, shown, rs: rsA, rules: STRIPER, t: AT, now: AT }), null);
+  // A newer, colder Annapolis reading: one item, the band and the seasonal rule together.
+  const cold = withLive(REPORT, liveFile({ alerts: [], stations: { 8575512: { readings: { water_temperature: { ok: true, at: '2026-12-18T19:24:00.000Z', value: 41.0, unit: '°F' } } } } }));
+  const c = worksAgainst({ base: REPORT, shown: cold, rs: rsA, rules: STRIPER, t: AT, now: AT, seasonal });
+  assert.deepEqual(c.items.map(plainAges), [`water now 41.0°F at Annapolis (${plainAges(mark('2026-12-18T19:24:00.000Z'))}), colder than most of the Bay`]);
+  // Warmer at Annapolis (better on both): nothing.
+  const warm = withLive(REPORT, liveFile({ alerts: [], stations: { 8575512: { readings: { water_temperature: { ok: true, at: '2026-12-18T19:24:00.000Z', value: 51.5, unit: '°F' } } } } }));
+  assert.equal(worksAgainst({ base: REPORT, shown: warm, rs: rsA, rules: STRIPER, t: AT, now: AT, seasonal }), null);
 });
