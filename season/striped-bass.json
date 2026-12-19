@@ -7,83 +7,27 @@
       "from": "2026-01-01",
       "to": "2026-02-28",
       "status": "catch-and-release",
-      "regions": [
-        "upper",
-        "middle",
-        "lower"
-      ],
-      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
-      "auto": true,
-      "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
-    },
-    {
-      "from": "2026-06-01",
-      "to": "2026-07-31",
-      "status": "open",
-      "regions": [
-        "upper",
-        "middle",
-        "lower"
-      ],
-      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
-      "auto": true,
-      "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
-    },
-    {
-      "from": "2026-08-01",
-      "to": "2026-08-31",
-      "status": "no-targeting",
-      "regions": [
-        "upper",
-        "middle",
-        "lower"
-      ],
-      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
-      "auto": true,
-      "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
-    },
-    {
-      "from": "2026-09-01",
-      "to": "2026-12-05",
-      "status": "open",
-      "regions": [
-        "upper",
-        "middle",
-        "lower"
-      ],
-      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
-      "auto": true,
-      "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
-    },
-    {
-      "from": "2026-12-06",
-      "to": "2026-12-31",
-      "status": "catch-and-release",
-      "regions": [
-        "upper",
-        "middle",
-        "lower"
-      ],
-      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
-      "auto": true,
-      "added_by": "Maryland DNR page (automatic)",
-      "added_at": "2026-12-14T09:21:13-05:00"
+      "agency": "vmrc",
+      "source": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm",
+      "added_by": "Corey",
+      "added_at": "2026-12-18T16:04:29-05:00",
+      "checked_by": "Corey",
+      "checked_at": "2026-12-18T16:04:29-05:00",
+      "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
     },
     {
       "from": "2026-01-01",
       "to": "2026-02-28",
       "status": "catch-and-release",
-      "agency": "vmrc",
-      "source": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm",
-      "added_by": "Corey",
-      "added_at": "2026-12-18T16:04:29-05:00",
-      "checked_by": "Corey",
-      "checked_at": "2026-12-18T16:04:29-05:00",
-      "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
+      "regions": [
+        "upper",
+        "middle",
+        "lower"
+      ],
+      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+      "auto": true,
+      "added_by": "Maryland DNR page (automatic)",
+      "added_at": "2026-12-14T09:21:13-05:00"
     },
     {
       "from": "2026-06-01",
@@ -98,6 +42,20 @@
       "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
     },
     {
+      "from": "2026-06-01",
+      "to": "2026-07-31",
+      "status": "open",
+      "regions": [
+        "upper",
+        "middle",
+        "lower"
+      ],
+      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+      "auto": true,
+      "added_by": "Maryland DNR page (automatic)",
+      "added_at": "2026-12-14T09:21:13-05:00"
+    },
+    {
       "from": "2026-08-01",
       "to": "2026-08-31",
       "status": "no-targeting",
@@ -108,6 +66,20 @@
       "checked_by": "Corey",
       "checked_at": "2026-12-18T16:04:29-05:00",
       "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
+    },
+    {
+      "from": "2026-08-01",
+      "to": "2026-08-31",
+      "status": "no-targeting",
+      "regions": [
+        "upper",
+        "middle",
+        "lower"
+      ],
+      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+      "auto": true,
+      "added_by": "Maryland DNR page (automatic)",
+      "added_at": "2026-12-14T09:21:13-05:00"
     },
     {
       "from": "2026-09-01",
@@ -122,6 +94,20 @@
       "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
     },
     {
+      "from": "2026-09-01",
+      "to": "2026-12-05",
+      "status": "open",
+      "regions": [
+        "upper",
+        "middle",
+        "lower"
+      ],
+      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+      "auto": true,
+      "added_by": "Maryland DNR page (automatic)",
+      "added_at": "2026-12-14T09:21:13-05:00"
+    },
+    {
       "from": "2026-12-06",
       "to": "2026-12-31",
       "status": "catch-and-release",
@@ -132,14 +118,28 @@
       "checked_by": "Corey",
       "checked_at": "2026-12-18T16:04:29-05:00",
       "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
+    },
+    {
+      "from": "2026-12-06",
+      "to": "2026-12-31",
+      "status": "catch-and-release",
+      "regions": [
+        "upper",
+        "middle",
+        "lower"
+      ],
+      "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+      "auto": true,
+      "added_by": "Maryland DNR page (automatic)",
+      "added_at": "2026-12-14T09:21:13-05:00"
     }
   ],
   "auto": {
-    "checked_at": "2026-12-18T07:22:29-05:00",
+    "checked_at": "2026-12-19T04:31:49-05:00",
     "ok": true,
     "note": "5 whole-Bay periods for 2026 read from DNR’s page.",
     "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
-    "last_ok_at": "2026-12-18T07:22:29-05:00"
+    "last_ok_at": "2026-12-19T04:31:49-05:00"
   },
   "checked_by_agency": {
     "vmrc": {
