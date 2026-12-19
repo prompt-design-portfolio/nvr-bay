@@ -13,6 +13,7 @@ import { withTerms, initGlossary } from '../glossary.js';
 import { WATER, WATER_FILL } from './water.js';
 import { setWater, waterImage } from './watermask.js';
 import { createHotGl } from './hotgl.js';
+import { createQuality } from './quality.js';
 import { loadSpots, spotsLine } from './spots.js';
 import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
@@ -74,6 +75,9 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
+// Quality tier for this visit (quality.js): high gets the upgraded visuals,
+// standard the map as it was.
+const QUALITY = createQuality();
 // What the visitor was looking at, kept on this device between visits (red
 // team P12): the hour they chose (only while it is still ahead), the open
 // spot, the layers and the Hot Map switch, and the map's position and zoom.
@@ -529,6 +533,8 @@ function initMap() {
   });
   map.on('load', () => {
     applyBase(base);
+    // Measure this phone once the map is first still (quality.js).
+    QUALITY.start(map);
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
     const sg = spotsGeo();
     map.addSource('spots', { type: 'geojson', data: sg });
@@ -2758,6 +2764,8 @@ window.nvrDrawOrder = () => (map?.style?._order ? [...map.style._order] : null);
 window.nvrFly = c => map?.jumpTo({ center: c });
 // For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
 window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
+// The quality tier: how it was chosen and every step down (tests, ?quality=probe).
+window.nvrQuality = { info: () => QUALITY.info(), stepDown: why => QUALITY.stepDown(why) };
 // The map's camera, for the test that it stays flat and north up.
 window.nvrCamera = () => (map ? { bearing: map.getBearing(), pitch: map.getPitch(), maxPitch: map.getMaxPitch() } : null);
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);

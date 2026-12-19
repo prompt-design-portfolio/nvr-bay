@@ -1,0 +1,161 @@
+// Quality tiers (site/map/quality.js): how the tier is chosen and stepped down.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { decideTier, movingTooSlow, startState, createQuality, quantile, QUALITY_VERSION, QUALITY_KEY, REMEASURE_MS, FLAGS, PROBE, MOVING } from '../site/map/quality.js';
+
+const frames = (n, ms) => Array.from({ length: n }, (_, i) => (typeof ms === 'function' ? ms(i) : ms));
+const memory = init => { const m = new Map(init ? [[QUALITY_KEY, JSON.stringify(init)]] : []); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
+
+test('quantile picks the nearest rank', () => {
+  assert.equal(quantile([], 0.5), null);
+  assert.equal(quantile([3, 1, 2], 0.5), 2);
+  assert.equal(quantile(frames(10, i => i + 1), 0.9), 9);
+});
+
+test('a phone drawing at 60 a second is high; at 30 it is standard', () => {
+  assert.equal(decideTier(frames(40, 16.7)).tier, 'high');
+  assert.equal(decideTier(frames(40, 33.4)).tier, 'standard');
+  assert.equal(decideTier(frames(40, 33.4)).why, 'slow');
+});
+
+test('the first frames (warming up) do not count', () => {
+  const ms = frames(40, i => (i < PROBE.warmup ? 400 : 16.7));
+  assert.equal(decideTier(ms).tier, 'high');
+});
+
+test('a steady median with many long frames is uneven, so standard', () => {
+  const ms = frames(40, i => (i % 5 === 0 ? 60 : 16.7));
+  const r = decideTier(ms);
+  assert.equal(r.tier, 'standard'); assert.equal(r.why, 'uneven');
+});
+
+test('too few frames in the time allowed is standard', () => {
+  assert.deepEqual([decideTier(frames(8, 200)).tier, decideTier(frames(8, 200)).why], ['standard', 'few-frames']);
+});
+
+test('moving: steps down only after a full window under 30 a second', () => {
+  assert.equal(movingTooSlow(frames(MOVING.frames - 1, 80)), false);
+  assert.equal(movingTooSlow(frames(MOVING.frames, 34)), true);
+  assert.equal(movingTooSlow(frames(MOVING.frames, 30)), false);
+  // A few slow frames in a fast run do not.
+  assert.equal(movingTooSlow(frames(MOVING.frames, i => (i % 4 === 0 ? 90 : 16.7))), false);
+});
+
+test('start: first visit is high, measured and watched', () => {
+  const s = startState({ search: '', saved: null, now: 1e12 });
+  assert.deepEqual([s.tier, s.source, s.measure, s.watch], ['high', 'first-visit', true, true]);
+});
+
+test('start: a saved tier is used without measuring, until it is old or from another version', () => {
+  const now = 2e12;
+  const fresh = startState({ saved: { tier: 'standard', v: QUALITY_VERSION, at: now - 1000 }, now });
+  assert.deepEqual([fresh.tier, fresh.source, fresh.measure, fresh.watch], ['standard', 'saved', false, false]);
+  const high = startState({ saved: { tier: 'high', v: QUALITY_VERSION, at: now - 1000 }, now });
+  assert.deepEqual([high.tier, high.measure, high.watch], ['high', false, true]);
+  const old = startState({ saved: { tier: 'standard', v: QUALITY_VERSION, at: now - REMEASURE_MS - 1 }, now });
+  assert.deepEqual([old.tier, old.measure], ['standard', true]);
+  const other = startState({ saved: { tier: 'standard', v: QUALITY_VERSION - 1, at: now }, now });
+  assert.deepEqual([other.tier, other.source], ['high', 'first-visit']);
+  const junk = startState({ saved: { tier: 'ultra', v: QUALITY_VERSION, at: now }, now });
+  assert.equal(junk.source, 'first-visit');
+});
+
+test('start: the address pins a tier and switches visuals off', () => {
+  const s = startState({ search: '?quality=standard&fx=-hd,-grade,other' });
+  assert.deepEqual([s.tier, s.source, s.measure, s.watch], ['standard', 'address', false, false]);
+  assert.deepEqual([...s.fxOff], ['hd', 'grade']);
+  assert.equal(startState({ search: '?quality=probe' }).readout, true);
+  assert.equal(startState({ search: '?quality=probe' }).source, 'first-visit');
+});
+
+test('on(): every flag is off on standard, on on high, and off when switched off', () => {
+  const hi = createQuality({ search: '?quality=high', storage: memory(), saveData: false });
+  const st = createQuality({ search: '?quality=standard', storage: memory(), saveData: false });
+  for (const f of Object.keys(FLAGS)) { assert.equal(hi.on(f), FLAGS[f], f); assert.equal(st.on(f), false, f); }
+  const off = createQuality({ search: '?quality=high&fx=-grade', storage: memory(), saveData: false });
+  assert.equal(off.on('grade'), false); assert.equal(off.on('hd'), FLAGS.hd);
+  assert.throws(() => hi.on('nope'));
+});
+
+test('on(): a visitor saving data gets no extra imagery', () => {
+  const q = createQuality({ search: '?quality=high', storage: memory(), saveData: true });
+  assert.equal(q.on('hd'), false); assert.equal(q.on('underlay'), false); assert.equal(q.on('grade'), FLAGS.grade);
+});
+
+test('stepDown: goes to standard once, saves it, tells listeners, never goes back up', () => {
+  const store = memory({ tier: 'high', v: QUALITY_VERSION, at: 1000 });
+  const q = createQuality({ search: '', storage: store, now: () => 2000, saveData: false });
+  assert.equal(q.tier, 'high');
+  const seen = []; q.onChange((t, why) => seen.push([t, why]));
+  q.stepDown('moving'); q.stepDown('moving');
+  assert.equal(q.tier, 'standard'); assert.deepEqual(seen, [['standard', 'moving']]);
+  const kept = JSON.parse(store.getItem(QUALITY_KEY));
+  assert.deepEqual([kept.tier, kept.v, kept.at, kept.why], ['standard', QUALITY_VERSION, 2000, 'moving']);
+  for (const f of Object.keys(FLAGS)) assert.equal(q.on(f), false);
+  assert.equal(q.info().steps.length, 1);
+});
+
+test('settled(): at once when not measuring', async () => {
+  const q = createQuality({ search: '?quality=standard', storage: memory(), saveData: false });
+  await q.settled();
+});
+
+// The probe and the moving check with a stand-in map that draws a frame each tick.
+function fakeMap(frameMs) {
+  const on = new Map(); let t = 0, pending = false;
+  const emit = (ev, e) => [...(on.get(ev) || [])].forEach(f => f(e));
+  const m = {
+    on(ev, f) { if (!on.has(ev)) on.set(ev, new Set()); on.get(ev).add(f); },
+    off(ev, f) { on.get(ev)?.delete(f); },
+    once(ev, f) { const g = e => { m.off(ev, g); f(e); }; m.on(ev, g); },
+    triggerRepaint() { if (pending) return; pending = true; setImmediate(() => { pending = false; t += frameMs(); emit('render'); }); },
+    emit, now: () => t,
+  };
+  return m;
+}
+
+test('probe: a slow phone on its first visit steps down after the first still moment', async () => {
+  const realNow = performance.now; const map = fakeMap(() => 45);
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  performance.now = () => map.now();
+  try {
+    const store = memory();
+    const q = createQuality({ search: '', storage: store, now: () => 5000, saveData: false });
+    assert.equal(q.tier, 'high');
+    q.start(map); map.emit('idle');
+    await new Promise(r => setTimeout(r, 400)); await q.settled();
+    assert.equal(q.tier, 'standard');
+    assert.equal(JSON.parse(store.getItem(QUALITY_KEY)).tier, 'standard');
+    assert.equal(q.info().measured.why, 'slow'); // 45 ms frames: 33 fit in 1.5 s, median 45
+  } finally { performance.now = realNow; delete globalThis.document; }
+});
+
+test('probe: a fast phone stays high; a fast result for a saved standard phone waits for the next visit', async () => {
+  const realNow = performance.now;
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  try {
+    let map = fakeMap(() => 16.7); performance.now = () => map.now();
+    const q = createQuality({ search: '', storage: memory(), now: () => 5000, saveData: false });
+    q.start(map); map.emit('idle'); await new Promise(r => setTimeout(r, 400)); await q.settled();
+    assert.equal(q.tier, 'high');
+    map = fakeMap(() => 16.7); performance.now = () => map.now();
+    const store = memory({ tier: 'standard', v: QUALITY_VERSION, at: 0 });
+    const q2 = createQuality({ search: '', storage: store, now: () => REMEASURE_MS + 10, saveData: false });
+    q2.start(map); map.emit('idle'); await new Promise(r => setTimeout(r, 400)); await q2.settled();
+    assert.equal(q2.tier, 'standard');
+    assert.equal(JSON.parse(store.getItem(QUALITY_KEY)).tier, 'high');
+  } finally { performance.now = realNow; delete globalThis.document; }
+});
+
+test('moving: a high phone that pans slowly steps down once, mid-visit', async () => {
+  const realNow = performance.now;
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  try {
+    const map = fakeMap(() => 50); performance.now = () => map.now();
+    const q = createQuality({ search: '', storage: memory({ tier: 'high', v: QUALITY_VERSION, at: 4000 }), now: () => 5000, saveData: false });
+    q.start(map);
+    map.emit('movestart');
+    for (let i = 0; i < MOVING.frames + 2; i++) { map.triggerRepaint(); await new Promise(r => setImmediate(r)); }
+    assert.equal(q.tier, 'standard'); assert.equal(q.info().steps[0].why, 'moving');
+  } finally { performance.now = realNow; delete globalThis.document; }
+});
