@@ -96,7 +96,11 @@ export function createImagery({ getMap, quality, reduced = () => matchMedia('(pr
     m.on('sourcedata', onData); m.on('idle', ready);
   }
 
-  // Back to the standard picture without a gap: base-img first, then the copies go.
+  // Back to the standard picture without a gap: base-img first, then the
+  // copies go once base-img's tiles for the view are in. base-img was out of
+  // its zoom range, and MapLibre counts an unused source as loaded until the
+  // next frame marks it used and asks for its tiles, so the check waits for
+  // that frame.
   function dropHd() {
     const m = map(); if (hd === 'off' || !m) return;
     hd = 'off'; applyBase(base);
@@ -104,8 +108,12 @@ export function createImagery({ getMap, quality, reduced = () => matchMedia('(pr
       for (const id of ['base-img-hd', 'base-img-lo']) if (m.getLayer(id)) m.removeLayer(id);
       for (const id of ['usgsImgHD', 'usgsImgLo']) if (m.getSource(id)) m.removeSource(id);
     };
-    if (base !== 'sat' || m.isSourceLoaded('usgsImg')) gone();
-    else { const f = () => { if (hd !== 'off') { m.off('idle', f); return; } if (m.isSourceLoaded('usgsImg')) { m.off('idle', f); gone(); } }; m.on('idle', f); }
+    if (base !== 'sat') return gone();
+    const stop = () => { m.off('idle', check); m.off('sourcedata', onData); };
+    const check = () => { if (base !== 'sat' || m.isSourceLoaded('usgsImg')) { stop(); gone(); } };
+    const onData = e => { if (e.sourceId === 'usgsImg') check(); };
+    m.once('render', () => { m.on('idle', check); m.on('sourcedata', onData); check(); });
+    m.triggerRepaint();
   }
 
   quality.onChange(() => { applyGrade(); if (!wantHd()) dropHd(); });
