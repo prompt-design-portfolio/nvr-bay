@@ -1,0 +1,186 @@
+// The Hot Map page as the visual tools and tests open it, and what they read
+// from it: where every piece of the interface is, and the map's style.
+//
+// The setup is the forecast tests' (tests/forecast.browser.mjs): the saved
+// real forecast (tests/fixtures/forecast-2026-12-19) with the clock at 9:40
+// pm Fri 18 Dec, Maryland time, white perch (striped bass is not rated while
+// the season calendar is empty), no spots count (404), no service worker,
+// and USGS's background stood in for (tiles.mjs). The report and ratings are
+// the repository's own from update 2026-12-19T12:30, kept frozen in
+// tests/fixtures/visual-2026-12-19 (made by freeze.mjs), so a later update
+// does not move a line of text and fail the comparison.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startServer } from './server.mjs';
+import { routeTiles } from './tiles.mjs';
+
+export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const DATA = path.join(REPO, 'tests', 'fixtures', 'visual-2026-12-19');
+export const FC = path.join(REPO, 'tests', 'fixtures', 'forecast-2026-12-19', 'fc');
+export const AT = '2026-12-19T02:40:00Z';
+export const PHONE = { width: 390, height: 844 };
+
+// The five views. "whole" is the page's own first view (no saved position).
+export const VIEWS = [
+  { id: 'whole', name: 'Whole Bay', center: null, zoom: null },
+  { id: 'bay-bridge', name: 'Bay Bridge', center: [-76.385, 38.99], zoom: 12.5 },
+  { id: 'baltimore', name: 'Baltimore harbour', center: [-76.57, 39.255], zoom: 12.8 },
+  { id: 'lower-potomac', name: 'Lower Potomac', center: [-76.55, 38.12], zoom: 10.5 },
+  { id: 'tangier', name: 'Tangier Sound', center: [-75.93, 38.05], zoom: 10.5 },
+];
+// The four states: the Hot Map alone, then with each moving forecast layer.
+export const STATES = [
+  { id: 'heat', name: 'Hot Map only', layer: null },
+  { id: 'wind', name: '+ wind forecast', layer: 'fc-wind' },
+  { id: 'waves', name: '+ wave forecast', layer: 'fc-waves' },
+  { id: 'current', name: '+ current forecast', layer: 'fc-current' },
+];
+export const BASES = [{ id: 'sat', name: 'Satellite' }, { id: 'topo', name: 'Map' }, { id: 'chart', name: 'Dark' }];
+
+// The server with the frozen data and the saved forecast over a working tree's site/.
+export const serveFixtures = (root = REPO, extra = {}) => startServer({ root, snap: DATA, overlays: [{ prefix: '/map/fc/', dir: FC }], ...extra });
+
+// A phone's browser context. clock: 'install' is Playwright's clock (as the
+// forecast tests use it), 'shim' moves only Date (the page's own animation
+// frames stay real, for frame rates), null leaves the real time.
+export async function phoneContext(browser, { dpr = 3, clock = 'install', at = AT, tiles = { mode: 'stub' }, store = {} } = {}) {
+  const ctx = await browser.newContext({ viewport: PHONE, deviceScaleFactor: dpr, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'en-US', timezoneId: 'America/New_York' });
+  ctx.tiles = await routeTiles(ctx, tiles);
+  await ctx.addInitScript(([s, T, shim]) => {
+    for (const [k, v] of Object.entries(s)) if (localStorage.getItem(k) == null) localStorage.setItem(k, JSON.stringify(v));
+    if (shim) { const R = Date, off = T - R.now(); class D extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off); } static now() { return R.now() + off; } } globalThis.Date = D; }
+    // The map object, for reading its style and state without changing the
+    // page's code: map.js keeps it private, so it is caught as nvrView reads it.
+    window.__nvrMap = () => { const P = window.maplibregl?.Map.prototype; if (!P || !window.nvrView) return null; const g = P.getCenter; let m = null; P.getCenter = function () { m = this; return g.call(this); }; try { window.nvrView(); } finally { P.getCenter = g; } return m; };
+  }, [{ 'nvr-hot-species': 'white-perch', ...store }, Date.parse(at), clock === 'shim']);
+  ctx.at = clock === 'install' ? new Date(at) : null;
+  return ctx;
+}
+
+// A page on the map, ready; requests in flight are counted for settle().
+export async function openMap(ctx, url, { hold = true } = {}) {
+  const page = await ctx.newPage();
+  page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+  let inflight = 0, last = Date.now();
+  page.on('request', () => { inflight++; last = Date.now(); });
+  const done = () => { inflight = Math.max(0, inflight - 1); last = Date.now(); };
+  page.on('requestfinished', done); page.on('requestfailed', done);
+  page.quiet = () => (inflight === 0 ? Date.now() - last : 0);
+  if (ctx.at) await page.clock.install({ time: ctx.at });
+  await page.goto(url); await page.waitForSelector('body[data-map-ready]', { timeout: 90000 });
+  // Held off: the slow-phone fallback (fewer streaks, then still arrows and
+  // a note), which this machine's software graphics would set off at a
+  // different moment on each run. A phone that draws in time never sees it.
+  if (hold) await page.evaluate(() => window.nvrForecastStats?.holdMoving(true));
+  return page;
+}
+
+// Until the map is still with its tiles in, nothing has been asked for in
+// `quiet` ms and the fonts are in; then two frames for what follows a move.
+// The time it took in ms, or -1 if it never settled within `max`.
+export async function settle(page, { quiet = 600, max = 45000 } = {}) {
+  const t0 = Date.now();
+  let ms = -1;
+  while (Date.now() - t0 < max) {
+    const still = await page.evaluate(() => { const m = window.__nvrMap(); return !!m && m.loaded() && !m.isMoving() && m.areTilesLoaded() && document.fonts.status === 'loaded'; });
+    if (still && page.quiet() >= quiet) { ms = Date.now() - t0; break; }
+    await page.waitForTimeout(100);
+  }
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.waitForTimeout(250);
+  return ms;
+}
+
+// The page's own ways to the views, layers and backgrounds.
+export async function goView(page, view, first) {
+  const v = view.center ? view : { center: [first.lng, first.lat], zoom: first.zoom };
+  await page.evaluate(([c, z]) => window.nvrJump(c, z), [v.center, v.zoom]);
+}
+export const tick = (page, sel) => page.evaluate(s => document.querySelector(s).click(), sel);
+// One moving layer at a time: ticking one unticks the others (map.js setLayer).
+export async function setState(page, state) {
+  if (state.layer) return tick(page, `#layer-list input[data-layer="${state.layer}"]`);
+  const on = await page.$$eval('#layer-list input[data-layer^="fc-"]:checked', e => e.map(x => x.dataset.layer));
+  for (const id of on) await tick(page, `#layer-list input[data-layer="${id}"]`);
+}
+export const setBase = (page, base) => tick(page, `#layer-list input[data-base][value="${base}"]`);
+
+// ---------- where the interface is ----------
+// Interface: every element drawn over or around the map, outside the map's
+// own canvas. Left out, with the reason, are the things drawn at a place on
+// the map that move with it:
+export const EXCLUDED = [
+  ['.maplibregl-canvas-container', 'the map canvas and every maplibregl.Marker in it: the stations\' and predictions\' reading labels (map.js renderMarkers, slid sideways by declutter), the gold ring at a tapped point and at an open point\'s table (map.js showTapCard, syncPointMark) and the locate control\'s position dot'],
+  ['#fc-bubbles > *', 'the forecast numbers on the map: placed at map.project of a buoy or grid square (forecast.js placeBubbles); the #fc-bubbles box itself is kept'],
+  ['.maplibregl-popup', 'MapLibre popups (a restricted area, the forecast at a tapped point on a wide screen): anchored at the tapped point (map.js tap)'],
+  ['#fc-tap', 'the forecast card of a tapped point: its top or bottom is set from map.project of that point (map.js placeTapCard); hidden in every state measured here'],
+];
+export async function uiBoxes(page) {
+  return page.evaluate(skip => {
+    const out = {}, W = innerWidth, H = innerHeight;
+    const step = e => { const p = e.parentElement, c = e.classList[0]; const same = [...p.children].filter(x => x.tagName === e.tagName && x.classList[0] === c); return `${e.tagName.toLowerCase()}${c ? '.' + c : ''}:${same.indexOf(e)}`; };
+    const key = e => { const parts = []; for (; e && e !== document.body; e = e.parentElement) { if (e.id) { parts.unshift('#' + e.id); break; } parts.unshift(step(e)); } return parts.join('>'); };
+    for (const el of document.body.querySelectorAll('*')) {
+      if (/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT|BR|CANVAS)$/.test(el.tagName) || el.closest(skip)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0 || r.right <= 0 || r.bottom <= 0 || r.left >= W || r.top >= H) continue;
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      out[key(el)] = [r.x, r.y, r.width, r.height].map(v => Math.round(v * 100) / 100);
+    }
+    return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)));
+  }, EXCLUDED.map(e => e[0]).join(', '));
+}
+
+// ---------- the map's style ----------
+// As MapLibre reports it (map.getStyle()), with the drawing order that
+// includes the page's own drawn layers (the heat, the forecast colour),
+// which getStyle leaves out. Made comparable: keys in order, the local
+// server's address as <site>, inline data and data: URLs as placeholders.
+const LAYER_KEYS = ['id', 'type', 'source', 'source-layer', 'filter', 'layout', 'paint', 'minzoom', 'maxzoom'];
+const sorted = v => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v);
+export async function mapStyle(page) {
+  const { style, order, camera, origin } = await page.evaluate(() => { const m = window.__nvrMap(); return { style: m.getStyle(), order: window.nvrDrawOrder(), camera: { pitch: m.getPitch(), bearing: m.getBearing(), maxPitch: m.getMaxPitch() }, origin: location.origin }; });
+  const clean = v => (typeof v === 'string' ? (v.startsWith('data:') ? '<data url>' : v.split(origin).join('<site>')) : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
+  const { sources = {}, layers = [], ...top } = style;
+  const src = Object.fromEntries(Object.entries(sources).map(([id, s]) => [id, { ...s, ...(s.type === 'geojson' && typeof s.data !== 'string' ? { data: '<inline data>' } : {}) }]));
+  const lay = layers.map(l => Object.fromEntries(LAYER_KEYS.filter(k => k in l).map(k => [k, l[k]])));
+  return sorted(clean({ ...top, sources: src, layers: lay, drawOrder: order, camera }));
+}
+
+// ---------- what the baselines and the tests read ----------
+// Every view in every state, as { 'whole/heat': boxes, ... }. One context
+// per state, the four at once; the page opens without the waves (?waves=0),
+// the state's layer is ticked in Layers and the views are visited with the
+// page's own jump. A fresh load at each view and state (the view and layers
+// kept on the phone) gave the same boxes on 19 Dec 2026, so one load per
+// state is enough. `onView` (optional) runs at each view, e.g. a screenshot.
+export async function collectBoxes(browser, url, { dpr = 3, query = '', views = VIEWS, onView = null, ctxOptions = {} } = {}) {
+  const out = {}, errors = [];
+  await Promise.all(STATES.map(async st => {
+    const ctx = await phoneContext(browser, { dpr, ...ctxOptions });
+    try {
+      const page = await openMap(ctx, `${url}/map/?${query ? query + '&' : ''}waves=0&tour=0`);
+      const first = await page.evaluate(() => window.nvrView());
+      await setState(page, st);
+      for (const v of views) {
+        await goView(page, v, first);
+        if (await settle(page) < 0) errors.push(`${st.name}, ${v.name}: the map was not still within 45 s`);
+        out[`${v.id}/${st.id}`] = await uiBoxes(page);
+        await onView?.(page, v, st);
+      }
+      errors.push(...page.errors.map(e => `${st.name}: ${e}`));
+    } finally { await ctx.close(); }
+  }));
+  return { boxes: Object.fromEntries(views.flatMap(v => STATES.map(s => [`${v.id}/${s.id}`, out[`${v.id}/${s.id}`]]))), errors };
+}
+// The style at the whole-Bay view for each background, chosen in Layers as
+// a visitor would (the same as a load with that background kept, 19 Dec 2026).
+export async function collectStyles(browser, url, { dpr = 3, query = 'quality=standard' } = {}) {
+  const ctx = await phoneContext(browser, { dpr }), styles = {};
+  try {
+    const page = await openMap(ctx, `${url}/map/?${query ? query + '&' : ''}waves=0&tour=0`);
+    const errors = [];
+    for (const b of BASES) { await setBase(page, b.id); if (await settle(page) < 0) errors.push(`${b.name}: the map was not still within 45 s`); styles[b.id] = await mapStyle(page); }
+    return { styles, errors: [...errors, ...page.errors] };
+  } finally { await ctx.close(); }
+}
