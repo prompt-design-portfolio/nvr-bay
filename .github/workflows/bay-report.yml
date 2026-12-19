@@ -201,6 +201,9 @@ jobs:
         if: steps.run.outputs.ran == 'true'
         with:
           path: site
+          # The publish job takes the forecast from this upload (pages.yml),
+          # so it is kept 3 days, past the next two updates.
+          retention-days: 3
       # GitHub Pages sometimes refuses a deployment ("Deployment failed, try
       # again later") although the upload worked. Wait, then try once more
       # with the same upload; the job fails only if both attempts fail.

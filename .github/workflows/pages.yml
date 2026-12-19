@@ -25,6 +25,8 @@ on:
         default: ''
 permissions:
   contents: read
+  # To take the forecast from the latest Bay report run's own upload.
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -63,8 +65,40 @@ jobs:
           cache: pip
           cache-dependency-path: forecast/requirements.txt
       - run: pip install -r forecast/requirements.txt
+      # The forecast is the latest Bay report update's, taken whole from that
+      # run's own upload (exactly what it published), for Maryland and every
+      # public group. Copying it back from the live page is only the
+      # fallback: one file failing to copy once left the live map without
+      # its forecast tables (18 Dec 2026).
+      - id: from_report
+        name: The forecast from the latest Bay report update
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          run=""
+          for r in $(gh api "repos/$REPO/actions/workflows/bay-report.yml/runs?status=success&per_page=40" --jq '.workflow_runs[].id'); do
+            n=$(gh api "repos/$REPO/actions/runs/$r/artifacts" --jq '[.artifacts[] | select(.name == "github-pages" and (.expired | not))] | length')
+            if [ "$n" != "0" ]; then run="$r"; break; fi
+          done
+          if [ -z "$run" ]; then echo "No Bay report upload to take the forecast from."; exit 1; fi
+          rep="$RUNNER_TEMP/report"
+          rm -rf "$rep" && mkdir -p "$rep/site"
+          gh run download "$run" -R "$REPO" -n github-pages -D "$rep"
+          tar -xf "$rep/artifact.tar" -C "$rep/site"
+          dirs="site/map/fc"
+          for g in $(node src/groups.mjs --public); do
+            [ "$g" = "md" ] && continue
+            dirs="$dirs $(node src/groups.mjs --path "$g" forecast)"
+          done
+          for fc in $dirs; do python3 forecast/whole.py "$rep/$fc"; done
+          for fc in $dirs; do rm -rf "$fc" && cp -R "$rep/$fc" "$fc"; done
+          echo "Kept the forecast of Bay report run $run: $dirs"
       - id: keep
         name: Keep the live forecast
+        if: steps.from_report.outcome != 'success'
         continue-on-error: true
         run: rm -rf site/map/fc && python3 forecast/keep_live.py site/map/fc
       - name: The buoys' last 24 hours, from the latest update
@@ -73,23 +107,34 @@ jobs:
       - id: keep_groups
         name: The other public groups' forecasts and buoys
         continue-on-error: true
+        env:
+          FROM_REPORT: ${{ steps.from_report.outcome }}
         run: |
           failed=""
           for g in $(node src/groups.mjs --public); do
             [ "$g" = "md" ] && continue
             fc=$(node src/groups.mjs --path "$g" forecast) || { failed="$failed $g"; continue; }
-            rm -rf "$fc" && python3 forecast/keep_live.py "$fc" --group "$g" || failed="$failed $g"
+            if [ "$FROM_REPORT" != "success" ]; then
+              rm -rf "$fc" && python3 forecast/keep_live.py "$fc" --group "$g" || failed="$failed $g"
+            fi
             node src/buoys.mjs --group "$g" --out "$fc" || failed="$failed $g"
           done
           if [ -n "$failed" ]; then echo "::warning::Forecast or buoys not kept for:$failed"; exit 1; fi
-      # A new count of The First 1,000 never goes out with a forecast that
-      # could not be kept whole: the number waits for the next Bay report
-      # update instead, and this run shows as failed.
-      - name: Stop the count's publish if the forecast was not kept whole
-        if: github.event.inputs.from == 'spots' && (steps.keep.outcome == 'failure' || steps.keep_groups.outcome == 'failure')
+      # Nothing is published with a forecast that is not whole (a frame or a
+      # table missing), whoever started the run: the live page keeps its
+      # last good forecast, this run shows as failed, and the next Bay
+      # report update publishes everything.
+      - name: Stop if the forecast is not whole
         run: |
-          echo "::error::The live forecast could not be copied whole, so the new count is not published now. The next Bay report update publishes it."
-          exit 1
+          dirs="site/map/fc"
+          for g in $(node src/groups.mjs --public); do
+            [ "$g" = "md" ] && continue
+            dirs="$dirs $(node src/groups.mjs --path "$g" forecast)"
+          done
+          if ! python3 forecast/whole.py $dirs; then
+            echo "::error::The forecast is not whole, so nothing is published now; the live page keeps its last good one. The next Bay report update publishes the page."
+            exit 1
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
