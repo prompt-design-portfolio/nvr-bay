@@ -76,6 +76,7 @@
         <div id="note"></div>
         <div class="tools">
           <button class="heat-btn" id="heat-btn" type="button" role="switch" aria-checked="true"><span class="hl" id="heat-label">Hot Map</span><span class="tog" aria-hidden="true"></span><span class="legend-bar" title="Dot colour: the rating, darkest Poor to brightest Prime. Glow shows the best places this hour, not a grade." aria-hidden="true"><span>Poor</span><i class="d poor"></i><i class="d fair"></i><i class="d good"></i><i class="d very_good"></i><i class="d prime"></i><span>Prime</span></span></button>
+          <button class="fc-open" id="fc-open" type="button" aria-label="Forecast table: hour by hour"><span class="fc-open-ic" aria-hidden="true">&#9638;</span><span class="fc-open-tx">Forecast</span></button>
           <button class="layers-btn" id="layers-btn" type="button" aria-expanded="false" aria-controls="layers">Layers</button>
         </div>
         <div class="keys">
@@ -89,7 +90,7 @@
         </div>
       </div>
       <div class="pill info" id="zoomhint" role="status" hidden><span class="tx">Zoom in to see tide and current times</span></div>
-      <form class="joinbar" id="joinbar" aria-label="Join the NVR Baits waiting list"><label for="joinbar-email"><span class="jb-nm"><i class="jb-dot" aria-hidden="true"></i><b>The First 1,000</b></span> <span class="offer-tx"><span class="jb-one">One</span><span class="jb-1">1</span> week early + 15% off</span></label><span class="jb-rw"><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email address"><button type="submit">Claim spot</button></span></form>
+      <form class="joinbar" id="joinbar" aria-label="Join the NVR Baits waiting list"><label for="joinbar-email"><span class="jb-nm"><i class="jb-dot" aria-hidden="true"></i><b>The First 1,000</b></span> <span class="offer-tx"><span class="jb-one">One</span><span class="jb-1">1</span> week early + 15% off</span></label><span class="jb-rw"><input id="joinbar-email" type="email" autocomplete="email" inputmode="email" placeholder="Email address"><button type="submit">Claim spot</button><button class="jb-fold" id="jb-fold" type="button" aria-label="Fold the sign-up away" title="Fold away">&#9662;</button></span><button class="jb-chip" id="jb-chip" type="button" aria-expanded="false" aria-controls="joinbar-email" hidden><i class="jb-dot" aria-hidden="true"></i><b>The First 1,000</b></button></form>
       <section class="timebar" id="timebar" aria-label="Time shown on the map">
         <div class="thead">
           <button class="play" id="fc-play" type="button" aria-pressed="false" hidden>Play</button>

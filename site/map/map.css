@@ -266,6 +266,8 @@ body:has(#layers:not([hidden])) #zoomhint, body:has(#species-sheet:not([hidden])
   .joinbar .jb-one { display: none; }
   .joinbar .jb-1 { display: inline; }
   .joinbar.is-full .jb-dot { display: none; }
+  /* No room for ▾ beside a 140 px email box: under 380 px the bar folds by itself only. */
+  .joinbar .jb-fold { display: none; }
 }
 .nav-note span { font-weight: 500; color: var(--ash); }
 .maplibregl-ctrl-bottom-right { bottom: 50px; right: max(0px, env(safe-area-inset-right)); }
@@ -454,6 +456,18 @@ table.vst td { text-align: left; white-space: normal; }
   .joinbar { width: min(700px, calc(100% - 68px)); }
   .joinbar .wide-only { display: inline; }
 }
+/* Folded (customer panel C4, T10): a small chip in the same corner, the
+   same black plate and slow gold light, so the offer never leaves the map. */
+.joinbar .jb-fold { flex: none; width: 34px; padding: 0; background: var(--coal); color: var(--ash); border: 1px solid var(--seam); font-size: 14px; letter-spacing: 0; }
+.joinbar .jb-fold:hover, .joinbar .jb-fold:focus-visible { background: var(--coal); color: var(--gold); border-color: var(--gold); }
+.joinbar .jb-chip { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; background: none; color: var(--white); border-radius: 999px; font-family: inherit; font-stretch: normal; text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 500; }
+.joinbar .jb-chip[hidden] { display: none; }
+.joinbar .jb-chip:hover, .joinbar .jb-chip:focus-visible { background: none; color: var(--gold); }
+.joinbar .jb-chip b { font-family: 'Archivo', system-ui, sans-serif; font-stretch: 125%; text-transform: uppercase; font-size: 8.5px; letter-spacing: .13em; font-weight: 600; }
+.joinbar .jb-chip .jb-n { color: var(--ash); font-variant-numeric: tabular-nums; }
+.joinbar .jb-chip .jb-up { color: var(--gold); }
+.joinbar.folded { right: auto; width: auto; flex-direction: row; padding: 1px; border-radius: 999px; gap: 0; }
+.joinbar.folded > label, .joinbar.folded > .jb-rw { display: none; }
 .joinbar.done { flex-direction: row; justify-content: center; align-items: center; padding: 8px 12px; }
 .joinbar .done-tx { font-size: 13px; font-weight: 700; color: var(--gold); }
 .offer { border: 1px solid var(--gold); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; }
@@ -575,12 +589,28 @@ table.fct td.gap { color: var(--ash); text-align: center; }
 .partial-note { border-left: 3px solid var(--w-good); padding: 4px 0 4px 10px; margin: 8px 0; }
 
 /* ---------- the forecast table's ways in (brief, 19 Dec 2026) ---------- */
-/* The Forecast button: over the zoom and locate buttons, always in sight. */
-.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group.fc-open-ctl { background: none; box-shadow: none; border-radius: 12px; }
-.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group.fc-open-ctl button.fc-open { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 48px; height: 48px; padding: 0; border: 1px solid var(--gold); border-radius: 12px; background: var(--black); color: var(--white); font: 800 10px/1 'Hanken Grotesk', system-ui, sans-serif; letter-spacing: .01em; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.6); }
-/* A narrow tile, so the spots framed beside the zoom buttons keep their room. */
-.fc-open .fc-open-ic { color: var(--gold); font-size: 17px; line-height: 1; }
-.fc-open:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+/* The Forecast button (Corey, 19 Dec 2026): in the top row, left of
+   Layers and above "Not for navigation", a pill the height of its
+   neighbours with the gold edge of the Hot Map switch. Its tap area
+   reaches 44 px tall (::before), as the switch's does. */
+.tools .fc-open { position: relative; margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px 0 10px; border-radius: 18px; border: 1px solid var(--gold); background: rgba(0,0,0,.85); color: var(--white); font: 700 13px 'Hanken Grotesk', system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
+.tools .fc-open::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
+.tools .fc-open:hover { border-color: var(--white); }
+.fc-open .fc-open-ic { color: var(--gold); font-size: 15px; line-height: 1; }
+.fc-open:focus-visible { outline: 2px solid var(--white); outline-offset: 3px; }
+/* A phone has room beside the switch and Layers only for a small tile:
+   the icon over a small "Forecast", the same height as its neighbours;
+   under 380 px wide, the icon alone (its name is read out all the same). */
+@media (max-width: 767px) {
+  .tools .fc-open { flex-direction: column; justify-content: center; gap: 2px; padding: 0 9px; border-radius: 14px; font-size: 9px; line-height: 1; letter-spacing: .02em; }
+  .tools .fc-open .fc-open-ic { font-size: 13px; }
+}
+@media (max-width: 379px) {
+  .tools { gap: 6px; }
+  .tools .fc-open { width: 36px; padding: 0; border-radius: 18px; }
+  .tools .fc-open .fc-open-tx { display: none; }
+  .tools .fc-open .fc-open-ic { font-size: 16px; }
+}
 /* The tap card's "Full table", and the buoy table button in a point's header. */
 button.fcfull, button.fcbtn { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--gold); border-radius: 22px; background: var(--black); color: var(--white); font-weight: 800; font-size: 14px; cursor: pointer; }
 button.fcfull { width: 100%; margin: 8px 0 4px; }

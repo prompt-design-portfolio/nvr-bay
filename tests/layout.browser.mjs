@@ -1075,14 +1075,22 @@ for (const [w, hgt] of [[360, 740], [390, 844], [430, 932], [1440, 900]]) {
     await ctx.close();
   });
 
-  test(`${w} x ${hgt}: the Forecast button is in sight, 44 px, clear of the controls, and opens a table in one tap`, async () => {
+  // In the top row, left of Layers and above "Not for navigation" (Corey,
+  // 19 Dec 2026), as tall as its neighbours with a 44 px tap area.
+  test(`${w} x ${hgt}: the Forecast button sits left of Layers, above Not for navigation, 44 px to tap, covers nothing, and opens a table in one tap`, async () => {
     const { ctx, page } = await openFc(w, hgt);
-    const b = await box(page, '#fc-open');
-    assert.ok(b.w >= 44 && b.h >= 44, `${Math.round(b.w)} x ${Math.round(b.h)}`);
-    assert.ok(b.x >= 0 && b.r <= w && b.y >= 0 && b.b <= hgt, 'on screen');
+    const b = await box(page, '#fc-open'), lay = await box(page, '#layers-btn'), heat = await box(page, '#heat-btn'), nav = await box(page, '.nav-note');
+    const tap = await page.$eval('#fc-open', e => { const c = getComputedStyle(e, '::before'); return e.getBoundingClientRect().height - parseFloat(c.top) - parseFloat(c.bottom); });
+    assert.ok(b.w >= 36 && b.h >= 36 && tap >= 44, `${Math.round(b.w)} x ${Math.round(b.h)}, tap area ${Math.round(tap)} px tall`);
+    assert.ok(b.x >= 0 && b.r <= w && lay.r <= w, 'it and Layers are on screen');
+    assert.ok(Math.abs(b.y - lay.y) <= 1 && b.r <= lay.x, 'beside Layers, on its left');
+    assert.ok(b.x >= heat.r, 'clear of the Hot Map switch');
+    assert.ok(b.b <= nav.y, 'above Not for navigation');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), w, 'no sideways scroll');
+    if (w >= 380) assert.match(await page.innerText('#fc-open'), /Forecast/i, 'says Forecast');
     const over = await page.evaluate(sel => {
       const a = document.querySelector(sel).getBoundingClientRect(), hit = [];
-      for (const s of ['#joinbar', '#timebar', '.top-dock .tools', '.keys', '#fc-legend', '.maplibregl-ctrl-group:not(.fc-open-ctl)']) for (const e of document.querySelectorAll(s)) {
+      for (const s of ['#joinbar', '#timebar', '#heat-btn', '#layers-btn', '.keys', '#fc-legend', '.maplibregl-ctrl-group']) for (const e of document.querySelectorAll(s)) {
         if (!e.offsetParent) continue; const r = e.getBoundingClientRect();
         if (a.left < r.right && a.right > r.left && a.top < r.bottom && a.bottom > r.top) hit.push(s);
       }
@@ -1247,5 +1255,67 @@ test('forecast table: the tour has the new card', async () => {
   for (let i = 0; i < 6 && await page.$('#tour'); i++) { seen.push(await page.$eval('#tour', e => e.innerText)); const n = await page.$('#tour [data-tour-next]'); if (!n) break; await n.click(); await page.waitForTimeout(150); }
   assert.ok(seen.some(t => /Tap the water for the hour-by-hour forecast\./.test(t)), seen.join(' | '));
   assert.ok(seen.every(t => !/of 3/.test(t)), 'four cards');
+  await ctx.close();
+});
+
+// The join bar folds (customer panel C4, T10; Corey, 19 Dec 2026): on a phone
+// it folds to a small "The First 1,000" chip while a spot or the panel is
+// open, opens again when they close, opens on a tap of the chip, and folds
+// for the day with ▾. It never folds by itself on a wide screen.
+test('phone 390 x 844: the join bar folds to a chip while a spot or the panel is open', async () => {
+  const { ctx, page } = await open(390, 844, true, '', SPOTS_STATES.open());
+  const folded = () => page.$eval('#joinbar', b => b.classList.contains('folded'));
+  assert.equal(await folded(), false, 'open on arrival');
+  assert.ok(await page.isVisible('#joinbar-email') && !(await page.isVisible('#jb-chip')));
+  const openH = (await box(page, '#joinbar')).h;
+  // The panel raised: the bar folds to the chip, which keeps the count.
+  await page.evaluate(() => document.getElementById('sheet-head').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))); await page.waitForTimeout(400);
+  assert.equal(await folded(), true, 'folded with the panel up');
+  assert.ok(await page.isVisible('#jb-chip') && !(await page.isVisible('#joinbar-email')));
+  assert.match(await page.$eval('#jb-chip', e => e.innerText.replace(/\s+/g, ' ')), /THE FIRST 1,000 · 796 left/);
+  const chip = await box(page, '#jb-chip');
+  assert.ok(chip.h >= 34 && chip.h < openH / 1.5 && chip.w < 390 * 0.75, `a small chip (${Math.round(chip.w)} x ${Math.round(chip.h)})`);
+  // One tap on the chip opens the bar, with the email box ready.
+  await page.click('#jb-chip'); await page.waitForTimeout(200);
+  assert.equal(await folded(), false, 'the chip opens the bar');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'joinbar-email');
+  // A spot opened from the list folds it again; closing everything opens it.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.waitForSelector('#top [data-spot]', { state: 'attached' }); await page.evaluate(() => document.querySelector('#top [data-spot]').click()); await page.waitForTimeout(500);
+  assert.equal(await folded(), true, 'folded with a spot open');
+  await page.evaluate(() => document.querySelector('[data-back],[data-close]')?.click()); await page.waitForTimeout(300);
+  await page.evaluate(() => { const p = document.getElementById('panel'); if (p.dataset.state !== 'closed') document.getElementById('sheet-head').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' })); });
+  await page.evaluate(() => { const p = document.getElementById('panel'); if (p.dataset.state !== 'closed') document.getElementById('sheet-head').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' })); });
+  await page.waitForTimeout(400);
+  if (await page.$eval('#ctx', e => !e.hidden)) await page.evaluate(() => document.querySelector('#ctx [data-back],#ctx [data-close]')?.click());
+  await page.waitForTimeout(300);
+  assert.equal(await page.$eval('#panel', p => p.dataset.state), 'closed');
+  assert.equal(await folded(), false, 'open again once the panel and spot are closed');
+  // ▾ folds it by hand, and it stays folded on this phone for the day.
+  await page.click('#jb-fold'); await page.waitForTimeout(150);
+  assert.equal(await folded(), true, '▾ folds it');
+  assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('nvr-hot-jbfold'))?.day));
+  await page.reload(); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 }); await page.waitForTimeout(400);
+  assert.equal(await folded(), true, 'still folded after a reload the same day');
+  await page.click('#jb-chip'); await page.waitForTimeout(150);
+  assert.equal(await folded(), false);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('nvr-hot-jbfold'))), null, 'a tap on the chip forgets the fold');
+  // Never folds while the email box is in use.
+  await page.focus('#joinbar-email'); await page.evaluate(() => document.getElementById('sheet-head').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))); await page.waitForTimeout(400);
+  await page.focus('#joinbar-email'); await page.waitForTimeout(100);
+  assert.equal(await folded(), false, 'not while typing an email');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+test('1440 x 900: the join bar does not fold by itself; ▾ and the chip still work', async () => {
+  const { ctx, page } = await open(1440, 900, false, '', SPOTS_STATES.open());
+  const folded = () => page.$eval('#joinbar', b => b.classList.contains('folded'));
+  await page.waitForSelector('#top [data-spot]', { state: 'attached' }); await page.evaluate(() => document.querySelector('#top [data-spot]').click()); await page.waitForTimeout(500);
+  assert.equal(await folded(), false, 'a spot open beside the map leaves the bar open');
+  await page.click('#jb-fold'); await page.waitForTimeout(150);
+  assert.equal(await folded(), true);
+  await page.click('#jb-chip'); await page.waitForTimeout(150);
+  assert.equal(await folded(), false);
+  assert.deepEqual(page.errors, []);
   await ctx.close();
 });

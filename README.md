@@ -488,8 +488,10 @@ distance and direction, its newest wind and waves with their time, and a
 <name>."); with
 no buoy within 15 miles it says "No buoy within 15 miles of this point.";
 a point with no water square says "No forecast for this point". The
-Forecast button (48 x 48, above the zoom and locate buttons, in sight also
-on a short map) opens the visitor's position if they shared it on this
+Forecast button (in the top row, left of Layers and above "Not for
+navigation", as tall as its neighbours with a 44 px tap area; on a phone
+an icon over a small "Forecast", the icon alone under 380 px; Corey, 19
+Dec 2026) opens the visitor's position if they shared it on this
 visit (Near me; it is never saved), else the last place they opened on
 this device (`nvr-hot-fc-last`: a spot, a buoy or a point tapped), else
 the reporting buoy nearest the middle of the map. Links: `#fc=buoy:<id>`
@@ -547,6 +549,14 @@ buoy, a point over 15 miles from a buoy or on land, night hours, the 3- and
 
 When the map area is under 340 px tall, the sign-up bar, keys and
 zoom buttons step aside, so the middle of the map stays clear.
+
+**The sign-up bar folds** (Corey, 19 Dec 2026; customer panel C4 and T10):
+on a phone, while a spot or the panel is open, The First 1,000 bar folds to
+a small chip with the count, and opens again when they close. A tap on the
+chip opens it; ▾ beside Claim spot folds it by hand for the rest of the day
+on that phone (`nvr-hot-jbfold`; not shown under 380 px, where the email box
+needs the room). It never folds while the email box is in use, and never by
+itself on a tablet or computer.
 
 **Load times measured 13 Dec 2026** (Playwright, 390 x 844, processor slowed
 4x, files compressed as GitHub Pages serves them): on 4G, Top spots 1.6 s

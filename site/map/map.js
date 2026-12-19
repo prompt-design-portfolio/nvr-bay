@@ -512,11 +512,8 @@ function initMap() {
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, trackUserLocation: false }), 'bottom-right');
-  // The Forecast button (brief, 19 Dec 2026): always in sight, over the zoom
-  // and locate buttons (added last: MapLibre stacks a corner's later controls
-  // above the earlier ones), so the free map, the tap card and the labels keep
-  // clear of it as they do of them.
-  map.addControl({ onAdd: () => h('div.maplibregl-ctrl.maplibregl-ctrl-group.fc-open-ctl', h('button.fc-open', { type: 'button', id: 'fc-open', 'aria-label': 'Forecast table: hour by hour' }, h('span.fc-open-ic', { 'aria-hidden': 'true' }, '\u25a6'), 'Forecast')), onRemove: () => {} }, 'bottom-right');
+  // The Forecast button is in the top row, left of Layers (Corey, 19 Dec
+  // 2026), in index.html: always in sight, out of the map's corners.
   // A part of the Bay chosen: framed before the first tiles are asked for,
   // so the whole group's view is not loaded first and then left (load times).
   if (region !== 'all' && !at) fitRegion(region, false);
@@ -1848,7 +1845,7 @@ function spotInView() {
   map.panBy([q.x - wrap.width / 2, q.y - (top + bottom) / 2], { duration: 350 });
 }
 function setSheet(state) {
-  sheet = state; if (state === 'half') halfAt = Date.now(); renderPeek();
+  sheet = state; if (state === 'half') halfAt = Date.now(); renderPeek(); foldJoinbar();
   const p = $('#panel'); p.dataset.state = state; p.style.height = '';
   $('#sheet-head').setAttribute('aria-expanded', String(state !== 'closed'));
   const st = $('#stage').style;
@@ -2050,6 +2047,7 @@ function renderPanel() {
   // On a phone the part-of-the-Bay chips step aside while a spot or station
   // is open: they sort the lists, and the room goes to the reasons (P28).
   $('#panel').classList.toggle('has-ctx', !!ctx);
+  foldJoinbar();
   renderChips();
   if (ctx) renderCtx(); else renderTab();
   renderPeek();
@@ -2309,6 +2307,8 @@ function joinbarLabel() {
   l.replaceChildren(h('span.jb-nm', h('i.jb-dot', { 'aria-hidden': 'true' }), h('b', full ? `${FIRST} is full.` : FIRST)), ' ', h('span.offer-tx', ...sub));
   $('#joinbar').classList.toggle('is-full', full);
   const b = $('#joinbar button'); if (b) b.textContent = full ? 'Join' : 'Claim spot';
+  const c = $('#jb-chip');
+  if (c) c.replaceChildren(h('i.jb-dot', { 'aria-hidden': 'true' }), h('b', full ? 'Join the list' : FIRST), n > 0 ? h('span.jb-n', `\u00b7 ${n.toLocaleString('en-US')} left`) : '', h('span.jb-up', { 'aria-hidden': 'true' }, '\u25b4'));
 }
 function showSpots() {
   const full = spotsFull();
@@ -2333,8 +2333,43 @@ if (!days.includes(today)) { days.push(today); store.set('nvr-hot-days', days.sl
 $('#joinbar').addEventListener('submit', e => { e.preventDefault(); const v = $('#joinbar-email').value.trim(); $('#joinbar-email').value = ''; openJoin(v); });
 function renderJoinbar() {
   const bar = $('#joinbar');
-  if (joined) { bar.classList.add('done'); bar.replaceChildren(h('span.done-tx', '✓ You’re on the NVR Baits list')); }
+  if (joined) { bar.classList.remove('folded'); bar.classList.add('done'); bar.replaceChildren(h('span.done-tx', '✓ You’re on the NVR Baits list')); }
 }
+// ---------- The join bar folds (customer panel C4, T10; Corey, 19 Dec 2026) ----------
+// On a phone the bar, the time bar and an open panel left a thin strip of
+// map. So the bar folds to a small "The First 1,000" chip while a spot or
+// the panel is open on a phone, and opens again by itself when they close.
+// The visitor can also fold it with ▾ (kept folded on this phone for the
+// rest of the day) and open it again with one tap on the chip. It never
+// folds while the email box is in use, and it never goes away: the chip
+// always stays on the map. Nothing leaves the phone.
+const JB_FOLD = 'nvr-hot-jbfold';
+let jbUser = store.get(JB_FOLD, null)?.day === today ? 'fold' : null; // 'fold', 'open' (chip tapped) or null
+let jbWas = null;
+const jbAuto = () => !wide() && (sheet !== 'closed' || !!ctx);
+const jbNow = () => `${wide()}|${sheet}|${ctx?.kind ?? ''}|${ctx?.id ?? ''}|${ctx?.key ?? ''}`;
+// setSheet and renderPanel can run before these lines on load: until
+// then there is nothing to fold (var, so the check is safe that early).
+var jbReady = true;
+function foldJoinbar() {
+  const bar = $('#joinbar'), chip = $('#jb-chip'); if (!jbReady || !bar || !chip || joined) return;
+  const auto = jbAuto(), now = jbNow();
+  // A chip tap opens the bar for the panel or spot open then; the next
+  // change (the sheet moved, another spot) lets it fold again.
+  if (jbUser === 'open' && jbWas !== null && now !== jbWas) jbUser = null;
+  jbWas = now;
+  const typing = document.activeElement === $('#joinbar-email');
+  const fold = !typing && (jbUser === 'fold' || (jbUser !== 'open' && auto));
+  if (fold === bar.classList.contains('folded')) return;
+  bar.classList.toggle('folded', fold);
+  chip.hidden = !fold; chip.setAttribute('aria-expanded', String(!fold));
+  // The bar's top edge moved: the tap card above it follows.
+  placeTapCard();
+}
+$('#jb-fold').addEventListener('click', () => { jbUser = 'fold'; store.set(JB_FOLD, { day: today }); foldJoinbar(); $('#jb-chip').focus({ preventScroll: true }); });
+$('#jb-chip').addEventListener('click', () => { jbUser = 'open'; jbWas = jbNow(); store.set(JB_FOLD, null); foldJoinbar(); $('#joinbar-email').focus({ preventScroll: true }); });
+$('#joinbar').addEventListener('focusout', () => setTimeout(foldJoinbar, 0));
+foldJoinbar();
 function renderPrompt() {
   const box = $('#prompt'); box.replaceChildren();
   if (joined) return;
