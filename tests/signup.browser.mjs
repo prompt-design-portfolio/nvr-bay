@@ -88,10 +88,10 @@ const FIRST_VISIT = [
   { w: 430, h: 932, insets: { top: 59, bottom: 34, left: 0, right: 0 } },
   { w: 300, h: 649, note: 'a 390 phone with text at 130%' },
   { w: 768, h: 1024 }, { w: 820, h: 1180 }, { w: 1024, h: 768 }, { w: 1440, h: 900 },
-  { w: 844, h: 390 }, { w: 932, h: 430 },
-  { w: 844, h: 390, insets: { top: 0, bottom: 21, left: 47, right: 47 } },
+  { w: 844, h: 390, tourCut: true }, { w: 932, h: 430 },
+  { w: 844, h: 390, insets: { top: 0, bottom: 21, left: 47, right: 47 }, tourCut: true },
   { w: 932, h: 430, insets: { top: 0, bottom: 21, left: 59, right: 59 } },
-  { w: 740, h: 360 }, { w: 667, h: 375 },
+  { w: 740, h: 360, tourCut: true }, { w: 667, h: 375 },
 ];
 for (const size of FIRST_VISIT) {
   const label = `${size.w} x ${size.h}${size.insets ? ' with notch and home bar' : ''}${size.note ? ` (${size.note})` : ''}`;
@@ -128,6 +128,24 @@ for (const size of FIRST_VISIT) {
     assert.deepEqual(r.covered, [], 'nothing is drawn over the sign-up');
     assert.deepEqual(r.over, [], 'the sign-up sits over nothing else');
     assert.deepEqual(page.errors, []);
+    await ctx.close();
+  });
+}
+
+// The tour's first card points at the sign-up: its buttons must all be on
+// screen too. On a short landscape map the card points at nothing (the chip
+// has no room beside it), as before the sign-up showed there.
+for (const size of FIRST_VISIT) {
+  const label = `${size.w} x ${size.h}${size.insets ? ' with notch and home bar' : ''}${size.note ? ` (${size.note})` : ''}`;
+  // tourCut: the card is taller than these landscape screens, as it was
+  // before the UI polish; to be fixed with the sizing (stage 2), then the mark goes.
+  const todo = size.tourCut ? 'the tour card is taller than the screen (known, stage 2)' : undefined;
+  test(`first visit at ${label}: the tour card's buttons are on screen`, { todo }, async () => {
+    const { ctx, page } = await open({ ...size, first: true });
+    await page.waitForSelector('#tour', { timeout: 20000 });
+    const off = await page.$$eval('#tour button', (bs, i) => { i = i || { top: 0, bottom: 0, left: 0, right: 0 };
+      return bs.map(b => [b.textContent, b.getBoundingClientRect()]).filter(([, r]) => r.top < i.top - 0.5 || r.bottom > innerHeight - i.bottom + 0.5 || r.left < i.left - 0.5 || r.right > innerWidth - i.right + 0.5).map(([t, r]) => `${t} (${Math.round(r.top)}-${Math.round(r.bottom)})`); }, size.insets);
+    assert.deepEqual(off, [], 'every button on the card can be reached');
     await ctx.close();
   });
 }
