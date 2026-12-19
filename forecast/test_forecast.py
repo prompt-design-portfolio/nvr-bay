@@ -839,14 +839,15 @@ class EarlierHours(unittest.TestCase):
 
 
 class GridpointCheck(unittest.TestCase):
-    """check.py: only the hours from our main issue are graded."""
+    """check.py: only the hours from our main issue are graded, and an hour
+    the Weather Service updated after our build is an update, not a fault."""
 
-    def _run(self, ours_sky, ours_wind):
+    def _run(self, ours_sky, ours_wind, update='2026-12-19T10:32:09+00:00', made='2026-12-19T09:41:00Z'):
         from unittest import mock
         base = dt.datetime(2026, 12, 19, 7, tzinfo=UTC)
         hrs = list(range(10))
         earlier = {build.iso(base + dt.timedelta(hours=h)): '2026-12-19T06:30:00Z' for h in (0, 1, 2, 8, 9)}
-        meta = {'base': build.iso(base), 'table_hours': hrs,
+        meta = {'base': build.iso(base), 'table_hours': hrs, 'made': made,
                 'layers': {'wind': {'ok': True, 'issued': '2026-12-19T09:30:00Z', 'earlier': earlier},
                            'sky': {'ok': True, 'issued': '2026-12-19T09:30:00Z', 'earlier': earlier}}}
         n = len(hrs)
@@ -855,7 +856,7 @@ class GridpointCheck(unittest.TestCase):
 
         def vals(v):
             return {'values': [{'validTime': (base + dt.timedelta(hours=h)).isoformat() + '/PT1H', 'value': v} for h in hrs]}
-        grid = {'updateTime': '2026-12-19T10:32:09+00:00', 'windSpeed': vals(18.52), 'windGust': {'values': []},
+        grid = {'updateTime': update, 'windSpeed': vals(18.52), 'windGust': {'values': []},
                 'temperature': {'values': []}, 'skyCover': vals(80)}
         pts = {'gridId': 'LWX', 'gridX': 1, 'gridY': 2, 'forecastGridData': 'grid'}
 
@@ -870,29 +871,56 @@ class GridpointCheck(unittest.TestCase):
             bad = check.check_gridpoint(meta, tiles, out, ['B'])
         return bad, out
 
-    def test_earlier_hours_never_fail(self):
+    OLDER = '2026-12-19T09:00:00+00:00'  # the API copy before our issue and build
+
+    def test_earlier_hours_never_fail_and_read_as_updated(self):
         # Every earlier-issue hour differs (5 of 10, more than a fifth); the main issue's agree.
         sky = [10, 10, 10, 80, 80, 80, 80, 80, 10, 10]
         wind = [1, 1, 1, 10, 10, 10, 10, 10, 1, 1]
-        bad, out = self._run(sky, wind)
-        self.assertEqual(bad, 0, out)
-        self.assertIn('5 values agree, 0 differ; earlier issue hours (not graded', out[0])
-        sky_line = next(i for i, l in enumerate(out) if 'sky cover' in l)
-        self.assertIn('5 hours agree within 5%, 0 differ', out[sky_line])
-        self.assertIn('not graded, the website may carry a newer forecaster update): 0 agree, 5 differ', out[sky_line])
-        self.assertTrue(all(l.startswith('  (information)') for l in out[1:sky_line] + out[sky_line + 1:]), out)
-        self.assertIn('(ours issued 2026-12-19T06:30)', out[sky_line + 1])
+        for update in (None, self.OLDER):
+            bad, out = self._run(sky, wind, **({'update': update} if update else {}))
+            self.assertEqual(bad, 0, out)
+            self.assertIn('5 values agree', out[0])
+            self.assertIn('; earlier issue hours (not graded): 0 agree, 5 updated since that issue', out[0])
+            sky_line = next(i for i, l in enumerate(out) if 'sky cover' in l)
+            self.assertIn('5 hours agree within 5%', out[sky_line])
+            self.assertIn('earlier issue hours (not graded): 0 agree, 5 updated since that issue', out[sky_line])
+            self.assertTrue(all(l.startswith('  (updated since)') for l in out[1:sky_line] + out[sky_line + 1:]), out)
+            self.assertEqual(out[sky_line + 1], '  (updated since) skyCover 19 07Z (ours issued 2026-12-19T06:30Z)')
+            self.assertFalse(any('differ;' in l and ' 0 differ' not in l for l in out), out)
+            self.assertFalse(any('not graded, the website' in l or 'theirs' in l for l in out), out)
 
-    def test_main_issue_differences_still_fail_and_print_in_their_own_section(self):
+    def test_api_newer_than_build_changed_hours_are_updates_not_failures(self):
+        # Every main-issue hour changed after our build: updated, not wrong.
+        bad, out = self._run([10] * 10, [1] * 10)
+        self.assertEqual(bad, 0, out)
+        self.assertTrue(all('differ' not in l and 'conflict' not in l and 'theirs' not in l for l in out), out)
+        self.assertEqual(out[0], 'NWS grid at buoy B (LWX 1,2, ours issued 2026-12-19T09:30Z): 0 values agree, '
+                                 '5 updated by the Weather Service since this build (its update 2026-12-19T10:32Z); '
+                                 'earlier issue hours (not graded): 0 agree, 5 updated since that issue')
+        sky_line = next(i for i, l in enumerate(out) if 'sky cover' in l)
+        self.assertIn('0 hours agree within 5%, 5 updated by the Weather Service since this build (its update 2026-12-19T10:32Z)', out[sky_line])
+        self.assertIn('  (updated since) windSpeed 19 10Z', out)
+
+    def test_api_newer_than_issue_but_not_build_still_differs(self):
+        # Our build was made after the API's update: a difference is real.
+        bad, out = self._run([80] * 10, [10, 10, 10, 1, 1, 10, 10, 10, 10, 10], made='2026-12-19T10:40:00Z')
+        self.assertEqual(bad, 1, out)
+        self.assertIn('3 values agree, 2 differ', out[0])
+
+    def test_api_older_main_issue_differences_still_fail_and_print_in_their_own_section(self):
         sky = [80, 80, 80, 10, 10, 80, 80, 80, 80, 80]  # 2 of 5 main hours differ
         wind = [10] * 10
-        bad, out = self._run(sky, wind)
+        bad, out = self._run(sky, wind, update=self.OLDER)
         self.assertEqual(bad, 1, out)
         sky_line = next(i for i, l in enumerate(out) if 'sky cover' in l)
+        self.assertIn('3 hours agree within 5%, 2 differ;', out[sky_line])
+        self.assertIn('their copy 2026-12-19T09:00Z', out[sky_line])
         self.assertEqual(out[sky_line + 1:], ['  skyCover 19 10Z ours 10 theirs 80.0', '  skyCover 19 11Z ours 10 theirs 80.0'])
         self.assertTrue(all('skyCover' not in l for l in out[:sky_line]))
-        bad, out = self._run([80] * 10, [10, 10, 10, 1, 1, 10, 10, 10, 10, 10])
+        bad, out = self._run([80] * 10, [10, 10, 10, 1, 1, 10, 10, 10, 10, 10], update=self.OLDER)
         self.assertEqual(bad, 1, out)
+        self.assertIn('3 values agree, 2 differ;', out[0])
         self.assertEqual(out[1], '  windSpeed 19 10Z ours 1 theirs 10.0')
 
 

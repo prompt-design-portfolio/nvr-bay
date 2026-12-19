@@ -15,7 +15,12 @@ reading code where possible:
 5. Sky cover: the table at each buoy against the gridpoint's skyCover for the
    same hour, like the wind. For wind and sky alike only the hours from our
    main issue are graded; the hours a layer lists in `earlier` are reported
-   apart as information. The 12-hour chance of rain is not checked this
+   apart as information ("updated since that issue"). When api.weather.gov's
+   copy (its updateTime) is newer than our build (meta "made" and the
+   layer's issue time), the Weather Service has updated its forecast since:
+   hours that changed are counted as "updated by the Weather Service since
+   this build", with its update time, and do not fail the check; when it is
+   not newer, a change is a real difference ("differ") and is graded. The 12-hour chance of rain is not checked this
    way: the gridpoint's probabilityOfPrecipitation comes in periods of its
    own length (an hour to several days, checked 19 Dec 2026), not the
    national grid's 12-hour periods, so the two cannot be set side by side.
@@ -116,9 +121,11 @@ def compare(meta, s, g, fields, earlier):
     """Our hours at one square against the gridpoint's for the same hours.
     Hours that came from our main issue are graded; hours in `earlier`
     (the layer's own list of hours from an earlier issue, the days 4-7 file
-    among them) are counted apart, as information only: the website may
-    carry a newer forecaster update for them. Returns (agree, differ, lines)
-    for the main issue and for the earlier hours."""
+    among them) are counted apart, as information only: the Weather Service
+    has updated those hours since that issue. Returns (agree, other, hours)
+    for the main issue and for the earlier hours, where `other` counts the
+    hours outside the tolerance and `hours` lists them as (field, time,
+    ours, theirs, earlier issue time or None)."""
     main, early = [0, 0, []], [0, 0, []]
     for name, ours, conv, tol in fields:
         if name not in g:
@@ -136,8 +143,47 @@ def compare(meta, s, g, fields, earlier):
                 r[0] += 1
             else:
                 r[1] += 1
-                r[2].append(f'  {name} {t:%d %H}Z ours {mine} theirs {conv(theirs):.1f}' + (f' (ours issued {e[:16]})' if e else ''))
+                r[2].append((name, t, mine, conv(theirs), e))
     return main, early
+
+
+def when(s):
+    """A time from the files or the API ('...Z' or '...+00:00') as UTC."""
+    return dt.datetime.fromisoformat(s.replace('Z', '+00:00')).astimezone(UTC)
+
+
+def short(s):
+    """A time as 'YYYY-MM-DDTHH:MMZ' for the check's lines."""
+    return when(s).strftime('%Y-%m-%dT%H:%MZ')
+
+
+def api_is_newer(meta, layer, g):
+    """True when the API copy (its updateTime) is newer than our build: later
+    than both the build's "made" time and the layer's issue time. The
+    Weather Service then updated the forecast after we built it, so an hour
+    that changed is an update, not a disagreement."""
+    ours = [when(x) for x in (meta.get('made'), layer.get('issued')) if x]
+    return bool(g.get('updateTime')) and bool(ours) and when(g['updateTime']) > max(ours)
+
+
+def grid_lines(label, where, layer, newer, g, main, early, agreed):
+    """The line for one buoy and its detail lines: (line, graded lines that
+    fail, information lines, fails). Main-issue hours that changed fail (more
+    than a fifth) only when the API copy is not newer than our build."""
+    agree, other, worst = main
+    ea, eo, eworst = early
+    if newer:
+        head = (f"{label} ({where}ours issued {short(layer['issued'])}): {agree} {agreed}, "
+                f"{other} updated by the Weather Service since this build (its update {short(g['updateTime'])})")
+    else:
+        head = (f"{label} ({where}their copy {short(g['updateTime'])}, ours issued {short(layer['issued'])}): "
+                f'{agree} {agreed}, {other} differ')
+    head += f'; earlier issue hours (not graded): {ea} agree, {eo} updated since that issue'
+    fails = not newer and other / max(1, agree + other) > 0.2
+    graded = [f'  {n} {t:%d %H}Z ours {m} theirs {v:.1f}' for n, t, m, v, _ in worst[:6]] if fails else []
+    info = [f'  (updated since) {n} {t:%d %H}Z' for n, t, m, v, _ in worst[:3]] if newer else []
+    info += [f'  (updated since) {n} {t:%d %H}Z (ours issued {short(e)})' for n, t, m, v, e in eworst[:3]]
+    return head, graded, info, fails
 
 
 def check_gridpoint(meta, tiles, out, wind_buoys):
@@ -145,11 +191,14 @@ def check_gridpoint(meta, tiles, out, wind_buoys):
     Weather Service's own forecast for that square (api.weather.gov). Only
     the hours from our main issue are graded: a place where more than a
     fifth of them differ fails, because a wrong square or a decoding error
-    makes most hours differ (the website's copy can carry a forecaster
-    update newer than our file, so a few may differ). Hours a layer lists
-    in `earlier` came from an earlier issue (the hours before the newest
-    file starts, and days 4-7 from their own file); they are reported apart
-    and never fail the check."""
+    makes most hours differ. When the API copy (its updateTime) is newer
+    than our build (meta "made" and the layer's issue time), the Weather
+    Service has updated the forecast since: hours that changed are counted
+    as "updated by the Weather Service since this build", with its update
+    time, and do not fail the check. Hours a layer lists in `earlier` came
+    from an earlier issue (the hours before the newest file starts, and
+    days 4-7 from their own file); they are counted apart as updated since
+    that issue and never fail the check."""
     S = requests.Session()
     S.headers['User-Agent'] = build.UA
     bad = 0
@@ -165,25 +214,21 @@ def check_gridpoint(meta, tiles, out, wind_buoys):
         pt = S.get(f'https://api.weather.gov/points/{la:.4f},{lo:.4f}', timeout=60).json()['properties']
         g = S.get(pt['forecastGridData'], timeout=60).json()['properties']
         wind = meta['layers']['wind']
-        (agree, differ, worst), (ea, ed, eworst) = compare(
+        main, early = compare(
             meta, s, g, (('windSpeed', 'wspd', lambda v: v / 1.852, 1.0), ('windGust', 'gust', lambda v: v / 1.852, 1.0),
                          ('temperature', 'air', lambda v: v * 9 / 5 + 32, 2.0)), wind.get('earlier') or {})
-        out.append(f"NWS grid at buoy {b} ({pt['gridId']} {pt['gridX']},{pt['gridY']}, their copy {g['updateTime'][:16]}Z, ours {wind['issued'][:16]}): "
-                   f'{agree} values agree, {differ} differ; earlier issue hours (not graded, the website may carry a newer forecaster update): {ea} agree, {ed} differ')
-        if differ / max(1, agree + differ) > 0.2:
-            bad += 1
-            out += worst[:6]
-        out += ['  (information)' + w[1:] for w in eworst[:3]]
+        head, graded, info, fails = grid_lines(f'NWS grid at buoy {b}', f"{pt['gridId']} {pt['gridX']},{pt['gridY']}, ",
+                                               wind, api_is_newer(meta, wind, g), g, main, early, 'values agree')
+        out += [head] + graded + info
+        bad += fails
         if sky_ok and 'sky' in s['v'] and 'skyCover' in g:
             # Sky cover, on its own lines: its own issue time.
             sky = meta['layers']['sky']
-            (sa, sd, sworst), (sea, sed, seworst) = compare(meta, s, g, (('skyCover', 'sky', lambda v: v, 5),), sky.get('earlier') or {})
-            out.append(f"NWS grid sky cover at buoy {b} (ours {sky['issued'][:16]}): {sa} hours agree within 5%, {sd} differ; "
-                       f'earlier issue hours (not graded, the website may carry a newer forecaster update): {sea} agree, {sed} differ')
-            if sd / max(1, sa + sd) > 0.2:
-                bad += 1
-                out += sworst[:6]
-            out += ['  (information)' + w[1:] for w in seworst[:3]]
+            main, early = compare(meta, s, g, (('skyCover', 'sky', lambda v: v, 5),), sky.get('earlier') or {})
+            head, graded, info, fails = grid_lines(f'NWS grid sky cover at buoy {b}', '', sky, api_is_newer(meta, sky, g),
+                                                   g, main, early, 'hours agree within 5%')
+            out += [head] + graded + info
+            bad += fails
     return bad
 
 

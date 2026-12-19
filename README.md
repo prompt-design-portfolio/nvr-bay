@@ -653,11 +653,17 @@ reads a newer forecast.
   cover at each buoy against api.weather.gov's `skyCover` (within 5 %).
   For the wind, gust, air temperature and sky cover only the hours from our
   main issue are graded (a buoy fails when more than a fifth differ); the
-  hours a layer lists in `earlier` are counted on the same line apart, with
-  up to 3 differing ones marked "(information)", and never fail the check:
-  the website may carry a newer forecaster update for them (on 19 Dec 2026
-  the main issue agreed at 315 of 315 buoy-hours, the differences were all
-  earlier-issue hours). The
+  hours a layer lists in `earlier` are counted on the same line apart as
+  "updated since that issue", with up to 3 of them marked "(updated
+  since)", and never fail the check (on 19 Dec 2026 the main issue agreed
+  at 315 of 315 buoy-hours, the changes were all earlier-issue hours).
+  When api.weather.gov's copy (its `updateTime`) is newer than our build
+  (meta `made` and the layer's issue time), the Weather Service has updated
+  its forecast since: main-issue hours that changed are counted as "updated
+  by the Weather Service since this build", with its update time, and do
+  not fail the check (Corey, 19 Dec 2026). When its copy is not newer, a
+  change is a real difference: counted as "differ", the values printed,
+  and graded as above. The
   12-hour chance of rain is not checked that way: the gridpoint's
   `probabilityOfPrecipitation` comes in periods of its own length (an hour
   to several days), not 12-hour ones.
