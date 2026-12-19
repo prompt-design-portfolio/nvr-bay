@@ -1,0 +1,104 @@
+# The light refresh (owners, 18 Dec 2026). What updates when, in Maryland time:
+# - Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm (bay-report.yml).
+# - Measured readings and Weather Service warnings: every hour from 5:30 am to
+#   6:30 pm (this job, 13 runs a day; 12:30 pm is the full update's own).
+#
+# It reads only the stations' latest readings, the river gauges and the
+# active warnings, checks them with the full update's own code, and adds one
+# small file per public group (data/live.json, data/live-va.json) to the site
+# that is live now, downloaded byte for byte from its last publish. It never
+# changes the report, the ratings, the forecast or the update id, never
+# commits, and adds nothing to the archive: each run's trimmed answers are
+# kept as an artifact for 3 days, and the next full update saves the day's in
+# archive/YYYY/MM/DD/light.json.gz. No AI anywhere in it.
+#
+# If anything fails, every later step is skipped and nothing is published, so
+# the live page stays exactly as it was. It never retries a publish: the next
+# hour tries again.
+#
+# There is no GitHub schedule (GitHub's timer starts runs hours late): the
+# owners' Claude scheduled task starts it at :31 past each slot. It shares
+# the Bay report's queue, so it never runs at the same time as a full update
+# or a code publish, and a waiting full update is never cancelled (queue: max).
+name: Light refresh
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  # To find the upload of the publish that is live now, and keep its own.
+  actions: read
+concurrency:
+  group: bay-report
+  cancel-in-progress: false
+  queue: max
+jobs:
+  light:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      # The job's start, for the time check before the upload.
+      - name: Note the start time
+        run: date +%s > "$RUNNER_TEMP/light-started"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # go=false (and every later step skipped) when it is not within 20
+      # minutes after a light slot, when a full update starts within 15
+      # minutes, or when the full update due now is not yet in the archive.
+      - id: should
+        name: Should it run
+        run: node src/light.mjs --should-run
+      # The site live now: the newest publish's upload whose update files
+      # match the live page byte for byte. None matching: nothing published.
+      - name: Find the live site
+        if: steps.should.outputs.go == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node src/light-site.mjs --find "$RUNNER_TEMP/site"
+      # The readings and warnings for every public group, checked, written as
+      # data/live*.json into that site, with the run's history record.
+      - name: Read and check the readings and warnings
+        if: steps.should.outputs.go == 'true'
+        run: node src/light.mjs --build --site "$RUNNER_TEMP/site" --day "${{ steps.should.outputs.day }}" --slot "${{ steps.should.outputs.slot }}" --history "$RUNNER_TEMP/light-history"
+      # Just before the upload: if a full update or a code publish went live
+      # in the meantime, this site is no longer the live one, and nothing is
+      # published.
+      - name: Check again that this is still the live site
+        if: steps.should.outputs.go == 'true'
+        run: node src/light-site.mjs --check "$RUNNER_TEMP/site"
+      # The fetches stop at 90 seconds, but finding the live site can be slow
+      # too. With more than 150 of the job's 240 seconds used, the uploads
+      # and the publish might not finish before the job is stopped, which
+      # would leave it unclear whether the page went live: nothing is
+      # published instead, and the next light refresh tries again.
+      - name: Enough time left to publish
+        if: steps.should.outputs.go == 'true'
+        run: |
+          used=$(( $(date +%s) - $(cat "$RUNNER_TEMP/light-started") ))
+          echo "$used of the job's 240 seconds used"
+          if [ "$used" -gt 150 ]; then echo "Too little time left to publish safely; nothing published."; exit 1; fi
+      - name: Keep this run's history for 3 days
+        if: steps.should.outputs.go == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: light-${{ steps.should.outputs.day }}-${{ steps.should.outputs.key }}
+          path: ${{ runner.temp }}/light-history/${{ steps.should.outputs.day }}/${{ steps.should.outputs.key }}.json.gz
+          retention-days: 3
+          if-no-files-found: error
+      # Published once. A refused publish leaves the live page as it was.
+      - name: Upload the site
+        if: steps.should.outputs.go == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+          retention-days: 3
+      - id: deploy
+        name: Publish
+        if: steps.should.outputs.go == 'true'
+        uses: actions/deploy-pages@v4
