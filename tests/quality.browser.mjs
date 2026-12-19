@@ -10,7 +10,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { serveFixtures, phoneContext, openMap, settle, REPO } from '../tools/visual/page.mjs';
+import { serveFixtures, phoneContext, openMap, settle, setState, STATES, REPO } from '../tools/visual/page.mjs';
 import { png, USGS } from '../tools/visual/tiles.mjs';
 
 const require = createRequire(import.meta.url);
@@ -35,10 +35,12 @@ const HIGH = paint(TILE, { c: 0.1, s: 0.15, lo: 0.02, hi: 0.92 });
 const GROUND_STD = [0x2b, 0x2e, 0x31], GROUND_HIGH = [0x6a, 0x71, 0x5c];
 
 // A context whose USGS pictures are all one colour, with the zoom of every tile asked for.
-async function context({ dpr = 2, latency = 0, fail = false, store = {}, reduced = false } = {}) {
-  const ctx = await phoneContext(browser, { dpr, tiles: { mode: 'net' }, store: { 'nvr-hot-base': 'sat', 'nvr-hot-tour': 'done', ...store } });
+// stub: per-tile stand-ins (tiles.mjs: each tile its own colour), to tell the levels apart.
+async function context({ dpr = 2, latency = 0, fail = false, store = {}, reduced = false, stub = false } = {}) {
+  const ctx = await phoneContext(browser, { dpr, tiles: { mode: stub ? 'stub' : 'net' }, store: { 'nvr-hot-base': 'sat', 'nvr-hot-tour': 'done', ...store } });
   if (reduced) await ctx.addInitScript(() => { const mm = window.matchMedia.bind(window); window.matchMedia = q => (/prefers-reduced-motion: *reduce/.test(q) ? { matches: true, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : mm(q)); });
   ctx.zooms = [];
+  if (stub) return ctx;
   const body = png(256, 256, () => TILE);
   await ctx.route(USGS, async r => {
     const m = /\/tile\/(\d+)\/\d+\/\d+/.exec(r.request().url());
@@ -173,8 +175,96 @@ test('reduced motion: the sharp copy comes in without a fade', async () => {
   try {
     const page = await open(ctx, 'quality=high');
     await hdShown(page);
-    assert.equal((await style(page, 'base-img-hd')).paint['raster-fade-duration'], 0);
+    const hd = await style(page, 'base-img-hd');
+    assert.equal(hd.paint['raster-fade-duration'], 0, 'no tile fade');
+    assert.equal(hd.paint['raster-opacity-transition']?.duration, 0, 'and the sharp copy comes in at once, not over 0.4 s');
     assert.equal((await style(page, 'base-img')).paint['raster-fade-duration'], 0, 'the base picture too');
+  } finally { await ctx.close(); }
+});
+
+// The coarse copy is only a fallback: it lies under base-img and the sharp
+// copy, so wherever they have their tiles it cannot be seen. With per-tile
+// stand-ins, hiding it changes nothing on a settled map, below zoom 8 (the
+// whole Bay, base-img's own picture) or above (the sharp copy).
+test('High: the coarse copy lies under the picture and never covers it', async () => {
+  for (const [name, store] of [['whole Bay', {}], ['Lower Potomac', at(POTOMAC)]]) {
+    const ctx = await context({ stub: true, store });
+    try {
+      const page = await open(ctx, 'quality=high');
+      await hdShown(page); await settle(page);
+      const ids = await page.evaluate(() => window.__nvrMap().getStyle().layers.map(l => l.id));
+      const i = id => ids.indexOf(id);
+      assert.ok(i('land') < i('base-img-lo') && i('base-img-lo') < i('base-img') && i('base-img') < i('base-img-hd') && i('base-img-hd') < i('base-fill'),
+        `${name}: land, base-img-lo, base-img, base-img-hd, base-fill (${ids.slice(0, 8).join(' ')})`);
+      const clip = { x: 0, y: 120, width: 390, height: 440 };
+      const a = await page.screenshot({ clip });
+      await page.evaluate(() => window.__nvrMap().setLayoutProperty('base-img-lo', 'visibility', 'none'));
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const b = await page.screenshot({ clip });
+      const diff = await page.evaluate(async ([x, y]) => {
+        const px = async b64 => { const im = new Image(); im.src = `data:image/png;base64,${b64}`; await im.decode(); const c = new OffscreenCanvas(im.width, im.height).getContext('2d'); c.drawImage(im, 0, 0); return c.getImageData(0, 0, im.width, im.height).data; };
+        const p = await px(x), q = await px(y); let n = 0;
+        for (let k = 0; k < p.length; k += 4) if (Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]) > 6) n++;
+        return n / (p.length / 4);
+      }, [a.toString('base64'), b.toString('base64')]);
+      assert.ok(diff < 0.001, `${name}: hiding the coarse copy changes ${(diff * 100).toFixed(2)}% of the map (should be none)`);
+    } finally { await ctx.close(); }
+  }
+});
+
+// A step down after moving to a place base-img has never drawn (its tiles
+// are not in MapLibre's cache): the sharp copy stays until base-img's tiles
+// are in, so the land never shows bare ground.
+test('a step down after moving: no bare ground while the Standard picture loads', async t => {
+  const ctx = await context({ store: at(POTOMAC) });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await hdShown(page); await settle(page);
+    await page.evaluate(() => window.__nvrMap().jumpTo({ center: [-76.2, 38.4], zoom: 11.5 }));
+    await settle(page);
+    // From here every picture takes 1.2 s.
+    await ctx.unroute(USGS);
+    const body = png(256, 256, () => TILE);
+    await ctx.route(USGS, async r => { await new Promise(x => setTimeout(x, 1200)); r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'image/png' }, body }); });
+    await page.evaluate(() => window.nvrQuality.stepDown('test'));
+    const bare = [], t0 = Date.now();
+    for (const ms of [50, 250, 600, 1000]) { await page.waitForTimeout(Math.max(0, ms - (Date.now() - t0))); bare.push(await share(page, GROUND_STD)); }
+    t.diagnostic(`bare ground after the step down: ${bare.map(x => (x * 100).toFixed(2) + '%').join(', ')}`);
+    assert.ok(Math.max(...bare) < 0.005, `no bare ground at 50, 250, 600 and 1000 ms (${bare.map(x => (x * 100).toFixed(2)).join(', ')}%)`);
+    await page.waitForFunction(() => !window.__nvrMap().getLayer('base-img-hd'), null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+    assert.ok(await share(page, STD) > 0.1, 'then the Standard picture, with the sharp copy gone');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+// The forecast's still arrows work on High as on Standard: with reduced
+// motion, and as the slow-phone fallback (here forced by slowing the CPU).
+test('High: reduced motion shows still arrows, with the reason', async () => {
+  const ctx = await context({ store: at(POTOMAC), reduced: true });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await hdShown(page);
+    await setState(page, STATES.find(x => x.id === 'wind'));
+    await page.waitForFunction(() => { const n = document.querySelector('#fc-still'); return n && !n.hidden; }, null, { timeout: 30000 });
+    assert.match(await page.textContent('#fc-still'), /reduced motion/);
+    const st = await page.evaluate(() => window.nvrForecastStats.get());
+    assert.equal(st.still, true, 'nothing moves');
+    assert.ok(st.marks > 10, `still arrows are drawn (${st.marks})`);
+  } finally { await ctx.close(); }
+});
+
+test('High: a phone too slow for the streaks gets the slow-phone fallback, then still arrows', async () => {
+  const ctx = await context({ store: at(POTOMAC) });
+  try {
+    const page = await openMap(ctx, `${server.url}/map/?quality=high&waves=0&tour=0`, { hold: false });
+    await hdShown(page);
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    await setState(page, STATES.find(x => x.id === 'wind'));
+    await page.waitForFunction(() => window.nvrForecastStats.get().still === true, null, { timeout: 120000 });
+    assert.match(await page.textContent('#fc-still'), /keep the map smooth/);
+    assert.equal((await page.evaluate(() => window.nvrQuality.info())).tier, 'high', 'pinned: the streaks step down on their own, as before');
   } finally { await ctx.close(); }
 });
 
@@ -255,7 +345,7 @@ test('credits: the About page credits every source of the map and links NOAA\u20
     assert.match(await page.getAttribute('#about-link', 'href'), /^about\.html/, 'the map links to the About page');
     await page.goto(`${server.url}/map/about.html`);
     const text = await page.textContent('main');
-    for (const s of ['USGS The National Map', 'NAIP', 'Geographic Names Information System', 'National Hydrography Dataset', 'MapLibre', 'NOAA'])
+    for (const s of ['USGS The National Map', 'NAIP', 'Blue Marble', 'Landsat', 'Geographic Names Information System', 'National Hydrography Dataset', 'MapLibre', 'NOAA'])
       assert.ok(text.includes(s), `About credits ${s}`);
     assert.ok(await page.$('a[href="https://charts.noaa.gov/ENCs/Agreement.shtml"]'), 'the ENC user agreement is linked');
     assert.ok(await page.$('a[href="https://charts.noaa.gov/"]'), 'NOAA\u2019s chart site is linked');
