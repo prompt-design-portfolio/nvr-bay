@@ -758,7 +758,8 @@ for (const [w, kind] of SPOTS_CASES) test(`The First 1,000 at ${w} px: ${kind} s
   // On a phone the words sit on a row above the email box and button.
   assert.ok(fit.label.bottom <= fit.input.top + 0.5 && fit.label.right <= fit.bar.right && fit.input.right <= fit.btn.left + 0.5 && fit.btn.right <= fit.bar.right, 'words above, email and button side by side, not overlapping');
   assert.ok(fit.input.width >= 140, `room to type an email (${Math.round(fit.input.width)} px)`);
-  assert.ok(fit.btn.height >= 40 && fit.input.height >= 40 && fit.bar.height <= 66, `big enough to tap, still a slim bar (${Math.round(fit.bar.height)} px)`);
+  // 44 px to touch (Corey's UI polish, 19 Dec 2026): the bar grew from 64 to 69 px.
+  assert.ok(fit.btn.height >= 44 && fit.input.height >= 44 && fit.bar.height <= 72, `big enough to tap, still a slim bar (${Math.round(fit.bar.height)} px)`);
   assert.ok(fit.page <= w, `no sideways scroll (${fit.page} px)`);
   // The sign-up panel.
   await page.click('#joinbar button'); await page.waitForSelector('#ctx form.join'); await page.waitForTimeout(400);

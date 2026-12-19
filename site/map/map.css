@@ -654,3 +654,53 @@ section.fc .fcsrc-list li.nr { color: var(--ash); }
 .old { display: inline-block; margin-left: 2px; padding: 0 5px; border: 1px solid var(--gold, #ebb92a); border-radius: 5px; color: var(--gold, #ebb92a); font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .since { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: #ffd27a; }
 .warn-from { color: var(--ash); font-size: 13px; }
+
+/* ===== UI polish, stage 1: the sign-up (Corey, 19 Dec 2026) =====
+   How the join bar, its chip and the join form look, and how big they are.
+   Its words, its form and what it sends are unchanged. How it opens and
+   folds, and its running gold light, belong to the visual-quality branch.
+   These rules override the ones above instead of rewriting them. */
+
+/* The email box: an edge you can see, a readable placeholder, a gold edge
+   while in use, 16 px text everywhere (phones zoom into smaller). */
+.joinbar input { height: var(--tap); border-color: var(--edge); border-radius: var(--r-ctl); padding: 0 12px; font-size: var(--fs-5); }
+.joinbar input::placeholder { color: var(--hint); opacity: 1; }
+.joinbar input:focus { outline: none; border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+/* Claim spot: the one gold action. Hover only where there is a mouse (on a
+   phone a tap would leave it stuck), darker while pressed, a white ring for
+   the keyboard. */
+.joinbar button[type=submit] { height: var(--tap); padding: 0 12px; border-radius: var(--r-ctl); background: var(--gold); color: var(--black); font-size: var(--fs-2); letter-spacing: .05em; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.joinbar button[type=submit]:hover, .joinbar button[type=submit]:focus-visible { background: var(--gold); }
+@media (hover: hover) { .joinbar button[type=submit]:hover { background: var(--gold-hover); } }
+.joinbar button[type=submit]:active { background: var(--gold-press); }
+.joinbar button[type=submit]:focus-visible { outline: 2px solid var(--white); outline-offset: 1px; }
+
+/* Phones and tablets up to 1099 px: the name and offer on a row above the
+   email box and button. The name is Archivo at its normal width: the
+   extra-wide cut does not fit 360 px at 11 px. Whole pixels throughout, so
+   the bar's edges stay sharp. Too big for one row (large text), the offer
+   goes to a second line instead of being cut. */
+@media (max-width: 1099px) {
+  .joinbar { padding: 4px 3px 3px 10px; }
+  .joinbar label { flex-wrap: wrap; justify-content: space-between; column-gap: 8px; row-gap: 0; white-space: normal; line-height: 14px; }
+  .joinbar .jb-nm { white-space: nowrap; }
+  .joinbar label b { font-size: var(--fs-1); font-stretch: 100%; letter-spacing: .05em; font-weight: 700; }
+  .joinbar label .offer-tx { margin-left: 0; overflow: visible; text-overflow: clip; font-size: var(--fs-2); }
+}
+@media (max-width: 379px) {
+  .joinbar label { column-gap: 6px; }
+  .joinbar label b { letter-spacing: .04em; }
+  .joinbar label .offer-tx { font-size: var(--fs-1); }
+}
+/* Very narrow (large text on a small phone): less padding, and Claim spot
+   at Archivo's normal width, so the email box keeps room for its
+   placeholder. */
+@media (max-width: 339px) {
+  .joinbar input { padding: 0 10px; }
+  .joinbar button[type=submit] { padding: 0 10px; font-stretch: 100%; letter-spacing: .04em; }
+}
+@media (min-width: 1100px) {
+  .joinbar label .offer-tx { font-size: var(--fs-2); }
+  .joinbar button[type=submit] { padding: 0 16px; letter-spacing: .08em; }
+}
+/* ===== end of stage 1: the sign-up ===== */
