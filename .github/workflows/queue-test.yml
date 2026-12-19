@@ -1,0 +1,18 @@
+# Temporary test (Corey, 18 Dec 2026): does GitHub accept "queue: max" and
+# keep every waiting run instead of cancelling all but the newest?
+# Runs only on pushes to this test branch. Removed straight after the test.
+name: Queue test
+on:
+  push:
+    branches: [claude/practical-euler-w42ejr]
+concurrency:
+  group: queue-test
+  cancel-in-progress: false
+  queue: max
+permissions:
+  contents: read
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "start $(date -u +%T) ${GITHUB_SHA::7}"; sleep 90; echo "end $(date -u +%T)"
