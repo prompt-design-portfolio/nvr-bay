@@ -100,10 +100,12 @@ export function createImagery({ getMap, quality, reduced = () => matchMedia('(pr
   }
 
   // Back to the standard picture without a gap: base-img first, then the
-  // copies go once base-img's tiles for the view are in. base-img was out of
-  // its zoom range, and MapLibre counts an unused source as loaded until the
-  // next frame marks it used and asks for its tiles, so the check waits for
-  // that frame.
+  // copies go once base-img's tiles for the view are in and have faded in.
+  // base-img was out of its zoom range, and MapLibre counts an unused source
+  // as loaded until the next frame marks it used and asks for its tiles, so
+  // the check waits for that frame. The step down can come from inside a
+  // 'render' event (the moving watch), and a once('render') added there runs
+  // in the same event, so the wait starts after the current task.
   function dropHd() {
     const m = map(); if (hd === 'off' || !m) return;
     hd = 'off'; applyBase(base);
@@ -112,11 +114,14 @@ export function createImagery({ getMap, quality, reduced = () => matchMedia('(pr
       for (const id of ['usgsImgHD', 'usgsImgLo']) if (m.getSource(id)) m.removeSource(id);
     };
     if (base !== 'sat') return gone();
+    const fade = () => m.getPaintProperty('base-img', 'raster-fade-duration') ?? STANDARD_PAINT['raster-fade-duration'];
     const stop = () => { m.off('idle', check); m.off('sourcedata', onData); };
-    const check = () => { if (base !== 'sat' || m.isSourceLoaded('usgsImg')) { stop(); gone(); } };
+    const check = () => {
+      if (base !== 'sat') { stop(); gone(); }
+      else if (m.isSourceLoaded('usgsImg')) { stop(); setTimeout(gone, fade() + 50); }
+    };
     const onData = e => { if (e.sourceId === 'usgsImg') check(); };
-    m.once('render', () => { m.on('idle', check); m.on('sourcedata', onData); check(); });
-    m.triggerRepaint();
+    setTimeout(() => { m.once('render', () => { m.on('idle', check); m.on('sourcedata', onData); check(); }); m.triggerRepaint(); }, 0);
   }
 
   quality.onChange(() => { applyGrade(); if (!wantHd()) dropHd(); });

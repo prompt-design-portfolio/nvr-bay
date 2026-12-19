@@ -215,7 +215,9 @@ test('High: the coarse copy lies under the picture and never covers it', async (
 // A step down after moving to a place base-img has never drawn (its tiles
 // are not in MapLibre's cache): the sharp copy stays until base-img's tiles
 // are in, so the land never shows bare ground.
-test('a step down after moving: no bare ground while the Standard picture loads', async t => {
+// The moving watch steps down from inside the map's 'render' event, so the
+// test does both: from outside, and from inside a render listener.
+for (const from of ['outside', 'a render listener']) test(`a step down after moving (${from}): no bare ground while the Standard picture loads`, async t => {
   const ctx = await context({ store: at(POTOMAC) });
   try {
     const page = await open(ctx, 'quality=high');
@@ -226,7 +228,12 @@ test('a step down after moving: no bare ground while the Standard picture loads'
     await ctx.unroute(USGS);
     const body = png(256, 256, () => TILE);
     await ctx.route(USGS, async r => { await new Promise(x => setTimeout(x, 1200)); r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'image/png' }, body }); });
-    await page.evaluate(() => window.nvrQuality.stepDown('test'));
+    if (from === 'outside') await page.evaluate(() => window.nvrQuality.stepDown('test'));
+    else await page.evaluate(() => new Promise(done => {
+      const m = window.__nvrMap();
+      const on = () => { m.off('render', on); window.nvrQuality.stepDown('test'); done(); };
+      m.on('render', on); m.triggerRepaint();
+    }));
     const bare = [], t0 = Date.now();
     for (const ms of [50, 250, 600, 1000]) { await page.waitForTimeout(Math.max(0, ms - (Date.now() - t0))); bare.push(await share(page, GROUND_STD)); }
     t.diagnostic(`bare ground after the step down: ${bare.map(x => (x * 100).toFixed(2) + '%').join(', ')}`);
