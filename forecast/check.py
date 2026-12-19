@@ -13,7 +13,9 @@ reading code where possible:
    hour, and so do the water squares' tables (fc/water/), which also agree
    with the spot and buoy tables wherever both hold the same square.
 5. Sky cover: the table at each buoy against the gridpoint's skyCover for the
-   same hour, like the wind. The 12-hour chance of rain is not checked this
+   same hour, like the wind. For wind and sky alike only the hours from our
+   main issue are graded; the hours a layer lists in `earlier` are reported
+   apart as information. The 12-hour chance of rain is not checked this
    way: the gridpoint's probabilityOfPrecipitation comes in periods of its
    own length (an hour to several days, checked 19 Dec 2026), not the
    national grid's 12-hour periods, so the two cannot be set side by side.
@@ -110,15 +112,48 @@ def parse_dur(s):
     return t, t + dt.timedelta(days=int(m.group(1) or 0), hours=int(m.group(2) or 0))
 
 
+def compare(meta, s, g, fields, earlier):
+    """Our hours at one square against the gridpoint's for the same hours.
+    Hours that came from our main issue are graded; hours in `earlier`
+    (the layer's own list of hours from an earlier issue, the days 4-7 file
+    among them) are counted apart, as information only: the website may
+    carry a newer forecaster update for them. Returns (agree, differ, lines)
+    for the main issue and for the earlier hours."""
+    main, early = [0, 0, []], [0, 0, []]
+    for name, ours, conv, tol in fields:
+        if name not in g:
+            continue
+        blocks = [(parse_dur(v['validTime']), v['value']) for v in g[name]['values']]
+        for t, mine in zip(hours(meta), s['v'][ours]):
+            if mine is None:
+                continue
+            theirs = next((v for (a, b2), v in blocks if a <= t < b2), None)
+            if theirs is None:
+                continue
+            e = earlier.get(build.iso(t))
+            r = early if e else main
+            if abs(conv(theirs) - mine) <= tol:
+                r[0] += 1
+            else:
+                r[1] += 1
+                r[2].append(f'  {name} {t:%d %H}Z ours {mine} theirs {conv(theirs):.1f}' + (f' (ours issued {e[:16]})' if e else ''))
+    return main, early
+
+
 def check_gridpoint(meta, tiles, out, wind_buoys):
-    """Wind, gust and air temperature at every buoy against the Weather
-    Service's own forecast for that square (api.weather.gov). Its copy can
-    be issued at a different time from ours, so a few hours may differ; a
-    place where more than a fifth of the hours differ fails, because a wrong
-    square or a decoding error makes most hours differ."""
+    """Wind, gust, air temperature and sky cover at every buoy against the
+    Weather Service's own forecast for that square (api.weather.gov). Only
+    the hours from our main issue are graded: a place where more than a
+    fifth of them differ fails, because a wrong square or a decoding error
+    makes most hours differ (the website's copy can carry a forecaster
+    update newer than our file, so a few may differ). Hours a layer lists
+    in `earlier` came from an earlier issue (the hours before the newest
+    file starts, and days 4-7 from their own file); they are reported apart
+    and never fail the check."""
     S = requests.Session()
     S.headers['User-Agent'] = build.UA
     bad = 0
+    sky_ok = meta['layers'].get('sky', {}).get('ok')
     for b in wind_buoys:
         t0, ref = place(tiles, 'buoy:' + b)
         if ref is None or 'n' not in ref:
@@ -129,45 +164,26 @@ def check_gridpoint(meta, tiles, out, wind_buoys):
         la, lo = s['src']
         pt = S.get(f'https://api.weather.gov/points/{la:.4f},{lo:.4f}', timeout=60).json()['properties']
         g = S.get(pt['forecastGridData'], timeout=60).json()['properties']
-        agree = differ = 0
-        worst = []
-        for name, ours, conv, tol in (('windSpeed', 'wspd', lambda v: v / 1.852, 1.0), ('windGust', 'gust', lambda v: v / 1.852, 1.0),
-                                      ('temperature', 'air', lambda v: v * 9 / 5 + 32, 2.0)):
-            blocks = [(parse_dur(v['validTime']), v['value']) for v in g[name]['values']]
-            for t, mine in zip(hours(meta), s['v'][ours]):
-                if mine is None:
-                    continue
-                theirs = next((v for (a, b2), v in blocks if a <= t < b2), None)
-                if theirs is None:
-                    continue
-                if abs(conv(theirs) - mine) <= tol:
-                    agree += 1
-                else:
-                    differ += 1
-                    worst.append(f'  {name} {t:%d %H}Z ours {mine} theirs {conv(theirs):.1f}')
-        share = differ / max(1, agree + differ)
-        if meta['layers'].get('sky', {}).get('ok') and 'sky' in s['v'] and 'skyCover' in g:
-            # Sky cover, on its own line: its own issue time.
-            blocks = [(parse_dur(v['validTime']), v['value']) for v in g['skyCover']['values']]
-            sa = sd = 0
-            for t, mine in zip(hours(meta), s['v']['sky']):
-                theirs = next((v for (a, b2), v in blocks if a <= t < b2), None)
-                if mine is None or theirs is None:
-                    continue
-                if abs(theirs - mine) <= 5:
-                    sa += 1
-                else:
-                    sd += 1
-                    worst.append(f'  skyCover {t:%d %H}Z ours {mine} theirs {theirs}')
-            out.append(f"NWS grid sky cover at buoy {b} (ours {meta['layers']['sky']['issued'][:16]}): {sa} hours agree within 5%, {sd} differ")
-            if sd / max(1, sa + sd) > 0.2:
-                bad += 1
-                out += worst[-6:]
-        out.append(f"NWS grid at buoy {b} ({pt['gridId']} {pt['gridX']},{pt['gridY']}, their copy {g['updateTime'][:16]}Z, ours {meta['layers']['wind']['issued'][:16]}): "
-                   f'{agree} values agree, {differ} differ')
-        if share > 0.2:
+        wind = meta['layers']['wind']
+        (agree, differ, worst), (ea, ed, eworst) = compare(
+            meta, s, g, (('windSpeed', 'wspd', lambda v: v / 1.852, 1.0), ('windGust', 'gust', lambda v: v / 1.852, 1.0),
+                         ('temperature', 'air', lambda v: v * 9 / 5 + 32, 2.0)), wind.get('earlier') or {})
+        out.append(f"NWS grid at buoy {b} ({pt['gridId']} {pt['gridX']},{pt['gridY']}, their copy {g['updateTime'][:16]}Z, ours {wind['issued'][:16]}): "
+                   f'{agree} values agree, {differ} differ; earlier issue hours (not graded, the website may carry a newer forecaster update): {ea} agree, {ed} differ')
+        if differ / max(1, agree + differ) > 0.2:
             bad += 1
             out += worst[:6]
+        out += ['  (information)' + w[1:] for w in eworst[:3]]
+        if sky_ok and 'sky' in s['v'] and 'skyCover' in g:
+            # Sky cover, on its own lines: its own issue time.
+            sky = meta['layers']['sky']
+            (sa, sd, sworst), (sea, sed, seworst) = compare(meta, s, g, (('skyCover', 'sky', lambda v: v, 5),), sky.get('earlier') or {})
+            out.append(f"NWS grid sky cover at buoy {b} (ours {sky['issued'][:16]}): {sa} hours agree within 5%, {sd} differ; "
+                       f'earlier issue hours (not graded, the website may carry a newer forecaster update): {sea} agree, {sed} differ')
+            if sd / max(1, sa + sd) > 0.2:
+                bad += 1
+                out += sworst[:6]
+            out += ['  (information)' + w[1:] for w in seworst[:3]]
     return bad
 
 

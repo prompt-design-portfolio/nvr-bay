@@ -181,3 +181,29 @@ shows the water levels.
   Potomac river-mouth buoys. Annapolis buoy waves are back.
 - **Pattern so far:** six mornings running, no scheduled run started in the
   early-morning window.
+
+## 19 Dec 2026 (daily check, 7:19 am)
+
+- **Scheduled runs:** GitHub started neither of this morning's two (due
+  4:30 and 5:00 am Maryland time; 09:30 and 10:00 UTC). The report was built
+  by a run started by hand from the owners' account at 4:31 am (09:31 UTC),
+  which succeeded at 4:31 am. The Claude morning task started the job again
+  at 4:38 am (09:38 UTC); it succeeded and changed nothing. This check did
+  not need to start it.
+- **Every Bay report run since midnight Maryland time (actual starts):**
+  12:44 and 1:12 am (05:44 and 06:12 UTC), scheduled, about five hours late
+  for last night's 7:45 and 8:15 pm slots, both succeeded; 4:31 am (09:31
+  UTC), by hand, succeeded; 4:38 am (09:38 UTC), by hand, succeeded.
+- **Compared with NOAA:** 36 NOAA tides-and-currents values (water
+  temperature, wind, pressure, water level), all the same as the source.
+  No mismatches.
+- **Not compared by the tool:** the NOAA buoy (NDBC) values; links listed for
+  a check by eye.
+- **Not reporting:** Patapsco, Susquehanna and Upper Potomac buoys (all
+  readings; out for winter); Thomas Point Light water temperature; Lewisetta
+  salinity; dissolved oxygen and turbidity at the Annapolis, Gooses Reef and
+  Potomac river-mouth buoys.
+- **Internal draft check:** recorded the day and drafted nothing (internal
+  only).
+- **Pattern so far:** seven mornings running, no scheduled run started in the
+  early-morning window.

@@ -172,15 +172,29 @@ NDFD_SKY = {'sky': ('YAUZ98', 'YAUZ97')}
 NDFD_POP = {'pop12': ('YDUZ98', 'YDUZ97')}
 
 
+BUCKET = 'https://noaa-ndfd-pds.s3.amazonaws.com/'
+# At most this many earlier days 1-3 files are looked at per element to
+# cover the table hours before the newest file starts. Files come about
+# twice an hour and only the messages needed are read from each (below).
+# The usual 4 hours look at about 7 files; 10 leaves room for a missing or
+# unreadable file without leaving the oldest hour empty.
+EARLY_KEYS = 10
+
+
+def ndfd_keys(elem, header, day):
+    """Every file in the bucket for an element and header on a UTC day,
+    oldest first."""
+    r = get(f'{BUCKET}?list-type=2&prefix=wmo/{elem}/{day:%Y/%m/%d}/{header}&max-keys=1000')
+    keys = re.findall(r'<Key>([^<]+)</Key>', r.text)
+    return sorted(keys, key=lambda k: k.rsplit('_', 1)[-1])
+
+
 def ndfd_key(elem, header, now):
     """The newest file for an element and header, today or yesterday (UTC)."""
     for back in (0, 1):
-        d = (now - dt.timedelta(days=back)).strftime('%Y/%m/%d')
-        r = get(f'https://noaa-ndfd-pds.s3.amazonaws.com/?list-type=2&prefix=wmo/{elem}/{d}/{header}&max-keys=1000')
-        keys = re.findall(r'<Key>([^<]+)</Key>', r.text)
-        keys = [k for k in keys if k.rsplit('_', 1)[-1] <= now.strftime('%Y%m%d%H%M')]
+        keys = [k for k in ndfd_keys(elem, header, now - dt.timedelta(days=back)) if k.rsplit('_', 1)[-1] <= now.strftime('%Y%m%d%H%M')]
         if keys:
-            return sorted(keys, key=lambda k: k.rsplit('_', 1)[-1])[-1]
+            return keys[-1]
     return None
 
 
@@ -242,12 +256,148 @@ def period_start(h, valid):
     return valid - dt.timedelta(hours=eccodes.codes_get(h, 'lengthOfTimeRange') * hours)
 
 
-def read_ndfd(now, tmp, elems=None, mapping=None):
+def message_info(h, mapping):
+    """One GRIB message as (valid time, values on our grid, issue time,
+    period start), and the mapping, made afresh if the grid differs."""
+    import eccodes
+    if mapping is None or eccodes.codes_get(h, 'numberOfPoints') != mapping[2].size:
+        la = eccodes.codes_get_array(h, 'latitudes')
+        lo = eccodes.codes_get_array(h, 'longitudes')
+        mapping = nearest_map(la, lo)
+    valid = grib_time(h, 'validity')
+    return (valid, grib_values(h)[mapping[0]], grib_time(h, 'data'), period_start(h, valid)), mapping
+
+
+def read_file(key, tmp, mapping):
+    """Every message of one file, downloaded whole."""
+    part = []
+    path = os.path.join(tmp, key.replace('/', '_'))
+    with open(path, 'wb') as f:
+        f.write(get(BUCKET + key, timeout=300).content)
+    try:
+        for h in grib_messages(path):
+            m, mapping = message_info(h, mapping)
+            part.append(m)
+    finally:
+        os.remove(path)
+    return part, mapping
+
+
+HEAD = 256  # bytes read past a message: the next one's WMO heading and GRIB length
+
+
+def head_messages(key):
+    """The raw GRIB messages of a file from its start, one at a time, each
+    read on its own with a byte range, so a caller that stops early
+    downloads only what it used. In the bucket's files each message follows
+    a short WMO heading (about 40 bytes, "****...****" and "YAUB12 KWBN
+    191016"); the GRIB 2 length in a message's first 16 bytes says where it
+    ends, and each read takes the next HEAD bytes too, to find the next."""
+    url = BUCKET + key
+
+    def fetch(a, b):
+        r = get(url, headers={'Range': f'bytes={a}-{b}'})
+        if r.status_code != 206:
+            raise RuntimeError(f'{key}: byte range not served (HTTP {r.status_code})')
+        return r.content
+    off = 0
+    buf = fetch(0, HEAD - 1)
+    while True:
+        i = buf.find(b'GRIB')
+        if i < 0:
+            if len(buf) < HEAD:
+                return  # the end of the file
+            raise RuntimeError(f'{key}: no GRIB message near byte {off}')
+        if len(buf) < i + 16 or buf[i + 7] != 2:
+            raise RuntimeError(f'{key}: no GRIB 2 message at byte {off + i}')
+        n = int.from_bytes(buf[i + 8:i + 16], 'big')
+        start = off + i
+        got = fetch(start, start + n + HEAD - 1)
+        if len(got) < n or got[n - 4:n] != b'7777':
+            raise RuntimeError(f'{key}: message at byte {start} cut short')
+        yield got[:n]
+        off, buf = start + n, got[n:]
+
+
+def decode_message(raw, mapping):
+    import eccodes
+    h = eccodes.codes_new_from_message(raw)
+    try:
+        return message_info(h, mapping)
+    finally:
+        eccodes.codes_release(h)
+
+
+def read_head(key, stop, mapping):
+    """The messages at the start of a file whose hour (or period) starts
+    before `stop`, read message by message; reading stops at the first one
+    that does not (the files hold their times in order). Returns the
+    messages, the mapping and the bytes read."""
+    part, nbytes = [], 0
+    for raw in head_messages(key):
+        nbytes += len(raw)
+        m, mapping = decode_message(raw, mapping)
+        if m[3] >= stop:
+            break
+        part.append(m)
+    return part, mapping, nbytes
+
+
+def read_earlier(elem, header, now, main_key, need, first, mapping):
+    """The table hours in `need` (before the newest days 1-3 file starts),
+    each from the newest earlier file that holds it. Walks back through the
+    bucket's earlier files, newest first, reading from each only the
+    messages that start before the hours already covered by newer files,
+    and stops once every hour in `need` is covered, or after EARLY_KEYS
+    files. A file that cannot be read is skipped; an hour no file covers is
+    left empty."""
+    got, used, looked, nbytes = [], [], 0, 0
+
+    def covered(t):
+        return any(m[3] <= t <= m[0] for m in got)
+
+    def walk():
+        for back in (0, 1):
+            try:
+                keys = ndfd_keys(elem, header, now - dt.timedelta(days=back))
+            except Exception as e:
+                log(f'NDFD {elem}: earlier files could not be listed:', repr(e))
+                return
+            yield from (k for k in reversed(keys) if k < main_key)
+
+    stop = first  # the newest file starts here
+    for key in walk():
+        if all(covered(t) for t in need):
+            break
+        if looked == EARLY_KEYS:
+            log(f'NDFD {elem}: stopped after {EARLY_KEYS} earlier files;', ', '.join(iso(t) for t in need if not covered(t)), 'left empty')
+            break
+        looked += 1
+        try:
+            part, mapping, n = read_head(key, stop, mapping)
+        except Exception as e:  # an earlier file that cannot be read is skipped
+            log(f'NDFD {elem}: earlier file {key} could not be read:', repr(e))
+            continue
+        nbytes += n
+        if part:
+            used.append(key.rsplit('_', 1)[-1])
+            got += part
+            stop = min(stop, min(m[3] for m in part))
+    left = [iso(t) for t in need if not covered(t)]
+    log(f'NDFD {elem}: {len(need)} hours before the newest file from', ', '.join(used) or 'no earlier file',
+        f'({looked} looked at, {len(got)} messages, {nbytes / 1e6:.1f} MB)' + (f'; no earlier file holds {", ".join(left)}' if left else ''))
+    return got, mapping
+
+
+def read_ndfd(now, tmp, elems=None, mapping=None, need_from=None):
     """{elem: [(valid time, values on our grid, issue time, period start)]},
     the issue time, the source square each of our cells uses. `elems`
     defaults to the wind's four; `mapping` (from an earlier read of the same
-    grid) is reused when the file is on the same grid."""
-    import eccodes
+    grid) is reused when the file is on the same grid. The table hours from
+    `need_from` (default: the table's first hour) up to the newest days 1-3
+    file's first hour come from the newest earlier file that holds each."""
+    if need_from is None:
+        need_from = now.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=PAST)
     out, issued = {}, None
     for elem, headers in (elems or NDFD).items():
         msgs = []
@@ -257,29 +407,25 @@ def read_ndfd(now, tmp, elems=None, mapping=None):
             if not key:
                 raise RuntimeError(f'no {elem} file ({header}) found')
             keys.append(key)
-        # An earlier copy of the days 1-3 file covers the hours just before
-        # the newest one starts, so a buoy's latest reading has a forecast
-        # hour to stand beside. Each hour keeps the issue time it came from.
-        early = ndfd_key(elem, headers[0], now - dt.timedelta(hours=3))
-        if early and early not in keys:
-            keys.append(early)
-        for key in keys:
-            part = []
-            path = os.path.join(tmp, key.replace('/', '_'))
-            with open(path, 'wb') as f:
-                f.write(get('https://noaa-ndfd-pds.s3.amazonaws.com/' + key, timeout=300).content)
-            for h in grib_messages(path):
-                if mapping is None or eccodes.codes_get(h, 'numberOfPoints') != mapping[2].size:
-                    la = eccodes.codes_get_array(h, 'latitudes')
-                    lo = eccodes.codes_get_array(h, 'longitudes')
-                    mapping = nearest_map(la, lo)
-                ref = grib_time(h, 'data')
-                if key != early:
-                    issued = ref if issued is None or ref > issued else issued
-                valid = grib_time(h, 'validity')
-                part.append((valid, grib_values(h)[mapping[0]], ref, period_start(h, valid)))
-            os.remove(path)
+        first = None
+        for i, key in enumerate(keys):
+            part, mapping = read_file(key, tmp, mapping)
+            for m in part:
+                issued = m[2] if issued is None or m[2] > issued else issued
+            if i == 0 and part:
+                first = min(m[3] for m in part)
             msgs += part
+        # The hours just before the newest days 1-3 file starts, so a buoy's
+        # latest reading has a forecast hour to stand beside. Each hour
+        # keeps the issue time it came from.
+        need = []
+        t = need_from
+        while first is not None and t < first:
+            need.append(t)
+            t += dt.timedelta(hours=1)
+        if need:
+            early, mapping = read_earlier(elem, headers[0], now, keys[0], need, first, mapping)
+            msgs += early
         # For each hour (or period), the newest issue that gives it.
         best = {}
         for m in msgs:
@@ -519,7 +665,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         # Wind, gust, direction, air temperature.
         try:
-            nd, issued, nmap = read_ndfd(now, tmp)
+            nd, issued, nmap = read_ndfd(now, tmp, need_from=base)
             earlier = {}
             for t in table_t:
                 row = {e: held(nd[e], t) for e in NDFD}
@@ -541,7 +687,7 @@ def main():
             layers['wind'] = dict(ok=False, why=f'The Weather Service forecast grid could not be read this run ({type(e).__name__}).')
         # Sky cover: its own files and issue time, read apart from the wind.
         try:
-            sk, sk_issued, smap = read_ndfd(now, tmp, NDFD_SKY, nmap)
+            sk, sk_issued, smap = read_ndfd(now, tmp, NDFD_SKY, nmap, need_from=base)
             nmap = nmap or smap
             earlier = {}
             for t in table_t:
@@ -557,7 +703,7 @@ def main():
             layers['sky'] = dict(ok=False, why=f'The Weather Service sky cover forecast could not be read this run ({type(e).__name__}).')
         # The chance of rain: 12-hour periods only, kept as periods.
         try:
-            pp, pp_issued, pmap = read_ndfd(now, tmp, NDFD_POP, nmap)
+            pp, pp_issued, pmap = read_ndfd(now, tmp, NDFD_POP, nmap, need_from=base)
             P = periods(pp['pop12'], base, table_t[-1])
             earlier = {iso(e): iso(ref) for s0, e, _, ref in P if ref != pp_issued}
             layers['pop12'] = dict(ok=True, product='NWS National Digital Forecast Database (NDFD), 12-hour chance of precipitation', short='NWS forecast grid',
