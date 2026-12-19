@@ -38,7 +38,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    # The machine the baselines were taken on: Ubuntu 24.04, fonts-inter 4.0.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -59,6 +60,7 @@ jobs:
           sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-nvr-visual.conf
           fc-cache -f
           fc-match system-ui
+          test "$(fc-match -f '%{family[0]}' system-ui)" = Inter
       # The runner draws in software on two cores, four phone pages at once:
       # give the map up to 2.5 min to be still at each view (45 s locally).
       - name: No interface element moved, and the Standard map is today's
@@ -66,6 +68,7 @@ jobs:
         env:
           VISUAL_SETTLE_MS: '150000'
       - name: Quality tiers, the High picture, a failed imagery server, the flat map and credits
+        if: ${{ !cancelled() }}
         run: npm run test:quality
         env:
           VISUAL_SETTLE_MS: '150000'
