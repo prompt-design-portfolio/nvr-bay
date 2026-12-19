@@ -35,8 +35,9 @@ export const PROBE = Object.freeze({ frames: 40, warmup: 5, maxMs: 1500, retries
 // frames in ten take 34 ms or less (two 60 Hz frames).
 export const HIGH_IF = Object.freeze({ med: 20, p90: 34 });
 // While moving on high: step down if the median of the last 60 frames drawn
-// while moving is over 33 ms (under 30 a second).
-export const MOVING = Object.freeze({ frames: 60, med: 33 });
+// while moving is over 35 ms (under about 29 a second). A steady 30 a second
+// (33.3 ms, as on a phone in low-power mode) holds 30 and is not slow.
+export const MOVING = Object.freeze({ frames: 60, med: 35 });
 
 export const quantile = (xs, q) => {
   if (!xs.length) return null;

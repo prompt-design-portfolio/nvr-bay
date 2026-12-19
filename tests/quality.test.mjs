@@ -33,10 +33,13 @@ test('too few frames in the time allowed is standard', () => {
   assert.deepEqual([decideTier(frames(8, 200)).tier, decideTier(frames(8, 200)).why], ['standard', 'few-frames']);
 });
 
-test('moving: steps down only after a full window under 30 a second', () => {
+test('moving: steps down only after a full window under about 29 a second; a steady 30 holds', () => {
   assert.equal(movingTooSlow(frames(MOVING.frames - 1, 80)), false);
-  assert.equal(movingTooSlow(frames(MOVING.frames, 34)), true);
+  assert.equal(movingTooSlow(frames(MOVING.frames, 36)), true);
   assert.equal(movingTooSlow(frames(MOVING.frames, 30)), false);
+  // A phone held at 30 a second (low-power mode), with a little timer jitter.
+  assert.equal(movingTooSlow(frames(MOVING.frames, i => 1000 / 30 + (i % 3) - 1)), false);
+  assert.equal(movingTooSlow(frames(MOVING.frames, i => 1000 / 30 + (i % 2 ? 1 : 0))), false);
   // A few slow frames in a fast run do not.
   assert.equal(movingTooSlow(frames(MOVING.frames, i => (i % 4 === 0 ? 90 : 16.7))), false);
 });
