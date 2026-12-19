@@ -875,9 +875,12 @@ is running at the time).
     npm test                       # tests on real recorded answers (also run by checks.yml on every code push)
     npm run test:forecast          # the forecast program's tests (likewise)
     npm run test:layout            # the page in a real browser (Playwright's Chromium; not run by the checks)
-    npm run test:forecast-browser  # the forecast layers on the built site/map/fc (skipped without one)
+    npm run test:forecast-browser  # the forecast layers on the built site/map/fc (skipped without one; the
+                                   # one-layer-at-a-time test uses the saved 19 Dec forecast, clock held)
     npm run test:evening           # the 14 Dec evening, clock held
     node --test tests/fctable.browser.mjs tests/fctable-map.browser.mjs tests/va.browser.mjs
+                                   # va's forecast checks need Virginia's forecast first:
+                                   # python3 forecast/keep_live.py site/map/fc-va --group va
     node src/run.mjs               # the update that is due (does nothing if archived)
     node src/runs.mjs --due        # which update is due, and whether it is archived
     node src/run.mjs --rebuild-map # the page's ratings from the latest archived update

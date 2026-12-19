@@ -617,6 +617,19 @@ function initMap() {
       const pop = tapPop = new maplibregl.Popup({ maxWidth: '300px', className: 'fc-popup' }).setLngLat(e.lngLat).setDOMContent(h('p.sub', 'Loading the forecast…')).addTo(map);
       fc.tapCard(e.lngLat, barAt(), ti === 0).then(node => pop.setDOMContent(node));
     };
+    // For the tests: what a tap at a page point would open first, the same
+    // order as tap() (a spot dot, a buoy, a station, a zone, a restricted area),
+    // or null for open map (the forecast card).
+    window.nvrTapTarget = (x, y) => {
+      const r = map.getContainer().getBoundingClientRect(), pt = new maplibregl.Point(x - r.x, y - r.y);
+      if (dotAt(pt)) return 'spot';
+      if (buoyAt(pt)) return 'buoy';
+      const q = ids => map.queryRenderedFeatures(pt, { layers: ids.filter(id => map.getLayer(id)) }).length > 0;
+      if (q(LAYERS.filter(l => l.on && l.id !== 'restricted').map(l => `st-${l.id}`))) return 'station';
+      if (q(['zone-fill', 'zone-line'])) return 'zone';
+      if (q(ALLG(['restricted-fill']))) return 'restricted';
+      return null;
+    };
     // A double tap zooms on every view (red team P41): a single tap waits
     // until a second one is ruled out, and a double tap never opens anything.
     let tapWait = null, tapFirst = null;
@@ -2697,11 +2710,17 @@ window.nvrBuoyNear = (x, y) => {
 };
 // For the tests: the map's zoom and centre.
 // For the tests: where on screen a gold top-spot dot is, to tap it like a finger.
+// Only a dot a finger can reach: none under a control (the sign-up bar, the
+// time bar), and none beside a buoy marker, where the nearer of the two
+// opens, so a tap may open the buoy's table instead (Gooses Reef).
 window.nvrDotPoint = () => {
-  const f = map?.getLayer('spot-fc') ? map.queryRenderedFeatures({ layers: ['spot-fc'] })[0] : null;
-  if (!f) return null;
-  const q = map.project(f.geometry.coordinates), r = map.getContainer().getBoundingClientRect();
-  return { x: r.x + q.x, y: r.y + q.y, id: f.properties.id };
+  if (!map?.getLayer('spot-fc')) return null;
+  const r = map.getContainer().getBoundingClientRect();
+  for (const f of map.queryRenderedFeatures({ layers: ['spot-fc'] })) {
+    const q = map.project(f.geometry.coordinates), x = r.x + q.x, y = r.y + q.y;
+    if (document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas') && !window.nvrBuoyNear(x, y)) return { x, y, id: f.properties.id };
+  }
+  return null;
 };
 window.nvrHot = () => hot.stats();
 // For the tests: where a [lon, lat] point is on screen (page coordinates), to tap it like a finger.

@@ -48,18 +48,37 @@ const HAVE = fs.existsSync(path.join(SITE, 'map/fc/meta.json'));
 const skip = HAVE ? false : 'no built forecast in site/map/fc (run python3 forecast/build.py --out site/map/fc)';
 const BANNED = /\bsafe\b|\bshould (go|head)\b|\bgo out\b|good to go/i;
 
-async function open(width, height, opts = {}, query = '?waves=0&tour=0') {
+// The saved real forecast (tests/fixtures/forecast-2026-12-19) can stand in
+// for site/map/fc, with the clock set to just after it was built (9:40 pm
+// Fri 18 Dec, Maryland time), as layout.browser.mjs does: then a check needs
+// no build and does not depend on the day's weather or the real clock.
+const FCX = path.join(ROOT, 'tests', 'fixtures', 'forecast-2026-12-19', 'fc');
+const FC_AT = new Date('2026-12-19T02:40:00Z');
+async function routeFc(ctx) {
+  await ctx.route('**/map/fc/**', r => {
+    const rel = decodeURIComponent(new URL(r.request().url()).pathname).replace(/^\/map\/fc\//, '');
+    const f = path.join(FCX, rel);
+    if (fs.existsSync(f) && fs.statSync(f).isFile()) return r.fulfill({ contentType: rel.endsWith('.png') ? 'image/png' : 'application/json', body: fs.readFileSync(f) });
+    if (fs.existsSync(`${f}.gz`)) return r.fulfill({ contentType: 'application/json', body: zlib.gunzipSync(fs.readFileSync(`${f}.gz`)) });
+    return r.fulfill({ status: 404, body: '' });
+  });
+}
+const mapShot = async page => { const box = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); return (await page.screenshot({ clip: box })).toString('base64'); };
+
+async function open(width, height, { fixture = false, ...opts } = {}, query = '?waves=0&tour=0') {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, ...opts });
+  if (fixture) await routeFc(ctx);
   // USGS's background is stood in for by one plain tile, so the counts never depend on its servers.
   await ctx.route('https://basemap.nationalmap.gov/**', r => r.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
   // Spot checks need rated spots. Striped bass, the first-visit fish, is not
   // rated while the owners' season calendar is empty, so open on white perch.
   await ctx.addInitScript(() => { if (!localStorage.getItem('nvr-hot-species')) localStorage.setItem('nvr-hot-species', JSON.stringify('white-perch')); });
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+  if (fixture) await page.clock.install({ time: FC_AT });
   await page.goto(URL_ + query); await page.waitForSelector('body[data-map-ready]', { timeout: 60000 });
   await page.waitForTimeout(500);
   // The map as it opened, with no forecast layer on, for the wash count.
-  if (query.includes('waves=0')) { await page.waitForTimeout(1500); const box = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); page.baseline = (await page.screenshot({ clip: box })).toString('base64'); }
+  if (query.includes('waves=0')) { await page.waitForTimeout(1500); page.baseline = await mapShot(page); }
   return { ctx, page };
 }
 const layer = (page, id) => page.evaluate(id => [...document.querySelectorAll('#layer-list input')].find(e => e.dataset.layer === id).click(), id);
@@ -77,8 +96,10 @@ async function washPixels(page) {
   const box = await page.$eval('#map', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
   const png = (await page.screenshot({ clip: box })).toString('base64');
   // The water is blue under the satellite picture (14 Dec 2026), so the wash
-  // is the cool colour the forecast adds: pixels bluer and brighter than the
-  // same pixel on the map as it opened, before any forecast layer was on.
+  // is the cool colour the forecast adds: pixels of a cool colour that differ
+  // from the same pixel on the map as it opened, before any forecast layer
+  // was on (the ramp's navy steps darken the blue water, its pale steps
+  // brighten it).
   return page.evaluate(async ([b64, base]) => {
     const read = async src => { const img = new Image(); img.src = `data:image/png;base64,${src}`; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
@@ -86,7 +107,7 @@ async function washPixels(page) {
     const d = await read(b64), o = base ? await read(base) : null; let wash = 0, gold = 0;
     for (let i = 0; i < d.length; i += 4) {
       const cool = d[i + 2] > d[i] + 25 && d[i + 2] > 40;
-      if (cool && (!o || o.length !== d.length || (d[i + 2] - o[i + 2]) + (d[i + 1] - o[i + 1]) > 30)) wash++;
+      if (cool && (!o || o.length !== d.length || Math.abs(d[i] - o[i]) + Math.abs(d[i + 1] - o[i + 1]) + Math.abs(d[i + 2] - o[i + 2]) > 30)) wash++;
       if (d[i] > 200 && d[i + 1] > 150 && d[i + 1] < 215 && d[i + 2] < 90) gold++;
     }
     return { wash, gold, all: d.length / 4 };
@@ -95,10 +116,12 @@ async function washPixels(page) {
 const stats = page => page.evaluate(() => window.nvrForecastStats.get());
 const NUMBER = { 'fc-wind': /^\d+ (kn|mph)$/, 'fc-waves': /^\d+\.\d ft( · \d+ s)?$/, 'fc-current': /^\d+\.\d kn$/ };
 
-test('one forecast layer at a time: wash, marks and numbers, each named with its model', { skip }, async () => {
-  const { ctx, page } = await open(390, 844);
+test('one forecast layer at a time: wash, marks and numbers, each named with its model', async () => {
+  const { ctx, page } = await open(390, 844, { fixture: true });
   // Measured at the current hour (the bar may open on tomorrow morning).
   for (let i = 0; i < 60 && !(await page.$eval('#t-prev', e => e.disabled)); i++) await page.click('#t-prev');
+  // The baseline is the map at the hour measured: the heat differs between hours.
+  await page.waitForTimeout(1500); page.baseline = await mapShot(page);
   const before = await washPixels(page);
   assert.ok(before.wash < before.all * 0.02, 'no wash before a forecast layer is on');
   for (const id of ['fc-wind', 'fc-waves', 'fc-current']) {
@@ -181,8 +204,15 @@ test('Layers turns the forecast off; the Hot Map stays on', { skip }, async () =
 
 test('tapping open water: the forecast, labelled, and any buoy reading kept apart', { skip }, async () => {
   const { ctx, page } = await open(390, 844);
-  // Open water well away from any buoy marker (a buoy tap opens its table).
-  const at = await page.evaluate(() => window.nvrScreen(-76.28, 38.29));
+  // Open water well away from any buoy marker (a buoy tap opens its table),
+  // and clear of spot dots and zones, which change with each update's
+  // ratings: the first of a few open-water points where a tap opens nothing else.
+  let at = null;
+  for (const [lon, lat] of [[-76.28, 38.29], [-76.25, 38.2], [-76.33, 38.4], [-76.2, 38.1], [-76.35, 38.75]]) {
+    const p = await page.evaluate(([x, y]) => window.nvrScreen(x, y), [lon, lat]);
+    if (await page.evaluate(([x, y]) => window.nvrTapTarget(x, y) === null && document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas'), [p.x, p.y])) { at = p; break; }
+  }
+  assert.ok(at, 'a point of open water with nothing else under it');
   await page.mouse.click(at.x, at.y); await page.waitForTimeout(1500);
   const card = await page.$eval('#fc-tap', e => ({ hidden: e.hidden, text: e.innerText, r: e.getBoundingClientRect().toJSON() }));
   assert.equal(card.hidden, false);
