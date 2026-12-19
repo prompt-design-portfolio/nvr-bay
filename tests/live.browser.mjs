@@ -13,6 +13,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -24,10 +25,16 @@ const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = createRequire(process.cwd() + '/')('playwright')); }
 
-// The ratings files are built from the archive, not kept in the repository.
-if (!fs.existsSync(path.join(SITE, 'map/ratings/index.json'))) execFileSync('node', ['src/run.mjs', '--rebuild-map'], { cwd: ROOT, stdio: 'ignore' });
-const REPORT = JSON.parse(fs.readFileSync(path.join(SITE, 'data/latest.json'), 'utf8'));
-const RATED = JSON.parse(fs.readFileSync(path.join(SITE, 'map/ratings/striped-bass.json'), 'utf8'));
+// The rules files the page reads are built from rules/*.yaml with the map.
+if (!fs.existsSync(path.join(SITE, 'map/rules/striped-bass.json'))) execFileSync('node', ['src/run.mjs', '--rebuild-map'], { cwd: ROOT, stdio: 'ignore' });
+// The 12:30 pm update of 18 Dec 2026 (tests/fixtures/light-2026-12-18)
+// stands in for the site's own report and ratings, so a later update
+// cannot change what the tests see.
+const FIX = path.join(ROOT, 'tests', 'fixtures', 'light-2026-12-18');
+const fixture = f => { const b = fs.readFileSync(path.join(FIX, f)); return f.endsWith('.gz') ? zlib.gunzipSync(b) : b; };
+const OVER = { '/data/latest.json': 'latest.json.gz', '/map/ratings/index.json': 'index.json', '/map/ratings/stations.json': 'stations.json', '/map/ratings/striped-bass.json': 'striped-bass.json.gz' };
+const REPORT = JSON.parse(fixture('latest.json.gz'));
+const RATED = JSON.parse(fixture('striped-bass.json.gz'));
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.pmtiles': 'application/octet-stream' };
 // The site as GitHub Pages serves it; the light file is whatever the test
@@ -43,6 +50,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(serve.live));
   }
   if (p === '/data/latest.json' && serve.report) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(serve.report)); }
+  if (OVER[p]) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(fixture(OVER[p])); }
   let f = path.join(SITE, p);
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
   if (!f.startsWith(SITE) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }

@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { livePath, liveFits, loadLive, withLive, headerLine, alertsLabel, worksAgainst, ratedAt, LIVE_FORMAT, LIVE_WAIT } from '../site/live.js';
@@ -15,8 +16,11 @@ import { isOld, measuredText, OLD_AFTER, alertsInForce, updateLine, mark, plainA
 import { loadRules } from '../src/hotmap.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// The committed Maryland report, from the 12:30 pm update of 18 Dec 2026.
-const REPORT = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/data/latest.json'), 'utf8'));
+// The Maryland report and striped bass ratings of the 12:30 pm update of
+// 18 Dec 2026, kept as a fixture so a later update cannot change the test.
+const FIX = path.join(ROOT, 'tests', 'fixtures', 'light-2026-12-18');
+const gz = f => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(FIX, f))).toString('utf8'));
+const REPORT = gz('latest.json.gz');
 const RULES = loadRules(path.join(ROOT, 'rules'));
 const STRIPER = RULES.find(r => r.species === 'striped-bass');
 const AT = Date.parse('2026-12-18T14:40:00-05:00'); // 2:40 pm, after the 2:30 pm light refresh
@@ -241,9 +245,9 @@ test('oxygen and clarity: a newer reading empties the line, but the station stil
 
 // The seasonal rule (rules' seasonal_temp: in the cool months, warmer water
 // than most of the Bay is better), by the same scoring code.
-const RATINGS = fs.existsSync(path.join(ROOT, 'site/map/ratings/striped-bass.json')) ? JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/ratings/striped-bass.json'), 'utf8')) : null;
+const RATINGS = gz('striped-bass.json.gz');
 const PLACES = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/map/places.json'), 'utf8'));
-test('works against: the seasonal water rule, by the same scoring code', { skip: !RATINGS && 'ratings not built (node src/run.mjs --rebuild-map)' }, () => {
+test('works against: the seasonal water rule, by the same scoring code', () => {
   const spot = PLACES.spots.find(x => x.id === 'ninefoot-knoll-shoal');
   const rsA = RATINGS.spots.find(x => x.id === spot.id); // rated on Annapolis (8575512), 49.1°F
   assert.equal(rsA.temp.st, '8575512');
