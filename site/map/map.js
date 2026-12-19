@@ -2450,8 +2450,8 @@ function foldJoinbar() {
   if (fold === bar.classList.contains('folded')) return;
   bar.classList.toggle('folded', fold);
   chip.hidden = !fold; chip.setAttribute('aria-expanded', String(!fold));
-  // The bar's top edge moved: the tap card above it follows.
-  placeTapCard();
+  // The bar's top edge moved: the tap card and the Layers list above it follow.
+  placeTapCard(); placeLayers();
 }
 $('#jb-fold').addEventListener('click', () => { jbUser = 'fold'; store.set(JB_FOLD, { day: today }); foldJoinbar(); $('#jb-chip').focus({ preventScroll: true }); });
 $('#jb-chip').addEventListener('click', () => { jbUser = 'open'; jbWas = jbNow(); store.set(JB_FOLD, null); foldJoinbar(); $('#joinbar-email').focus({ preventScroll: true }); });
@@ -2571,12 +2571,18 @@ function syncTicks() {
 // left for it: the sheet then drops to its one line, so every row can be
 // reached.
 const layersOpen = () => !$('#layers').hidden;
+// The list ends above the sign-up (open or folded), or above the time bar
+// when there is no sign-up on the map, so it covers neither (UI polish, decision 4).
+const layersFloor = () => { const jb = $('#joinbar'); return (jb && jb.offsetParent && !jb.hidden ? jb : $('#timebar')).getBoundingClientRect().top; };
 function placeLayers() {
   const el = $('#layers'); if (el.hidden) return;
-  const dock = $('.top-dock').getBoundingClientRect(), btn = $('#layers-btn').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
+  const dock = $('.top-dock').getBoundingClientRect(), btn = $('#layers-btn').getBoundingClientRect();
   const top = Math.round(btn.bottom - dock.top + 6);
   el.style.top = `${top}px`;
-  el.style.maxHeight = `${Math.max(120, Math.floor(tb.top - 8 - (dock.top + top)))}px`;
+  // Too little room above the sign-up for a useful list (a phone on its
+  // side): the list runs down to the time bar, over the sign-up, as before.
+  const start = dock.top + top, jb = layersFloor(), floor = jb - 8 - start >= 120 ? jb : $('#timebar').getBoundingClientRect().top;
+  el.style.maxHeight = `${Math.max(120, Math.floor(floor - 8 - start))}px`;
   moreCue();
 }
 // A fade and "More" at the bottom edge while rows are hidden below it.
@@ -2586,8 +2592,8 @@ let sheetBeforeLayers = null;
 function showLayers(on) {
   const el = $('#layers');
   if (on && !wide() && sheet !== 'closed') {
-    const btn = $('#layers-btn').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
-    if (tb.top - btn.bottom - 14 < 260) { sheetBeforeLayers = sheet; setSheet('closed'); }
+    const btn = $('#layers-btn').getBoundingClientRect();
+    if (layersFloor() - btn.bottom - 14 < 260) { sheetBeforeLayers = sheet; setSheet('closed'); }
   }
   // Closing Layers puts the sheet back as it was.
   if (!on && sheetBeforeLayers) { if (sheet === 'closed') setSheet(sheetBeforeLayers); sheetBeforeLayers = null; }
