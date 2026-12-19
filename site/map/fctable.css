@@ -66,7 +66,7 @@ table.fcs-t td.fcs-rain.fcs-past { background: #111; }
 .fcs-rib-days { position: absolute; left: 0; right: 0; top: 20px; height: 20px; }
 .fcs-rib-days span { position: absolute; top: 0; font-size: 11px; font-weight: 700; color: var(--ash, #a3a3a3); padding-left: 3px; overflow: hidden; white-space: nowrap; box-sizing: border-box; border-left: 1px solid var(--seam, #262626); }
 .fcs-rib-frame { position: absolute; top: 0; height: 20px; border: 2px solid var(--white, #fff); border-radius: 4px; pointer-events: none; box-sizing: border-box; min-width: 6px; }
-.fcs-nav { position: sticky; bottom: 0; z-index: 4; margin: 0; padding: 4px 0; background: var(--black, #000); font-size: 13px; color: var(--ash, #a3a3a3); }
+.fcs-nav { margin: 0; padding: 4px 0; font-size: 13px; color: var(--ash, #a3a3a3); }
 .fcs-nav b { color: var(--white, #fff); font-weight: 700; }
 .fcs-src { margin: 6px 0 0; padding-left: 16px; }
 .fcs .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

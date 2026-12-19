@@ -462,7 +462,7 @@ the water squares, sky and rain, its tap card has no "Full table" button
 and a point link there says the hour-by-hour table for any point is not
 in this forecast yet.
 
-Known limits, for the owners: the hour columns are 26 px wide (the whole
+Known limits, accepted by Corey on 19 Dec 2026: the hour columns are 26 px wide (the whole
 column, 44 px tall, is the target), as 12 columns of 44 px cannot fit
 across 390 px; the ribbon's days are sized by their number of forecast
 times, so a 6-hourly day is about 18 px of it (the whole ribbon is a 44 px
@@ -488,8 +488,8 @@ no numbers; a forecast that failed to build shows "Forecast not
 available" with nothing filled in. A table asks for the buoys' readings
 afresh each time it opens, so a reading held from earlier in the visit is
 never shown when nothing loads. "Not for navigation" is above the table
-and under its ribbon, held at the foot of the screen while the table is
-in view.
+and again under its ribbon, in the page's flow so it never covers a row
+(Corey, 19 Dec 2026).
 
 `tests/fctable.browser.mjs` checks the table on its own with made-up
 numbers (columns, notes, rain, the ribbon, colours and contrast, CIEDE2000

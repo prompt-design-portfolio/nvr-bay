@@ -335,9 +335,13 @@ test('Not for navigation stays in sight above and below the table, and gold is n
     const sec = document.querySelector('#ctx section.fc'), t = sec.querySelector('.fcs-t').getBoundingClientRect();
     const nav = [...document.querySelectorAll('#ctx *')].filter(e => e.children.length === 0 && /Not for navigation/.test(e.textContent)).map(e => e.getBoundingClientRect().top);
     const gold = [...sec.querySelectorAll('td')].filter(e => /rgb\(235, 185, 42\)/.test(getComputedStyle(e).backgroundColor) || /rgb\(235, 185, 42\)/.test(getComputedStyle(e).color)).map(e => e.className);
-    return { above: nav.some(y => y < t.top), below: nav.some(y => y > t.bottom), gold, navNote: !!document.querySelector('.nav-note')?.offsetParent };
+    const line = sec.querySelector('.fcs-nav'), rib = line.previousElementSibling.getBoundingClientRect();
+    return { above: nav.some(y => y < t.top), below: nav.some(y => y > t.bottom), gold, navNote: !!document.querySelector('.nav-note')?.offsetParent,
+      pos: getComputedStyle(line).position, underRibbon: line.getBoundingClientRect().top >= rib.bottom - 1 };
   });
   assert.ok(f.above && f.below, 'above and below the table');
+  assert.equal(f.pos, 'static', 'the line under the table sits in the flow and never covers a row (Corey, 19 Dec 2026)');
+  assert.ok(f.underRibbon, 'the line sits under the ribbon');
   assert.deepEqual(f.gold, [], 'no value cell is gold: gold marks only the chosen hour (its header and outline) and the visitor\'s limits');
   await ctx.close();
 });
