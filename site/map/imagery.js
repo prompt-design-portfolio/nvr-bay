@@ -40,9 +40,10 @@ export function createImagery({ getMap, quality, reduced = () => matchMedia('(pr
   const map = () => getMap();
   const graded = () => quality.on('grade');
   // The paint for any copy of the picture.
+  // The grade and the fade are separate flags: either can be off alone.
   const paint = (fade) => {
-    if (!graded()) return { ...STANDARD_PAINT };
-    return { ...GRADE, 'raster-fade-duration': quality.on('fade') ? (reduced() ? 0 : fade) : STANDARD_PAINT['raster-fade-duration'] };
+    const look = graded() ? { ...GRADE } : { 'raster-saturation': STANDARD_PAINT['raster-saturation'], 'raster-brightness-max': STANDARD_PAINT['raster-brightness-max'] };
+    return { ...look, 'raster-fade-duration': quality.on('fade') ? (reduced() ? 0 : fade) : STANDARD_PAINT['raster-fade-duration'] };
   };
   const wantHd = () => quality.on('hd') && dpr() >= 1.5;
   const wantLo = () => wantHd() && quality.on('underlay');
