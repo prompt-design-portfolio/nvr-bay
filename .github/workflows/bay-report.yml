@@ -1,11 +1,19 @@
-# The Bay report and the Hot Map, updated three times a day at 4:30 am,
-# 12:30 pm and 7:45 pm Maryland time (owners, 15 Dec 2026). Each update
-# rebuilds everything from one set of answers fetched at the same time:
-# station readings, warnings, the Weather Service's marine zone forecast,
-# water level against the prediction, the report, the ratings, the forecast
-# grids and the buoys' last day. All of it carries the update's id (for
-# example 2026-12-14T19:45), is archived without overwriting anything,
-# committed and published once. No AI anywhere in it.
+# The Bay report and the Hot Map. What updates when, in Maryland time:
+# - Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm (this job,
+#   owners, 15 Dec 2026).
+# - Measured readings and Weather Service warnings: every hour from 5:30 am
+#   to 6:30 pm (light.yml, owners, 18 Dec 2026), on top of this job's
+#   update; a light refresh never changes a rating, the report, the forecast
+#   or the update id.
+#
+# Each update rebuilds everything from one set of answers fetched at the same
+# time: station readings, warnings, the Weather Service's marine zone
+# forecast, water level against the prediction, the report, the ratings, the
+# forecast grids and the buoys' last day. All of it carries the update's id
+# (for example 2026-12-14T19:45), is archived without overwriting anything,
+# committed and published once. No AI anywhere in it. Each update also saves
+# the light refreshes of each finished day in the archive, in its own commit
+# (src/light-day.mjs).
 #
 # GitHub's schedule is in UTC and runs can start late, so each update fires
 # at its winter (EST) and summer (EDT) UTC time, and again 30 minutes later.
@@ -50,9 +58,14 @@ permissions:
   id-token: write
   # To read whether the code passed its checks (src/code-check.mjs).
   actions: read
+# One queue for the update, the code publish and the light refresh, so only
+# one runs at a time; queue: max keeps every waiting run instead of
+# cancelling the older one, so a waiting update is never dropped for an
+# hourly light refresh (owners, 18 Dec 2026).
 concurrency:
   group: bay-report
   cancel-in-progress: false
+  queue: max
 jobs:
   report:
     runs-on: ubuntu-latest
@@ -177,6 +190,18 @@ jobs:
       # so, its files are kept in place of this update's count, so the two
       # never clash in the save. They are the newer ones, and the next count
       # works from them, so no held spot is lost or counted twice.
+      # The light refreshes of each finished day (the last 3 days whose 6:30
+      # pm refresh is over and that have no file yet), from their 3-day
+      # artifacts into archive/YYYY/MM/DD/light.json.gz, written once and
+      # never overwritten; "git add archive" below saves it with this update.
+      # It makes no runs/<HHMM>/run.json, so it is never taken for an update.
+      # If it fails the update still goes ahead, and the next one tries again.
+      - name: Save the light refreshes of finished days
+        if: steps.run.outputs.ran == 'true'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node src/light-day.mjs --archive
       - name: Save it in the archive
         if: steps.run.outputs.ran == 'true'
         run: |
@@ -197,12 +222,16 @@ jobs:
           fi
       - uses: actions/configure-pages@v5
         if: steps.run.outputs.ran == 'true'
+      # Kept 3 days: the light refresh downloads the site live now from it
+      # and adds only its readings file.
       - uses: actions/upload-pages-artifact@v3
         if: steps.run.outputs.ran == 'true'
         with:
           path: site
+          retention-days: 3
       # GitHub Pages sometimes refuses a deployment ("Deployment failed, try
-      # again later") although the upload worked. Wait, then try once more
+      # again later") although the upload worked. Wait 5 minutes (a refused
+      # publish can hold up the next one for a while), then try once more
       # with the same upload; the job fails only if both attempts fail.
       - id: deploy
         if: steps.run.outputs.ran == 'true'
@@ -210,7 +239,7 @@ jobs:
         continue-on-error: true
       - name: Wait before trying the deployment again
         if: steps.run.outputs.ran == 'true' && steps.deploy.outcome == 'failure'
-        run: sleep 120
+        run: sleep 300
       - id: deploy2
         if: steps.run.outputs.ran == 'true' && steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4

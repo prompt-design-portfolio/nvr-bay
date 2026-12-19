@@ -191,3 +191,50 @@ test('the open spots file is published, not ignored', () => {
   const r = spawnSync('git', ['check-ignore', 'site/map/spots.json', 'spots/state.json', 'spots/log.md'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(r.status, 1, r.stdout);
 });
+
+// The light refresh (owners, 18 Dec 2026): the update, the code publish and
+// the light refresh share one queue that keeps every waiting run; each
+// publish keeps its upload for 3 days, for the light refresh to download.
+test('the update, the code publish and the light refresh share one queue that never drops a waiting run', () => {
+  for (const f of ['bay-report.yml', 'pages.yml', 'light.yml']) {
+    const w = wf(f);
+    assert.deepEqual(w.concurrency, { group: 'bay-report', 'cancel-in-progress': false, queue: 'max' }, f);
+    const steps = Object.values(w.jobs)[0].steps;
+    const up = steps.filter(s => s.uses?.startsWith('actions/upload-pages-artifact'));
+    assert.equal(up.length, 1, f);
+    assert.equal(up[0].with['retention-days'], 3, `${f} keeps its upload 3 days`);
+  }
+});
+
+test('each workflow\u2019s top comment says what updates when', () => {
+  const line1 = 'Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm';
+  const line2 = 'Measured readings and Weather Service warnings: every hour from 5:30 am';
+  for (const f of ['bay-report.yml', 'pages.yml', 'light.yml']) {
+    const head = fs.readFileSync(path.join(ROOT, '.github', 'workflows', f), 'utf8').split('\nname:')[0].replace(/\n#\s*/g, ' ');
+    assert.ok(head.includes(line1), `${f}: ${line1}`);
+    assert.ok(head.includes(line2), `${f}: ${line2}`);
+  }
+});
+
+test('the update saves the finished days\u2019 light refreshes before its save, and never fails for them', () => {
+  const steps = wf('bay-report.yml').jobs.report.steps;
+  const s = step(steps, 'Save the light refreshes of finished days');
+  assert.ok(s);
+  assert.equal(s.run, 'node src/light-day.mjs --archive');
+  assert.equal(s.if, "steps.run.outputs.ran == 'true'");
+  assert.equal(s['continue-on-error'], true);
+  assert.equal(s.env.GITHUB_TOKEN, '${{ github.token }}');
+  const save = steps.findIndex(x => x.name === 'Save it in the archive');
+  assert.equal(steps.indexOf(s), save - 1, 'just before the save');
+  assert.match(steps[save].run, /git add archive /, 'which saves archive/YYYY/MM/DD/light.json.gz with the update');
+});
+
+test('a code publish carries the light refresh forward before its upload, and never fails for it', () => {
+  const steps = wf('pages.yml').jobs.publish.steps;
+  const s = step(steps, 'Carry the light refresh forward');
+  assert.ok(s);
+  assert.equal(s.run, 'node src/light-site.mjs --carry site');
+  assert.equal(s['continue-on-error'], true);
+  assert.ok(steps.indexOf(s) < steps.findIndex(x => x.uses?.startsWith('actions/upload-pages-artifact')));
+  assert.ok(steps.indexOf(s) > steps.findIndex(x => x.name === "Stop the count's publish if the forecast was not kept whole"));
+});

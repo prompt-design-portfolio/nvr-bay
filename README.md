@@ -1,8 +1,11 @@
 # NVR Chesapeake Bay report
 
 A report of tides, water temperature, wind and advisories for the
-Maryland Chesapeake Bay and the tidal Potomac, updated three times a day,
-published by NVR Baits.
+Maryland Chesapeake Bay and the tidal Potomac, published by NVR Baits.
+
+Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm. Measured
+readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm
+(Maryland time).
 
 **Not for navigation. Check the official marine forecast before you go.**
 
@@ -44,6 +47,33 @@ published by NVR Baits.
   - Every other public group (Virginia) is built in the background while
     Maryland's forecast is built (`tools/other-groups.sh`); then the update is
     saved and published once, as before.
+- **The light refresh** (owners, 18 Dec 2026, `.github/workflows/light.yml`,
+  `src/light.mjs`): every hour at :30 from 5:30 am to 6:30 pm, except
+  12:30 pm (the update's own), 13 a day. It reads only the measured readings
+  (NOAA tides and currents' latest values, the buoys' `.txt` and `.ocean`
+  files, USGS) and the active Weather Service warnings, for every public
+  group, checks them with the update's own code (`judge`, `stationReadings`,
+  the agreement pairs, `nwsAlerts`, `alertOver`) and writes one small file per
+  group, `site/data/live.json` and `site/data/live-<group>.json`
+  (`format: nvr-live/1`). That file names the update it sits on as
+  `base_run`, never `run`, so the page's check that every part is from one
+  update is untouched. **It never changes a rating, the report, the forecast
+  or the update id**: it downloads the very site the last publish uploaded
+  (each publish keeps its upload 3 days), takes it only if its update files
+  match the live page byte for byte (`src/light-site.mjs`), adds only the
+  light files and publishes. If anything fails, nothing is published and the
+  page stays as it was; it never retries. It never commits: each run's
+  trimmed answers (the buoys' newest 12 rows) and light files are kept 3 days
+  as a GitHub artifact, and the next update saves each finished day's in
+  `archive/YYYY/MM/DD/light.json.gz` in its own commit (`src/light-day.mjs`;
+  about 14 KB gzipped a run for Maryland and Virginia, measured on the 18 Dec
+  2026 12:30 pm answers). It has no GitHub timer: the owners' Claude
+  scheduled task starts it at :31, and it does nothing more than 20 minutes
+  after its slot, within 15 minutes of an update, or while the due update is
+  not yet archived. The update, the code publish and the light refresh share
+  one queue (`queue: max`), so they never run at the same time and a waiting
+  update is never dropped. A code publish carries the light files forward
+  when they sit on the same update.
 - It checks every value: fresh, in a believable range, not flagged by its
   source, and in agreement with a nearby source where one exists. A value that
   fails is shown as "not reporting", never estimated, averaged from other
@@ -617,6 +647,9 @@ is running at the time).
     node src/buoys.mjs             # fc/measured.json from the latest archived update
     node src/run.mjs --record dir  # only fetch and save the answers
     node src/run.mjs --group va --no-archive   # another group, into preview/site/ while it is not public
+    node src/light.mjs --should-run [--now ISO]  # whether a light refresh is due now
+    node src/light.mjs --build --site DIR --replay answers.json --now ISO --slot 14:30
+                                   # a light refresh into a copy of the site, from recorded answers
 
 A complete local snapshot from recorded answers, as of a given moment,
 without touching the archive (writes `site/data/latest.json`,
