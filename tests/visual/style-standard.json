@@ -1,0 +1,4182 @@
+{
+ "about": "The map's style as MapLibre reports it (getStyle, normalised by tools/visual/page.mjs mapStyle) at the whole-Bay view with ?quality=standard, for each background. The Standard tier must draw exactly this.",
+ "made": {
+  "code": "ebd2652",
+  "data": "tests/fixtures/visual-2026-12-19 (update 2026-12-19T12:30)",
+  "forecast": "tests/fixtures/forecast-2026-12-19",
+  "clock": "2026-12-19T02:40:00Z",
+  "viewport": "390 x 844",
+  "dpr": 3,
+  "imagery": "stub (tools/visual/tiles.mjs)",
+  "chromium": "158.0.8127.88",
+  "runs": 3
+ },
+ "backgrounds": [
+  {
+   "id": "sat",
+   "name": "Satellite"
+  },
+  {
+   "id": "topo",
+   "name": "Map"
+  },
+  {
+   "id": "chart",
+   "name": "Dark"
+  }
+ ],
+ "styles": {
+  "sat": {
+   "camera": {
+    "bearing": 0,
+    "maxPitch": 60,
+    "pitch": 0
+   },
+   "drawOrder": [
+    "land",
+    "base-img",
+    "base-fill",
+    "base-topo",
+    "deep4",
+    "deep5",
+    "contour",
+    "land4",
+    "land5",
+    "shore4",
+    "shore5",
+    "piers",
+    "restricted",
+    "restricted-fill",
+    "names-city",
+    "names-river",
+    "names-water",
+    "names-town",
+    "names-island",
+    "names-cdp",
+    "zone-glow",
+    "zone-fill",
+    "zone-line",
+    "heat",
+    "spot",
+    "spot-fc",
+    "spot-sel",
+    "names-landmark",
+    "st-water_temperature",
+    "st-salinity",
+    "st-wind",
+    "st-waves",
+    "st-tide",
+    "st-current",
+    "buoy",
+    "buoy-dot"
+   ],
+   "glyphs": "<site>/map/glyphs/{fontstack}/{range}.pbf",
+   "layers": [
+    {
+     "id": "land",
+     "paint": {
+      "background-color": "#2b2e31"
+     },
+     "type": "background"
+    },
+    {
+     "id": "base-img",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "raster-brightness-max": 0.92,
+      "raster-fade-duration": 150,
+      "raster-saturation": -0.15
+     },
+     "source": "usgsImg",
+     "type": "raster"
+    },
+    {
+     "id": "base-fill",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "raster-fade-duration": 0
+     },
+     "source": "waterfill",
+     "type": "raster"
+    },
+    {
+     "id": "base-topo",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "raster-fade-duration": 150
+     },
+     "source": "usgsTopo",
+     "type": "raster"
+    },
+    {
+     "id": "deep4",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": [
+       "step",
+       [
+        "to-number",
+        [
+         "get",
+         "DRVAL1"
+        ],
+        0
+       ],
+       "#1f4a6e",
+       1.8,
+       "#173a59",
+       5,
+       "#0e2740"
+      ]
+     },
+     "source": "bay",
+     "source-layer": "depth4",
+     "type": "fill"
+    },
+    {
+     "id": "deep5",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": [
+       "step",
+       [
+        "to-number",
+        [
+         "get",
+         "DRVAL1"
+        ],
+        0
+       ],
+       "#1f4a6e",
+       1.8,
+       "#173a59",
+       5,
+       "#0e2740"
+      ]
+     },
+     "source": "bay",
+     "source-layer": "depth5",
+     "type": "fill"
+    },
+    {
+     "id": "contour",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       10,
+       0.05,
+       13,
+       0.18
+      ],
+      "line-width": 0.6
+     },
+     "source": "bay",
+     "source-layer": "contour",
+     "type": "line"
+    },
+    {
+     "id": "land4",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": "#2b2e31"
+     },
+     "source": "bay",
+     "source-layer": "land4",
+     "type": "fill"
+    },
+    {
+     "id": "land5",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": "#2b2e31"
+     },
+     "source": "bay",
+     "source-layer": "land5",
+     "type": "fill"
+    },
+    {
+     "id": "shore4",
+     "layout": {
+      "visibility": "visible"
+     },
+     "maxzoom": 11,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.35,
+      "line-width": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       6,
+       0.35,
+       11,
+       0.9
+      ]
+     },
+     "source": "bay",
+     "source-layer": "coast4",
+     "type": "line"
+    },
+    {
+     "id": "shore5",
+     "layout": {
+      "visibility": "visible"
+     },
+     "minzoom": 11,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.35,
+      "line-width": 1
+     },
+     "source": "bay",
+     "source-layer": "coast5",
+     "type": "line"
+    },
+    {
+     "id": "piers",
+     "minzoom": 12,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.4,
+      "line-width": 0.8
+     },
+     "source": "bay",
+     "source-layer": "piers",
+     "type": "line"
+    },
+    {
+     "id": "restricted",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "line-color": "#ff6b5e",
+      "line-dasharray": [2, 2],
+      "line-opacity": 0.7,
+      "line-width": 1
+     },
+     "source": "bay",
+     "source-layer": "restricted",
+     "type": "line"
+    },
+    {
+     "id": "restricted-fill",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-color": "#ff6b5e",
+      "fill-opacity": 0.05
+     },
+     "source": "bay",
+     "source-layer": "restricted",
+     "type": "fill"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "city"
+     ],
+     "id": "names-city",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Bold"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 12.5,
+      "visibility": "visible"
+     },
+     "minzoom": 6.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "river"
+     ],
+     "id": "names-river",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11.5,
+      "visibility": "visible"
+     },
+     "minzoom": 9,
+     "paint": {
+      "text-color": "#cfe3f5",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "water"
+     ],
+     "id": "names-water",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 12,
+      "visibility": "visible"
+     },
+     "minzoom": 8,
+     "paint": {
+      "text-color": "#cfe3f5",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "town"
+     ],
+     "id": "names-town",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Regular"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11.5,
+      "visibility": "visible"
+     },
+     "minzoom": 9.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "island"
+     ],
+     "id": "names-island",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11,
+      "visibility": "visible"
+     },
+     "minzoom": 11,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "cdp"
+     ],
+     "id": "names-cdp",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Regular"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11,
+      "visibility": "visible"
+     },
+     "minzoom": 11.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "rated"
+      ],
+      1
+     ],
+     "id": "zone-glow",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "line-blur": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5,
+       11,
+       10
+      ],
+      "line-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "line-opacity": [
+       "*",
+       [
+        "interpolate",
+        [
+         "linear"
+        ],
+        [
+         "get",
+         "g"
+        ],
+        2,
+        0,
+        3,
+        0.25,
+        5,
+        1
+       ],
+       0.8
+      ],
+      "line-width": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5,
+       11,
+       12
+      ]
+     },
+     "source": "zones",
+     "type": "line"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "rated"
+      ],
+      1
+     ],
+     "id": "zone-fill",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "fill-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "fill-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       [
+        "*",
+        [
+         "interpolate",
+         [
+          "linear"
+         ],
+         [
+          "get",
+          "g"
+         ],
+         2,
+         0,
+         3,
+         0.25,
+         5,
+         1
+        ],
+        0.45
+       ],
+       12,
+       [
+        "*",
+        [
+         "interpolate",
+         [
+          "linear"
+         ],
+         [
+          "get",
+          "g"
+         ],
+         2,
+         0,
+         3,
+         0.25,
+         5,
+         1
+        ],
+        0.1
+       ]
+      ]
+     },
+     "source": "zones",
+     "type": "fill"
+    },
+    {
+     "id": "zone-line",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "line-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       [
+        "step",
+        [
+         "get",
+         "g"
+        ],
+        "#3a3a3a",
+        2,
+        "#6b5418",
+        3,
+        "#b8860b",
+        4,
+        "#ebb92a",
+        5,
+        "#fff1b8"
+       ],
+       "#3a3a3a"
+      ],
+      "line-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       0.9,
+       11,
+       0.5
+      ],
+      "line-width": 1
+     },
+     "source": "zones",
+     "type": "line"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "zoom"
+      ],
+      0
+     ],
+     "id": "spot",
+     "layout": {
+      "visibility": "visible"
+     },
+     "minzoom": 8.5,
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       [
+        "step",
+        [
+         "get",
+         "g"
+        ],
+        "#3a3a3a",
+        2,
+        "#6b5418",
+        3,
+        "#b8860b",
+        4,
+        "#ebb92a",
+        5,
+        "#fff1b8"
+       ],
+       "#000"
+      ],
+      "circle-opacity": [
+       "step",
+       [
+        "zoom"
+       ],
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        [
+         "case",
+         [
+          "==",
+          [
+           "get",
+           "pa"
+          ],
+          1
+         ],
+         0.75,
+         1
+        ],
+        0
+       ],
+       10.5,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "pa"
+         ],
+         1
+        ],
+        0.75,
+        1
+       ]
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       8.5,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        4,
+        2.5
+       ],
+       14,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        9,
+        7
+       ]
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ],
+       "#fff",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       "#9a9a9a",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       "#000",
+       "#6a6a6a"
+      ],
+      "circle-stroke-opacity": [
+       "step",
+       [
+        "zoom"
+       ],
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        1,
+        0
+       ],
+       10.5,
+       1
+      ],
+      "circle-stroke-width": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ],
+       2.5,
+       1
+      ]
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "all",
+      [
+       "==",
+       [
+        "get",
+        "rated"
+       ],
+       1
+      ],
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "top"
+        ],
+        1
+       ],
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ]
+      ]
+     ],
+     "id": "spot-fc",
+     "layout": {
+      "visibility": "visible"
+     },
+     "maxzoom": 10.5,
+     "paint": {
+      "circle-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "circle-opacity": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       0.75,
+       1
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       6,
+       4,
+       10,
+       5.5,
+       14,
+       8
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       "#9a9a9a",
+       "#000"
+      ],
+      "circle-stroke-width": 1
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "id"
+      ],
+      ""
+     ],
+     "id": "spot-sel",
+     "paint": {
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-radius": 14,
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 2
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "id": "names-landmark",
+     "layout": {
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Bold"
+      ],
+      "text-padding": 2,
+      "text-radial-offset": 0.7,
+      "text-size": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       8,
+       11,
+       12,
+       13
+      ],
+      "text-variable-anchor": [
+       "left",
+       "right",
+       "top",
+       "bottom"
+      ]
+     },
+     "minzoom": 8,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.9)",
+      "text-halo-width": 1.6
+     },
+     "source": "landmarks",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "water_temperature"
+      ],
+      0
+     ],
+     "id": "st-water_temperature",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "water_temperature"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "salinity"
+      ],
+      0
+     ],
+     "id": "st-salinity",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "salinity"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "wind"
+      ],
+      0
+     ],
+     "id": "st-wind",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "wind"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "waves"
+      ],
+      0
+     ],
+     "id": "st-waves",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "waves"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "id": "st-tide",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": "#000",
+      "circle-radius": 5,
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 1.5
+     },
+     "source": "tidest",
+     "type": "circle"
+    },
+    {
+     "id": "st-current",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": "#fff",
+      "circle-radius": 4,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 1
+     },
+     "source": "curst",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "buoy"
+      ],
+      1
+     ],
+     "id": "buoy",
+     "paint": {
+      "circle-color": "#000",
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5.5,
+       12,
+       8
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "ok"
+        ],
+        1
+       ],
+       "#fff",
+       "#8a8a8a"
+      ],
+      "circle-stroke-width": 2.5
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "buoy"
+      ],
+      1
+     ],
+     "id": "buoy-dot",
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "ok"
+        ],
+        1
+       ],
+       "#fff",
+       "#8a8a8a"
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       1.6,
+       12,
+       2.6
+      ]
+     },
+     "source": "stations",
+     "type": "circle"
+    }
+   ],
+   "sources": {
+    "bay": {
+     "attribution": "Charts: NOAA ENC · Places: NOAA, Maryland DNR (MD iMAP) · Not for navigation",
+     "type": "vector",
+     "url": "pmtiles://<site>/map/bay.pmtiles"
+    },
+    "curst": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "landmarks": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "names": {
+     "attribution": "Place names: USGS GNIS",
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "spots": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "stations": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "tidest": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "usgsImg": {
+     "attribution": "Imagery: USGS The National Map (USDA NAIP)",
+     "maxzoom": 16,
+     "tileSize": 256,
+     "tiles": [
+      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"
+     ],
+     "type": "raster"
+    },
+    "usgsTopo": {
+     "attribution": "Map: USGS The National Map",
+     "maxzoom": 16,
+     "tileSize": 256,
+     "tiles": [
+      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}"
+     ],
+     "type": "raster"
+    },
+    "waterfill": {
+     "coordinates": [
+      [-78.2, 40.140699],
+      [-75, 40.140699],
+      [-75, 37.357707],
+      [-78.2, 37.357707]
+     ],
+     "type": "image",
+     "url": "<site>/map/water-fill.png"
+    },
+    "zones": {
+     "data": "<inline data>",
+     "type": "geojson"
+    }
+   },
+   "version": 8
+  },
+  "topo": {
+   "camera": {
+    "bearing": 0,
+    "maxPitch": 60,
+    "pitch": 0
+   },
+   "drawOrder": [
+    "land",
+    "base-img",
+    "base-fill",
+    "base-topo",
+    "deep4",
+    "deep5",
+    "contour",
+    "land4",
+    "land5",
+    "shore4",
+    "shore5",
+    "piers",
+    "restricted",
+    "restricted-fill",
+    "names-city",
+    "names-river",
+    "names-water",
+    "names-town",
+    "names-island",
+    "names-cdp",
+    "zone-glow",
+    "zone-fill",
+    "zone-line",
+    "heat",
+    "spot",
+    "spot-fc",
+    "spot-sel",
+    "names-landmark",
+    "st-water_temperature",
+    "st-salinity",
+    "st-wind",
+    "st-waves",
+    "st-tide",
+    "st-current",
+    "buoy",
+    "buoy-dot"
+   ],
+   "glyphs": "<site>/map/glyphs/{fontstack}/{range}.pbf",
+   "layers": [
+    {
+     "id": "land",
+     "paint": {
+      "background-color": "#2b2e31"
+     },
+     "type": "background"
+    },
+    {
+     "id": "base-img",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "raster-brightness-max": 0.92,
+      "raster-fade-duration": 150,
+      "raster-saturation": -0.15
+     },
+     "source": "usgsImg",
+     "type": "raster"
+    },
+    {
+     "id": "base-fill",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "raster-fade-duration": 0
+     },
+     "source": "waterfill",
+     "type": "raster"
+    },
+    {
+     "id": "base-topo",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "raster-fade-duration": 150
+     },
+     "source": "usgsTopo",
+     "type": "raster"
+    },
+    {
+     "id": "deep4",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": [
+       "step",
+       [
+        "to-number",
+        [
+         "get",
+         "DRVAL1"
+        ],
+        0
+       ],
+       "#1f4a6e",
+       1.8,
+       "#173a59",
+       5,
+       "#0e2740"
+      ]
+     },
+     "source": "bay",
+     "source-layer": "depth4",
+     "type": "fill"
+    },
+    {
+     "id": "deep5",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": [
+       "step",
+       [
+        "to-number",
+        [
+         "get",
+         "DRVAL1"
+        ],
+        0
+       ],
+       "#1f4a6e",
+       1.8,
+       "#173a59",
+       5,
+       "#0e2740"
+      ]
+     },
+     "source": "bay",
+     "source-layer": "depth5",
+     "type": "fill"
+    },
+    {
+     "id": "contour",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       10,
+       0.05,
+       13,
+       0.18
+      ],
+      "line-width": 0.6
+     },
+     "source": "bay",
+     "source-layer": "contour",
+     "type": "line"
+    },
+    {
+     "id": "land4",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": "#2b2e31"
+     },
+     "source": "bay",
+     "source-layer": "land4",
+     "type": "fill"
+    },
+    {
+     "id": "land5",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": "#2b2e31"
+     },
+     "source": "bay",
+     "source-layer": "land5",
+     "type": "fill"
+    },
+    {
+     "id": "shore4",
+     "layout": {
+      "visibility": "none"
+     },
+     "maxzoom": 11,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.6,
+      "line-width": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       6,
+       0.35,
+       11,
+       0.9
+      ]
+     },
+     "source": "bay",
+     "source-layer": "coast4",
+     "type": "line"
+    },
+    {
+     "id": "shore5",
+     "layout": {
+      "visibility": "none"
+     },
+     "minzoom": 11,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.6,
+      "line-width": 1
+     },
+     "source": "bay",
+     "source-layer": "coast5",
+     "type": "line"
+    },
+    {
+     "id": "piers",
+     "minzoom": 12,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.4,
+      "line-width": 0.8
+     },
+     "source": "bay",
+     "source-layer": "piers",
+     "type": "line"
+    },
+    {
+     "id": "restricted",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "line-color": "#ff6b5e",
+      "line-dasharray": [2, 2],
+      "line-opacity": 0.7,
+      "line-width": 1
+     },
+     "source": "bay",
+     "source-layer": "restricted",
+     "type": "line"
+    },
+    {
+     "id": "restricted-fill",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-color": "#ff6b5e",
+      "fill-opacity": 0.05
+     },
+     "source": "bay",
+     "source-layer": "restricted",
+     "type": "fill"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "city"
+     ],
+     "id": "names-city",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Bold"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 12.5,
+      "visibility": "none"
+     },
+     "minzoom": 6.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "river"
+     ],
+     "id": "names-river",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11.5,
+      "visibility": "none"
+     },
+     "minzoom": 9,
+     "paint": {
+      "text-color": "#cfe3f5",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "water"
+     ],
+     "id": "names-water",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 12,
+      "visibility": "none"
+     },
+     "minzoom": 8,
+     "paint": {
+      "text-color": "#cfe3f5",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "town"
+     ],
+     "id": "names-town",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Regular"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11.5,
+      "visibility": "none"
+     },
+     "minzoom": 9.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "island"
+     ],
+     "id": "names-island",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11,
+      "visibility": "none"
+     },
+     "minzoom": 11,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "cdp"
+     ],
+     "id": "names-cdp",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Regular"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11,
+      "visibility": "none"
+     },
+     "minzoom": 11.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "rated"
+      ],
+      1
+     ],
+     "id": "zone-glow",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "line-blur": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5,
+       11,
+       10
+      ],
+      "line-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "line-opacity": [
+       "*",
+       [
+        "interpolate",
+        [
+         "linear"
+        ],
+        [
+         "get",
+         "g"
+        ],
+        2,
+        0,
+        3,
+        0.25,
+        5,
+        1
+       ],
+       0.8
+      ],
+      "line-width": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5,
+       11,
+       12
+      ]
+     },
+     "source": "zones",
+     "type": "line"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "rated"
+      ],
+      1
+     ],
+     "id": "zone-fill",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "fill-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "fill-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       [
+        "*",
+        [
+         "interpolate",
+         [
+          "linear"
+         ],
+         [
+          "get",
+          "g"
+         ],
+         2,
+         0,
+         3,
+         0.25,
+         5,
+         1
+        ],
+        0.45
+       ],
+       12,
+       [
+        "*",
+        [
+         "interpolate",
+         [
+          "linear"
+         ],
+         [
+          "get",
+          "g"
+         ],
+         2,
+         0,
+         3,
+         0.25,
+         5,
+         1
+        ],
+        0.1
+       ]
+      ]
+     },
+     "source": "zones",
+     "type": "fill"
+    },
+    {
+     "id": "zone-line",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "line-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       [
+        "step",
+        [
+         "get",
+         "g"
+        ],
+        "#3a3a3a",
+        2,
+        "#6b5418",
+        3,
+        "#b8860b",
+        4,
+        "#ebb92a",
+        5,
+        "#fff1b8"
+       ],
+       "#3a3a3a"
+      ],
+      "line-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       0.9,
+       11,
+       0.5
+      ],
+      "line-width": 1
+     },
+     "source": "zones",
+     "type": "line"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "zoom"
+      ],
+      0
+     ],
+     "id": "spot",
+     "layout": {
+      "visibility": "visible"
+     },
+     "minzoom": 8.5,
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       [
+        "step",
+        [
+         "get",
+         "g"
+        ],
+        "#3a3a3a",
+        2,
+        "#6b5418",
+        3,
+        "#b8860b",
+        4,
+        "#ebb92a",
+        5,
+        "#fff1b8"
+       ],
+       "#000"
+      ],
+      "circle-opacity": [
+       "step",
+       [
+        "zoom"
+       ],
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        [
+         "case",
+         [
+          "==",
+          [
+           "get",
+           "pa"
+          ],
+          1
+         ],
+         0.75,
+         1
+        ],
+        0
+       ],
+       10.5,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "pa"
+         ],
+         1
+        ],
+        0.75,
+        1
+       ]
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       8.5,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        4,
+        2.5
+       ],
+       14,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        9,
+        7
+       ]
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ],
+       "#fff",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       "#9a9a9a",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       "#000",
+       "#6a6a6a"
+      ],
+      "circle-stroke-opacity": [
+       "step",
+       [
+        "zoom"
+       ],
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        1,
+        0
+       ],
+       10.5,
+       1
+      ],
+      "circle-stroke-width": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ],
+       2.5,
+       1
+      ]
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "all",
+      [
+       "==",
+       [
+        "get",
+        "rated"
+       ],
+       1
+      ],
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "top"
+        ],
+        1
+       ],
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ]
+      ]
+     ],
+     "id": "spot-fc",
+     "layout": {
+      "visibility": "visible"
+     },
+     "maxzoom": 10.5,
+     "paint": {
+      "circle-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "circle-opacity": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       0.75,
+       1
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       6,
+       4,
+       10,
+       5.5,
+       14,
+       8
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       "#9a9a9a",
+       "#000"
+      ],
+      "circle-stroke-width": 1
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "id"
+      ],
+      ""
+     ],
+     "id": "spot-sel",
+     "paint": {
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-radius": 14,
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 2
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "id": "names-landmark",
+     "layout": {
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Bold"
+      ],
+      "text-padding": 2,
+      "text-radial-offset": 0.7,
+      "text-size": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       8,
+       11,
+       12,
+       13
+      ],
+      "text-variable-anchor": [
+       "left",
+       "right",
+       "top",
+       "bottom"
+      ]
+     },
+     "minzoom": 8,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.9)",
+      "text-halo-width": 1.6
+     },
+     "source": "landmarks",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "water_temperature"
+      ],
+      0
+     ],
+     "id": "st-water_temperature",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "water_temperature"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "salinity"
+      ],
+      0
+     ],
+     "id": "st-salinity",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "salinity"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "wind"
+      ],
+      0
+     ],
+     "id": "st-wind",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "wind"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "waves"
+      ],
+      0
+     ],
+     "id": "st-waves",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "waves"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "id": "st-tide",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": "#000",
+      "circle-radius": 5,
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 1.5
+     },
+     "source": "tidest",
+     "type": "circle"
+    },
+    {
+     "id": "st-current",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": "#fff",
+      "circle-radius": 4,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 1
+     },
+     "source": "curst",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "buoy"
+      ],
+      1
+     ],
+     "id": "buoy",
+     "paint": {
+      "circle-color": "#000",
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5.5,
+       12,
+       8
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "ok"
+        ],
+        1
+       ],
+       "#fff",
+       "#8a8a8a"
+      ],
+      "circle-stroke-width": 2.5
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "buoy"
+      ],
+      1
+     ],
+     "id": "buoy-dot",
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "ok"
+        ],
+        1
+       ],
+       "#fff",
+       "#8a8a8a"
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       1.6,
+       12,
+       2.6
+      ]
+     },
+     "source": "stations",
+     "type": "circle"
+    }
+   ],
+   "sources": {
+    "bay": {
+     "attribution": "Charts: NOAA ENC · Places: NOAA, Maryland DNR (MD iMAP) · Not for navigation",
+     "type": "vector",
+     "url": "pmtiles://<site>/map/bay.pmtiles"
+    },
+    "curst": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "landmarks": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "names": {
+     "attribution": "Place names: USGS GNIS",
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "spots": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "stations": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "tidest": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "usgsImg": {
+     "attribution": "Imagery: USGS The National Map (USDA NAIP)",
+     "maxzoom": 16,
+     "tileSize": 256,
+     "tiles": [
+      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"
+     ],
+     "type": "raster"
+    },
+    "usgsTopo": {
+     "attribution": "Map: USGS The National Map",
+     "maxzoom": 16,
+     "tileSize": 256,
+     "tiles": [
+      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}"
+     ],
+     "type": "raster"
+    },
+    "waterfill": {
+     "coordinates": [
+      [-78.2, 40.140699],
+      [-75, 40.140699],
+      [-75, 37.357707],
+      [-78.2, 37.357707]
+     ],
+     "type": "image",
+     "url": "<site>/map/water-fill.png"
+    },
+    "zones": {
+     "data": "<inline data>",
+     "type": "geojson"
+    }
+   },
+   "version": 8
+  },
+  "chart": {
+   "camera": {
+    "bearing": 0,
+    "maxPitch": 60,
+    "pitch": 0
+   },
+   "drawOrder": [
+    "land",
+    "base-img",
+    "base-fill",
+    "base-topo",
+    "deep4",
+    "deep5",
+    "contour",
+    "land4",
+    "land5",
+    "shore4",
+    "shore5",
+    "piers",
+    "restricted",
+    "restricted-fill",
+    "names-city",
+    "names-river",
+    "names-water",
+    "names-town",
+    "names-island",
+    "names-cdp",
+    "zone-glow",
+    "zone-fill",
+    "zone-line",
+    "heat",
+    "spot",
+    "spot-fc",
+    "spot-sel",
+    "names-landmark",
+    "st-water_temperature",
+    "st-salinity",
+    "st-wind",
+    "st-waves",
+    "st-tide",
+    "st-current",
+    "buoy",
+    "buoy-dot"
+   ],
+   "glyphs": "<site>/map/glyphs/{fontstack}/{range}.pbf",
+   "layers": [
+    {
+     "id": "land",
+     "paint": {
+      "background-color": "#2b2e31"
+     },
+     "type": "background"
+    },
+    {
+     "id": "base-img",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "raster-brightness-max": 0.92,
+      "raster-fade-duration": 150,
+      "raster-saturation": -0.15
+     },
+     "source": "usgsImg",
+     "type": "raster"
+    },
+    {
+     "id": "base-fill",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "raster-fade-duration": 0
+     },
+     "source": "waterfill",
+     "type": "raster"
+    },
+    {
+     "id": "base-topo",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "raster-fade-duration": 150
+     },
+     "source": "usgsTopo",
+     "type": "raster"
+    },
+    {
+     "id": "deep4",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": [
+       "step",
+       [
+        "to-number",
+        [
+         "get",
+         "DRVAL1"
+        ],
+        0
+       ],
+       "#1f4a6e",
+       1.8,
+       "#173a59",
+       5,
+       "#0e2740"
+      ]
+     },
+     "source": "bay",
+     "source-layer": "depth4",
+     "type": "fill"
+    },
+    {
+     "id": "deep5",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": [
+       "step",
+       [
+        "to-number",
+        [
+         "get",
+         "DRVAL1"
+        ],
+        0
+       ],
+       "#1f4a6e",
+       1.8,
+       "#173a59",
+       5,
+       "#0e2740"
+      ]
+     },
+     "source": "bay",
+     "source-layer": "depth5",
+     "type": "fill"
+    },
+    {
+     "id": "contour",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       10,
+       0.05,
+       13,
+       0.18
+      ],
+      "line-width": 0.6
+     },
+     "source": "bay",
+     "source-layer": "contour",
+     "type": "line"
+    },
+    {
+     "id": "land4",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": "#2b2e31"
+     },
+     "source": "bay",
+     "source-layer": "land4",
+     "type": "fill"
+    },
+    {
+     "id": "land5",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "fill-antialias": false,
+      "fill-color": "#2b2e31"
+     },
+     "source": "bay",
+     "source-layer": "land5",
+     "type": "fill"
+    },
+    {
+     "id": "shore4",
+     "layout": {
+      "visibility": "visible"
+     },
+     "maxzoom": 11,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.6,
+      "line-width": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       6,
+       0.35,
+       11,
+       0.9
+      ]
+     },
+     "source": "bay",
+     "source-layer": "coast4",
+     "type": "line"
+    },
+    {
+     "id": "shore5",
+     "layout": {
+      "visibility": "visible"
+     },
+     "minzoom": 11,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.6,
+      "line-width": 1
+     },
+     "source": "bay",
+     "source-layer": "coast5",
+     "type": "line"
+    },
+    {
+     "id": "piers",
+     "minzoom": 12,
+     "paint": {
+      "line-color": "#fff",
+      "line-opacity": 0.4,
+      "line-width": 0.8
+     },
+     "source": "bay",
+     "source-layer": "piers",
+     "type": "line"
+    },
+    {
+     "id": "restricted",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "line-color": "#ff6b5e",
+      "line-dasharray": [2, 2],
+      "line-opacity": 0.7,
+      "line-width": 1
+     },
+     "source": "bay",
+     "source-layer": "restricted",
+     "type": "line"
+    },
+    {
+     "id": "restricted-fill",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "fill-color": "#ff6b5e",
+      "fill-opacity": 0.05
+     },
+     "source": "bay",
+     "source-layer": "restricted",
+     "type": "fill"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "city"
+     ],
+     "id": "names-city",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Bold"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 12.5,
+      "visibility": "visible"
+     },
+     "minzoom": 6.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "river"
+     ],
+     "id": "names-river",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11.5,
+      "visibility": "visible"
+     },
+     "minzoom": 9,
+     "paint": {
+      "text-color": "#cfe3f5",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "water"
+     ],
+     "id": "names-water",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 12,
+      "visibility": "visible"
+     },
+     "minzoom": 8,
+     "paint": {
+      "text-color": "#cfe3f5",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "town"
+     ],
+     "id": "names-town",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Regular"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11.5,
+      "visibility": "visible"
+     },
+     "minzoom": 9.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "island"
+     ],
+     "id": "names-island",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Italic"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11,
+      "visibility": "visible"
+     },
+     "minzoom": 11,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "kind"
+      ],
+      "cdp"
+     ],
+     "id": "names-cdp",
+     "layout": {
+      "symbol-sort-key": [
+       "get",
+       "tier"
+      ],
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Regular"
+      ],
+      "text-max-width": 8,
+      "text-padding": 4,
+      "text-size": 11,
+      "visibility": "visible"
+     },
+     "minzoom": 11.5,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.85)",
+      "text-halo-width": 1.4,
+      "text-opacity": 0.92
+     },
+     "source": "names",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "rated"
+      ],
+      1
+     ],
+     "id": "zone-glow",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "line-blur": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5,
+       11,
+       10
+      ],
+      "line-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "line-opacity": [
+       "*",
+       [
+        "interpolate",
+        [
+         "linear"
+        ],
+        [
+         "get",
+         "g"
+        ],
+        2,
+        0,
+        3,
+        0.25,
+        5,
+        1
+       ],
+       0.8
+      ],
+      "line-width": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5,
+       11,
+       12
+      ]
+     },
+     "source": "zones",
+     "type": "line"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "rated"
+      ],
+      1
+     ],
+     "id": "zone-fill",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "fill-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "fill-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       [
+        "*",
+        [
+         "interpolate",
+         [
+          "linear"
+         ],
+         [
+          "get",
+          "g"
+         ],
+         2,
+         0,
+         3,
+         0.25,
+         5,
+         1
+        ],
+        0.45
+       ],
+       12,
+       [
+        "*",
+        [
+         "interpolate",
+         [
+          "linear"
+         ],
+         [
+          "get",
+          "g"
+         ],
+         2,
+         0,
+         3,
+         0.25,
+         5,
+         1
+        ],
+        0.1
+       ]
+      ]
+     },
+     "source": "zones",
+     "type": "fill"
+    },
+    {
+     "id": "zone-line",
+     "layout": {
+      "visibility": "visible"
+     },
+     "paint": {
+      "line-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       [
+        "step",
+        [
+         "get",
+         "g"
+        ],
+        "#3a3a3a",
+        2,
+        "#6b5418",
+        3,
+        "#b8860b",
+        4,
+        "#ebb92a",
+        5,
+        "#fff1b8"
+       ],
+       "#3a3a3a"
+      ],
+      "line-opacity": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       0.9,
+       11,
+       0.5
+      ],
+      "line-width": 1
+     },
+     "source": "zones",
+     "type": "line"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "zoom"
+      ],
+      0
+     ],
+     "id": "spot",
+     "layout": {
+      "visibility": "visible"
+     },
+     "minzoom": 8.5,
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       [
+        "step",
+        [
+         "get",
+         "g"
+        ],
+        "#3a3a3a",
+        2,
+        "#6b5418",
+        3,
+        "#b8860b",
+        4,
+        "#ebb92a",
+        5,
+        "#fff1b8"
+       ],
+       "#000"
+      ],
+      "circle-opacity": [
+       "step",
+       [
+        "zoom"
+       ],
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        [
+         "case",
+         [
+          "==",
+          [
+           "get",
+           "pa"
+          ],
+          1
+         ],
+         0.75,
+         1
+        ],
+        0
+       ],
+       10.5,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "pa"
+         ],
+         1
+        ],
+        0.75,
+        1
+       ]
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       8.5,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        4,
+        2.5
+       ],
+       14,
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        9,
+        7
+       ]
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ],
+       "#fff",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       "#9a9a9a",
+       [
+        "==",
+        [
+         "get",
+         "rated"
+        ],
+        1
+       ],
+       "#000",
+       "#6a6a6a"
+      ],
+      "circle-stroke-opacity": [
+       "step",
+       [
+        "zoom"
+       ],
+       [
+        "case",
+        [
+         "==",
+         [
+          "get",
+          "big"
+         ],
+         1
+        ],
+        1,
+        0
+       ],
+       10.5,
+       1
+      ],
+      "circle-stroke-width": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ],
+       2.5,
+       1
+      ]
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "all",
+      [
+       "==",
+       [
+        "get",
+        "rated"
+       ],
+       1
+      ],
+      [
+       "any",
+       [
+        "==",
+        [
+         "get",
+         "top"
+        ],
+        1
+       ],
+       [
+        "==",
+        [
+         "get",
+         "mine"
+        ],
+        1
+       ]
+      ]
+     ],
+     "id": "spot-fc",
+     "layout": {
+      "visibility": "visible"
+     },
+     "maxzoom": 10.5,
+     "paint": {
+      "circle-color": [
+       "step",
+       [
+        "get",
+        "g"
+       ],
+       "#3a3a3a",
+       2,
+       "#6b5418",
+       3,
+       "#b8860b",
+       4,
+       "#ebb92a",
+       5,
+       "#fff1b8"
+      ],
+      "circle-opacity": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       0.75,
+       1
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       6,
+       4,
+       10,
+       5.5,
+       14,
+       8
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "pa"
+        ],
+        1
+       ],
+       "#9a9a9a",
+       "#000"
+      ],
+      "circle-stroke-width": 1
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "id"
+      ],
+      ""
+     ],
+     "id": "spot-sel",
+     "paint": {
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-radius": 14,
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 2
+     },
+     "source": "spots",
+     "type": "circle"
+    },
+    {
+     "id": "names-landmark",
+     "layout": {
+      "text-field": [
+       "get",
+       "name"
+      ],
+      "text-font": [
+       "Open Sans Bold"
+      ],
+      "text-padding": 2,
+      "text-radial-offset": 0.7,
+      "text-size": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       8,
+       11,
+       12,
+       13
+      ],
+      "text-variable-anchor": [
+       "left",
+       "right",
+       "top",
+       "bottom"
+      ]
+     },
+     "minzoom": 8,
+     "paint": {
+      "text-color": "#fff",
+      "text-halo-color": "rgba(0,0,0,.9)",
+      "text-halo-width": 1.6
+     },
+     "source": "landmarks",
+     "type": "symbol"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "water_temperature"
+      ],
+      0
+     ],
+     "id": "st-water_temperature",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "water_temperature"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "salinity"
+      ],
+      0
+     ],
+     "id": "st-salinity",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "salinity"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "wind"
+      ],
+      0
+     ],
+     "id": "st-wind",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "wind"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      ">=",
+      [
+       "get",
+       "waves"
+      ],
+      0
+     ],
+     "id": "st-waves",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "waves"
+        ],
+        1
+       ],
+       "#fff",
+       "#555"
+      ],
+      "circle-radius": 8,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 2
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "id": "st-tide",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": "#000",
+      "circle-radius": 5,
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 1.5
+     },
+     "source": "tidest",
+     "type": "circle"
+    },
+    {
+     "id": "st-current",
+     "layout": {
+      "visibility": "none"
+     },
+     "paint": {
+      "circle-color": "#fff",
+      "circle-radius": 4,
+      "circle-stroke-color": "#000",
+      "circle-stroke-width": 1
+     },
+     "source": "curst",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "buoy"
+      ],
+      1
+     ],
+     "id": "buoy",
+     "paint": {
+      "circle-color": "#000",
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       5.5,
+       12,
+       8
+      ],
+      "circle-stroke-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "ok"
+        ],
+        1
+       ],
+       "#fff",
+       "#8a8a8a"
+      ],
+      "circle-stroke-width": 2.5
+     },
+     "source": "stations",
+     "type": "circle"
+    },
+    {
+     "filter": [
+      "==",
+      [
+       "get",
+       "buoy"
+      ],
+      1
+     ],
+     "id": "buoy-dot",
+     "paint": {
+      "circle-color": [
+       "case",
+       [
+        "==",
+        [
+         "get",
+         "ok"
+        ],
+        1
+       ],
+       "#fff",
+       "#8a8a8a"
+      ],
+      "circle-radius": [
+       "interpolate",
+       [
+        "linear"
+       ],
+       [
+        "zoom"
+       ],
+       7,
+       1.6,
+       12,
+       2.6
+      ]
+     },
+     "source": "stations",
+     "type": "circle"
+    }
+   ],
+   "sources": {
+    "bay": {
+     "attribution": "Charts: NOAA ENC · Places: NOAA, Maryland DNR (MD iMAP) · Not for navigation",
+     "type": "vector",
+     "url": "pmtiles://<site>/map/bay.pmtiles"
+    },
+    "curst": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "landmarks": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "names": {
+     "attribution": "Place names: USGS GNIS",
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "spots": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "stations": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "tidest": {
+     "data": "<inline data>",
+     "type": "geojson"
+    },
+    "usgsImg": {
+     "attribution": "Imagery: USGS The National Map (USDA NAIP)",
+     "maxzoom": 16,
+     "tileSize": 256,
+     "tiles": [
+      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"
+     ],
+     "type": "raster"
+    },
+    "usgsTopo": {
+     "attribution": "Map: USGS The National Map",
+     "maxzoom": 16,
+     "tileSize": 256,
+     "tiles": [
+      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}"
+     ],
+     "type": "raster"
+    },
+    "waterfill": {
+     "coordinates": [
+      [-78.2, 40.140699],
+      [-75, 40.140699],
+      [-75, 37.357707],
+      [-78.2, 37.357707]
+     ],
+     "type": "image",
+     "url": "<site>/map/water-fill.png"
+    },
+    "zones": {
+     "data": "<inline data>",
+     "type": "geojson"
+    }
+   },
+   "version": 8
+  }
+ }
+}
