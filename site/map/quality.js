@@ -30,7 +30,9 @@ export const FLAGS = Object.freeze({
 
 export const REMEASURE_MS = 14 * 864e5;
 // Measuring: frames drawn back to back once the map is first still.
-export const PROBE = Object.freeze({ frames: 40, warmup: 5, maxMs: 1500, retries: 1 });
+// A run cut short by the visitor leaving the page is thrown away and run
+// again once they are back (at most `rerun` times); it is never saved.
+export const PROBE = Object.freeze({ frames: 40, warmup: 5, maxMs: 1500, retries: 1, rerun: 3 });
 // High if the median frame is 20 ms or less (50 a second or better) and nine
 // frames in ten take 34 ms or less (two 60 Hz frames).
 export const HIGH_IF = Object.freeze({ med: 20, p90: 34 });
@@ -93,34 +95,46 @@ export function createQuality({ search = location.search, storage = globalThis.l
   const save = (t, m, why) => write({ tier: t, v: QUALITY_VERSION, at: now(), med: m?.med ?? null, p90: m?.p90 ?? null, why });
   if (globalThis.document?.body) document.body.dataset.quality = tier;
 
-  // Frame times of `n` frames drawn back to back (or as many as fit in maxMs).
+  // Frame times of `n` frames drawn back to back (or as many as fit in
+  // maxMs), and whether the page was hidden at any moment while they were
+  // drawn (the browser stops drawing then, so the times say nothing).
   const frames = map => new Promise(res => {
-    const t = []; let last = 0; const t0 = performance.now();
-    const done = () => { map.off('render', onRender); res(t); };
+    const t = []; let last = 0, cut = !!document.hidden; const t0 = performance.now();
+    const hid = () => { if (document.hidden) { cut = true; done(); } };
+    const done = () => { map.off('render', onRender); document.removeEventListener('visibilitychange', hid); res({ t, cut }); };
     const onRender = () => {
       const x = performance.now(); if (last) t.push(x - last); last = x;
-      if (t.length >= PROBE.frames || x - t0 > PROBE.maxMs || document.hidden) done(); else map.triggerRepaint();
+      if (document.hidden) cut = true;
+      if (cut || t.length >= PROBE.frames || x - t0 > PROBE.maxMs) done(); else map.triggerRepaint();
     };
+    document.addEventListener('visibilitychange', hid);
     map.on('render', onRender); map.triggerRepaint();
   });
+  const visible = () => (document.hidden ? new Promise(res => document.addEventListener('visibilitychange', function f() { if (!document.hidden) { document.removeEventListener('visibilitychange', f); res(); } })) : Promise.resolve());
+  const wait = ms => new Promise(res => setTimeout(res, ms));
 
   async function probe(map) {
-    if (probing) return; probing = true;
+    if (probing) return; probing = true; readout();
     try {
       let r = null;
-      for (let i = 0; i <= PROBE.retries; i++) {
-        if (document.hidden) await new Promise(res => document.addEventListener('visibilitychange', function f() { if (!document.hidden) { document.removeEventListener('visibilitychange', f); res(); } }));
-        r = decideTier(await frames(map));
+      for (let i = 0, cuts = 0; ;) {
+        await visible();
+        const f = await frames(map);
+        // Left the page while measuring: throw the run away and measure again once back.
+        if (f.cut) { r = null; if (++cuts > PROBE.rerun) break; await visible(); await wait(1000); continue; }
+        r = decideTier(f.t);
         // A busy moment (data arriving) makes frames uneven: try once more.
-        if (r.why !== 'uneven') break;
-        await new Promise(res => setTimeout(res, 2000));
+        if (r.why !== 'uneven' || ++i > PROBE.retries) break;
+        await wait(2000);
       }
+      // No clean run (the visitor kept leaving): nothing is saved, the visit
+      // stays on its tier with the moving watch, and the next visit measures.
+      if (!r) return;
       measured = r;
       save(r.tier, r, `probe-${r.why}`);
       // Down now if needed; up only from the next visit.
       if (r.tier === 'standard') set('standard', `probe-${r.why}`);
-      readout();
-    } finally { probing = false; settle(); }
+    } finally { probing = false; settle(); readout(); }
   }
 
   // Frames drawn while the map moves, on high only.

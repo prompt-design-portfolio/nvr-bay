@@ -104,14 +104,16 @@ test('settled(): at once when not measuring', async () => {
 });
 
 // The probe and the moving check with a stand-in map that draws a frame each tick.
-function fakeMap(frameMs) {
+// realMs: real time a frame takes, for tests that act while the probe runs.
+function fakeMap(frameMs, realMs = 0) {
   const on = new Map(); let t = 0, pending = false;
+  const later = realMs ? f => setTimeout(f, realMs) : setImmediate;
   const emit = (ev, e) => [...(on.get(ev) || [])].forEach(f => f(e));
   const m = {
     on(ev, f) { if (!on.has(ev)) on.set(ev, new Set()); on.get(ev).add(f); },
     off(ev, f) { on.get(ev)?.delete(f); },
     once(ev, f) { const g = e => { m.off(ev, g); f(e); }; m.on(ev, g); },
-    triggerRepaint() { if (pending) return; pending = true; setImmediate(() => { pending = false; t += frameMs(); emit('render'); }); },
+    triggerRepaint() { if (pending) return; pending = true; later(() => { pending = false; t += frameMs(); emit('render'); }); },
     emit, now: () => t,
   };
   return m;
@@ -160,5 +162,54 @@ test('moving: a high phone that pans slowly steps down once, mid-visit', async (
     map.emit('movestart');
     for (let i = 0; i < MOVING.frames + 2; i++) { map.triggerRepaint(); await new Promise(r => setImmediate(r)); }
     assert.equal(q.tier, 'standard'); assert.equal(q.info().steps[0].why, 'moving');
+  } finally { performance.now = realNow; delete globalThis.document; }
+});
+
+// A document whose visibility the test controls, as the page's would be.
+function fakeDocument() {
+  const fns = new Set();
+  return { hidden: false, addEventListener(ev, f) { if (ev === 'visibilitychange') fns.add(f); }, removeEventListener(ev, f) { fns.delete(f); }, set(h) { this.hidden = h; [...fns].forEach(f => f()); } };
+}
+
+test('probe: leaving the page mid-measure is thrown away and measured again on return, never saved as slow', async () => {
+  const realNow = performance.now;
+  const doc = globalThis.document = fakeDocument();
+  try {
+    const map = fakeMap(() => 16.7, 5); performance.now = () => map.now();
+    const store = memory();
+    const q = createQuality({ search: '', storage: store, now: () => 5000, saveData: false });
+    q.start(map); map.emit('idle');
+    await new Promise(r => setTimeout(r, 330));   // the probe has started (40 frames take 200 ms here)
+    doc.set(true);                                 // the visitor switches app
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(store.getItem(QUALITY_KEY), null, 'nothing saved from the cut run');
+    assert.equal(q.tier, 'high');
+    doc.set(false);                                // back: measured again after a second
+    await q.settled();
+    assert.equal(q.tier, 'high');
+    assert.equal(q.info().measured.why, 'fast');
+    assert.equal(JSON.parse(store.getItem(QUALITY_KEY)).tier, 'high');
+  } finally { performance.now = realNow; delete globalThis.document; }
+});
+
+test('probe: a visitor who keeps leaving gets no saved tier and stays on the watch', async () => {
+  const realNow = performance.now;
+  const doc = globalThis.document = fakeDocument();
+  try {
+    const map = fakeMap(() => 16.7, 5); performance.now = () => map.now();
+    const store = memory();
+    const q = createQuality({ search: '', storage: store, now: () => 5000, saveData: false });
+    let done = false; q.settled().then(() => { done = true; });
+    q.start(map); map.emit('idle');
+    await new Promise(r => setTimeout(r, 330));
+    for (let i = 0; i <= PROBE.rerun; i++) {
+      doc.set(true); await new Promise(r => setTimeout(r, 20)); doc.set(false);
+      await new Promise(r => setTimeout(r, 1050));
+    }
+    await new Promise(r => setTimeout(r, 50));
+    assert.ok(done, 'the tier is settled');
+    assert.equal(q.tier, 'high');
+    assert.equal(q.info().measured, null);
+    assert.equal(store.getItem(QUALITY_KEY), null, 'nothing saved: the next visit measures');
   } finally { performance.now = realNow; delete globalThis.document; }
 });
