@@ -48,7 +48,7 @@ def main(out, base=BASE):
                 r = S.get(base + rel, timeout=60)
                 if r.status_code < 500 or i == 3:
                     break
-            except (requests.ConnectionError, requests.Timeout):
+            except requests.RequestException:  # a dropped connection, a timeout, a body cut short
                 if i == 3:
                     raise
             time.sleep(2 ** (i + 1))

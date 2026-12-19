@@ -178,17 +178,21 @@ test('no publish goes out with a forecast that is not whole, whoever started it'
   // First choice: the latest Bay report run's own upload, checked whole.
   const rep = step(steps, 'The forecast from the latest Bay report update');
   assert.equal(rep.id, 'from_report');
-  assert.match(rep.run, /actions\/workflows\/bay-report\.yml\/runs\?status=success/);
-  assert.match(rep.run, /gh run download "\$run" -R "\$REPO" -n github-pages/);
-  assert.match(rep.run, /python3 forecast\/whole\.py "\$rep\/\$fc"/);
+  assert.match(rep.run, /bash tools\/forecast-from-report\.sh \$dirs/);
   assert.match(rep.env.GH_TOKEN, /github\.token/);
+  const sh = fs.readFileSync(path.join(ROOT, 'tools/forecast-from-report.sh'), 'utf8');
+  assert.match(sh, /actions\/workflows\/bay-report\.yml\/runs\?status=success/);
+  assert.match(sh, /gh run download "\$run" -R "\$REPO" -n github-pages/);
+  assert.match(sh, /python3 forecast\/whole\.py "\$rep\/\$fc"/);
+  assert.match(sh, /\[ "\$r" = "\$\{GITHUB_RUN_ID:-\}" \] && continue/, 'never its own run');
   // The live page is copied only when that fails, for Maryland and each group.
   const keep = step(steps, 'Keep the live forecast');
   assert.equal(keep.id, 'keep');
-  assert.equal(keep.if, "steps.from_report.outcome != 'success'");
+  assert.equal(keep.if, undefined);
+  assert.match(keep.run, /python3 forecast\/whole\.py site\/map\/fc \|\| \{ rm -rf site\/map\/fc && python3 forecast\/keep_live\.py site\/map\/fc; \}/);
   const groups = step(steps, "The other public groups' forecasts and buoys");
   assert.equal(groups.id, 'keep_groups');
-  assert.match(groups.run, /if \[ "\$FROM_REPORT" != "success" \]; then/);
+  assert.match(groups.run, /if ! python3 forecast\/whole\.py "\$fc"; then/);
   // Then the check, for every trigger, before anything is uploaded.
   const stop = step(steps, 'Stop if the forecast is not whole');
   assert.equal(stop.if, undefined, 'it runs for every publish');
@@ -197,9 +201,18 @@ test('no publish goes out with a forecast that is not whole, whoever started it'
   assert.equal(stop['continue-on-error'], undefined, 'it must stop the publish');
   assert.ok(steps.indexOf(rep) < steps.indexOf(keep) && steps.indexOf(groups) < steps.indexOf(stop));
   assert.ok(steps.indexOf(stop) < steps.findIndex(s => s.uses?.startsWith('actions/upload-pages-artifact')));
-  // The Bay report keeps its upload long enough for that.
-  const up = wf('bay-report.yml').jobs.report.steps.find(s => s.uses?.startsWith('actions/upload-pages-artifact'));
+  // The Bay report keeps its upload long enough for that, and never
+  // publishes a forecast that is not whole either: it puts back the last
+  // update's, or saves the update without publishing it.
+  const bsteps = wf('bay-report.yml').jobs.report.steps;
+  const up = bsteps.find(s => s.uses?.startsWith('actions/upload-pages-artifact'));
   assert.ok(up.with['retention-days'] >= 2);
+  const only = step(bsteps, 'Publish only a whole forecast');
+  assert.equal(only['continue-on-error'], undefined, 'it must stop the publish');
+  assert.match(only.run, /bash tools\/forecast-from-report\.sh \$bad/);
+  assert.match(only.run, /exit 1/);
+  assert.ok(bsteps.indexOf(step(bsteps, 'Save it in the archive')) < bsteps.indexOf(only), 'the update is saved first');
+  assert.ok(bsteps.indexOf(only) < bsteps.indexOf(up));
 });
 
 test('the open spots file is published, not ignored', () => {

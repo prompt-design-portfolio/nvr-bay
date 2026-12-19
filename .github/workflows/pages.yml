@@ -75,46 +75,31 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          run=""
-          for r in $(gh api "repos/$REPO/actions/workflows/bay-report.yml/runs?status=success&per_page=40" --jq '.workflow_runs[].id'); do
-            n=$(gh api "repos/$REPO/actions/runs/$r/artifacts" --jq '[.artifacts[] | select(.name == "github-pages" and (.expired | not))] | length')
-            if [ "$n" != "0" ]; then run="$r"; break; fi
-          done
-          if [ -z "$run" ]; then echo "No Bay report upload to take the forecast from."; exit 1; fi
-          rep="$RUNNER_TEMP/report"
-          rm -rf "$rep" && mkdir -p "$rep/site"
-          gh run download "$run" -R "$REPO" -n github-pages -D "$rep"
-          tar -xf "$rep/artifact.tar" -C "$rep/site"
           dirs="site/map/fc"
           for g in $(node src/groups.mjs --public); do
             [ "$g" = "md" ] && continue
             dirs="$dirs $(node src/groups.mjs --path "$g" forecast)"
           done
-          for fc in $dirs; do python3 forecast/whole.py "$rep/$fc"; done
-          for fc in $dirs; do rm -rf "$fc" && cp -R "$rep/$fc" "$fc"; done
-          echo "Kept the forecast of Bay report run $run: $dirs"
+          bash tools/forecast-from-report.sh $dirs
+      # Only a folder the Bay report's upload could not give whole is copied
+      # from the live page.
       - id: keep
         name: Keep the live forecast
-        if: steps.from_report.outcome != 'success'
         continue-on-error: true
-        run: rm -rf site/map/fc && python3 forecast/keep_live.py site/map/fc
+        run: python3 forecast/whole.py site/map/fc || { rm -rf site/map/fc && python3 forecast/keep_live.py site/map/fc; }
       - name: The buoys' last 24 hours, from the latest update
         continue-on-error: true
         run: node src/buoys.mjs --out site/map/fc
       - id: keep_groups
         name: The other public groups' forecasts and buoys
         continue-on-error: true
-        env:
-          FROM_REPORT: ${{ steps.from_report.outcome }}
         run: |
           failed=""
           for g in $(node src/groups.mjs --public); do
             [ "$g" = "md" ] && continue
             fc=$(node src/groups.mjs --path "$g" forecast) || { failed="$failed $g"; continue; }
-            if [ "$FROM_REPORT" != "success" ]; then
+            if ! python3 forecast/whole.py "$fc"; then
               rm -rf "$fc" && python3 forecast/keep_live.py "$fc" --group "$g" || failed="$failed $g"
             fi
             node src/buoys.mjs --group "$g" --out "$fc" || failed="$failed $g"
