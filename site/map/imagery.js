@@ -10,8 +10,9 @@
 //     shows its smooth low-level picture, and would cost about ten times the
 //     bytes, so base-img stays there;
 //   - a coarse copy (base-img-lo, three levels shallower than base-img) lies
-//     under it, so panning and zooming show a soft picture, not bare ground,
-//     while the sharp tiles arrive;
+//     under both, so panning and zooming show a soft picture, not bare
+//     ground, while the sharp tiles or base-img's arrive; it shows only where
+//     neither has its tile yet;
 //   - the ground under everything is the picture's own average colour.
 // Same source, same licence (USGS The National Map, U.S. Government work).
 export const IMG_TILES = ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'];
@@ -73,8 +74,9 @@ export function createImagery({ getMap, quality, reduced = () => matchMedia('(pr
     if (wantLo() && !m.getSource('usgsImgLo')) {
       // 2048 px a tile: three levels shallower than base-img, one to four tiles
       // a screen, each reaching well past the screen's edges.
+      // Under base-img, so it never covers base-img's sharper picture.
       m.addSource('usgsImgLo', { type: 'raster', tileSize: 2048, maxzoom: 16, tiles: IMG_TILES, attribution: IMG_ATTRIBUTION });
-      m.addLayer({ id: 'base-img-lo', type: 'raster', source: 'usgsImgLo', layout: { visibility: base === 'sat' ? 'visible' : 'none' }, paint: { ...paint(0), 'raster-fade-duration': 0 } }, before);
+      m.addLayer({ id: 'base-img-lo', type: 'raster', source: 'usgsImgLo', layout: { visibility: base === 'sat' ? 'visible' : 'none' }, paint: { ...paint(0), 'raster-fade-duration': 0 } }, 'base-img');
     }
     // 128 px a tile: about two picture pixels to each screen point, as on a 2x phone.
     m.addSource('usgsImgHD', { type: 'raster', tileSize: 128, maxzoom: 16, tiles: IMG_TILES, attribution: IMG_ATTRIBUTION });
