@@ -47,10 +47,13 @@ export function plan(config, now) {
   return reqs;
 }
 
-// Fetch one request: up to three tries, 20 seconds each.
-export async function fetchOne({ key, url }, { tries = 3, timeoutMs = 20000, fetchImpl = fetch } = {}) {
+// Fetch one request: up to three tries, 20 seconds each. An optional
+// `deadline` (an AbortSignal, used by the light refresh) ends it at once:
+// no new try and no wait between tries once it has passed.
+export async function fetchOne({ key, url }, { tries = 3, timeoutMs = 20000, fetchImpl = fetch, deadline = null } = {}) {
   let last;
   for (let i = 0; i < tries; i++) {
+    if (deadline?.aborted) return last || { key, url, status: 0, fetched_at: new Date().toISOString(), error: 'not fetched within the time limit' };
     const at = new Date().toISOString();
     try {
       const res = await fetchImpl(url, { headers: { 'User-Agent': USER_AGENT, Accept: url.includes('weather.gov') ? 'application/geo+json' : '*/*' }, signal: AbortSignal.timeout(timeoutMs) });
@@ -60,7 +63,11 @@ export async function fetchOne({ key, url }, { tries = 3, timeoutMs = 20000, fet
     } catch (e) {
       last = { key, url, status: 0, fetched_at: at, error: e.name === 'TimeoutError' ? 'timed out' : String(e.message || e) };
     }
-    if (i < tries - 1) await new Promise(r => setTimeout(r, 3000 * (i + 1)));
+    if (i < tries - 1 && !deadline?.aborted) await new Promise(r => {
+      const t = setTimeout(done, 3000 * (i + 1));
+      function done() { clearTimeout(t); deadline?.removeEventListener('abort', done); r(); }
+      deadline?.addEventListener('abort', done, { once: true });
+    });
   }
   return last;
 }

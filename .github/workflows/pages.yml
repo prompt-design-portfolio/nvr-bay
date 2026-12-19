@@ -3,6 +3,14 @@
 # its forecast program). The Bay report job publishes each of its three
 # updates a day as well; its own saves do not start this one.
 #
+# What updates when, in Maryland time:
+# - Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm
+#   (bay-report.yml).
+# - Measured readings and Weather Service warnings: every hour from 5:30 am
+#   to 6:30 pm (light.yml). This job carries the light refresh's files
+#   (data/live*.json) forward when they sit on the same update; otherwise
+#   the readings wait for the next light refresh.
+#
 # It never fetches new data and never builds a fresh forecast: a forecast
 # newer than the report would mix two updates on the page. The ratings are
 # rebuilt from the latest archived update (its report, its answers and the
@@ -29,9 +37,12 @@ permissions:
   actions: read
   pages: write
   id-token: write
+# The Bay report's queue, shared with the light refresh; queue: max keeps
+# every waiting run (owners, 18 Dec 2026).
 concurrency:
   group: bay-report
   cancel-in-progress: false
+  queue: max
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -40,7 +51,12 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
     steps:
+      # Main as it is when this starts, not the commit that started it: a run
+      # that waited in the queue behind a full update then publishes that
+      # update, never puts back the older one (as spots.yml does).
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -120,10 +136,19 @@ jobs:
             echo "::error::The forecast is not whole, so nothing is published now; the live page keeps its last good one. The next Bay report update publishes the page."
             exit 1
           fi
+      # The light refresh's readings and warnings on the live page, kept
+      # only when they sit on this publish's own update (the same base_run as
+      # site/data/latest*.json's run id). Otherwise they are left out and the
+      # page shows the update's own readings until the next light refresh.
+      - name: Carry the light refresh forward
+        continue-on-error: true
+        run: node src/light-site.mjs --carry site
       - uses: actions/configure-pages@v5
+      # Kept 3 days: the light refresh downloads the site live now from it.
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+          retention-days: 3
       # GitHub Pages sometimes refuses a deployment ("Deployment failed, try
       # again later") although the upload worked. Wait, then try once more
       # with the same upload; the job fails only if both attempts fail.

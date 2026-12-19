@@ -6,9 +6,9 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#000000">
 <title>NVR Hot Map · Chesapeake Bay and tidal Potomac · NVR Baits</title>
-<meta name="description" content="Where today's conditions and charted structure line up best on the Maryland Chesapeake Bay and tidal Potomac, rated by species, from NOAA, National Weather Service and Maryland DNR data. Updated three times a day: 4:30 am, 12:30 pm and 7:45 pm, Maryland time. Not for navigation.">
+<meta name="description" content="Where today's conditions and charted structure line up best on the Maryland Chesapeake Bay and tidal Potomac, rated by species, from NOAA, National Weather Service and Maryland DNR data. Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm. Measured readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm (Maryland time). Not for navigation.">
 <meta property="og:title" content="NVR Hot Map · Chesapeake Bay">
-<meta property="og:description" content="Today's best-lined-up water on the Maryland Bay and tidal Potomac, by species. Updated three times a day: 4:30 am, 12:30 pm and 7:45 pm, Maryland time.">
+<meta property="og:description" content="Today's best-lined-up water on the Maryland Bay and tidal Potomac, by species. Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm. Measured readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm (Maryland time).">
 <meta property="og:image" content="share.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -46,6 +46,7 @@
 <link rel="modulepreload" href="score.js">
 <link rel="modulepreload" href="../app.js">
 <link rel="modulepreload" href="../when.js">
+<link rel="modulepreload" href="../live.js">
 <link rel="modulepreload" href="forecast.js">
 <link rel="modulepreload" href="fctable.js">
 <link rel="modulepreload" href="fcgl.js">
@@ -106,7 +107,7 @@
         <div class="tnotes">
           <p class="fcsrc" id="fc-src" hidden></p>
           <p class="fcsrc nr" id="t-note" hidden></p>
-          <div class="time-info" id="time-info" hidden><p class="timenote">One bar for everything on the map. Now shows the latest measurements, each with when it was measured. Later hours show official forecasts, labelled Forecast with their source and issue time, and NOAA's tide predictions; a measurement is never shown for a later hour. Ratings run from 4 am to 9 pm each day; for later hours they use NOAA's tide, current and light predictions and the water measured at the latest update. Where something has no value for an hour (no rating at night, no forecast for that hour) it says so. With a forecast layer on, Play runs it forward. Wind comes from the National Weather Service forecast grid, waves from its nearshore wave model, currents and water temperature from NOAA's Chesapeake Bay model; the colour and motion are blended between grid squares, every number is the grid's own. Gold marks under the bar are the hours inside your limits for the place open below. Not for navigation.</p></div>
+          <div class="time-info" id="time-info" hidden><p class="timenote">One bar for everything on the map. Now shows the latest measurements, each with when it was measured. Later hours show official forecasts, labelled Forecast with their source and issue time, and NOAA's tide predictions; a measurement is never shown for a later hour. Ratings run from 4 am to 9 pm each day; for later hours they use NOAA's tide, current and light predictions and the water measured at the latest update. Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm. Measured readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm (Maryland time). A reading measured more than 2 hours ago is marked old. Where something has no value for an hour (no rating at night, no forecast for that hour) it says so. With a forecast layer on, Play runs it forward. Wind comes from the National Weather Service forecast grid, waves from its nearshore wave model, currents and water temperature from NOAA's Chesapeake Bay model; the colour and motion are blended between grid squares, every number is the grid's own. Gold marks under the bar are the hours inside your limits for the place open below. Not for navigation.</p></div>
         </div>
       </section>
     </div>
@@ -151,6 +152,9 @@
           <p>The words come from the day's spread. Each day, all the rated place-hours for a fish, from 4 am to 9 pm, are put in order together: Prime is at most the top 5% of the whole day's place-hours, Very good the next 10%, Good the next 20%, Fair the next 30%, and the rest Poor. The spread is over the whole day, not each hour, so the hours that line up best (often early morning) can hold more than 5% Prime, and others none. A place never gets a better word than its score earns on its rules' own scale, so on a poor day nothing is Prime. Only places with full data set the day's spread; a partial rating is graded against it and then held at Good, or lower as above. The dots, the lists and the pills (five for Prime down to one for Poor) all show the same word. The gold glow shows the best places this hour, not a grade: it is scaled to the best word any place has at the hour shown, so that word glows as Prime would and the next word down as Very good would, and words further down keep their own faint glow or none. When only one or two words are present at that hour, every rated place glows, so then the dots and the list, not the glow, show the best places.</p>
           <p>Wind, waves and Weather Service warnings are not part of the rating: no rule for them is agreed yet. A warning in force for a place's marine zone, or the place's own forecast reaching 18 kn of wind or 4 ft of waves (the Weather Service's small craft numbers for the Bay) or 25 kn gusts (NVR's own setting: the Weather Service publishes no gust number), is shown beside the word and under "Working against it". Corey and James approved the rules (version 0.4) on 15 Dec 2026; Corey decided the partial rating the same day, and version 0.6 (16 Dec 2026) holds a partial rating to the measured places of its own part of the Bay.</p>
           <p>The forecast layers (wind, waves, currents) are official forecasts, not NVR ratings. Their colour wash and moving streaks are drawn from the forecast grid and blended between its squares so the picture is smooth; the numbers on the map and in the tables are the grid's own values for that square of water, never smoothed.</p>
+          <h2>When it updates</h2>
+          <p>Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm. Measured readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm (Maryland time).</p>
+          <p>The hourly readings and warnings never change a rating: a grade comes only from the full update. Each reading shows when it was measured, and one measured more than 2 hours ago is marked old. When a newer reading would score a place lower by the same rules, or a warning that was not in the full update now covers it, a note beside its grade says so; the grade itself is not changed.</p>
           <p><button type="button" class="btn-line" data-tour>Show me around the map</button></p>
           <p id="rules-version" class="sub"></p>
           <p class="warn"><strong>Not for navigation.</strong> Check the official marine forecast before you go.</p>

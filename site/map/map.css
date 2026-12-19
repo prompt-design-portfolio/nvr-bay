@@ -592,3 +592,9 @@ button.fcbtn { margin: 6px 0 2px; }
 /* List view, Basic and Detailed: switches, the pressed one in gold. */
 .fcswitch button[role="switch"][aria-checked="true"] { background: var(--gold); color: var(--black); border-color: var(--gold); }
 section.fc .fcsrc-list li.nr { color: var(--ash); }
+/* The light refresh (owners, 18 Dec 2026): a reading measured more than
+   2 hours ago says "old" beside its time; the note beside a grade when a
+   newer reading or warning works against it (the grade is not changed). */
+.old { display: inline-block; margin-left: 2px; padding: 0 5px; border: 1px solid var(--gold, #ebb92a); border-radius: 5px; color: var(--gold, #ebb92a); font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.since { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: #ffd27a; }
+.warn-from { color: var(--ash); font-size: 13px; }

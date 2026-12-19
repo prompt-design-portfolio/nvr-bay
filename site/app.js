@@ -2,7 +2,8 @@
 // each number with its station, time and link. Nothing is worked out here
 // except drawing the charts, formatting times in Maryland time, and how long
 // ago each reading was measured.
-import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, updateLine, runName, ymd, weekday } from './when.js';
+import { TZ, measuredEl, refreshAges, alertsInForce, alertArea, alertUntil, runName, ymd, weekday } from './when.js';
+import { livePath, loadLive, withLive, headerLine, alertsLabel, LIVE_WAIT } from './live.js';
 import { withTerms, initGlossary } from './glossary.js';
 import { loadRegions, groupById, groupOf, firstGroup, groups as allGroups, agencyOf, agencyName, agencyLink, agencyIds, agencyIn } from './regions.js';
 const $ = s => document.querySelector(s);
@@ -25,7 +26,10 @@ const issued = iso => `${ymd(iso) === ymd(Date.now()) ? '' : `${weekday(iso)} `}
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 const KIND = { water_temperature: 'Water temperature', wind: 'Wind', air_pressure: 'Pressure', salinity: 'Salinity', water_level: 'Water level', waves: 'Waves', oxygen: 'Dissolved oxygen', turbidity: 'Turbidity' };
 
-let report, regionId = new URLSearchParams(location.search).get('region') || localStorage.getItem('bay-region') || firstGroup().default_region || 'middle';
+// `report` is what the page shows: the update's report with the hourly light
+// file's readings and warnings in place (live.js withLive) when that file
+// is for the same update; `baseReport` is the update's own.
+let report, baseReport = null, liveUrl = null, regionId = new URLSearchParams(location.search).get('region') || localStorage.getItem('bay-region') || firstGroup().default_region || 'middle';
 
 function value(kind, r) {
   if (!r?.ok) return h('span.nr', r?.text || 'not reporting');
@@ -121,7 +125,9 @@ function tideNow(td) {
 // open), each with the area it covers.
 export function alertCards(rep = report, now = Date.now()) {
   if (!rep.alerts) return [h('div.alert', 'The Weather Service advisories could not be read at this update. ', link(nwsLink(rep), 'Check weather.gov'), ' before you go.')];
-  return alertsInForce(rep.alerts, now).map(a => h('div.alert', { role: 'alert' }, h('strong', `${a.event} ${alertUntil(a)}`), h('div', alertArea(a)), h('div.sub', a.headline, ' ', link(a.link, 'Details at weather.gov'))));
+  // The hourly check could not read them: the update's own, labelled with its time.
+  const from = alertsLabel(rep), list = alertsInForce(rep.alerts, now);
+  return [from && list.length ? h('p.warn-from', from) : null, ...list.map(a => h('div.alert', { role: 'alert' }, h('strong', `${a.event} ${alertUntil(a)}`), h('div', alertArea(a)), h('div.sub', a.headline, ' ', link(a.link, 'Details at weather.gov'))))].filter(Boolean);
 }
 // Where to read the warnings when they could not be read: the Weather
 // Service office for Maryland's water (Sterling), else the first marine
@@ -307,7 +313,9 @@ export function waterParts(rep = report) {
   // Eyes on the Bay is Maryland DNR's, for Maryland's water only.
   const md = agenciesOf(report).includes('md-dnr');
   return [h('h2', 'Water quality'),
-    report.regions.some(r => r.lines.oxygen || r.lines.turbidity) ? null : h('p.line', 'Dissolved oxygen and clarity: no NOAA buoy is reporting them right now.'),
+    // From the stations too: with the hourly light file a newer reading
+    // leaves the region's line empty (live.js withLive) while it still reports.
+    report.regions.some(r => r.lines.oxygen || r.lines.turbidity || r.stations.some(s => s.readings?.oxygen?.ok || s.readings?.turbidity?.ok)) ? null : h('p.line', 'Dissolved oxygen and clarity: no NOAA buoy is reporting them right now.'),
     off.length ? h('p.sub', `Not reporting (several buoys are taken out for winter): ${off.join(', ')}.`) : null,
     md ? h('p.sub', 'From Maryland DNR: ', link(L.eotb_gauges, 'Eyes on the Bay real-time data gauges'), ' · ', link(L.eotb_satellite, 'Eyes on the Bay Satellite Maps'), '. Maryland DNR, eyesonthebay.net.') : null].filter(Boolean);
 }
@@ -319,7 +327,9 @@ export function agenciesOf(rep = report) {
 export { chart, value, time, day, KIND };
 
 // "Mon 14 Dec · Updated 7:45 pm, next update 4:30 am".
-export const reportWhen = (rep = report, now = Date.now()) => `${rep.title.replace('Chesapeake Bay report, ', '')} · ${updateLine(rep, now)}`;
+// With the hourly readings in: "Mon 14 Dec · Ratings updated 12:30 pm.
+// Readings 2:30 pm." (live.js headerLine).
+export const reportWhen = (rep = report, now = Date.now()) => `${rep.title.replace('Chesapeake Bay report, ', '')} · ${headerLine(rep, now)}`;
 export { runName };
 // Which group's report this page shows: ?group=<id>, or the group of
 // ?region=<id>, else the first listed (Maryland's). Without
@@ -338,8 +348,16 @@ async function load() {
       if (group.id !== firstGroup().id && groupOf(regionId) !== group.id) regionId = group.default_region || group.regions[0].id;
       if (groupOf(regionId) && groupOf(regionId) !== group.id) regionId = group.default_region || group.regions[0].id;
     }
-    const res = await fetch(fixed || group.files.report || 'data/latest.json', { cache: 'no-store' });
-    report = await res.json();
+    const url = fixed || group.files.report || 'data/latest.json';
+    // The hourly light file is asked for at the same time, always fresh;
+    // it is used only when it is for this same update (live.js).
+    liveUrl = livePath(url);
+    const liveP = fetch(liveUrl, { cache: 'no-store' }).catch(() => null);
+    const res = await fetch(url, { cache: 'no-store' });
+    baseReport = await res.json();
+    // A slow light file does not hold up the report: after LIVE_WAIT it is
+    // shown without it, and the five-minute re-read adds it.
+    report = withLive(baseReport, await loadLive(liveUrl, baseReport, () => liveP, { timeout: LIVE_WAIT }));
     // The striped bass lines by day, the same the Hot Map's spot cards show.
     if (!fixed) mapIndex = await fetch(`${group.files.ratings || 'map/ratings'}/index.json`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
   } catch {
@@ -351,7 +369,13 @@ async function load() {
   // While the page stays open: ages every minute; warnings that have ended
   // and the update line every five minutes.
   setInterval(() => refreshAges(), 60000);
-  setInterval(() => { $('#when').textContent = reportWhen(); renderAlerts(); }, 300000);
+  // The hourly light file is read again then too: a newer one replaces the
+  // readings and warnings shown (the update's own report stays the base).
+  setInterval(async () => {
+    const live = await loadLive(liveUrl, baseReport, undefined, { timeout: 60000 });
+    if (live && live.checked_at !== report.live?.checked_at) { keepPlace(document, () => showReport(withLive(baseReport, live))); return; }
+    $('#when').textContent = reportWhen(); renderAlerts();
+  }, 300000);
 }
 // The Hot Map page shows this report under the map and loads it itself, so
 // it can share the copy it already has.
@@ -366,6 +390,20 @@ function renderGroups() {
   const gs = allGroups();
   nav.hidden = gs.length < 2;
   nav.replaceChildren(...(gs.length < 2 ? [] : gs.map(g => h('a', { href: `?group=${encodeURIComponent(g.id)}`, 'aria-current': g.id === (report.group || 'md') ? 'page' : null }, g.name))));
+}
+// Re-draw without losing the reader's place: the sections they had open
+// (each <details>, known by its data-* key or its summary's words) stay open
+// and the page stays where it was scrolled to (`scroller`, else the window).
+const detailsKey = d => { const k = Object.entries(d.dataset || {}).map(([a, b]) => `${a}=${b}`).join('&'); return k || d.querySelector(':scope > summary')?.textContent || ''; };
+export function keepPlace(root, draw, scroller = null) {
+  const open = new Set([...root.querySelectorAll('details')].map(d => `${d.open ? 1 : 0}|${detailsKey(d)}`));
+  const y = scroller ? scroller.scrollTop : globalThis.scrollY;
+  draw();
+  for (const d of root.querySelectorAll('details')) {
+    const k = detailsKey(d);
+    if (open.has(`1|${k}`)) d.open = true; else if (open.has(`0|${k}`)) d.open = false;
+  }
+  if (scroller) scroller.scrollTop = y; else if (Math.abs(globalThis.scrollY - y) > 1) globalThis.scrollTo(0, y);
 }
 export function showReport(r) {
   report = r;

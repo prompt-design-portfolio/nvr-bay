@@ -16,9 +16,9 @@
 #
 # Saves made with this job's own key do not start the "Publish page" job, so
 # when the page's file changed it starts it directly, unless a Bay report
-# run is waiting to start (starting the page job then would take its place
-# in the shared queue and cancel it; that update publishes the file
-# itself). While a Bay report run is only running, the page job is started
+# run is waiting to start (that update publishes the file itself; the shared
+# queue keeps every waiting run, queue: max, so this only saves a second
+# publish). While a Bay report run is only running, the page job is started
 # and waits behind it, then publishes the saved file. The page job is told
 # it comes from here (from=spots): if it cannot keep the live forecast
 # whole, it publishes nothing and the number waits for the next update.

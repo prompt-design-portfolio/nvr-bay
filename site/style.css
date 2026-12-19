@@ -47,3 +47,6 @@ button.term:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px;
 #gloss strong { display: block; color: var(--gold); margin-bottom: 2px; }
 #gloss p { margin: 0; }
 #gloss .gx { position: absolute; top: 2px; right: 2px; width: 36px; height: 36px; border: 0; background: none; color: #fff; font-size: 20px; cursor: pointer; }
+/* A reading measured more than 2 hours ago (owners, 18 Dec 2026). */
+.old { display: inline-block; margin-left: 2px; padding: 0 5px; border: 1px solid #EBB92A; border-radius: 5px; color: #EBB92A; font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.warn-from { color: var(--muted); font-size: 13px; }

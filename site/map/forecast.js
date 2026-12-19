@@ -493,7 +493,8 @@ export function createForecast(deps) {
     await loadMeasured();
     const near = isNow ? nearestReporting(lngLat.lat, lngLat.lng) : null;
     if (near?.rep) {
-      const r = near.rep.b.readings?.wind;
+      // The hourly light file's reading when the page has one (deps.liveReading).
+      const r = deps.liveReading?.(near.rep.id, 'wind') || near.rep.b.readings?.wind;
       box.append(h('div.meas', h('p.fch', h('span.tag.m', 'Measured'), ` ${near.rep.b.name}, ${near.rep.mi.toFixed(1)} mi ${near.rep.dir}`),
         near.silent ? h('p.sub', `${near.silent.b.name} is not reporting; this is the nearest reporting buoy.`) : null,
         h('p', r?.ok ? [`Wind ${r.dir || ''} ${sp(r.speed)}${r.gust != null ? `, gusts ${sp(r.gust)}` : ''}, `, deps.whenEl ? deps.whenEl(r.at) : when(r.at)] : 'Wind: not reporting'),
@@ -503,7 +504,9 @@ export function createForecast(deps) {
     return box;
   }
   // A buoy is reporting when its wind, waves or water temperature came in.
-  const reporting = b => ['wind', 'waves', 'water_temperature'].some(k => b?.readings?.[k]?.ok);
+  // The hourly light file's reading counts when the page has one (deps.liveReading).
+  const reading = (b, id, k) => (id != null && deps.liveReading?.(id, k)) || b?.readings?.[k];
+  const reporting = (b, id) => ['wind', 'waves', 'water_temperature'].some(k => reading(b, id, k)?.ok);
   // The buoys nearest a point: the nearest reporting one within `max` miles
   // (rep), and the nearest of all when it is nearer and not reporting
   // (silent), each with its distance and the compass way to it from the point.
@@ -514,7 +517,7 @@ export function createForecast(deps) {
       if (b.lat == null) continue;
       const mi = miles(lat, lon, b.lat, b.lon), x = { id, b, mi, dir: compass(bearing(lat, lon, b.lat, b.lon)) };
       if (!all || mi < all.mi) all = x;
-      if (reporting(b) && (!rep || mi < rep.mi)) rep = x;
+      if (reporting(b, id) && (!rep || mi < rep.mi)) rep = x;
     }
     const ok = rep && rep.mi <= max ? rep : null;
     const silent = all && all !== rep && all.mi <= max && (!ok || all.mi < ok.mi) ? all : null;
@@ -726,9 +729,9 @@ export function createForecast(deps) {
     if (offline) return box.append(h('p.nr', 'No signal. Measured readings are shown only with a signal.')), box;
     const b = measured?.stations?.[id];
     if (!b) return box.append(h('p.nr', 'This buoy\'s readings could not be loaded.')), box;
-    if (!reporting(b)) box.append(h('p.nr', `${b.name} is not reporting.`));
+    if (!reporting(b, id)) box.append(h('p.nr', `${b.name} is not reporting.`));
     const line = (k, r, txt) => h('div.row', h('span.k', k), h('span.v', r?.ok ? [txt(r), h('span.sub', ' · ', at(r))] : h('span.nr', notSince(r))));
-    const R = b.readings || {};
+    const R = { wind: reading(b, id, 'wind'), waves: reading(b, id, 'waves'), water_temperature: reading(b, id, 'water_temperature') };
     if (R.wind) box.append(line('Wind', R.wind, r => `${r.dir ? `${r.dir} ` : ''}${sp(r.speed)}${r.gust != null ? `, gusts ${sp(r.gust)}` : ''}`));
     if (R.waves) box.append(line('Waves', R.waves, r => `${r.value.toFixed(1)} ft`));
     // The wave period is its own reading, with its own time.
@@ -737,6 +740,13 @@ export function createForecast(deps) {
     if (b.extra?.pressure) box.append(line('Pressure', b.extra.pressure, r => `${r.value.toFixed(1)} mb`));
     box.append(h('p.sub', link(b.link, 'NOAA buoy page')));
     return box;
+  }
+  // The hourly re-read: a kept buoy table's measured head is drawn again with
+  // the newest readings; its table (scroll, chosen hour) is left as it is.
+  function refreshHead(el) {
+    const id = /^buoy:(.+)$/.exec(el?.dataset?.fc || '')?.[1], old = el?.querySelector('.fcmeas');
+    if (!id || !old || !navigator.onLine) return;
+    old.replaceWith(measuredHead(id, false));
   }
   // A point on the water: the nearest reporting buoy, how far and which way,
   // its newest measured wind and waves with the time, and a button to its
@@ -748,7 +758,7 @@ export function createForecast(deps) {
     const n = nearestReporting(lat, lon);
     if (!n) return box.append(h('p.sub', 'No buoy within 15 miles of this point.')), box;
     if (!n.rep) return box.append(h('p.sub', `${n.silent.b.name}, ${n.silent.mi.toFixed(1)} mi ${n.silent.dir}, is not reporting, and no reporting buoy is within 15 miles of this point.`)), box;
-    const b = n.rep.b, R = b.readings || {};
+    const b = n.rep.b, R = { wind: reading(b, n.rep.id, 'wind'), waves: reading(b, n.rep.id, 'waves') };
     box.append(h('p.fch', h('span.tag.m', 'Measured'), ` ${b.name}, ${n.rep.mi.toFixed(1)} mi ${n.rep.dir} of this point`));
     if (n.silent) box.append(h('p.sub', `${n.silent.b.name} (${n.silent.mi.toFixed(1)} mi ${n.silent.dir}) is not reporting; nearest reporting: ${b.name}.`));
     const part = (k, r, txt) => h('div.row', h('span.k', k), h('span.v', r?.ok ? [txt(r), h('span.sub', ' · ', at(r))] : h('span.nr', notSince(r))));
@@ -974,13 +984,16 @@ export function createForecast(deps) {
     const b = measured?.stations?.[id];
     const box = h('div.vs', h('h3', 'Forecast against measured'));
     if (!b) return box.append(h('p.nr', 'This buoy\'s readings could not be loaded.')), box;
+    // The latest single readings from the hourly light file when the page
+    // has one (deps.liveReading); the buoy's own file otherwise.
+    const lr = k => deps.liveReading?.(id, k) || b.readings[k];
     const pairs = [
-      ['Wind', b.readings.wind, r => r.speed, 'wspd', v => sp(v)],
-      ['Gust', b.readings.wind, r => r.gust, 'gust', v => sp(v)],
-      ['Waves', b.readings.waves, r => r.value, 'wave', v => `${v.toFixed(1)} ft`],
+      ['Wind', lr('wind'), r => r.speed, 'wspd', v => sp(v)],
+      ['Gust', lr('wind'), r => r.gust, 'gust', v => sp(v)],
+      ['Waves', lr('waves'), r => r.value, 'wave', v => `${v.toFixed(1)} ft`],
       ['Wave period', b.extra?.period, r => r.value, 'per', v => `${v.toFixed(1)} s`],
       ['Air', b.extra?.air, r => r.value, 'air', v => `${v.toFixed(1)}°F`],
-      ['Water', b.readings.water_temperature, r => r.value, 'water', v => `${v.toFixed(1)}°F`],
+      ['Water', lr('water_temperature'), r => r.value, 'water', v => `${v.toFixed(1)}°F`],
     ];
     const tb = h('tbody');
     for (const [name, m, get, f, fmt] of pairs) {
@@ -1071,7 +1084,7 @@ export function createForecast(deps) {
   }
   // Frame timings, for the tests that measure how smoothly the layer draws.
   window.nvrForecastStats = { get: () => glw.stats(), reset: () => glw.resetStats(), holdMoving: on => glw.holdMoving(on) };
-  return { reset, setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, nearestReporting, loadMeasured, measured: () => measured, reporting, active: () => active, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
+  return { refreshHead, reset, setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, nearestReporting, loadMeasured, measured: () => measured, reporting, active: () => active, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
     // For the page's time bar: does the shown layer have a frame for hour t;
     // the forecast's run id and when it was made; the last hour it covers.
     hasFrame: t => !!active && exactFrame(LAYER_OF[active], t) != null, meta: () => meta, lastHour,
