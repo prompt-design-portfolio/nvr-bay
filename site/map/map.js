@@ -3290,15 +3290,18 @@ function openSpotLink(id) {
 // MapLibre's load event, which comes only once every source is in (the place
 // names and their letters too): measured on slow 4G, 2.7 s after the
 // satellite, so the picture came later than without the intro. Over the
-// satellite, its tiles, the charts' (the water) and the water fill picture;
-// over Map, its tiles; over Dark, the charts' and the fill. Each tiled one
-// must have had a tile arrive, as a source with none asked for yet counts as
-// loaded. Not for a link (plain black): the map moves there once it has
-// loaded, and the picture would show the wrong place first.
+// satellite, its tiles and the water fill picture (the water it has no
+// picture of), as Stage 2 showed them: the charts' finer water follows when
+// its tiles are in, the largest on the page (in 4.5 s after the satellite on
+// slow 4G). Over Map, its tiles; over Dark, the charts' and the fill, as the
+// charts are its picture. Each tiled one must have had a tile arrive, as a
+// source with none asked for yet counts as loaded. Not for a link (plain
+// black): the map moves there once it has loaded, and the picture would show
+// the wrong place first.
 function earlyPicture() {
   if (intro.phase() !== 'wait' || intro.mode() !== 'outline') return;
   const chart = `bay${SUF(GROUP)}`, fill = `waterfill${SUF(GROUP)}`, got = new Set();
-  const want = () => (base === 'topo' ? ['usgsTopo'] : base === 'sat' ? ['usgsImg', chart, fill] : [chart, fill]).filter(id => map.getSource(id));
+  const want = () => (base === 'topo' ? ['usgsTopo'] : base === 'sat' ? ['usgsImg', fill] : [chart, fill]).filter(id => map.getSource(id));
   const check = e => {
     if (intro.phase() !== 'wait') return map.off('sourcedata', check);
     if (e.tile) got.add(e.sourceId);

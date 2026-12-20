@@ -297,10 +297,12 @@ test('first load on High: the outline where the map draws the water, then the pi
 });
 
 test('first load on High: the picture comes in once its own tiles are in, not when the whole map has loaded', async () => {
-  // The place names held back 7 s: MapLibre's load event waits for every
-  // source, theirs too; the satellite picture and the water do not.
+  // The place names and the charts held back 7 s: MapLibre's load event
+  // waits for every source, theirs too; over the satellite, the picture
+  // waits only for its own tiles and the water fill (the charts' tiles are
+  // the largest on the page, the last in on a slow connection).
   const ctx = await context({ latency: 200 });
-  await ctx.route('**/map/labels.json', async r => { await new Promise(t => setTimeout(t, 7000)); await r.continue(); });
+  for (const f of ['labels.json', 'bay.pmtiles']) await ctx.route(`**/map/${f}`, async r => { await new Promise(t => setTimeout(t, 7000)); await r.continue(); });
   await ctx.addInitScript(() => {
     // When each phase of the first load began, and when the map fired load.
     window.__t = {};
