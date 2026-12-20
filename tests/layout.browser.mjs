@@ -542,7 +542,9 @@ for (const geo of [true, false]) test(`ratings: pills by word, lists by score; N
     for (let i = 1; i < d.length; i++) assert.ok(d[i - 1] <= d[i], `nearest first: ${d.join(', ')}`);
     assert.equal(await page.evaluate(() => localStorage.getItem('nvr-hot-sort')), '"near"', 'the choice is kept as a preference');
     const kept = await page.evaluate(() => Object.keys(localStorage).map(k => localStorage.getItem(k)).join(' '));
-    assert.doesNotMatch(kept, /38\.98|-76\.48/, 'the position is never stored');
+    // The visitor's own numbers, not a spot's that starts the same way (the
+    // saved view's centre is the last spot opened: Breedens Point is -76.48264).
+    assert.doesNotMatch(kept, /(?<![\d.])38\.980*(?!\d)|-76\.480*(?!\d)/, 'the position is never stored');
   } else {
     assert.match(note, /not shared/);
     assert.equal(await page.getAttribute('[data-sort="best"]', 'aria-pressed'), 'true', 'keeps the normal order');
