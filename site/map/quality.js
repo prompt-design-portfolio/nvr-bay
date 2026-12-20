@@ -32,6 +32,7 @@ export const FLAGS = Object.freeze({
   xfade: true,     // a layer, the Hot Map switch and the station layers fade in and out (xfade.js)
   basefade: true,  // the background (Satellite, Map, Dark) crossfades once the new tiles are in (xfade.js)
   intro: true,     // first load: the dim outline of the water, then the picture and the layers fade in (intro.js)
+  sheet: true,     // the bottom sheet slides with transforms and the map is resized once per move (sheetfx.js)
 });
 
 export const REMEASURE_MS = 14 * 864e5;

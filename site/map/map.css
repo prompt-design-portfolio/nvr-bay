@@ -1374,3 +1374,16 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
   @media (max-width: 379px) { .tools .fc-open .fc-open-ic { width: 13px; height: 13px; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath fill-rule='evenodd' d='M0 0h13v13H0zM1 1v3h3V1zm4 0v3h3V1zm4 0v3h3V1zM1 5v3h3V5zm4 0v3h3V5zm4 0v3h3V5zM1 9v3h3V9zm4 0v3h3V9zm4 0v3h3V9z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath fill-rule='evenodd' d='M0 0h13v13H0zM1 1v3h3V1zm4 0v3h3V1zm4 0v3h3V1zM1 5v3h3V5zm4 0v3h3V5zm4 0v3h3V5zM1 9v3h3V9zm4 0v3h3V9zm4 0v3h3V9z'/%3E%3C/svg%3E"); } }
 }
 /* ===== end of stage 2 ===== */
+
+/* ===== Visual upgrade, stage 3: motion (Corey, 20 Dec 2026) =====
+   Motion only: nothing here changes how anything looks once it has
+   stopped, its size or its place. Durations and easing are the shared
+   ones above. Kept apart from the UI polish blocks. */
+/* The bottom sheet on High (sheetfx.js): it slides with `translate`, and
+   what sits on the map's bottom edge glides with it, instead of the page
+   being laid out and the map resized on every frame. The old transitions
+   on height and bottom are off only while that is on (.sheetfx). */
+.stage.sheetfx .mapwrap, .stage.sheetfx .panel { transition: none; }
+.mapwrap.sheet-glide :is(.timebar, .joinbar, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left, #zoomhint) { translate: 0 var(--sheet-dy, 0px); }
+.mapwrap.sheet-glide.sheet-go :is(.timebar, .joinbar, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left, #zoomhint) { transition: translate var(--dur-2) var(--ease-in-out); }
+/* ===== end of visual upgrade, stage 3 ===== */

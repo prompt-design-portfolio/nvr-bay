@@ -18,6 +18,7 @@ import { createImagery, IMG_SOURCES } from './imagery.js';
 import { moveTo as camMove, nudge as camNudge } from './camera.js';
 import { createXfade, tilesLoaded, XFADE } from './xfade.js';
 import { createIntro, openingCamera } from './intro.js';
+import { createSheetFx } from './sheetfx.js';
 import { loadSpots, spotsLine } from './spots.js';
 import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
@@ -407,7 +408,11 @@ const xf = createXfade({ getMap: () => map, enabled: kind => QUALITY.on(kind ===
 // The first load on High: the outline of the water, then the picture, then
 // the layers (intro.js).
 const intro = createIntro();
-QUALITY.onChange(() => { xf.finish(); intro.finish(); });
+// The bottom sheet slides with transforms on High, and the map is resized
+// once per move instead of every frame (sheetfx.js, Stage 3).
+const sfx = createSheetFx({ getMap: () => map, stage: $('#stage'), panel: $('#panel'), wrap: $('#mapwrap'), enabled: () => QUALITY.on('sheet') && !wide() });
+let inSetSheet = false;
+QUALITY.onChange(() => { xf.finish(); intro.finish(); sfx.finish(); sfx.sync(); });
 // A layer choice still on its way (High): its tick and the saved view show
 // it at once, though the map changes once the fade can start (id -> { on }).
 const pend = new Map();
@@ -2007,18 +2012,20 @@ function spotInView() {
   if (QUALITY.on('camera')) camNudge(map, dx, dy); else map.panBy([dx, dy], { duration: 350 });
 }
 function setSheet(state) {
+  const sx = sfx.snapshot(); inSetSheet = true;
   const mb0 = mapBottom();
   sheet = state; if (state === 'half') halfAt = Date.now(); renderPeek(); foldJoinbar();
   const p = $('#panel'); p.dataset.state = state; p.style.height = '';
   $('#sheet-head').setAttribute('aria-expanded', String(state !== 'closed'));
   const st = $('#stage').style;
-  if (wide()) { st.removeProperty('--sheet-h'); st.removeProperty('--map-b'); return; }
+  if (wide()) { inSetSheet = false; st.removeProperty('--sheet-h'); st.removeProperty('--map-b'); return; }
   if (state === 'closed') fitClosed(false);
   else {
     st.setProperty('--sheet-h', `${sheetPx(state)}px`);
     // Full: the sheet covers the map, which stays at its half size behind it.
     st.setProperty('--map-b', `${sheetPx('half')}px`);
   }
+  inSetSheet = false; sfx.play(sx);
   // A camera move started with the sheet waits for it (flyNear): the map's
   // size changes over these 280 ms, and a move started at once landed on the
   // old map's centre. Only when the map's own size changes.
@@ -2052,7 +2059,10 @@ function fitClosed(resize = true) {
   if (wide() || sheet !== 'closed') return;
   const px = $('#sheet-head').offsetHeight, st = $('#stage').style;
   if (!px) return;
+  // Its own slide only for a change of its own (setSheet slides its own).
+  const sx = px !== closedPx && !inSetSheet ? sfx.snapshot() : null;
   st.setProperty('--sheet-h', `calc(${px}px + env(safe-area-inset-bottom))`); st.setProperty('--map-b', 'var(--sheet-h)');
+  sfx.play(sx);
   if (px !== closedPx) { closedPx = px; if (resize) setTimeout(() => { map?.resize(); placeLayers(); }, 280); }
 }
 // The day in one line, for the part of the Bay in view: any advisory in the
@@ -2249,7 +2259,9 @@ function refitHalf() {
   if (wide() || sheet !== 'half' || ctx?.kind !== 'spot' || $('#panel').style.height || Date.now() - halfAt > 1500) return;
   const st = $('#stage').style, now = parseFloat(st.getPropertyValue('--sheet-h')) || 0, want = sheetPx('half');
   if (Math.abs(want - now) < 3) return;
+  const sx = sfx.snapshot();
   st.setProperty('--sheet-h', `${want}px`); st.setProperty('--map-b', `${want}px`);
+  sfx.play(sx);
   setTimeout(() => { map?.resize(); placeLayers(); spotInView(); }, 280);
 }
 if ('ResizeObserver' in window) new ResizeObserver(() => refitHalf()).observe($('#ctx'));
@@ -3013,6 +3025,8 @@ window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state()
 window.nvrXfade = { state: () => xf.state() };
 // The first load (intro.js): its mode and phase.
 window.nvrIntro = { state: () => intro.state() };
+// The bottom sheet's slides (sheetfx.js): on, running, how many have ended.
+window.nvrSheetFx = { state: () => sfx.state() };
 // The map's camera, for the test that it stays flat and north up.
 window.nvrCamera = () => (map ? { bearing: map.getBearing(), pitch: map.getPitch(), maxPitch: map.getMaxPitch() } : null);
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
