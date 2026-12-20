@@ -1126,7 +1126,8 @@ function windowText(b, withWord = false) {
   if (now >= a) return `In its best window now, until ${fmtTime(bw.to)}${w}`;
   if (!today) return `Best window ${fmtDay(bw.from)}: ${span2(bw.from, bw.to)}${w}`;
   const m = Math.round((a - now) / 60000);
-  return `Best window today: ${span2(bw.from, bw.to)}${w}, starts in ${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`}`;
+  // The wait never breaks across two lines (no lone "min").
+  return `Best window today: ${span2(bw.from, bw.to)}${w}, starts in ${m >= 60 ? `${Math.floor(m / 60)}\u00a0h\u00a0${m % 60}\u00a0min` : `${m}\u00a0min`}`;
 }
 function changeLine(rs) {
   // Yesterday's best is named with yesterday's grades; without them (days
