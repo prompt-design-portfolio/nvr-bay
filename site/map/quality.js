@@ -31,6 +31,7 @@ export const FLAGS = Object.freeze({
   camera: true,    // camera moves timed by distance and eased in and out, after the sheet settles (camera.js)
   xfade: true,     // a layer, the Hot Map switch and the station layers fade in and out (xfade.js)
   basefade: true,  // the background (Satellite, Map, Dark) crossfades once the new tiles are in (xfade.js)
+  intro: true,     // first load: the dim outline of the water, then the picture and the layers fade in (intro.js)
 });
 
 export const REMEASURE_MS = 14 * 864e5;
@@ -183,8 +184,8 @@ export function createQuality({ search = location.search, storage = globalThis.l
       if (!(name in FLAGS)) throw new Error(`no quality flag ${name}`);
       if (tier !== 'high' || !FLAGS[name] || st.fxOff.has(name)) return false;
       // A visitor who asked their browser to save data gets none of the extra
-      // downloads: no sharper imagery, no depth, no sharp shoreline.
-      if ((name === 'hd' || name === 'underlay' || name === 'depth' || name === 'shore') && saveData) return false;
+      // downloads: no sharper imagery, no depth, no sharp shoreline, no outline.
+      if ((name === 'hd' || name === 'underlay' || name === 'depth' || name === 'shore' || name === 'intro') && saveData) return false;
       return true;
     },
     onChange(fn) { fns.add(fn); return () => fns.delete(fn); },

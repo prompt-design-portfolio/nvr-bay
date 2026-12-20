@@ -17,6 +17,7 @@ import { createQuality } from './quality.js';
 import { createImagery, IMG_SOURCES } from './imagery.js';
 import { moveTo as camMove, nudge as camNudge } from './camera.js';
 import { createXfade, tilesLoaded, XFADE } from './xfade.js';
+import { createIntro, openingCamera } from './intro.js';
 import { loadSpots, spotsLine } from './spots.js';
 import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
@@ -397,7 +398,10 @@ const userLayer = (id, on) => { const r = fadeLayer(id, on); Promise.resolve(r).
 // the old picture stays until the new one can be drawn; a later forecast
 // choice made meanwhile wins.
 const xf = createXfade({ getMap: () => map, enabled: kind => QUALITY.on(kind === 'base' ? 'basefade' : 'xfade') });
-QUALITY.onChange(() => { xf.finish(); });
+// The first load on High: the outline of the water, then the picture, then
+// the layers (intro.js).
+const intro = createIntro();
+QUALITY.onChange(() => { xf.finish(); intro.finish(); });
 let fcSeq = 0;
 function fadeLayer(id, on) {
   const l = LAYERS.find(x => x.id === id);
@@ -543,10 +547,11 @@ function addGroupMap(g) {
   try { add(); } catch { map.once('load', add); }
 }
 
+const savedAt = () => (!LINK_SPOT && !LINK_FC && !LINK_REGION && Array.isArray(saved.center) && saved.center.length === 2 && saved.center.every(Number.isFinite) && Number.isFinite(saved.zoom) ? saved : null);
 function initMap() {
   pmProtocol();
   // Back where the visitor left it, unless a shared spot link or a #region= link says otherwise.
-  const at = !LINK_SPOT && !LINK_FC && !LINK_REGION && Array.isArray(saved.center) && saved.center.length === 2 && saved.center.every(Number.isFinite) && Number.isFinite(saved.zoom) ? saved : null;
+  const at = savedAt();
   // The group shown's chart and names are its own sources (Maryland's are
   // "bay" and "names", as always), drawn with CHART_LAYERS. Another group's
   // are added only once it is shown (addGroupMap), so a visitor never loads a
@@ -564,6 +569,9 @@ function initMap() {
   map = new maplibregl.Map({
     container: 'map', attributionControl: false,
     ...(at ? { center: at.center, zoom: at.zoom } : { bounds: box, fitBoundsOptions: { padding: 10 } }),
+    // Names fade in and out as they are placed, except for a visitor who asked
+    // for reduced motion (300 ms is MapLibre's own).
+    fadeDuration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300,
     maxBounds: MAX_BOUNDS(), minZoom: 6.5, maxZoom: 15.5, maxPitch: 0, dragRotate: false, pitchWithRotate: false, touchPitch: false,
     style: {
       version: 8,
@@ -572,6 +580,7 @@ function initMap() {
       layers: CHART_LAYERS().flatMap(d => groupLayer(d, GROUP)).filter(l => !l.source || l.source in sources),
     },
   });
+  intro.mapCreated(map);
   // Flat and north up only (owners, 19 Dec 2026): no two-finger twist, and no
   // Shift+arrow keys turning or tilting the map.
   map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
@@ -642,13 +651,23 @@ function initMap() {
     const buoyCol = ['case', ['==', ['get', 'ok'], 1], '#fff', '#8a8a8a'];
     map.addLayer({ id: 'buoy', type: 'circle', source: 'stations', filter: ['==', ['get', 'buoy'], 1], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 5.5, 12, 8], 'circle-color': '#000', 'circle-stroke-color': buoyCol, 'circle-stroke-width': 2.5 } });
     map.addLayer({ id: 'buoy-dot', type: 'circle', source: 'stations', filter: ['==', ['get', 'buoy'], 1], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 1.6, 12, 2.6], 'circle-color': buoyCol } });
-    for (const l of LAYERS) {
-      const done = setLayer(l.id, l.on);
-      // No wave forecast this run: open on the Hot Map rather than an empty layer.
-      if (l.fc && l.on) Promise.resolve(done).then(ok => { if (ok === false && l.on) { const b = document.querySelector(`#layer-list [data-layer="${l.id}"]`); setLayer(l.id, false); syncTicks(); } });
-    }
-    applyHeat();
-    renderMarkers();
+    const showLayers = () => {
+      for (const l of LAYERS) {
+        const done = setLayer(l.id, l.on);
+        // No wave forecast this run: open on the Hot Map rather than an empty layer.
+        if (l.fc && l.on) Promise.resolve(done).then(ok => { if (ok === false && l.on) { const b = document.querySelector(`#layer-list [data-layer="${l.id}"]`); setLayer(l.id, false); syncTicks(); } });
+      }
+      applyHeat();
+      renderMarkers();
+    };
+    if (intro.holding()) {
+      // First load on High (intro.js): the heat, spots, zones and layers wait
+      // under the outline until the picture is in, then fade in together.
+      for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+      hot.setVisible(false);
+      const fcOn = LAYERS.find(l => l.fc && l.on), pre = fcOn ? Promise.race([fc.preload(fcOn.id).catch(() => {}), new Promise(r => setTimeout(r, XFADE.hold))]) : null;
+      intro.reveal(tilesLoaded(map), () => Promise.resolve(pre).then(() => xf.crossfade(showLayers, { kind: 'layer', ms: XFADE.off })));
+    } else showLayers();
     // A dot is small for a finger: anything within 12 px counts, the nearest wins.
     const dotAt = pt => {
       const r = 12, layers = ['spot', 'spot-fc'].filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
@@ -2903,6 +2922,8 @@ window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), depth: () => depthShade.state(), shore: () => shore.state(), stepDown: why => QUALITY.stepDown(why) };
 // The crossfades (xfade.js): running, how many have ended, the last one.
 window.nvrXfade = { state: () => xf.state() };
+// The first load (intro.js): its mode and phase.
+window.nvrIntro = { state: () => intro.state() };
 // The map's camera, for the test that it stays flat and north up.
 window.nvrCamera = () => (map ? { bearing: map.getBearing(), pitch: map.getPitch(), maxPitch: map.getMaxPitch() } : null);
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);
@@ -3080,6 +3101,25 @@ function regionsArrived() {
   fillGaps();
 }
 
+// A spot link at first load: on High, under the intro's black, the map
+// jumps there (the fades show it arriving); otherwise it flies as before.
+function openSpotLink(id) {
+  if (!intro.holding()) return select(id);
+  select(id, { fly: false });
+  const p = placeById(id); if (p) map.jumpTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), p.type === 'ground' ? 11 : 12.5) });
+}
+// The first load on High (intro.js): the outline where the map will open on
+// the group's view or a saved view not zoomed in close; plain black for a
+// link, a part of the Bay, or a close saved view.
+function startIntro() {
+  if (!QUALITY.on('intro') || map) return;
+  const at = savedAt(), el = $('#map');
+  const linked = LINK_SPOT || LINK_FC || LINK_REGION || (region !== 'all' && !at) || (at && at.zoom > 9);
+  const W = el.clientWidth, H = el.clientHeight, c = GW.fill?.coordinates;
+  const cam = !linked && c && W && H ? openingCamera({ W, H, ...(at ? { center: at.center, zoom: at.zoom } : { bounds: groupView(GROUP), padding: 10 }), maxBounds: MAX_BOUNDS() }) : null;
+  const src = GW.fill?.src && /water-fill/.test(GW.fill.src) ? GW.fill.src.replace('water-fill', 'water-outline') : null;
+  intro.start({ m: cam && src ? 'outline' : 'black', wrap: $('#mapwrap'), src, corners: c, cam, W, H });
+}
 async function start() {
   // Maryland opens at once, as before data/regions.json existed: its list is
   // built in (regions.js MD_DEFAULT), and the file, asked for at the same
@@ -3101,6 +3141,7 @@ async function start() {
   document.body.dataset.group = first.id;
   if (LINK_REGION && groupOf(LINK_REGION) === first.id) region = LINK_REGION;
   if (region !== 'all' && groupOf(region) !== GROUP.id) region = 'all';
+  startIntro();
   // The group is kept with the view (a Maryland visitor's saved view is left as it was).
   if (saved.group ? saved.group !== GROUP.id : GROUP.id !== firstGroup().id) saveView({ group: GROUP.id });
   // First visit: striped bass, always (owners, 14 Dec 2026), even on a day it
@@ -3175,8 +3216,8 @@ async function start() {
   });
   regionsP.then(regionsArrived);
   document.body.dataset.ready = '1';
-  mapLib.then(() => { initMap(); if (!here && !ctx && tab === 'spots') { renderLists(); renderTable(); } if (spot) map.once('load', () => select(spot)); map.once('load', maybeTour); })
-    .catch(() => $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the plain list in the Spots tab still work.')));
+  mapLib.then(() => { initMap(); if (!here && !ctx && tab === 'spots') { renderLists(); renderTable(); } if (spot) map.once('load', () => openSpotLink(spot)); map.once('load', maybeTour); })
+    .catch(() => { intro.finish(); $('#banners').append(pill('info', 'The map itself could not be loaded. Top spots and the plain list in the Spots tab still work.')); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   // While the page stays open: ages every minute; the bar moves on when the
   // hour turns; warnings that have ended drop off every five minutes.

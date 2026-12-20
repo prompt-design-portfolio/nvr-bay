@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#000000">
+<!-- Black from the very first frame, before the stylesheets arrive (Stage 3,
+     the first-load design): the page's canvas is dark, and the page itself
+     keeps its own colours as before. -->
+<meta name="color-scheme" content="dark">
+<style>html { background: #000; } body { color-scheme: light; }</style>
 <title>NVR Hot Map · Chesapeake Bay and tidal Potomac · NVR Baits</title>
 <meta name="description" content="Where today's conditions and charted structure line up best on the Maryland Chesapeake Bay and tidal Potomac, rated by species, from NOAA, National Weather Service and Maryland DNR data. Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm. Measured readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm (Maryland time). Not for navigation.">
 <meta property="og:title" content="NVR Hot Map · Chesapeake Bay">
@@ -59,6 +64,7 @@
 <link rel="modulepreload" href="imagery.js">
 <link rel="modulepreload" href="camera.js">
 <link rel="modulepreload" href="xfade.js">
+<link rel="modulepreload" href="intro.js">
 <link rel="modulepreload" href="../regions.js">
 <link rel="modulepreload" href="spots.js">
 </head>
