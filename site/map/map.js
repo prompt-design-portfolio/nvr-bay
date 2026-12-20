@@ -317,9 +317,9 @@ function spotsGeo() {
   // Every place with its full data before any partial one, then the word, then the score (score.js rankKey).
   const rk = s => [partAt(s) ? 0 : 1, gradeNum(s.sc[hour], hour, partAt(s)), s.sc[hour]];
   const top = new Set(R.spots.filter(s => s.sc[hour] != null).map(s => [s, rk(s)]).sort(([a, x], [b, y]) => y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || (a.id < b.id ? -1 : 1)).slice(0, TOP_DOTS).map(([s]) => s.id));
-  return { type: 'FeatureCollection', features: places.spots.map(p => {
+  return { type: 'FeatureCollection', features: places.spots.map((p, n) => {
     const r = byId.get(p.id), s = r?.sc[hour];
-    return { type: 'Feature', id: places.spots.indexOf(p), geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+    return { type: 'Feature', id: n, geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
       properties: { id: p.id, type: p.type, rated: s != null ? 1 : 0, s: s ?? 0, g: gradeNum(s ?? null, hour, partAt(r)), pa: s != null && partAt(r) ? 1 : 0, big: ['bridge', 'reef', 'ground', 'shoal'].includes(p.type) ? 1 : 0, mine: mine.has(p.id) ? 1 : 0, top: top.has(p.id) ? 1 : 0 } };
   }) };
 }
@@ -698,10 +698,19 @@ function initMap() {
     // From here on, where the visitor moves the map is kept for next time.
     map.once('idle', () => { map.on('moveend', () => { const c = map.getCenter(); saveView({ center: [+c.lng.toFixed(5), +c.lat.toFixed(5)], zoom: +map.getZoom().toFixed(2) }); }); });
   });
-  map.on('moveend', onMove);
-  map.on('moveend', fillGaps); map.once('load', fillGaps);
-  // The warnings bar names the warning for the water now in view.
-  map.on('moveend', () => renderWarnBar());
+  // After a move: the lists follow the map, the other group's water fill is
+  // fetched if it comes into view, and the warnings bar names the warning for
+  // the water now in view. map.resize() also ends in 'moveend', with the
+  // centre and zoom unchanged, and the sheet, panel and time bar resize the
+  // map about every frame while they move, so this ran some fifteen times per
+  // sheet move. A moveend that leaves the camera where it was now runs it
+  // once, 150 ms after the last one; a real move runs it at once, as before
+  // (Stage 3, 20 Dec 2026).
+  let endKey = '', endT = null;
+  const camAt = () => { const c = map.getCenter(); return `${c.lng},${c.lat},${map.getZoom()}`; };
+  const ended = () => { clearTimeout(endT); endKey = camAt(); onMove(); fillGaps(); renderWarnBar(); };
+  map.on('moveend', () => { if (camAt() !== endKey) ended(); else { clearTimeout(endT); endT = setTimeout(ended, 150); } });
+  map.once('load', fillGaps);
   map.once('load', () => renderWarnBar());
   map.on('moveend', () => fc.moved());
   map.on('resize', () => fc.moved());
@@ -713,7 +722,19 @@ function initMap() {
   // out once the map has been still for a moment, and when it goes idle.
   let settleT = null;
   map.on('move', () => { clearTimeout(settleT); settleT = setTimeout(() => requestAnimationFrame(declutter), 160); });
-  map.on('idle', () => requestAnimationFrame(declutter));
+  // On idle only after a change: the map moved, or tiles, data or the style
+  // changed since the last time. A forecast layer that animates sends the map
+  // idle after about every second frame with nothing changed (about 30 times
+  // a second on a phone), and sorting the labels each time kept a still map
+  // busy (Stage 3, 20 Dec 2026). The first idle after a move still runs, once
+  // the names have faded in where they settle.
+  let idleDirty = true, idleKey = '';
+  const camKey = () => { const c = map.getCenter(), cv = map.getCanvas(); return `${c.lng},${c.lat},${map.getZoom()},${cv.width}x${cv.height}`; };
+  for (const ev of ['data', 'sourcedata', 'styledata']) map.on(ev, () => { idleDirty = true; });
+  map.on('idle', () => {
+    const k = camKey(); if (!idleDirty && k === idleKey) return;
+    idleDirty = false; idleKey = k; requestAnimationFrame(declutter);
+  });
   map.on('moveend', () => placeTapCard());
 }
 function refreshMap() {
@@ -891,18 +912,23 @@ function declutter() {
   const nogo = box ? noGoRects() : [];
   // The part of the map on screen.
   const top = box ? Math.max(box.top, 0) : 0, bottom = box ? Math.min(box.bottom, innerHeight) : 0;
-  for (const m of [...markers].sort((a, b) => rank(a) - rank(b))) {
-    const el = m.getElement(); el.classList.remove('hid');
-    if (!el.offsetParent) continue;
+  // The page is written, then read once for every label, then written again
+  // (Stage 3, 20 Dec 2026): each label was shown, read and moved in turn, a
+  // fresh layout per label. Only a label that slides is read again.
+  const all = [...markers].sort((a, b) => rank(a) - rank(b)), hide = [];
+  for (const m of all) { m.getElement().classList.remove('hid'); if (m.getOffset().x) m.setOffset([0, Number(m.getElement().dataset.oy || 0)]); }
+  const first = all.map(m => { const el = m.getElement(); return el.offsetParent ? el.getBoundingClientRect() : null; });
+  all.forEach((m, i) => {
+    const el = m.getElement();
+    if (!first[i]) return;
     // A label near the edge of the map slides sideways to stay whole on
     // screen (its time was cut off at 360 px); one whose station is off the
     // map is not shown.
     const oy = Number(el.dataset.oy || 0);
-    if (m.getOffset().x) m.setOffset([0, oy]);
-    let r = el.getBoundingClientRect();
+    let r = first[i];
     if (box) {
       const x = box.left + map.project(m.getLngLat()).x;
-      if (x < box.left || x > box.right || r.top < top + 2 || r.bottom > bottom - 2) { el.classList.add('hid'); continue; }
+      if (x < box.left || x > box.right || r.top < top + 2 || r.bottom > bottom - 2) { hide.push(el); return; }
       const L = box.left + 4, Rt = box.right - 4;
       const fits = (l, rr) => l >= L && rr <= Rt && x >= l + 6 && x <= rr - 6;
       const at = dx => ({ left: r.left + dx, right: r.right + dx, top: r.top, bottom: r.bottom });
@@ -916,14 +942,15 @@ function declutter() {
           tries.push(n.left - 4 - r.right, n.right + 4 - r.left);
         }
         const ok = tries.filter(d => { const q = at(d); return fits(q.left, q.right) && !nogo.some(n => hits(q, n, 0)); }).sort((a, b) => Math.abs(a) - Math.abs(b));
-        if (!ok.length) { el.classList.add('hid'); continue; }
+        if (!ok.length) { hide.push(el); return; }
         dx = ok[0];
       }
       if (dx) { m.setOffset([Math.round(dx), oy]); r = el.getBoundingClientRect(); }
     }
-    if (kept.some(k => hits(r, k))) el.classList.add('hid');
+    if (kept.some(k => hits(r, k))) hide.push(el);
     else kept.push(r);
-  }
+  });
+  for (const el of hide) el.classList.add('hid');
   // The forecast's numbers keep off the labels now shown.
   fc.placeNumbers();
 }
@@ -2519,7 +2546,15 @@ document.querySelector('.sheet-tabs').addEventListener('keydown', e => {
 $('#species-btn').addEventListener('click', () => { $('#species-sheet').hidden = false; $('#species-list button[aria-pressed="true"]')?.focus(); });
 $('#species-sheet').addEventListener('click', e => { if (e.target.id === 'species-sheet') e.target.hidden = true; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#species-sheet').hidden = true; });
-$('#slider').addEventListener('input', e => { if (playing) play(); setTi(Number(e.target.value)); });
+// A drag can send more than one input event a frame, and each one drew the
+// map, the lists and the bar again. Only the latest is drawn, once a frame
+// (Stage 3, 20 Dec 2026).
+let slideTo = null;
+$('#slider').addEventListener('input', e => {
+  if (playing) play();
+  const go = slideTo == null; slideTo = Number(e.target.value);
+  if (go) requestAnimationFrame(() => { const v = slideTo; slideTo = null; setTi(v); });
+});
 $('#t-prev').addEventListener('click', () => { if (playing) play(); setTi(ti - 1); });
 $('#t-next').addEventListener('click', () => { if (playing) play(); setTi(ti + 1); });
 $('#fc-play').addEventListener('click', play);

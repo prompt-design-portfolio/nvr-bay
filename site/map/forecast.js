@@ -323,9 +323,28 @@ export function createForecast(deps) {
   }
   let laterT = null;
   function placeLater() { clearTimeout(laterT); laterT = setTimeout(() => { placeBubbles(); laterT = setTimeout(placeBubbles, 900); }, 350); }
-  // Buoys first; a number that would sit on another is left out.
+  // Each number's size on screen, by its text (Stage 3, 20 Dec 2026). It was
+  // read from the page for every square tried, on every frame of a pan: a
+  // fresh layout each time, most of a pan's cost with a forecast on. Now each
+  // text is measured once, all in one pass, and again when the fonts change.
+  const sizes = new Map(), sizeKey = (b, txt) => `${b.buoy ? 1 : 0}|${txt}`;
+  function measure() {
+    const need = new Map();
+    for (const b of bubbles) for (const c of b.cands) { const k = sizeKey(b, c.txt); if (!sizes.has(k) && !need.has(k)) need.set(k, h(`span.fcb${b.buoy ? '.buoy' : ''}`, { style: 'visibility:hidden' }, c.txt)); }
+    if (!need.size) return;
+    if (sizes.size > 4000) sizes.clear();
+    bubbleBox.append(...need.values());
+    // Only sizes read where the numbers show are kept: a box out of the page
+    // reads 0, and the numbers then use the stand-in size, as before.
+    for (const [k, el] of need) { const w = el.offsetWidth, ht = el.offsetHeight; if (w && ht) sizes.set(k, { w, h: ht }); }
+    for (const el of need.values()) el.remove();
+  }
+  document.fonts?.addEventListener?.('loadingdone', () => { sizes.clear(); placeBubbles(); });
+  // Buoys first; a number that would sit on another is left out. Where each
+  // goes is decided first, then the page is written once.
   function placeBubbles() {
     const map = getMap(); if (!map || !bubbles.length) return;
+    measure();
     const box = map.getContainer().getBoundingClientRect(), W = box.width, shown = [];
     // Clear of the scale at the top and the notes and time bar at the bottom.
     const edge = (sel, side, fallback) => { const el = document.querySelector(sel); const r = el && !el.hidden && el.offsetParent ? el.getBoundingClientRect() : null; return r ? r[side] - box.top : fallback; };
@@ -337,23 +356,28 @@ export function createForecast(deps) {
     const names = deps.labelBoxes?.() || [];
     // Nor on the ring of a tapped point while its forecast card is open.
     const ring = deps.ringPoint?.() || null;
+    const plan = [];
     for (const b of bubbles) {
-      let at = null;
-      b.el.hidden = false;
+      let at = null, txt = null;
       for (const c of b.cands) {
         // A square off the point is used only where the map shows water.
         if (c.off && !isWater(c.lon, c.lat)) continue;
-        if (b.el.textContent !== c.txt) b.el.textContent = c.txt;
-        const p = map.project([c.lon, c.lat]);
-        const hw = (b.el.offsetWidth || 74) / 2 + 2, hh = (b.el.offsetHeight || 22) / 2 + 1;
+        const p = map.project([c.lon, c.lat]), s = sizes.get(sizeKey(b, c.txt));
+        const hw = (s?.w || 74) / 2 + 2, hh = (s?.h || 22) / 2 + 1;
         const hit = p.x - hw < 4 || p.y - hh < top || p.x + hw > W - 4 || p.y + hh > bottom || shown.some(q => Math.abs(q.x - p.x) < 74 && Math.abs(q.y - p.y) < 26)
           || dots.some(q => Math.abs(q.x - p.x) < 44 && Math.abs(q.y - p.y) < 16)
           || (ring && Math.abs(ring.x - p.x) < hw + 16 && Math.abs(ring.y - p.y) < hh + 16)
           || names.some(r => p.x + hw > r.x0 && p.x - hw < r.x1 && p.y + hh > r.y0 && p.y - hh < r.y1);
-        if (!hit) { at = p; break; }
+        if (!hit) { at = p; txt = c.txt; break; }
       }
-      b.el.hidden = !at; if (!at) continue;
-      shown.push(at); b.el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -50%)`;
+      plan.push([b, at, txt]); if (at) shown.push(at);
+    }
+    for (const [b, at, txt] of plan) {
+      if (!at) { if (!b.el.hidden) b.el.hidden = true; continue; }
+      if (b.el.textContent !== txt) b.el.textContent = txt;
+      if (b.el.hidden) b.el.hidden = false;
+      const tf = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -50%)`;
+      if (b.el.style.transform !== tf) b.el.style.transform = tf;
     }
   }
 

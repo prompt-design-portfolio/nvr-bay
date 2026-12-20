@@ -218,7 +218,15 @@ export function createShore({ getMap, quality, groups, reduced = () => matchMedi
     // After the first view has loaded, once the tier is settled.
     start() {
       const m = map(); m.on('error', onError);
-      m.once('idle', () => quality.settled().then(() => { started = true; m.on('idle', reconcile); sync(); }));
+      // On idle only after new tiles, data or a style change: what it decides
+      // depends on nothing else, and a forecast layer that animates sends the
+      // map idle after about every second frame (Stage 3).
+      let dirty = true;
+      for (const ev of ['data', 'sourcedata', 'styledata']) m.on(ev, () => { dirty = true; });
+      m.once('idle', () => quality.settled().then(() => {
+        started = true; sync();
+        m.on('idle', () => { if (!dirty) return; dirty = false; reconcile(); });
+      }));
     },
     // For tests: each group's state and the fill picture it draws.
     state: () => {

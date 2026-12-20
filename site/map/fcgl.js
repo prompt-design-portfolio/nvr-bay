@@ -250,7 +250,9 @@ export function createFcGl({ getMap, canRun, onSlow }) {
 
   // The view in the terms the particles need.
   function viewOf(map) {
-    const el = map.getContainer(), W = el.clientWidth, H = el.clientHeight, b = map.getBounds();
+    // The size MapLibre last gave the canvas (its style), not read from the
+    // page: a read there forced a layout on every frame (Stage 3).
+    const c = map.getCanvas(), W = parseFloat(c.style.width) || c.clientWidth, H = parseFloat(c.style.height) || c.clientHeight, b = map.getBounds();
     const world = 512 * 2 ** map.getZoom(), g = cfg.grid, d = g.step * cfg.stride;
     const w = Math.max(b.getWest(), g.lon0), e = Math.min(b.getEast(), g.lon0 + (vec.w - 1) * d);
     const s = Math.max(b.getSouth(), g.lat1 - (vec.h - 1) * d), n = Math.min(b.getNorth(), g.lat1);

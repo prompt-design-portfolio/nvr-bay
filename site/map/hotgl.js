@@ -172,7 +172,11 @@ export function createHotGl({ getMap }) {
   const matrixOf = args => args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;
   const at = (M, x, y) => [M[0] * x + M[4] * y + M[12], M[1] * x + M[5] * y + M[13], M[2] * x + M[6] * y + M[14], M[3] * x + M[7] * y + M[15]];
   const zoom = () => getMap()?.getZoom() ?? 0;
-  const dpr = () => gl.drawingBufferWidth / Math.max(1, getMap().getCanvas().clientWidth);
+  // The canvas's size on the page as MapLibre last set it (its style), not
+  // read from the page: a read there forced a layout on every frame of a pan
+  // (Stage 3, 20 Dec 2026). It is the size the map draws at.
+  const cssSize = c => [parseFloat(c.style.width) || c.clientWidth, parseFloat(c.style.height) || c.clientHeight];
+  const dpr = () => gl.drawingBufferWidth / Math.max(1, cssSize(getMap().getCanvas())[0]);
   const heatShown = () => on && ok && nHeat > 0 && zoom() < 11;
 
   const layer = {
@@ -232,7 +236,7 @@ export function createHotGl({ getMap }) {
       // ---- the heat: the summed picture, coloured, on the water ----
       if (heatShown() && fbo && nHeat) {
         // A screen-sized mesh whose corners carry their place on the water picture.
-        const el = map.getCanvas(), cw = el.clientWidth, ch = el.clientHeight, COLS = 8, ROWS = 16, out = [];
+        const [cw, ch] = cssSize(map.getCanvas()), COLS = 8, ROWS = 16, out = [];
         const q = (x, y) => { const ll = map.unproject([x, y]); return [(ll.lng - WBOX[0]) / WBOX[2], (WBOX[1] - ll.lat) / WBOX[3]]; };
         for (let r = 0; r < ROWS; r++) for (let c = 0; c <= COLS; c++) for (const rr of [r, r + 1]) {
           const x = c / COLS * cw, y = rr / ROWS * ch;
