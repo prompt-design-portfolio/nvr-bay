@@ -32,7 +32,7 @@ export const FLAGS = Object.freeze({
   xfade: true,     // a layer, the Hot Map switch and the station layers fade in and out (xfade.js)
   basefade: true,  // the background (Satellite, Map, Dark) crossfades once the new tiles are in (xfade.js)
   intro: true,     // first load: the dim outline of the water, then the picture and the layers fade in (intro.js)
-  sheet: true,     // the bottom sheet slides with transforms and the map is resized once per move (sheetfx.js)
+  sheet: true,     // the bottom sheet slides with transforms and the map changes size once per move (sheetfx.js)
   motion: true,    // the page's parts come and go with opacity and translate: the tap card, the sign-up pill, banners, a spot's card (motion.js, map.css)
 });
 

@@ -482,7 +482,7 @@ test('camera under reduced motion: from the open list, the spot is reached at on
 });
 
 // The bottom sheet (sheetfx.js): on High it slides with transforms, the map
-// is resized once per move, and every place at the end is Standard's.
+// changes size once per move, and every place at the end is Standard's.
 const sheetKey = async (page, k) => { await page.focus('#sheet-head'); await page.keyboard.press(k); };
 const sheetLook = page => page.evaluate(() => {
   const r = s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
