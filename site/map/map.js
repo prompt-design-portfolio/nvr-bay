@@ -16,6 +16,7 @@ import { createHotGl } from './hotgl.js';
 import { createQuality } from './quality.js';
 import { createImagery, IMG_SOURCES } from './imagery.js';
 import { moveTo as camMove, nudge as camNudge } from './camera.js';
+import { createXfade, tilesLoaded, XFADE } from './xfade.js';
 import { loadSpots, spotsLine } from './spots.js';
 import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
@@ -390,7 +391,23 @@ const LAYER_GROUPS = [['fc', 'Forecast (moving)'], ['st', 'Measured at stations'
 // The layers the visitor last chose, if any; ?waves=0 still keeps the
 // moving layers off.
 if (Array.isArray(saved.layers)) for (const l of LAYERS) l.on = saved.layers.includes(l.id) && !(l.fc && !WAVES_FIRST);
-const userLayer = (id, on) => { const r = setLayer(id, on); saveView({ layers: LAYERS.filter(l => l.on).map(l => l.id) }); return r; };
+const userLayer = (id, on) => { const r = fadeLayer(id, on); Promise.resolve(r).finally(() => saveView({ layers: LAYERS.filter(l => l.on).map(l => l.id) })); return r; };
+// On High a layer the visitor turns on or off fades (xfade.js, Stage 3). A
+// forecast layer's picture for the hour is fetched first (at most 1 s), so
+// the old picture stays until the new one can be drawn; a later forecast
+// choice made meanwhile wins.
+const xf = createXfade({ getMap: () => map, enabled: kind => QUALITY.on(kind === 'base' ? 'basefade' : 'xfade') });
+QUALITY.onChange(() => { xf.finish(); });
+let fcSeq = 0;
+function fadeLayer(id, on) {
+  const l = LAYERS.find(x => x.id === id);
+  if (!QUALITY.on('xfade')) return setLayer(id, on);
+  const opt = { kind: 'layer', ms: on ? XFADE.ms : XFADE.off };
+  if (!l?.fc) return xf.crossfade(() => setLayer(id, on), opt);
+  const me = ++fcSeq;
+  const pre = on ? Promise.race([fc.preload(id).catch(() => {}), new Promise(r => setTimeout(r, XFADE.hold))]) : null;
+  return Promise.resolve(pre).then(() => (me === fcSeq ? xf.crossfade(() => setLayer(id, on), opt) : null));
+}
 // The Hot Map switch: the gold heat, zone glow and spot dots, on or off.
 let heatOn = saved.heat !== false;
 
@@ -2710,7 +2727,13 @@ function applyBase(b) {
   for (const id of ALLG(['shore4', 'shore5'])) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', b === 'sat' ? 0.35 : 0.6);
   for (const el of document.querySelectorAll('[data-base]')) el.checked = el.value === b;
 }
-function setBase(b) { store.set(BASE_KEY, b); applyBase(b); }
+// On High the background crossfades once the new one's tiles are in, at most
+// 0.8 s after the choice (xfade.js, Stage 3); otherwise it changes at once.
+function setBase(b) {
+  store.set(BASE_KEY, b);
+  if (b === base || !QUALITY.on('basefade')) return applyBase(b);
+  xf.crossfade(() => applyBase(b), { kind: 'base', ready: () => tilesLoaded(map), hold: 800 });
+}
 
 // The Hot Map: the gold heat, the zones' glow and the spot dots. One switch
 // (#heat-btn) turns them on or off together, whatever forecast layer is on
@@ -2718,17 +2741,25 @@ function setBase(b) { store.set(BASE_KEY, b); applyBase(b); }
 // (spot-sel) is not one of them: an open spot stays marked.
 const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot', 'spot-fc'];
 const hot = createHotGl({ getMap: () => map });
-function applyHeat() {
+function applyHeatButton() {
   const b = $('#heat-btn');
   b.setAttribute('aria-checked', String(heatOn));
   b.title = heatOn ? 'Turn the gold heat and spot dots off' : 'Show the gold heat and spot dots';
+}
+function applyHeat() {
+  applyHeatButton();
   document.body.classList.toggle('heat-off', !heatOn);
   hot.setVisible(heatOn);
   if (!map?.getLayer) return;
   for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', heatOn ? 'visible' : 'none');
   fc.moved();
 }
-$('#heat-btn').addEventListener('click', () => { heatOn = !heatOn; saveView({ heat: heatOn }); applyHeat(); syncTicks(); });
+$('#heat-btn').addEventListener('click', () => {
+  heatOn = !heatOn; saveView({ heat: heatOn });
+  // On High the heat and dots fade (xfade.js); the button changes at once.
+  if (QUALITY.on('xfade')) { const on = heatOn; applyHeatButton(); xf.crossfade(() => { if (heatOn === on) applyHeat(); }, { kind: 'layer', ms: on ? XFADE.ms : XFADE.off }); } else applyHeat();
+  syncTicks();
+});
 
 // The map library (about 270 KB compressed) loads alongside the data and
 // never holds up the lists: Top spots, the table and the report show first.
@@ -2870,6 +2901,8 @@ window.nvrFly = c => map?.jumpTo({ center: c });
 window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 // The quality tier: how it was chosen and every step down (tests, ?quality=probe).
 window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), depth: () => depthShade.state(), shore: () => shore.state(), stepDown: why => QUALITY.stepDown(why) };
+// The crossfades (xfade.js): running, how many have ended, the last one.
+window.nvrXfade = { state: () => xf.state() };
 // The map's camera, for the test that it stays flat and north up.
 window.nvrCamera = () => (map ? { bearing: map.getBearing(), pitch: map.getPitch(), maxPitch: map.getMaxPitch() } : null);
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);

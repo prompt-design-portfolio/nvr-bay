@@ -1112,7 +1112,10 @@ export function createForecast(deps) {
     // For the page's time bar: does the shown layer have a frame for hour t;
     // the forecast's run id and when it was made; the last hour it covers.
     hasFrame: t => !!active && exactFrame(LAYER_OF[active], t) != null, meta: () => meta, lastHour,
-    pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats() };
+    pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats(),
+    // Fetches a layer's picture for the hour on the bar, so a switch to it can
+    // happen in one go (the crossfade in map.js, Stage 3). Draws nothing.
+    preload: async id => { await loadMeta(); const name = LAYER_OF[id], f = name && exactFrame(name, barMs); if (f != null) await loadFrame(name, f); } };
 }
 
 // The compass bearing (degrees from north) from one point to another.
