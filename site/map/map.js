@@ -2617,7 +2617,10 @@ var jbReady = true;
 function jbRoom() {
   const bar = $('#joinbar'), m = $('#mapwrap'); if (!bar || !m) return;
   const short = m.classList.contains('short'), typing = document.activeElement === $('#joinbar-email');
-  const gap = short ? $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom : Infinity;
+  // Measured where the top buttons rest: after a notice comes in they glide
+  // down to their new place (motion.js), and are drawn higher until they stop.
+  const dock = $('.top-dock'), tools = $('.top-dock .tools');
+  const gap = short ? $('#timebar').getBoundingClientRect().top - (dock.getBoundingClientRect().top + dock.clientTop + tools.offsetTop + tools.offsetHeight) : Infinity;
   const was = bar.className;
   bar.classList.toggle('no-room', gap < 58 && !typing);
   bar.classList.toggle('over-tb', short && !bar.classList.contains('folded') && gap < bar.offsetHeight + 8);
