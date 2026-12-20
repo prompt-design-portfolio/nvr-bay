@@ -15,6 +15,7 @@ import { setWater, waterImage } from './watermask.js';
 import { createHotGl } from './hotgl.js';
 import { createQuality } from './quality.js';
 import { createImagery, IMG_SOURCES } from './imagery.js';
+import { moveTo as camMove, nudge as camNudge } from './camera.js';
 import { loadSpots, spotsLine } from './spots.js';
 import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
@@ -147,6 +148,9 @@ let places, index, report, rules, R, map, hour = null, selected = null, species 
 // The panel: which tab is open (remembered on this phone), the part of the
 // Bay chosen with the chips ('all' = no filter), what is open in context (a
 // spot, a station, or the sign-up), and which Conditions card is open.
+// Set while the bottom sheet changes the map's size: a camera move waits
+// for it (setSheet, flyNear).
+let sheetWait = null;
 let tab = store.get('nvr-hot-tab', 'spots'), region = store.get('nvr-hot-region', 'all'), ctx = null, cond = null, showAll = false;
 const TABS = ['spots', 'conditions', 'report', 'about'];
 if (!TABS.includes(tab)) tab = 'spots';
@@ -816,7 +820,8 @@ function placeTapCard() {
   tapCue();
   if (y == null || tapPanned || map.isMoving() || room >= Math.min(el.scrollHeight, 220)) return;
   tapPanned = true;
-  map.panBy([0, y - (under ? T + 24 : F - 24)], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250 });
+  const dy = y - (under ? T + 24 : F - 24);
+  if (QUALITY.on('camera')) camNudge(map, 0, dy); else map.panBy([0, dy], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250 });
   map.once('moveend', () => requestAnimationFrame(placeTapCard));
 }
 const tapCue = () => { const el = $('#fc-tap'); el.classList.toggle('more', !el.hidden && el.scrollHeight - el.scrollTop - el.clientHeight > 6); };
@@ -1328,7 +1333,7 @@ function renderCtx({ keepFc = false } = {}) {
 function select(id, { fly = true } = {}) {
   selected = id; ctx = { kind: 'spot', id }; $('#ctx').replaceChildren(); renderPanel(); refreshMap();
   if (viewTracked) rememberFc({ kind: 'spot', id });
-  if (fly) { const p = placeById(id); map?.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), p.type === 'ground' ? 11 : 12.5), speed: 1.6 }); }
+  if (fly) { const p = placeById(id); flyNear([p.lon, p.lat], p.type === 'ground' ? 11 : 12.5); }
   $('#sheet-body').scrollTop = 0;
 }
 // Opened afresh: nothing of what was open before is kept (renderCtx keeps
@@ -1929,9 +1934,11 @@ function spotInView() {
   if (bottom - top < 24) return;
   const q = map.project([p.lon, p.lat]);
   if (q.y >= top && q.y <= bottom && q.x >= 24 && q.x <= wrap.width - 24) return;
-  map.panBy([q.x - wrap.width / 2, q.y - (top + bottom) / 2], { duration: 350 });
+  const dx = q.x - wrap.width / 2, dy = q.y - (top + bottom) / 2;
+  if (QUALITY.on('camera')) camNudge(map, dx, dy); else map.panBy([dx, dy], { duration: 350 });
 }
 function setSheet(state) {
+  const mb0 = mapBottom();
   sheet = state; if (state === 'half') halfAt = Date.now(); renderPeek(); foldJoinbar();
   const p = $('#panel'); p.dataset.state = state; p.style.height = '';
   $('#sheet-head').setAttribute('aria-expanded', String(state !== 'closed'));
@@ -1943,9 +1950,16 @@ function setSheet(state) {
     // Full: the sheet covers the map, which stays at its half size behind it.
     st.setProperty('--map-b', `${sheetPx('half')}px`);
   }
-  setTimeout(() => { map?.resize(); placeLayers(); if (state === 'half') spotInView(); }, 280);
+  // A camera move started with the sheet waits for it (flyNear): the map's
+  // size changes over these 280 ms, and a move started at once landed on the
+  // old map's centre. Only when the map's own size changes.
+  let done = null, w = null;
+  if (mapBottom() !== mb0) { w = new Promise(r => { done = r; }); sheetWait = w; }
+  setTimeout(() => { map?.resize(); placeLayers(); if (state === 'half') spotInView(); if (w) { if (sheetWait === w) sheetWait = null; done(); } }, 280);
   if (state !== 'full') fc.resume();
 }
+// Where the map's bottom edge is set (--map-b, or the sheet's height).
+function mapBottom() { const st = $('#stage').style, mb = st.getPropertyValue('--map-b'); return /--sheet-h/.test(mb) ? st.getPropertyValue('--sheet-h') : mb; }
 function renderPeek() {
   const pk = $('#peek'); if (!R || !report) return;
   const open = sheet === 'closed' && !wide() ? h('span.sub', ' ▲') : '';
@@ -2086,12 +2100,27 @@ function fitPad(px) {
   [pad.left, pad.right] = fit(pad.left, pad.right, W, 120);
   return pad;
 }
+// Shows `center` at the map's zoom or `z`, whichever is closer in. On High
+// the move is timed by its length and eased, and waits for the sheet
+// (camera.js); on Standard it flies as it always has.
+function flyNear(center, z) {
+  if (!map) return;
+  if (QUALITY.on('camera')) return camMove(map, { center, zoom: z0 => Math.max(z0, z) }, { wait: () => sheetWait });
+  map.flyTo({ center, zoom: Math.max(map.getZoom(), z), speed: 1.6 });
+}
 function fitRegion(rg, animate = true) {
   if (!map) return;
-  if (rg === 'all') return map.fitBounds(groupView(), { padding: fitPad(10), animate });
+  const fit = (b, o) => {
+    // On High the move is timed and eased (camera.js), to exactly the view
+    // fitBounds would show: fitBounds is this camera, flown to.
+    const cam = animate && QUALITY.on('camera') ? map.cameraForBounds(b, o) : null;
+    if (cam) return camMove(map, { center: cam.center, zoom: cam.zoom }, { wait: () => sheetWait });
+    return map.fitBounds(b, { ...o, animate });
+  };
+  if (rg === 'all') return fit(groupView(), { padding: fitPad(10) });
   let a = [180, 90, -180, -90];
   for (const p of places.spots) if (p.region === rg) a = [Math.min(a[0], p.lon), Math.min(a[1], p.lat), Math.max(a[2], p.lon), Math.max(a[3], p.lat)];
-  map.fitBounds([[a[0], a[1]], [a[2], a[3]]], { padding: fitPad(24), animate, maxZoom: 11 });
+  fit([[a[0], a[1]], [a[2], a[3]]], { padding: fitPad(24), maxZoom: 11 });
 }
 // The share of the chip row's width its fade covers (map.css).
 const CHIP_FADE = 0.14;
@@ -2510,7 +2539,7 @@ document.addEventListener('click', e => {
     if (ft.dataset.fcfull) { const [lat, lon] = ft.dataset.fcfull.split(',').map(Number); openFc({ kind: 'point', lat, lon }); }
     else if (ft.dataset.fcbuoyOpen) openFc({ kind: 'buoy', id: ft.dataset.fcbuoyOpen });
     else if (ft.dataset.fcshare) shareFc(ft.dataset.fcshare, ft);
-    else { const t = parseFcLink(ft.dataset.fcfly), p = t?.kind === 'point' ? t : t && posOfId(t.id); if (p && map) { map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 10), speed: 1.6 }); if (!wide()) setSheet('closed'); } }
+    else { const t = parseFcLink(ft.dataset.fcfly), p = t?.kind === 'point' ? t : t && posOfId(t.id); if (p && map) { flyNear([p.lon, p.lat], 10); if (!wide()) setSheet('closed'); } }
     return;
   }
   if (e.target.closest('#fc-open')) { forecastButton(); return; }
