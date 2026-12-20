@@ -17,6 +17,7 @@
 // cost far less than the map's own drawing.
 
 import { waterTexture, waterVersion, waterBox, isWater, GLSL_WATER, WBOX } from './watermask.js';
+import { createHiStreaks, hiCount, TRAILS } from './fctrails.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -121,6 +122,11 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   let segData = new Float32Array(0), vref = 1, vrefTo = 1, slow = 0;
   const frameMs = [], cpuMs = []; let drawn = 0, lastCount = 0, hold = false;
   const MIX_MS = 420;
+  // ---- High only (quality.js 'streaks' and 'marks'; Stage 4) ----
+  // hi: the streaks drawn on the graphics chip (fctrails.js), made the first
+  // time they are needed; hiOff: why they are not used for the rest of the
+  // visit ('failed').
+  let isGl2 = false, hi = null, hiOff = null, hiSlow = 0, vrefSnap = true, drewGpu = false;
 
   function program(vs, fs) {
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
@@ -178,6 +184,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     id: 'fc-gl', type: 'custom', renderingMode: '2d',
     onAdd(map, context) {
       gl = context;
+      if (hi) { hi.free(); hi = null; }
+      isGl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
       try {
         const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
         const ia = gl2 ? null : gl.getExtension('ANGLE_instanced_arrays'), va = gl2 ? null : gl.getExtension('OES_vertex_array_object');
@@ -191,7 +199,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       } catch (e) { ok = false; console.warn('forecast layer:', e.message); }
       texOf.clear(); mesh = null; lutTex = null;
     },
-    onRemove() { gl = null; texOf.clear(); mesh = null; lutTex = null; },
+    onRemove() { if (hi) { hi.free(); hi = null; } gl = null; texOf.clear(); mesh = null; lutTex = null; },
     render(_gl, args) {
       if (!ok || !cfg || !B || !water()) return;
       const map = getMap(), M = args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;
@@ -224,7 +232,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       gl.activeTexture(gl.TEXTURE0);
 
       // ---- streaks or arrows ----
-      if (inst && vec) {
+      if (inst && vec && !highMarks(map, M, at, now, dt, wtex)) {
         const c = map.getCenter(), cx = merX(c.lng), cy = merY(c.lat);
         const moving = !still && cfg.mode === 'streaks';
         const count = moving ? streaks(map, dt, cx, cy) : arrows(map, now, cx, cy);
@@ -364,6 +372,60 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     if (avg > 50) { frameMs.length = 0; slow++; if (slow >= 2) onSlow?.(); }
   }
 
+  // ---------- High only (Stage 4): on Standard none of this draws ----------
+  // The streaks the High way, on the graphics chip. False when this frame's
+  // marks are to be drawn the Standard way (Standard, arrows, WebGL 1, a
+  // failure).
+  function highMarks(map, M, at, now, dt, wtex) {
+    drewGpu = false;
+    if (hi && !fx('streaks')) dropHi();   // stepped down since the last frame
+    const moving = !still && cfg.mode === 'streaks';
+    if (!moving || !hiReady()) return false;
+    const c = map.getCenter(), cx = merX(c.lng), cy = merY(c.lat);
+    try { lastCount = hiDraw(map, M, at, dt, cx, cy, wtex, 1); drewGpu = true; return true; } catch (e) { hiFailed(e); return false; }
+  }
+  function hiReady() {
+    if (hi) return true;
+    if (hiOff || !isGl2 || !gl || !fx('streaks')) return false;
+    try { hi = createHiStreaks(gl, { color: STREAK }); hiSlow = 0; vrefSnap = true; return true; } catch (e) { hiOff = 'failed'; console.warn('forecast streaks:', e.message); return false; }
+  }
+  function hiFailed(e) { console.warn('forecast streaks:', e.message); hiOff = 'failed'; dropHi(); }
+  // The High streaks go; the Standard ones start afresh, already under way
+  // (as on the first fill of a visit), so the map is never empty.
+  function dropHi() {
+    if (!hi) return;
+    try { hi.free(); } catch { /* the context was lost: nothing to give back */ }
+    hi = null; hiSlow = 0; drewGpu = false;
+    N = 0; slow = 0; frameMs.length = 0;
+  }
+  // As streaks(), on the graphics chip: the same pace and speed scale; the
+  // pace starts at its target; across an hour the flow follows the wash's mix.
+  function hiDraw(map, M, at, dt, cx, cy, wtex, mul) {
+    const v = viewOf(map); if (!(v.e > v.w && v.n > v.s)) return 0;
+    if (!simT) pace(v);
+    if (vrefSnap) { vref = vrefTo; vrefSnap = false; }
+    vref += (vrefTo - vref) * Math.min(1, dt / 400);
+    simT += dt;
+    const blending = !!(A && B && A !== B && A.vec);
+    hi.step({ v, dt, vec, vecA: blending ? A.vec : null, k: blending ? mix : 1, pxPerUnit: Math.min(160, v.W / 5) / vref, vref, want: hiCount(v.W, v.H, hiSlow > 0), mul });
+    return hi.draw({ M, uc: at(cx, cy), cx, cy, wtex, wbox: WBOX, dpr: v.dpr });
+  }
+  // For the tests and the measuring tools: which way the streaks were drawn
+  // ('gpu' on High, else 'cpu'), how many particles are alive, how far back
+  // a trail reaches (ms), and heads(): the particles' places and
+  // ages, asked for only by the tests (a function, so it is not copied into
+  // the measuring tools' records).
+  function highStats() {
+    let live = 0; if (!drewGpu && life) for (let i = 0; i < N; i++) if (life[i] > 0) live++;
+    const heads = () => {
+      if (drewGpu && hi) return hi.heads();
+      const out = []; if (px) for (let i = 0; i < N && out.length < 400; i++) if (life[i] > 0) out.push([i, px[i], py[i], age[i]]);
+      return out;
+    };
+    return { path: drewGpu ? 'gpu' : 'cpu', live: drewGpu && hi ? hi.live : live, trail: drewGpu ? TRAILS.showMs : TRAIL * TRAIL_MS,
+      held: !!hi, hiSlow, hiOff, slow, heads };
+  }
+
   const transitioning = () => A && B && A !== B;
   const running = () => !!(cfg && B && canRun() && !document.hidden && (!still || transitioning()));
   // The layer asks the map to redraw about 30 times a second: enough for
@@ -389,6 +451,9 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       if (gl) { for (const t of texOf.values()) gl.deleteTexture(t); if (lutTex) gl.deleteTexture(lutTex); }
       texOf.clear(); lutTex = null; cfg = c; A = B = null; vec = null; mix = 0; simT = 0; slow = 0; frameMs.length = 0;
       if (px) for (let i = 0; i < N; i++) life[i] = 0;
+      // High: the streaks go with the old layer, and the pace starts true.
+      vrefSnap = true; hiSlow = 0; drewGpu = false;
+      if (hi) { if (c) hi.kill(); else { hi.free(); hi = null; } }
       kick();
     },
     // Show an hour. The picture blends from the hour on screen to this one;
@@ -403,11 +468,16 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     moved() { simT = 0; kick(); },
     kick,
     stop() { if (raf) cancelAnimationFrame(raf); raf = null; lastT = 0; },
-    stats() { const a = frameMs.slice(); return { frames: drawn, n: a.length, avg: a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, max: a.length ? Math.max(...a) : null, marks: lastCount, particles: N, cpu: cpuMs.length ? cpuMs.reduce((x, y) => x + y, 0) / cpuMs.length : null, still, mix, ok, inst: !!inst }; },
+    stats() { const a = frameMs.slice(); return { frames: drawn, n: a.length, avg: a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, max: a.length ? Math.max(...a) : null, marks: lastCount, particles: drewGpu && hi ? hi.n : N, cpu: cpuMs.length ? cpuMs.reduce((x, y) => x + y, 0) / cpuMs.length : null, still, mix, ok, inst: !!inst, ...highStats() }; },
     // For measuring only: keep animating however slowly this machine draws.
     holdMoving(on) { hold = on; },
     resetStats() { frameMs.length = 0; cpuMs.length = 0; drawn = 0; },
-    // The tier changed: draw again, the Standard way if it stepped down.
-    tierChanged() { void fx; void reducedNow; void onSlowHigh; kick(); },
+    // The tier changed: draw again, the Standard way if it stepped down. The
+    // High streaks go at once (their graphics memory too), and the Standard
+    // ones start already under way, so the map is never empty.
+    tierChanged() {
+      if (!fx('streaks')) dropHi();
+      kick();
+    },
   };
 }
