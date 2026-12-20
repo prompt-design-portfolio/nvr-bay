@@ -1471,4 +1471,10 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 }
 @media (hover: hover) and (pointer: fine) { .find input:hover:not(:focus) { border-color: var(--edge); } }
 
+/* 3c. Scrolling. The page never stretches or reloads when a drag reaches the
+   end of something (the map, a list, the top bar); each list, sheet and card
+   that scrolls keeps its scroll to itself, as the panel and Layers did. */
+html { overscroll-behavior: none; }
+:is(.fc-tap, .sheet-in) { overscroll-behavior: contain; }
+.region-row .chips.scrolls { overscroll-behavior-x: contain; }
 /* ===== end of stage 3 ===== */
