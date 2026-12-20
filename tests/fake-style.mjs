@@ -55,7 +55,7 @@ function imageSource(m, id, s) {
         if (this.url !== url) return;
         this._loaded = true;
         if (this.fail.has(url)) return m.fire('error', { sourceId: id, error: new Error('404') });
-        this.image = { url }; m.fire('data', { sourceId: id, dataType: 'source' });
+        this.image = { url }; m.log.push(`=image ${id} ${url.split('/').pop()}`); m.fire('data', { sourceId: id, dataType: 'source' });
       }, this.ms);
       return this;
     },

@@ -103,10 +103,14 @@ function highOnly(flag, load, off) {
 const depthShade = highOnly('depth', () => import('./depth.js').then(({ createDepth }) =>
   createDepth({ getMap: () => map, quality: QUALITY, url: `pmtiles://${new URL('depth.pmtiles', location.href).href}` })), () => ({ state: 'off' }));
 // A crisp shoreline over the satellite on the high tier (shore.js): each
-// group's coarse chart water drawn sharp, and its fill taken back from the land.
-const shoreGroups = () => allGroups().filter(g => g.files.tiles && map?.getSource(`waterfill${SUF(g)}`) && map.getSource(`bay${SUF(g)}`)).map(g => ({ suf: SUF(g), tiles: new URL(gfile('tiles', g), location.href).href }));
+// group's coarse chart water drawn sharp, and its fill taken back from the
+// land. Every group with its fill on the map is listed, with whether its
+// charts are there too: only those get the sharp water, and the others'
+// fills leave their water to them where the fills overlap.
+const shoreGroups = () => allGroups().filter(g => map?.getSource(`waterfill${SUF(g)}`)).map(g => ({
+  id: g.id, suf: SUF(g), tiles: g.files.tiles ? new URL(gfile('tiles', g), location.href).href : null, charts: !!(g.files.tiles && map.getSource(`bay${SUF(g)}`)) }));
 const shore = highOnly('shore', () => import('./shore.js').then(({ createShore }) => createShore({ getMap: () => map, quality: QUALITY, groups: shoreGroups })),
-  () => ({ groups: {}, failed: [], fills: Object.fromEntries(shoreGroups().map(g => [g.suf, map.getSource(`waterfill${g.suf}`).url.split('/').pop()])) }));
+  () => ({ groups: {}, failed: [], settled: true, fills: Object.fromEntries(shoreGroups().map(g => [g.suf, map.getSource(`waterfill${g.suf}`).url.split('/').pop()])) }));
 // What the visitor was looking at, kept on this device between visits (red
 // team P12): the hour they chose (only while it is still ahead), the open
 // spot, the layers and the Hot Map switch, and the map's position and zoom.
