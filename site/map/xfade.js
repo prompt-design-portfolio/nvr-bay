@@ -93,18 +93,21 @@ export function createXfade({ getMap, enabled }) {
       f.onMove = () => { if (camKey(m) === key) return; if (g.gone) g.end?.(); else drop(g, XFADE.cut); };
       m.on('move', f.onMove); m.on('resize', f.onMove);
     }
-    f.owner = me;
+    // The copy stays until every change under it is drawn (each at most its
+    // own `hold`): a change that joins does not cut short the wait of the
+    // one before it (the new background's tiles, say).
+    f.n = (f.n || 0) + 1;
     const t0 = performance.now();
     let p;
     try { p = Promise.resolve(change()); } catch (e) { p = Promise.reject(e); }
-    p.catch(() => { if (f.owner === me) drop(f); });
+    p.catch(() => drop(f));
     // The new picture: the change done, one frame drawn after it, then
     // `ready`; or `hold` ms, whichever is first.
     await Promise.race([
       p.then(async () => { if (f.gone) return; await frame(m); if (ready) await ready(); await frame(m); }, () => {}),
       new Promise(r => setTimeout(r, hold)),
     ]);
-    if (f.owner === me && !f.gone) {
+    if (--f.n === 0 && !f.gone) {
       f.info.held = Math.round(performance.now() - t0);
       drop(f, ms);
     }

@@ -452,14 +452,21 @@ function fadeLayer(id, on) {
     // A forecast switched on waits for its picture (at most 1 s); a later
     // forecast choice, or switching this one off, cancels the wait. Switching
     // off a forecast that is not the one on its way cancels nothing.
-    let me = fcSeq;
-    if (on) { me = ++fcSeq; fcWant = id; } else if (id === fcWant) { me = ++fcSeq; fcWant = null; }
+    // Switching off a forecast still on its way also switches off the one it
+    // was replacing, as on Standard, where the first click already had.
+    let me = fcSeq, old = null, po = null;
+    if (on) { me = ++fcSeq; fcWant = id; } else if (id === fcWant) {
+      me = ++fcSeq; fcWant = null;
+      old = LAYERS.find(x => x.fc && x.on && x.id !== id)?.id || null;
+      if (old) { po = { on: false }; pend.set(old, po); }
+    }
     const pre = on ? Promise.race([fc.preload(id).catch(() => {}), new Promise(res => setTimeout(res, XFADE.hold))]) : null;
     r = Promise.resolve(pre).then(() => {
       if (me !== fcSeq) return null;
       if (fcWant === id) fcWant = null;
-      return xf.crossfade(marksIn(() => setLayer(id, on)), opt);
+      return xf.crossfade(marksIn(() => { const x = setLayer(id, on); if (old) setLayer(old, false); return x; }), opt);
     });
+    if (old) { const clearOld = () => { if (pend.get(old) === po) pend.delete(old); }; Promise.resolve(r).then(clearOld, clearOld); }
   }
   Promise.resolve(r).then(clear, clear);
   return r;
@@ -3190,7 +3197,14 @@ async function switchGroup(id, { region: rg = 'all', fit = true } = {}) {
   await loadSpecies(species);
   await fc.loadMeta().catch(() => null);
   buildTimeline(); renderBar(); fc.setTime(barAt());
-  if (fcWas) { const ok = await setLayer(fcWas, true); if (ok === false) { setLayer(fcWas, false); syncTicks(); } }
+  // The forecast the visitor wants now: on High a choice can still be on its
+  // way (its picture loading) when the group changes; it wins over the one
+  // on before, and its own wait is cancelled.
+  const fcPend = [...pend.keys()].some(k => LAYERS.find(x => x.id === k)?.fc);
+  const back = fcPend ? LAYERS.find(l => l.fc && wantOn(l))?.id || null : fcWas;
+  if (fcPend && back && back === fcWant) { fcSeq++; fcWant = null; }
+  if (back) { const ok = await setLayer(back, true); if (ok === false) setLayer(back, false); syncTicks(); }
+  else if (fcPend) syncTicks();
   if (map?.getSource('stations')) {
     map.getSource('stations').setData(stationsGeo());
     map.getSource('landmarks')?.setData(landmarksGeo());
