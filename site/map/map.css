@@ -925,4 +925,78 @@ button.fcfull, button.fcbtn { font-size: var(--fs-4); }
    moves don't jitter (Hanken Grotesk's already are; this covers Archivo and
    the system font shown before the fonts load). */
 body { font-variant-numeric: tabular-nums; }
+
+/* 2b. Corners, by what the thing is: tags and badges 6, buttons and fields
+   10, cards, bars, sheets and lists 14, pills and chips fully round;
+   circles stay circles. */
+.maplibregl-popup-content { border-radius: var(--r-card); }
+.word { border-radius: var(--r-tag); }
+.meter i { border-radius: var(--r-pill); }
+.acts button, .acts a { border-radius: var(--r-ctl); }
+.card { border-radius: var(--r-card); }
+.chips button { border-radius: var(--r-pill); }
+.join input[type=email] { border-radius: var(--r-ctl); }
+.join button { border-radius: var(--r-ctl); }
+.sheet-in { border-radius: var(--r-card) var(--r-card) 0 0; }
+.close { border-radius: var(--r-ctl); }
+.alert { border-radius: var(--r-card); }
+.species { border-radius: var(--r-pill); }
+.report-btn { border-radius: var(--r-pill); }
+.pill { border-radius: var(--r-pill); }
+.pill button, .pill a.more { border-radius: var(--r-pill); }
+.warnbar { border-radius: var(--r-pill); }
+.warnbar .more { border-radius: var(--r-pill); }
+.warn-x { border-radius: var(--r-pill); }
+.wg { border-radius: var(--r-card); }
+.wg .wmore { border-radius: var(--r-pill); }
+.heat-btn { border-radius: var(--r-pill); }
+.heat-btn .tog { border-radius: var(--r-pill); }
+.layers-btn { border-radius: var(--r-pill); }
+.layers { border-radius: var(--r-card); }
+.timebar { border-radius: var(--r-card); }
+.nav-note { border-radius: var(--r-tag); }
+.maplibregl-popup-content { border-radius: var(--r-card); }
+.panel { border-radius: var(--r-card) var(--r-card) 0 0; }
+.grip { border-radius: var(--r-pill); }
+.peek .adv { border-radius: var(--r-tag); }
+.morning { border-radius: var(--r-pill); }
+.prompt { border-radius: var(--r-card); }
+.prompt button { border-radius: var(--r-pill); }
+.ccard { border-radius: var(--r-card); }
+@media (min-width: 768px) {
+  .panel { border-radius: 0; }
+}
+.mk { border-radius: var(--r-pill); }
+.fcb { border-radius: var(--r-pill); }
+.play { border-radius: var(--r-pill); }
+.fc-legend { border-radius: var(--r-tag); }
+.fc-legend .sw2 { border-radius: 0; }
+.tag { border-radius: var(--r-tag); }
+.fc-popup .maplibregl-popup-content { border-radius: var(--r-card); }
+.sortrow button { border-radius: var(--r-pill); }
+.flag { border-radius: var(--r-tag); }
+.fcviews button, .fcunits button { border-radius: var(--r-pill); }
+.limform { border-radius: var(--r-card); }
+.limform input { border-radius: var(--r-ctl); }
+.fc-tap { border-radius: var(--r-card); }
+.offer { border-radius: var(--r-card); }
+.spots.full { border-radius: var(--r-card); }
+#tour { border-radius: var(--r-card); }
+#tour button.tskip { border-radius: var(--r-pill); }
+#tour button { border-radius: var(--r-pill); }
+#gloss { border-radius: var(--r-card); }
+.find input { border-radius: var(--r-pill); }
+.find-list { border-radius: var(--r-card); }
+.tools .fc-open { border-radius: var(--r-pill); }
+@media (max-width: 767px) {
+  .tools .fc-open { border-radius: var(--r-card); }
+}
+@media (max-width: 379px) {
+  .tools .fc-open { border-radius: var(--r-pill); }
+}
+button.fcfull, button.fcbtn { border-radius: var(--r-pill); }
+.old { border-radius: var(--r-tag); }
+
+/* The still-arrows note can run to two lines, so it is a card, not a pill. */
+.pill.still { border-radius: var(--r-card); }
 /* ===== end of stage 2 ===== */
