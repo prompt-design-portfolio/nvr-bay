@@ -421,10 +421,15 @@ let inSetSheet = false;
 // under them.
 const motion = createMotion({ enabled: () => QUALITY.on('motion') });
 motion.sync();
-motion.dock({ box: $('.top-dock'), watch: [$('#banners'), $('#note')], rows: () => [$('.top-dock .tools'), $('.top-dock .keys')].filter(Boolean) });
-// Labels and markers drawn by a change under a crossfade fade in with it.
-const marksIn = fn => () => { motion.pulse(document.body, 'layers-in'); return fn(); };
+// Once the rows have glided into place, the tap card and the room for the
+// zoom buttons are measured again, at rest.
+motion.dock({ box: $('.top-dock'), watch: [$('#banners'), $('#note')], rows: () => [$('.top-dock .tools'), $('.top-dock .keys')].filter(Boolean), onSettle: () => { placeTapCard(); ctlRoom(); requestAnimationFrame(declutter); } });
+// Labels and markers that a change under a crossfade adds fade in with it.
+const marksIn = fn => () => { motion.fresh($('#mapwrap')); return fn(); };
 QUALITY.onChange(() => { xf.finish(); intro.finish(); sfx.finish(); sfx.sync(); motion.sync(); });
+// Reduced motion turned on with the page open: a slide under way ends now
+// and the sheet goes back to the old way (motion.js listens for itself).
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => { sfx.finish(); sfx.sync(); });
 // A layer choice still on its way (High): its tick and the saved view show
 // it at once, though the map changes once the fade can start (id -> { on }).
 const pend = new Map();
