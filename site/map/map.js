@@ -2859,6 +2859,10 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && layersOpen()) showL
 
 const isBuoy = id => report?.regions.some(g => g.stations.some(s => s.id === id && s.source === 'ndbc'));
 const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => map,
+  // Stage 4: the tier's switches, and a step down asked for by the forecast
+  // layer when its High streaks draw too slowly (never when the tier is pinned
+  // in the address: then the layer steps down within Standard's own way).
+  fx: n => QUALITY.on(n), stepDown: why => { if (QUALITY.tier !== 'high' || QUALITY.info().source === 'address') return false; QUALITY.stepDown(why); return true; },
   // The group shown's forecast folder (Maryland's fc/).
   base: () => (GROUP?.files.forecast ? gfile('forecast') : 'fc'), when: t => measured(t), whenEl,
   // A buoy's latest single reading from the hourly light file, when the
@@ -2932,7 +2936,10 @@ function setBase(b) {
 // (plan 3a); the choice is kept on this device. The selection ring
 // (spot-sel) is not one of them: an open spot stays marked.
 const HEAT_LAYERS = ['zone-glow', 'zone-fill', 'zone-line', 'heat', 'spot', 'spot-fc'];
-const hot = createHotGl({ getMap: () => map });
+const hot = createHotGl({ getMap: () => map, fx: n => QUALITY.on(n), reducedNow: () => matchMedia('(prefers-reduced-motion: reduce)').matches });
+// A step down to Standard mid-visit: the forecast and heat layers draw the
+// Standard way from their next frame (Stage 4).
+QUALITY.onChange(() => { fc.tierChanged(); hot.tierChanged(); });
 function applyHeatButton() {
   const b = $('#heat-btn');
   b.setAttribute('aria-checked', String(heatOn));

@@ -223,7 +223,11 @@ export function createForecast(deps) {
     reduced: 'Still arrows, as this device asks for reduced motion.',
     nomarks: 'The moving layer cannot be drawn here, so it shows the colours and numbers only.',
   };
-  const glw = createFcGl({ getMap, canRun: () => !!active && !deps.panelFull(), onSlow: () => setStill(true, 'slow') });
+  // fx(flag): is a High-tier visual on (quality.js)? reducedNow(): does the
+  // visitor ask for reduced motion right now? onSlowHigh(): the High streaks
+  // drew too slowly; true if the page stepped down to Standard (Stage 4).
+  const glw = createFcGl({ getMap, canRun: () => !!active && !deps.panelFull(), onSlow: () => setStill(true, 'slow'),
+    fx: deps.fx || (() => false), reducedNow: () => matchMedia('(prefers-reduced-motion: reduce)').matches, onSlowHigh: deps.stepDown || (() => false) });
   let attached = null;
   function attach() {
     const map = getMap(); if (!map || attached === map) return !!map;
@@ -1113,6 +1117,9 @@ export function createForecast(deps) {
     // the forecast's run id and when it was made; the last hour it covers.
     hasFrame: t => !!active && exactFrame(LAYER_OF[active], t) != null, meta: () => meta, lastHour,
     pause: () => glw.stop(), resume: () => glw.kick(), stats: () => glw.stats(), resetStats: () => glw.resetStats(),
+    // The quality tier changed (a silent step down to Standard): the layer
+    // moves to the Standard way of drawing at its next frame.
+    tierChanged: () => glw.tierChanged(),
     // Fetches a layer's picture for the hour on the bar, so a switch to it can
     // happen in one go (the crossfade in map.js, Stage 3). Draws nothing.
     preload: async id => { await loadMeta(); const name = LAYER_OF[id], f = name && exactFrame(name, barMs); if (f != null) await loadFrame(name, f); } };

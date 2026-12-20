@@ -106,7 +106,9 @@ void main() {
   gl_FragColor = vec4(v_col.rgb * a, a);
 }`;
 
-export function createHotGl({ getMap }) {
+// fx(flag) says whether a High-tier visual is on (quality.js FLAGS); asked at
+// each frame, so a step down to Standard takes effect at once.
+export function createHotGl({ getMap, fx = () => false, reducedNow = () => false }) {
   let gl = null, ok = true, inst = null, on = true;
   let heatP, compP, glowP, cornerBuf, ptBuf, glowBuf, compBuf, lutTex = null, fbo = null, fboTex = null, fboW = 0, fboH = 0;
   let pts = [];               // [{lon, lat, g, big}] rated spots
@@ -290,6 +292,8 @@ export function createHotGl({ getMap }) {
     // The heat is scaled to the best word among them (heatWeight).
     setPoints(list) { pts = list.filter(p => p.g >= 1); top = Math.max(1, ...pts.map(p => p.g)); dirty = true; getMap()?.triggerRepaint(); },
     setVisible(v) { on = v; getMap()?.triggerRepaint(); },
+    // The tier changed: draw again, the Standard way if it stepped down.
+    tierChanged() { void fx; void reducedNow; getMap()?.triggerRepaint(); },
     supported: () => ok,
     // For the tests: what was drawn last.
     stats: () => ({ ok, on, points: pts.length, top, partial: pts.filter(p => p.pa).length, heat: nHeat, glow: nGlow, zoom: zoom(), fbo: !!fbo, pre: npre, drawn: ndraw }),

@@ -101,7 +101,9 @@ export function blend(vec, lon, lat) {
   return [u / wsum, v / wsum, m / wsum];
 }
 
-export function createFcGl({ getMap, canRun, onSlow }) {
+// fx(flag) says whether a High-tier visual is on (quality.js FLAGS); it is
+// asked again at each frame, so a step down to Standard takes effect at once.
+export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNow = () => false, onSlowHigh = () => false }) {
   let gl = null, ok = true, inst = null, vao = null;
   let washP = null, segP = null, cornerBuf = null, segBuf = null, lutTex = null;
   // The water texture of the group shown, shared with the heat layer
@@ -405,5 +407,7 @@ export function createFcGl({ getMap, canRun, onSlow }) {
     // For measuring only: keep animating however slowly this machine draws.
     holdMoving(on) { hold = on; },
     resetStats() { frameMs.length = 0; cpuMs.length = 0; drawn = 0; },
+    // The tier changed: draw again, the Standard way if it stepped down.
+    tierChanged() { void fx; void reducedNow; void onSlowHigh; kick(); },
   };
 }

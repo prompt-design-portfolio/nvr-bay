@@ -34,6 +34,12 @@ export const FLAGS = Object.freeze({
   intro: true,     // first load: the dim outline of the water, then the picture and the layers fade in (intro.js)
   sheet: true,     // the bottom sheet slides with transforms and the map changes size once per move (sheetfx.js)
   motion: true,    // the page's parts come and go with opacity and translate: the tap card, the sign-up pill, banners, a spot's card (motion.js, map.css)
+  // Stage 4: the layer animations.
+  streaks: true,   // wind and current streaks: more of them, longer smooth tapered trails, drawn from a position history on the graphics chip (fcgl.js, WebGL 2 only)
+  wash: true,      // the forecast colour wash: smooth between the forecast's squares, dithered, and an eased blend from hour to hour (fcgl.js)
+  heathd: true,    // the gold heat summed at full size and high precision, dithered, with a soft edge at the shore (hotgl.js)
+  heatfade: true,  // the heat and the glow fade when the hour or the fish changes, and the glow fades in by zoom (hotgl.js)
+  marks: true,     // wave arrows, spot dots, forecast numbers and station labels fade in and out instead of popping (fcgl.js, map.js, forecast.js)
 });
 
 export const REMEASURE_MS = 14 * 864e5;
