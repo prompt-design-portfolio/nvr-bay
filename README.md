@@ -603,8 +603,8 @@ The new visuals and their flags (`FLAGS` in `quality.js`). Set a flag to
 | `underlay` | A coarse copy of the picture (`tileSize` 2048, three levels shallower than `base-img`, layer `base-img-lo`) under both `base-img` and the sharp copy, so panning and zooming show a soft picture, not bare ground, while their tiles arrive. It shows only where neither has its tile yet. Without it, High showed more bare ground while panning than Standard. Only with `hd`, and likewise not when the browser says to save data. |
 | `grade` | A colour grade instead of the old dulling (contrast 0.1, saturation 0.15, brightness 0.02 to 0.92; `GRADE` in `imagery.js`): saturation about 1.4 times today's, contrast about 1.13 times, brightness within 10%. White labels keep at least 1.6:1 against the brightest 5% of land before their dark halo, and no land pixel comes near the heat's gold. Found by `tools/visual/grade.py` (below). |
 | `fade` | New satellite tiles fade in (0.25 s for the sharp copy, 0.15 s as before for `base-img`; none with reduced motion), and the ground under the satellite picture is the picture's typical land colour (`GROUND`, #6a715c) instead of dark grey, so a tile still loading does not flash dark. |
-| `depth` | The Bay's water shaded by depth from NOAA's BlueTopo (`depth.js`, layer `depth`, our own `depth.pmtiles`), on Satellite and Dark (not on Map): the charts' own shallow, middle and deep blues, then two deeper navies in the channels, so channels, flats, shoals and drop-offs read at a glance. It goes over the charts' water and under the forecast colour, the land, the names, the heat and the spots, so gold stays the heat's alone and the forecast colour still shows. It stops a pixel or two short of the shore; the chart's water shows there. Added once the first view has loaded and the tier is settled, it fades in over 0.4 s when its tiles for the view are in (at once with reduced motion). If its file fails to load it is taken away and the chart's water shows, as on Standard. Relative depth only, no numbers: BlueTopo is not on chart datum. |
-| `shore` | A crisp shoreline over the satellite picture (`shore.js`, layers `shorewater` and `shorewater-va`, our own `shore.pmtiles` and `shore-va.pmtiles`). Over open water USGS has no picture, so the map draws water there from a navy fill picture (`water-fill.png`) whose pixels are about 100 m across: close in, its edge was a blur that ran onto the land in steps. On High, the coarse chart's water outside the fine chart is drawn as vector water in the chart's own blues, sharp at every zoom, and the fill is swapped for a copy taken back 2 pixels from the land (`water-fill-hd.png`, `water-fill-va-hd.png`), so its blur never reaches the shore. The vector water goes on first and the fill is swapped only once its tiles are in; on a step down the full fill comes back before the vector water goes, so no frame shows the picture where water was. Only for a group whose charts are on the map, and only on Satellite (on Dark the chart's own land draws the edge; Map has no fill). If a shore file or tile fails, that group keeps its full fill. |
+| `depth` | The Bay's water shaded by depth from NOAA's BlueTopo (`depth.js`, layer `depth`, our own `depth.pmtiles`), on Satellite and Dark (not on Map): the charts' own shallow, middle and deep blues, then two deeper navies in the channels, so channels, flats, shoals and drop-offs read at a glance. It goes over the charts' water and under the charts' depth contour lines, the forecast colour, the land, the names, the heat and the spots, so the contours read as on Standard, gold stays the heat's alone and the forecast colour still shows (a group whose charts come onto the map later is put in the same order). It stops a pixel or two short of the shore; the chart's water shows there. A gap in the depth beside deep water is stored at the deep end of the scale (beside shallow water, at the shallow end), so the map's blending into a gap never draws a light ring that would look like a shoal. Added once the first view has loaded and the tier is settled, it fades in over 0.4 s when its tiles for the view are in (at once with reduced motion). If its file fails to load it is taken away and the chart's water shows, as on Standard. Not loaded for a browser set to save data. Relative depth only, no numbers: BlueTopo is not on chart datum. |
+| `shore` | A crisp shoreline over the satellite picture (`shore.js`, layers `shorewater` and `shorewater-va`, our own `shore.pmtiles` and `shore-va.pmtiles`). Over open water USGS has no picture, so the map draws water there from a navy fill picture (`water-fill.png`) whose pixels are about 100 m across: close in, its edge was a blur that ran onto the land in steps. On High, the coarse chart's water outside the fine chart is drawn as vector water in the chart's own blues, sharp at every zoom, and the fill is swapped for a copy taken back 2 pixels from the land (`water-fill-hd.png`, `water-fill-va-hd.png`), so its blur never reaches the shore. The chart tiles carry depth areas and land but not dredged channels, so each channel is a gap in the charts' water: a fill pixel within half a pixel of such a gap keeps its water, as on Standard (the map blends each fill pixel into its neighbours), so a channel never shows the picture under the water as a strip across it; the cost is a little of the old soft edge where a channel meets the land. Maryland's and Virginia's fills overlap (37.36 to 38.9), so where a group is taken back every other fill leaves out the water that group's charts reach (`water-fill-va-xmd.png`, `water-fill-xva.png`), and where both are taken back and both groups chart the water, Maryland's draws it (`water-fill-hd-xva.png`, `water-fill-va-hd-xmd.png`): otherwise the other fill's blur came back over the land once a visitor zoomed out past the Bay's mouth or visited Virginia. The order never leaves water undrawn: the vector water loads on every background (seen only on Satellite, so it is ready when the visitor switches), a fill is taken back only once those tiles are in, a fill leaves out another group's water only while that group draws it, and on a step down every fill is whole again before the vector water goes. A picture that fails to load is tried again (three times) and the one before stays drawn, with the vector water kept over it. The vector water is only for a group whose charts are on the map; on Dark the chart's own land draws the edge, and Map has no fill. If a shore file or tile fails, that group goes back to its full fill. Not loaded for a browser set to save data. |
 
 Switches in the address, for tests and support:
 `?quality=high` or `?quality=standard` pins a tier (no measuring and no
@@ -646,11 +646,13 @@ shoreline is built only from NOAA's charts already on the map and the
 map's own fill; it adds no source. Where BlueTopo has no value over charted
 water, the chart's depth band is used, never an invented depth.
 
-**Sizes.** Added to the site: `depth.pmtiles` 11.70 MB (zooms 5 to 12;
-zoom 12 is 7.61 MB of it), `shore.pmtiles` 2.22 MB, `shore-va.pmtiles`
-2.42 MB, `water-fill-hd.png` 37 KB and `water-fill-va-hd.png` 53 KB: about
-16.4 MB in the repository. A phone downloads only the tiles of the view it
-shows (below), and nothing of them on Standard. The `.pmtiles` files go
+**Sizes.** Added to the site: `depth.pmtiles` 11.76 MB (zooms 5 to 12;
+zoom 12 is 7.64 MB of it), `shore.pmtiles` 2.24 MB, `shore-va.pmtiles`
+2.46 MB, the taken-back fills `water-fill-hd.png` 42 KB and
+`water-fill-va-hd.png` 57 KB, and the four copies for where the two groups'
+fills overlap, 38 to 52 KB each (177 KB together): about 16.7 MB in the
+repository. A phone downloads only the tiles of the view it shows (below),
+and nothing of them on Standard. The `.pmtiles` files go
 round the service worker, as the charts do.
 
 **Data cost** of the depth and the crisp shoreline: depth tiles, shore
@@ -660,14 +662,16 @@ of it):
 
 | View | High adds |
 | --- | --- |
-| Whole Bay (zoom 7.4) | 182 KB |
-| Bay Bridge | 169 KB |
-| Baltimore harbour | 146 KB |
-| Lower Potomac | 226 KB |
-| Tangier Sound | 325 KB |
+| Whole Bay (zoom 7.4) | 185 KB |
+| Bay Bridge | 174 KB |
+| Baltimore harbour | 152 KB |
+| Lower Potomac | 230 KB |
+| Tangier Sound | 333 KB |
 
-Both are added after the first view has loaded, so they do not delay the
-first load.
+A visitor whose map also holds the other group's fill (after zooming out
+past the Bay's mouth, or after a visit to Virginia) loads one or two of the
+overlap copies as well, 38 to 52 KB each. Both are added after the first
+view has loaded, so they do not delay the first load.
 
 **Building them** (on a computer; neither is part of the page). Both are
 repeatable: run again on the same inputs, they write the same bytes.
@@ -678,8 +682,10 @@ repeatable: run again on the same inputs, they write the same bytes.
                                    # BlueTopo once into the cache (outside the repository); about
                                    # 4 minutes after that. --offline builds from the cache alone
     .venv/bin/python tools/depth/build-shore.py
-                                   # shore*.pmtiles and water-fill*-hd.png, from the charts and
-                                   # the fills; run it after tools/build-water-mask.mjs; about 30 s
+                                   # shore*.pmtiles, water-fill*-hd.png and, for each two groups
+                                   # whose fills overlap, water-fill*-x<id>.png and
+                                   # water-fill*-hd-x<id>.png, from the charts and the fills; run it
+                                   # after tools/build-water-mask.mjs; about 30 s
 
 Rebuild both when the charts (`bay*.pmtiles`) or the fills change, and the
 depth when NOAA re-delivers BlueTopo tiles.
@@ -710,8 +716,11 @@ the first load.
                                    # server, the flat map and the credits, in a browser
     npm run test:water             # the depth and crisp shoreline: their order among the layers, no
                                    # water over the charts' land and no gap at the shore (Deal Island,
-                                   # Saxis in Virginia, Kent Island), a step down with no frame missing
-                                   # water, and the files failing
+                                   # Saxis in Virginia, Kent Island), where the two groups' fills overlap
+                                   # (Smith Island, Tilghman: zoomed out past the Bay's mouth, and after
+                                   # a visit to Virginia), Smith Island's dredged channels (no gap in the
+                                   # water where the charts leave a channel out), a step down with no
+                                   # frame missing water, and the files failing
 
 `.github/workflows/map-browser.yml` runs `test:visual`, `test:quality` and
 `test:water` on any push that changes the map's code or these tests, as a
