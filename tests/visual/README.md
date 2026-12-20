@@ -57,3 +57,7 @@ visual upgrade's stage 2: the owners approved the new sizes of the sign-up,
 the buttons, the type and the touch areas (Corey, 20 Dec 2026; size list in
 the stage 2 report). `style-standard.json` is unchanged: the polish does not
 touch the map's style.
+
+`ui-boxes.json` taken again later on 20 Dec 2026 for the UI polish, stage 3:
+the closed panel's ▲ is drawn now, 10 px wide where the phone's own font
+made it about 15, so the peek's last span is narrower. Nothing else moved.
