@@ -1,0 +1,35 @@
+{
+ "format": "nvr-hot-map-conditions/1",
+ "version": "0.2",
+ "status": "approved",
+ "reviewed_by": [
+  "Corey",
+  "James"
+ ],
+ "updated": "2026-12-15",
+ "note": "numbers checked against NWS criteria 15 Dec 2026",
+ "strong_wind": {
+  "wind_kn": 18,
+  "basis": "source",
+  "source": "National Weather Service Baltimore/Washington office, Marine Weather brochure, for its 14 zones on the tidal Potomac and the Maryland portion of the Chesapeake Bay: \"Marine Wind Headlines (Criteria): Small Craft Advisory (18-33 knots), Gale Warning (34-47 knots), Storm Warning (48-63 knots)\".",
+  "link": "https://www.weather.gov/media/lwx/marine/LWX_Marine_Tide_Brochure.pdf",
+  "read": "2026-12-15"
+ },
+ "gusts": {
+  "gust_kn": 25,
+  "basis": "judgement",
+  "note": "NVR's own setting, kept by the owners on 15 Dec 2026. No published gust criterion found; the NWS criteria we read (Baltimore/Washington and Wakefield offices) give sustained wind and waves only."
+ },
+ "waves": {
+  "waves_ft": 4,
+  "basis": "source",
+  "source": "National Weather Service Wakefield office, Warning/Advisory Criteria, Marine Wind/Wave Criteria, Chesapeake Bay column: \"Small Craft Advisory (use top of wind and seas range) 18-33 Kt/4+ Ft\". This is Wakefield's criterion (its part of the Bay is Virginia's); the Baltimore/Washington brochure gives no wave number.",
+  "link": "https://www.weather.gov/media/akq/prep/criteria.pdf",
+  "read": "2026-12-15"
+ },
+ "warnings": {
+  "basis": "source",
+  "source": "National Weather Service active alerts (api.weather.gov), matched by marine zone.",
+  "link": "https://www.weather.gov/lwx/"
+ }
+}

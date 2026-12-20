@@ -1,0 +1,201 @@
+{
+ "format": "nvr-bay-regions/1",
+ "groups": [
+  {
+   "id": "md",
+   "name": "Maryland Bay and tidal Potomac",
+   "default_region": "middle",
+   "files": {
+    "report": "data/latest.json",
+    "places": "map/places.json",
+    "ratings": "map/ratings",
+    "rules": "map/rules",
+    "forecast": "map/fc",
+    "tiles": "map/bay.pmtiles",
+    "water": "map/water.png",
+    "water_fill": "map/water-fill.png",
+    "labels": "map/labels.json",
+    "zones": "map/marine-zones.json"
+   },
+   "map": {
+    "first_view": [
+     [
+      -77.35,
+      37.9
+     ],
+     [
+      -75.85,
+      39.62
+     ]
+    ],
+    "max_bounds": [
+     [
+      -78.2,
+      37.4
+     ],
+     [
+      -75,
+      40.1
+     ]
+    ],
+    "water_mask": {
+     "lon0": -78.2,
+     "lon1": -75,
+     "lat0": 37.4,
+     "lat1": 40.1,
+     "w": 2304,
+     "h": 2496
+    },
+    "labels_box": [
+     -78.2,
+     37.4,
+     -75,
+     40.1
+    ],
+    "places_box": [
+     -77.4,
+     37.88,
+     -75.8,
+     39.65
+    ]
+   },
+   "regions": [
+    {
+     "id": "upper",
+     "name": "Upper Bay",
+     "short": "Upper",
+     "agency": "md-dnr"
+    },
+    {
+     "id": "middle",
+     "name": "Middle Bay",
+     "short": "Middle",
+     "agency": "md-dnr"
+    },
+    {
+     "id": "lower",
+     "name": "Lower Bay",
+     "short": "Lower",
+     "agency": "md-dnr"
+    },
+    {
+     "id": "potomac",
+     "name": "Tidal Potomac",
+     "short": "Potomac",
+     "agency": "prfc"
+    }
+   ]
+  },
+  {
+   "id": "va",
+   "name": "Virginia Chesapeake",
+   "default_region": "bay-mouth",
+   "files": {
+    "report": "data/latest-va.json",
+    "places": "map/places-va.json",
+    "ratings": "map/ratings/va",
+    "rules": "map/rules/va",
+    "forecast": "map/fc-va",
+    "tiles": "map/bay-va.pmtiles",
+    "water": "map/water-va.png",
+    "water_fill": "map/water-fill-va.png",
+    "labels": "map/labels-va.json",
+    "zones": "map/marine-zones-va.json"
+   },
+   "map": {
+    "first_view": [
+     [
+      -76.95,
+      36.85
+     ],
+     [
+      -75.7,
+      38
+     ]
+    ],
+    "max_bounds": [
+     [
+      -78,
+      36.5
+     ],
+     [
+      -75,
+      38.4
+     ]
+    ],
+    "water_mask": {
+     "lon0": -78.5,
+     "lon1": -74.5,
+     "lat0": 35.5,
+     "lat1": 38.9,
+     "w": 2880,
+     "h": 3135
+    },
+    "labels_box": [
+     -78,
+     36.5,
+     -75,
+     38.4
+    ],
+    "places_box": [
+     -77.45,
+     36.8,
+     -75.55,
+     38.05
+    ],
+    "bay_mouth_line": {
+     "from": [
+      -75.97,
+      37.1
+     ],
+     "to": [
+      -76.005,
+      36.925
+     ]
+    }
+   },
+   "regions": [
+    {
+     "id": "va-north",
+     "name": "Virginia Bay North",
+     "short": "Va. North",
+     "agency": "vmrc"
+    },
+    {
+     "id": "bay-mouth",
+     "name": "Bay Mouth",
+     "short": "Bay Mouth",
+     "agency": "vmrc"
+    },
+    {
+     "id": "york",
+     "name": "York River",
+     "short": "York",
+     "agency": "vmrc"
+    },
+    {
+     "id": "james",
+     "name": "James & Hampton Roads",
+     "short": "James",
+     "agency": "vmrc"
+    }
+   ]
+  }
+ ],
+ "agencies": {
+  "md-dnr": {
+   "name": "Maryland DNR",
+   "link": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx"
+  },
+  "prfc": {
+   "name": "PRFC",
+   "full_name": "Potomac River Fisheries Commission",
+   "link": "https://prfc.us/fishing_potomac.html"
+  },
+  "vmrc": {
+   "name": "VMRC",
+   "full_name": "Virginia Marine Resources Commission",
+   "link": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm"
+  }
+ }
+}

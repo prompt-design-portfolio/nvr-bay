@@ -1,0 +1,74 @@
+# The Hot Map's browser tests (owners, 19 Dec 2026: "as a separate check").
+# They open the map in Chromium at phone size, with saved data and stand-in
+# pictures for USGS's tiles, so they never reach a live server:
+#   test:visual   no interface element moved or changed size in the five views
+#                 and four layer states, and the Standard tier's map style is
+#                 exactly today's (tests/visual/).
+#   test:quality  the quality tiers, the High tier's sharper graded picture and
+#                 its step down, a failed imagery server, the flat north-up map
+#                 and the credits (tests/quality.browser.mjs).
+# It runs when the map's code or these tests change, on any branch, so work
+# is checked before it reaches main. It never publishes or saves anything;
+# a failure here does not stop the Bay report or a publish.
+name: Map browser tests
+on:
+  push:
+    # The map page and the shared scripts it loads (../app.js, ../when.js and
+    # the rest), but not the data the updates save there.
+    paths:
+      - 'site/**'
+      - '!site/data/**'
+      - '!site/map/spots.json'
+      - '!site/map/fc/**'
+      - '!site/map/ratings/**'
+      - '!site/map/rules/**'
+      - 'tools/visual/**'
+      - 'tests/visual/**'
+      - 'tests/fixtures/visual-*/**'
+      - 'tests/fixtures/forecast-2026-12-19/**'
+      - 'tests/*.browser.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/map-browser.yml'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: map-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    # The machine the baselines were taken on: Ubuntu 24.04, fonts-inter 4.0.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      # Playwright is not one of the site's packages; the version these
+      # tests were written and checked with.
+      - run: npm i --no-save --no-audit --no-fund playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      # The fallback font the boxes were measured with (tests/visual/fonts.conf).
+      # The browser's text switches are in tools/visual/page.mjs.
+      - name: The baselines' fallback font
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends fonts-inter
+          sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-nvr-visual.conf
+          fc-cache -f
+          fc-match system-ui
+          test "$(fc-match -f '%{family[0]}' system-ui)" = Inter
+      # The runner draws in software on two cores, four phone pages at once:
+      # give the map up to 2.5 min to be still at each view (45 s locally).
+      - name: No interface element moved, and the Standard map is today's
+        run: npm run test:visual
+        env:
+          VISUAL_SETTLE_MS: '150000'
+      - name: Quality tiers, the High picture, a failed imagery server, the flat map and credits
+        if: ${{ !cancelled() }}
+        run: npm run test:quality
+        env:
+          VISUAL_SETTLE_MS: '150000'

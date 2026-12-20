@@ -1,0 +1,171 @@
+{
+ "species": "white-perch",
+ "name": "White perch",
+ "version": "0.6",
+ "status": "approved",
+ "reviewed_by": [
+  "Corey"
+ ],
+ "review_note": "Partial ratings as a fallback below measured places: Corey's decision of 15 Dec 2026; the per-region hour cap and list order implement it (16 Dec 2026). James approved 0.4.",
+ "updated": "2026-12-16",
+ "in_season": {
+  "months": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12
+  ],
+  "peak_months": [
+   4,
+   5,
+   6,
+   9,
+   10,
+   11
+  ],
+  "basis": "source",
+  "source": "Maryland DNR Fish Facts: \"Catches are greatest during the spring spawning season and from September through November.\"",
+  "link": "https://dnr.maryland.gov/fisheries/pages/fish-facts.aspx?fishname=White+Perch",
+  "read": "2026-12-13"
+ },
+ "regions": [
+  "upper",
+  "middle",
+  "lower",
+  "potomac"
+ ],
+ "factors": {
+  "temperature": {
+   "weight": 2,
+   "poor_above": 86,
+   "good_from": 50,
+   "good_to": 80,
+   "poor_below": 42,
+   "max_miles": 15,
+   "basis": "judgement",
+   "note": "NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed by NVR."
+  },
+  "seasonal_temp": {
+   "weight": 1,
+   "basis": "source",
+   "source": "Maryland DNR, Click Before You Cast: \"To find fish in the cooler months, look for warmer water, and in the warmer months, look for cooler water.\"",
+   "link": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm",
+   "read": "2026-12-13",
+   "cool_months": [
+    11,
+    12,
+    1,
+    2,
+    3
+   ],
+   "warm_months": [
+    6,
+    7,
+    8,
+    9
+   ],
+   "diff_f": 2,
+   "max_miles": 25
+  },
+  "tide": {
+   "weight": 2,
+   "basis": "source",
+   "source": "Maryland DNR, Click Before You Cast: \"Rising tides can move fish into shallower areas.\" \"Falling tides can pull prey out of the shallower areas into deeper channels.\"",
+   "link": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm",
+   "read": "2026-12-13",
+   "rising": [
+    "shoal",
+    "point",
+    "ground"
+   ],
+   "falling": [
+    "edge",
+    "creek",
+    "bridge",
+    "reef"
+   ],
+   "match": 1,
+   "other": 0.5,
+   "max_miles": 12
+  },
+  "current": {
+   "weight": 2,
+   "basis": "judgement",
+   "note": "NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed by NVR.",
+   "slack_minutes": 40,
+   "moving": 1,
+   "slack": 0.3,
+   "max_miles": 8
+  },
+  "light": {
+   "weight": 1,
+   "basis": "judgement",
+   "note": "NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed by NVR.",
+   "window_minutes": 90,
+   "in_window": 1,
+   "day": 0.6,
+   "night": 0.4
+  }
+ },
+ "structure": {
+  "weight": 3,
+  "scores": {
+   "creek": 0.8,
+   "point": 0.7,
+   "shoal": 0.75,
+   "reef": 0.8,
+   "bridge": 0.8,
+   "ground": 0.6
+  },
+  "depth_ft": [
+   3,
+   25
+  ],
+  "basis": "source",
+  "source": "Maryland DNR Fish Facts: \"Adults tend to inhabit open waters close to shore, but may also frequent quiet streams well up into the tributaries from March - November.\"",
+  "link": "https://dnr.maryland.gov/fisheries/pages/fish-facts.aspx?fishname=White+Perch",
+  "read": "2026-12-13",
+  "edge": {
+   "basis": "source",
+   "source": "Maryland DNR, Click Before You Cast: \"gamefish will often congregate on or near areas where relatively deep water is near shallow water or habitat edges.\"",
+   "link": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm",
+   "read": "2026-12-13",
+   "edge_ft": 6,
+   "edge_bonus": 0.15
+  }
+ },
+ "words": {
+  "prime": 0.92,
+  "very_good": 0.85,
+  "good": 0.75,
+  "fair": 0.62
+ },
+ "words_basis": "NVR base setting, 13 Dec 2026, set so that on the first real day (13 Dec 2026) only a few places rated Prime. No published source gives these; to be reviewed by NVR.",
+ "grade_spread": {
+  "prime": 5,
+  "very_good": 10,
+  "good": 20,
+  "fair": 30,
+  "basis": "judgement",
+  "note": "Approved by Corey and James, 15 Dec 2026. Each day the rated place-hours are put in order; Prime is at most the top 5%, Very good the next 10%, Good the next 20%, Fair the next 30%, the rest Poor. A place never gets a better word than its score earns on the words above, so a poor day has no Prime. NVR setting, no published source."
+ },
+ "not_rated_without": [
+  "temperature",
+  "tide",
+  "current"
+ ],
+ "not_rated_note": "Approved by Corey and James, 15 Dec 2026. Every factor above that needs data is needed for a full rating. Since version 0.5 a place without one is rated partially (below), never on a made-up value. Version 0.3 required only the tide.",
+ "partial": {
+  "cap": "good",
+  "basis": "judgement",
+  "note": "Owner decision, Corey, 15 Dec 2026: \"there always needs to be a hot map and areas showing even if the data can show much in the winter months. Basically always go for the highest probability areas if there is truly no data to work with because of still waters or what not\" (his words). The cap of Good is NVR's setting, so missing data can never lift a place to Very good or Prime. No published source."
+ }
+}
