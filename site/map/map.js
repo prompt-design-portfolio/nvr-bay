@@ -392,7 +392,13 @@ const LAYER_GROUPS = [['fc', 'Forecast (moving)'], ['st', 'Measured at stations'
 // The layers the visitor last chose, if any; ?waves=0 still keeps the
 // moving layers off.
 if (Array.isArray(saved.layers)) for (const l of LAYERS) l.on = saved.layers.includes(l.id) && !(l.fc && !WAVES_FIRST);
-const userLayer = (id, on) => { const r = fadeLayer(id, on); Promise.resolve(r).finally(() => saveView({ layers: LAYERS.filter(l => l.on).map(l => l.id) })); return r; };
+// The visitor's choice is saved at once, as chosen; on High, where the
+// change may wait for its fade, once more when it is done (it can fail).
+const userLayer = (id, on) => {
+  const r = fadeLayer(id, on), save = () => saveView({ layers: LAYERS.filter(wantOn).map(l => l.id) });
+  save(); if (QUALITY.on('xfade')) Promise.resolve(r).then(save, save);
+  return r;
+};
 // On High a layer the visitor turns on or off fades (xfade.js, Stage 3). A
 // forecast layer's picture for the hour is fetched first (at most 1 s), so
 // the old picture stays until the new one can be drawn; a later forecast
@@ -402,15 +408,39 @@ const xf = createXfade({ getMap: () => map, enabled: kind => QUALITY.on(kind ===
 // the layers (intro.js).
 const intro = createIntro();
 QUALITY.onChange(() => { xf.finish(); intro.finish(); });
-let fcSeq = 0;
+// A layer choice still on its way (High): its tick and the saved view show
+// it at once, though the map changes once the fade can start (id -> { on }).
+const pend = new Map();
+const fcWanted = () => { for (const [k, p] of pend) if (p.on && LAYERS.find(x => x.id === k)?.fc) return k; return null; };
+const wantOn = l => (pend.has(l.id) ? pend.get(l.id).on : l.fc && fcWanted() ? false : l.on);
+let fcSeq = 0, fcWant = null;
 function fadeLayer(id, on) {
   const l = LAYERS.find(x => x.id === id);
-  if (!QUALITY.on('xfade')) return setLayer(id, on);
+  if (!QUALITY.on('xfade') || matchMedia('(prefers-reduced-motion: reduce)').matches) return setLayer(id, on);
   const opt = { kind: 'layer', ms: on ? XFADE.ms : XFADE.off };
-  if (!l?.fc) return xf.crossfade(() => setLayer(id, on), opt);
-  const me = ++fcSeq;
-  const pre = on ? Promise.race([fc.preload(id).catch(() => {}), new Promise(r => setTimeout(r, XFADE.hold))]) : null;
-  return Promise.resolve(pre).then(() => (me === fcSeq ? xf.crossfade(() => setLayer(id, on), opt) : null));
+  const p = { on };
+  pend.set(id, p);
+  // One forecast layer at a time: a forecast chosen now replaces any other
+  // still on its way.
+  if (l?.fc && on) for (const x of LAYERS) if (x.fc && x.id !== id) pend.delete(x.id);
+  const clear = () => { if (pend.get(id) === p) pend.delete(id); };
+  let r;
+  if (!l?.fc) r = xf.crossfade(() => setLayer(id, on), opt);
+  else {
+    // A forecast switched on waits for its picture (at most 1 s); a later
+    // forecast choice, or switching this one off, cancels the wait. Switching
+    // off a forecast that is not the one on its way cancels nothing.
+    let me = fcSeq;
+    if (on) { me = ++fcSeq; fcWant = id; } else if (id === fcWant) { me = ++fcSeq; fcWant = null; }
+    const pre = on ? Promise.race([fc.preload(id).catch(() => {}), new Promise(res => setTimeout(res, XFADE.hold))]) : null;
+    r = Promise.resolve(pre).then(() => {
+      if (me !== fcSeq) return null;
+      if (fcWant === id) fcWant = null;
+      return xf.crossfade(() => setLayer(id, on), opt);
+    });
+  }
+  Promise.resolve(r).then(clear, clear);
+  return r;
 }
 // The Hot Map switch: the gold heat, zone glow and spot dots, on or off.
 let heatOn = saved.heat !== false;
@@ -1994,7 +2024,9 @@ function setSheet(state) {
   // old map's centre. Only when the map's own size changes.
   let done = null, w = null;
   if (mapBottom() !== mb0) { w = new Promise(r => { done = r; }); sheetWait = w; }
-  setTimeout(() => { map?.resize(); placeLayers(); if (state === 'half') spotInView(); if (w) { if (sheetWait === w) sheetWait = null; done(); } }, 280);
+  // A camera move waiting for the sheet goes first; the spot is brought into
+  // view after it (spotInView waits for a moving map), not before it.
+  setTimeout(() => { map?.resize(); placeLayers(); if (w) { if (sheetWait === w) sheetWait = null; done(); } if (state === 'half') setTimeout(spotInView, 0); }, 280);
   if (state !== 'full') fc.resume();
 }
 // Where the map's bottom edge is set (--map-b, or the sheet's height).
@@ -2677,9 +2709,11 @@ $('#fc-play').addEventListener('click', play);
 // a forecast layer switched off by another one, or because it has nothing to
 // show, is unticked too, and the Hot Map tick follows its switch.
 function syncTicks() {
+  const fw = fcWanted();
   for (const b of document.querySelectorAll('#layer-list input[data-layer]')) {
     const l = LAYERS.find(x => x.id === b.dataset.layer);
-    b.checked = !!l?.on && (!l.fc || fc.active() === l.id);
+    // A choice still on its way on High shows as chosen.
+    b.checked = l && (pend.has(l.id) || (l.fc && fw)) ? wantOn(l) : !!l?.on && (!l.fc || fc.active() === l.id);
   }
   const hb = $('#layer-list input[data-heat]'); if (hb) hb.checked = heatOn;
 }
@@ -3170,10 +3204,17 @@ function startIntro() {
   if (!QUALITY.on('intro') || map) return;
   const at = savedAt(), el = $('#map');
   const linked = LINK_SPOT || LINK_FC || LINK_REGION || (region !== 'all' && !at) || (at && at.zoom > 9);
-  const W = el.clientWidth, H = el.clientHeight, c = GW.fill?.coordinates;
-  const cam = !linked && c && W && H ? openingCamera({ W, H, ...(at ? { center: at.center, zoom: at.zoom } : { bounds: groupView(GROUP), padding: 10 }), maxBounds: MAX_BOUNDS() }) : null;
+  const c = GW.fill?.coordinates, view = at ? { center: at.center, zoom: at.zoom } : { bounds: groupView(GROUP), padding: 10 };
+  const camFor = (W, H) => (!linked && c && W && H ? openingCamera({ W, H, ...view, maxBounds: MAX_BOUNDS() }) : null);
+  const W = el.clientWidth, H = el.clientHeight, cam = camFor(W, H);
   const src = GW.fill?.src && /water-fill/.test(GW.fill.src) ? GW.fill.src.replace('water-fill', 'water-outline') : null;
   intro.start({ m: cam && src ? 'outline' : 'black', wrap: $('#mapwrap'), src, corners: c, cam, W, H });
+  // The sheet finds its height after this: the outline moves with the map's
+  // area until the map exists and places it itself.
+  if (intro.mode() === 'outline' && typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => { if (map || intro.phase() !== 'wait') return ro.disconnect(); intro.place(camFor(el.clientWidth, el.clientHeight), el.clientWidth, el.clientHeight); });
+    ro.observe(el);
+  }
 }
 async function start() {
   // Maryland opens at once, as before data/regions.json existed: its list is

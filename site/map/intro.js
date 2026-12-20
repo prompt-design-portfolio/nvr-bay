@@ -7,7 +7,9 @@
 //      (water-outline.png, tools/build-outline.py), asked for after the
 //      page's own files.
 //   3. The satellite, names and water fade in over it once the background's
-//      tiles are in (0.4 s), at most HOLD ms after the map has loaded.
+//      tiles are in (0.4 s), at most HOLD ms after the map has loaded, and
+//      at most CAP ms after the page started it, loaded or not (a stalled
+//      tile never keeps the map and its buttons black).
 //   4. Then the heat, spots, arrows and station layers fade in (map.js, with
 //      the crossfade of xfade.js), so nothing pops in.
 //
@@ -19,7 +21,7 @@
 // Before the map exists the outline is placed with MapLibre's own sums for
 // the opening view (openingCamera); once it exists, with map.project.
 
-export const INTRO = Object.freeze({ reveal: 400, hold: 3000, tile: 512, strength: 0.5, ease: 'var(--ease-out, cubic-bezier(.2,.8,.2,1))' });
+export const INTRO = Object.freeze({ reveal: 400, hold: 3000, cap: 6000, tile: 512, strength: 0.5, ease: 'var(--ease-out, cubic-bezier(.2,.8,.2,1))' });
 
 const X = lon => (lon + 180) / 360;
 const Y = lat => (180 - (180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))) / 360;
@@ -58,7 +60,7 @@ export function placeBox(cam, W, H, corners) {
 }
 
 export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches } = {}) {
-  let veil = null, img = null, corners = null, mode = 'off', phase = 'off', map = null, after = [], holdT = null;
+  let veil = null, img = null, corners = null, mode = 'off', phase = 'off', map = null, after = [], holdT = null, capT = null, api = null;
   const body = () => globalThis.document?.body;
   const mark = p => { phase = p; if (body()) { if (p === 'off') delete body().dataset.intro; else body().dataset.intro = p; } };
 
@@ -75,7 +77,7 @@ export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefer
 
   function end() {
     if (phase === 'done' || phase === 'off') return;
-    clearTimeout(holdT);
+    clearTimeout(holdT); clearTimeout(capT);
     if (map) { map.off('move', placeByMap); map.off('resize', placeByMap); }
     veil?.remove(); veil = null; img = null;
     mark('done');
@@ -83,7 +85,7 @@ export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefer
     for (const f of fns) { try { f(); } catch (e) { console.error(e); } }
   }
 
-  return {
+  return (api = {
     mode: () => mode,
     phase: () => phase,
     // Before the map exists: m is 'outline', 'black' or 'off'. For 'outline',
@@ -92,6 +94,8 @@ export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefer
     start({ m, wrap, src, corners: c, cam, W, H }) {
       mode = m; if (m === 'off' || !wrap) { mode = 'off'; return; }
       mark('wait');
+      // The longest the black lasts, whatever the map is doing.
+      capT = setTimeout(() => { if (phase === 'wait') api.reveal(null); }, INTRO.cap);
       veil = document.createElement('div');
       veil.id = 'map-intro'; veil.setAttribute('aria-hidden', 'true');
       // Over the map's canvas and its buttons (so they come in with the
@@ -115,6 +119,9 @@ export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefer
         requestAnimationFrame(() => { if (img === shown) img.style.opacity = String(INTRO.strength); });
       }).catch(() => {});
     },
+    // Before the map exists, the map's area changed size (the sheet found
+    // its height): the opening camera for the new size.
+    place(cam, W, H) { if (!map && img && corners && cam) place(placeBox(cam, W, H, corners)); },
     // The map exists: the outline follows it from here on.
     mapCreated(m) {
       map = m;
@@ -146,5 +153,5 @@ export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefer
     finish: end,
     holding: () => phase === 'wait' || phase === 'reveal',
     state: () => ({ mode, phase, outline: !!img?.isConnected }),
-  };
+  });
 }

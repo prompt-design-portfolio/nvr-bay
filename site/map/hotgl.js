@@ -112,6 +112,9 @@ export function createHotGl({ getMap }) {
   let pts = [];               // [{lon, lat, g, big}] rated spots
   let top = 5;                // the best word among them
   let npre = 0, ndraw = 0;
+  // The water pictures already asked to redraw the map when they arrive.
+  const waiting = new WeakSet();
+  const askOnLoad = im => { if (im.complete || waiting.has(im)) return; waiting.add(im); im.addEventListener('load', () => getMap()?.triggerRepaint(), { once: true }); };
   let heatData = null, glowData = null, nHeat = 0, nGlow = 0, ref = null, dirty = true, glowBig = null;
 
   function program(vs, fs) {
@@ -195,7 +198,7 @@ export function createHotGl({ getMap }) {
       } catch (e) { ok = false; console.warn('heat layer:', e.message); }
       lutTex = fbo = null; fboW = fboH = 0; dirty = true;
       // Draw again once the water outline has arrived, so the clipping starts at once.
-      const im = waterImage(); if (!im.complete) im.addEventListener('load', () => map.triggerRepaint(), { once: true });
+      askOnLoad(waterImage());
     },
     onRemove() { gl = null; },
     // The heat is summed off screen before the map is drawn.
@@ -226,13 +229,14 @@ export function createHotGl({ getMap }) {
     render(_gl, args) {
       if (!on || !ok) return;
       if (dirty) build();
-      ndraw++;
       const M = matrixOf(args); if (!M || M.length !== 16) return;
       const map = getMap(), z = zoom(), wtex = water();
       // Nothing until the water outline is in: drawn without it, the gold
-      // would show over land (Stage 3 review, 20 Dec 2026). Its arrival asks
-      // for a new frame (onAdd).
-      if (!wtex) return;
+      // would show over land (Stage 3 review, 20 Dec 2026). Its arrival, the
+      // first time or when asked for again after a failed download, asks for
+      // a new frame. Only frames drawn with it are counted.
+      if (!wtex) { askOnLoad(waterImage()); return; }
+      ndraw++;
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       const useWater = p => { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(p.loc.u_w, 3); gl.uniform1f(p.loc.u_wo, wtex ? 1 : 0); };

@@ -65,7 +65,8 @@ export function plan({ w, h, z0, zoom, q }) {
 
 // Moves the map. `zoom` may be a function of the zoom when the move starts.
 // `wait` (optional) returns a promise to wait for first, or null: the bottom
-// sheet changing the map's size. A later move, or the visitor touching the
+// sheet changing the map's size; not waited for under reduced motion, where
+// the sheet changes at once. A later move, or the visitor touching the
 // map while it waits, cancels it. Returns a promise that settles when the
 // move has started (or was cancelled or not needed).
 let seq = 0;
@@ -75,7 +76,8 @@ export function moveTo(map, { center, zoom }, { wait } = {}) {
   const off = e => { if (e?.originalEvent) cancelled = true; };
   map.on('movestart', off);
   return new Promise(r => queueMicrotask(r))
-    .then(() => wait?.() || null)
+    // Reduced motion: the sheet does not slide, so there is nothing to wait for.
+    .then(() => (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? null : wait?.() || null))
     .then(() => {
       map.off('movestart', off);
       if (cancelled || me !== seq) return { kind: 'cancelled' };
