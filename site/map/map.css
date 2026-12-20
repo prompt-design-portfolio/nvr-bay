@@ -1306,4 +1306,29 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 /* The hour steps are round to see, square to touch. */
 .step { position: relative; }
 .step::before { content: ''; position: absolute; inset: 0; }
+
+/* 2f. Fit: nothing clipped, cut short or lying over anything else. */
+/* On a phone held upright the time bar's explanation scrolls inside the bar
+   when the screen is short, so the bar stops below the sign-up, the zoom buttons and "Not for
+   navigation" (on a 360 x 740 phone it reached up over them). */
+@media (max-width: 767px) { .time-info { max-height: max(96px, calc(100vh - 470px)); max-height: max(96px, calc(100dvh - 470px)); overflow-y: auto; overscroll-behavior: contain; } }
+/* On a phone on its side the side panel's content starts after the notch
+   (iOS gives both sides the same inset). The panel keeps its width, so the
+   map beside it is unchanged; its tabs share the narrower row evenly. */
+@media (min-width: 768px) { .panel { padding-left: env(safe-area-inset-left); } }
+@media (min-width: 768px) and (max-height: 500px) { .sheet-tabs { padding: 0; } .sheet-tabs button { flex: 1 1 auto; } }
+/* Under 340 px wide (a small phone, or larger system text) the Hot Map
+   switch and Layers sit 8 px inside their edges, so Layers stays on screen. */
+@media (max-width: 339px) { .heat-btn { padding: 0 var(--sp-1) 0 var(--sp-2); } .layers-btn { padding: 0 var(--sp-2); } }
+/* The fish picker shows the whole name: a long one (Spanish mackerel, or
+   any name with larger text) takes two lines inside the same pill instead of
+   being cut off. Only a single word too wide for the pill still ends in "...". */
+.species { white-space: normal; line-height: var(--lh-tight); text-align: center; }
+/* The time bar's source line wraps instead of being cut off: with larger
+   text, and when an hour has no forecast and the line explains why, the bar
+   is one line taller for as long as the longer text shows. */
+.fcsrc { white-space: normal; text-overflow: clip; line-height: var(--lh-tight); }
+/* On a phone on its side the tour card is wider (its buttons on one row),
+   so the whole card fits the short screen. */
+@media (min-width: 600px) and (max-height: 500px) { #tour { max-width: 560px; } }
 /* ===== end of stage 2 ===== */
