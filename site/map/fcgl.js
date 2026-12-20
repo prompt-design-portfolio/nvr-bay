@@ -125,7 +125,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // ---- High only (quality.js 'streaks' and 'marks'; Stage 4) ----
   // hi: the streaks drawn on the graphics chip (fctrails.js), made the first
   // time they are needed; hiOff: why they are not used for the rest of the
-  // visit ('failed').
+  // visit ('failed', or 'slow' when the page could not step down).
   let isGl2 = false, hi = null, hiOff = null, hiSlow = 0, vrefSnap = true, drewGpu = false;
 
   function program(vs, fs) {
@@ -369,7 +369,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   function watchSpeed() {
     if (hold || still || !running() || frameMs.length < 90) return;
     const recent = frameMs.slice(-90), avg = recent.reduce((a, b) => a + b, 0) / 90;
-    if (avg > 50) { frameMs.length = 0; slow++; if (slow >= 2) onSlow?.(); }
+    if (avg > 50) { frameMs.length = 0; if (drewGpu && hiStrike()) return; slow++; if (slow >= 2) onSlow?.(); }
   }
 
   // ---------- High only (Stage 4): on Standard none of this draws ----------
@@ -409,6 +409,26 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     const blending = !!(A && B && A !== B && A.vec);
     hi.step({ v, dt, vec, vecA: blending ? A.vec : null, k: blending ? mix : 1, pxPerUnit: Math.min(160, v.W / 5) / vref, vref, want: hiCount(v.W, v.H, hiSlow > 0), mul });
     return hi.draw({ M, uc: at(cx, cy), cx, cy, wtex, wbox: WBOX, dpr: v.dpr });
+  }
+  // A slow strike while the High streaks were drawn: the first halves them;
+  // the second asks the page to step down to Standard. Where it cannot (the
+  // tier is fixed in the address), the Standard streaks carry on from today's
+  // first strike (fewer streaks; the next strike makes them still). The page
+  // is asked once this frame is drawn: a step down changes the map's style.
+  let asking = false;
+  function hiStrike() {
+    if (!hiSlow) { hiSlow = 1; return true; }
+    if (asking) return true;
+    asking = true;
+    setTimeout(() => {
+      asking = false;
+      if (!hi) return;
+      const down = onSlowHigh('slow-streaks');
+      dropHi();
+      if (!down) { hiOff = 'slow'; slow = 1; }
+      kick();
+    }, 0);
+    return true;
   }
   // For the tests and the measuring tools: which way the streaks were drawn
   // ('gpu' on High, else 'cpu'), how many particles are alive, how far back
