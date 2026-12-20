@@ -1199,7 +1199,8 @@ function windowText(b, withWord = false) {
   if (now >= a) return `In its best window now, until ${fmtTime(bw.to)}${w}`;
   if (!today) return `Best window ${fmtDay(bw.from)}: ${span2(bw.from, bw.to)}${w}`;
   const m = Math.round((a - now) / 60000);
-  return `Best window today: ${span2(bw.from, bw.to)}${w}, starts in ${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`}`;
+  // The wait never breaks across two lines (no lone "min").
+  return `Best window today: ${span2(bw.from, bw.to)}${w}, starts in ${m >= 60 ? `${Math.floor(m / 60)}\u00a0h\u00a0${m % 60}\u00a0min` : `${m}\u00a0min`}`;
 }
 function changeLine(rs) {
   // Yesterday's best is named with yesterday's grades; without them (days
@@ -2389,14 +2390,14 @@ if (QS.get('joined') === '1') store.set('nvr-hot-joined', true);
 let joinState = QS.get('joinerr') === '1' ? 'error' : null, ackTimer = null;
 const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 function sendJoin(email) {
-  joinState = 'sending'; document.body.dataset.join = 'sending'; renderCtx();
+  joinState = 'sending'; document.body.dataset.join = 'sending'; renderCtx(); joinInView();
   for (const o of STORE_ORIGINS) { try { parent.postMessage({ type: 'nvr-join', email }, o); } catch { /* not framed by the store */ } }
   clearTimeout(ackTimer);
-  ackTimer = setTimeout(() => { if (joinState === 'sending') { joinState = 'noreach'; document.body.dataset.join = 'noreach'; if (ctx?.kind === 'join') renderCtx(); } }, 4000);
+  ackTimer = setTimeout(() => { if (joinState === 'sending') { joinState = 'noreach'; document.body.dataset.join = 'noreach'; if (ctx?.kind === 'join') { renderCtx(); joinInView(); } } }, 4000);
 }
 addEventListener('message', e => {
   if (!STORE_ORIGINS.includes(e.origin) || e.data?.type !== 'nvr-join-ack') return;
-  clearTimeout(ackTimer); joinState = 'sent'; document.body.dataset.join = 'sent'; if (ctx?.kind === 'join') renderCtx();
+  clearTimeout(ackTimer); joinState = 'sent'; document.body.dataset.join = 'sent'; if (ctx?.kind === 'join') { renderCtx(); joinInView(); }
 });
 function joinView() {
   // Value from the map first: it is free whether or not you join. Joining
@@ -2419,6 +2420,9 @@ function joinView() {
       h('p.sub', CONSENT), h('button', { type: 'submit', disabled: true }, 'Join'))];
   const email = h('input', { id: 'join-email', type: 'email', name: 'email', autocomplete: 'email', inputmode: 'email', required: true, placeholder: 'you@example.com' });
   if (ctx?.email) email.value = ctx.email;
+  // A wrong email marks the field itself, not only the words under it (UI polish, 19 Dec 2026).
+  if (joinState === 'bad') email.setAttribute('aria-invalid', 'true');
+  email.addEventListener('input', () => email.removeAttribute('aria-invalid'));
   const msg = joinState === 'error' ? 'That did not go through. Check the email and try again.'
     : joinState === 'noreach' ? 'The sign-up could not reach the store. Try again, or join at nvrbaits.com.'
     : joinState === 'bad' ? 'That email does not look right. Check it and try again.'
@@ -2429,15 +2433,34 @@ function joinView() {
   form.addEventListener('submit', e => {
     e.preventDefault(); const v = email.value.trim();
     if (ctx) ctx.email = v;
-    if (!emailOk(v)) { joinState = 'bad'; renderCtx(); $('#join-email')?.focus(); return; }
+    if (!emailOk(v)) { joinState = 'bad'; renderCtx(); $('#join-email')?.focus({ preventScroll: true }); joinInView(); return; }
     sendJoin(v);
   });
   return [...head, form];
 }
+// The panel opens at half height with the offer at its top, so the email box
+// and the Join button (and any message between them) were below its edge.
+// They are scrolled into view. On a small phone the half panel is shorter
+// than the form, so it shows as much as fits, in this order: the whole form;
+// the email box to the button; the email box and the message; the email
+// box. The panel's height is unchanged (UI polish, decision 5).
+function joinInView() {
+  const body = $('#sheet-body'), f = $('#ctx form.join') || $('#ctx p.ok'); if (!body || !f) return;
+  const b = body.getBoundingClientRect(), pad = 8, room = b.height - 2 * pad;
+  const R = el => el?.getBoundingClientRect(), form = R(f), input = R(f.querySelector('input')) || form;
+  const btn = R(f.querySelector('button')) || form, msg = R(f.querySelector('[role="status"]'));
+  const spans = [[form.top, form.bottom], [input.top, btn.bottom], msg && [input.top, msg.bottom], [input.top, input.bottom]];
+  const k = spans.findIndex(s => s && s[1] - s[0] <= room), [top, end] = spans[k] || spans[3];
+  // The whole form: as little scroll as shows it. Less: the email box at the
+  // top, so the "Email" label above it is not left half cut at the edge.
+  let d = k === 0 ? Math.max(0, end - (b.bottom - pad)) : top - (b.top + pad);
+  if (top - d < b.top + pad) d = top - (b.top + pad);
+  if (d) body.scrollTop += d;
+}
 function openJoin(email) {
   if (joinState !== 'sending' && joinState !== 'sent') joinState = joinState === 'error' ? 'error' : null;
   openCtx({ kind: 'join', email: email || '' }); if (sheet === 'closed') setSheet('half');
-  setTimeout(() => { if (!joined) $('#join-email')?.focus({ preventScroll: true }); }, 350);
+  setTimeout(() => { if (!joined) $('#join-email')?.focus({ preventScroll: true }); joinInView(); }, 350);
   // The count again, in case the page has been open a while.
   loadSpots().then(s => { if (s?.open !== firstSpots?.open || !s !== !firstSpots) { firstSpots = s; showSpots(); } });
 }
@@ -2500,11 +2523,30 @@ function renderJoinbar() {
 const JB_FOLD = 'nvr-hot-jbfold';
 let jbUser = store.get(JB_FOLD, null)?.day === today ? 'fold' : null; // 'fold', 'open' (chip tapped) or null
 let jbWas = null;
-const jbAuto = () => !wide() && (sheet !== 'closed' || !!ctx);
-const jbNow = () => `${wide()}|${sheet}|${ctx?.kind ?? ''}|${ctx?.id ?? ''}|${ctx?.key ?? ''}`;
+// A short map (a phone on its side) also keeps it folded: the chip, not the bar (UI polish, decision 1).
+const jbShort = () => !!$('#mapwrap')?.classList.contains('short');
+const jbAuto = () => !wide() && (sheet !== 'closed' || !!ctx || jbShort());
+const jbNow = () => `${wide()}|${sheet}|${ctx?.kind ?? ''}|${ctx?.id ?? ''}|${ctx?.key ?? ''}|${jbShort()}`;
 // setSheet and renderPanel can run before these lines on load: until
 // then there is nothing to fold (var, so the check is safe that early).
 var jbReady = true;
+// On a short map with the panel raised there is no room for the chip
+// between the map's top buttons and the time bar: it steps aside, as the bar
+// always did on a short map, until there is room again (UI polish, decision 1).
+function jbRoom() {
+  const bar = $('#joinbar'), m = $('#mapwrap'); if (!bar || !m) return;
+  const room = !m.classList.contains('short') || $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom >= 58;
+  bar.classList.toggle('no-room', !room);
+}
+// The locate, + and - buttons are 44 px (UI polish, decision 6): 152 px with
+// their gaps, standing on the time bar. Where that would reach under "Not for
+// navigation" (a small phone with the panel half open) they are 34 px, as on
+// a phone on its side, until there is room again (UI polish, stage 2).
+function ctlRoom() {
+  const m = $('#mapwrap'), note = $('.nav-note'), tb = $('#timebar'); if (!m || !note || !tb) return;
+  const seen = note.getClientRects().length && tb.getClientRects().length;
+  m.classList.toggle('ctl-tight', !!seen && !wide() && tb.getBoundingClientRect().top - note.getBoundingClientRect().bottom < 150 + 6);
+}
 function foldJoinbar() {
   const bar = $('#joinbar'), chip = $('#jb-chip'); if (!jbReady || !bar || !chip || joined) return;
   const auto = jbAuto(), now = jbNow();
@@ -2517,8 +2559,8 @@ function foldJoinbar() {
   if (fold === bar.classList.contains('folded')) return;
   bar.classList.toggle('folded', fold);
   chip.hidden = !fold; chip.setAttribute('aria-expanded', String(!fold));
-  // The bar's top edge moved: the tap card above it follows.
-  placeTapCard();
+  // The bar's top edge moved: the tap card and the Layers list above it follow.
+  placeTapCard(); placeLayers();
 }
 $('#jb-fold').addEventListener('click', () => { jbUser = 'fold'; store.set(JB_FOLD, { day: today }); foldJoinbar(); $('#jb-chip').focus({ preventScroll: true }); });
 $('#jb-chip').addEventListener('click', () => { jbUser = 'open'; jbWas = jbNow(); store.set(JB_FOLD, null); foldJoinbar(); $('#joinbar-email').focus({ preventScroll: true }); });
@@ -2561,9 +2603,9 @@ function renderPrompt() {
   // needed to read it: the warnings, the Hot Map switch and Layers at the
   // top, and a slimmer time bar. The sign-up bar, keys and zoom buttons step
   // aside until there is room again (red team P16, P28).
-  const short = () => $('#mapwrap').classList.toggle('short', !wide() && $('#mapwrap').clientHeight < 340);
+  const short = () => { const m = $('#mapwrap'), was = m.classList.contains('short'); if (m.classList.toggle('short', !wide() && m.clientHeight < 340) !== was) foldJoinbar(); jbRoom(); ctlRoom(); };
   short();
-  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => { placeTapCard(); ctlRoom(); }).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 
@@ -2649,12 +2691,18 @@ function syncTicks() {
 // left for it: the sheet then drops to its one line, so every row can be
 // reached.
 const layersOpen = () => !$('#layers').hidden;
+// The list ends above the sign-up (open or folded), or above the time bar
+// when there is no sign-up on the map, so it covers neither (UI polish, decision 4).
+const layersFloor = () => { const jb = $('#joinbar'); return (jb && jb.offsetParent && !jb.hidden ? jb : $('#timebar')).getBoundingClientRect().top; };
 function placeLayers() {
   const el = $('#layers'); if (el.hidden) return;
-  const dock = $('.top-dock').getBoundingClientRect(), btn = $('#layers-btn').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
+  const dock = $('.top-dock').getBoundingClientRect(), btn = $('#layers-btn').getBoundingClientRect();
   const top = Math.round(btn.bottom - dock.top + 6);
   el.style.top = `${top}px`;
-  el.style.maxHeight = `${Math.max(120, Math.floor(tb.top - 8 - (dock.top + top)))}px`;
+  // Too little room above the sign-up for a useful list (a phone on its
+  // side): the list runs down to the time bar, over the sign-up, as before.
+  const start = dock.top + top, jb = layersFloor(), floor = jb - 8 - start >= 120 ? jb : $('#timebar').getBoundingClientRect().top;
+  el.style.maxHeight = `${Math.max(120, Math.floor(floor - 8 - start))}px`;
   moreCue();
 }
 // A fade and "More" at the bottom edge while rows are hidden below it.
@@ -2664,8 +2712,8 @@ let sheetBeforeLayers = null;
 function showLayers(on) {
   const el = $('#layers');
   if (on && !wide() && sheet !== 'closed') {
-    const btn = $('#layers-btn').getBoundingClientRect(), tb = $('#timebar').getBoundingClientRect();
-    if (tb.top - btn.bottom - 14 < 260) { sheetBeforeLayers = sheet; setSheet('closed'); }
+    const btn = $('#layers-btn').getBoundingClientRect();
+    if (layersFloor() - btn.bottom - 14 < 260) { sheetBeforeLayers = sheet; setSheet('closed'); }
   }
   // Closing Layers puts the sheet back as it was.
   if (!on && sheetBeforeLayers) { if (sheet === 'closed') setSheet(sheetBeforeLayers); sheetBeforeLayers = null; }
@@ -2677,7 +2725,7 @@ $('#layers-btn').addEventListener('click', () => showLayers(!layersOpen()));
 addEventListener('resize', placeLayers);
 addEventListener('resize', () => placeTapCard());
 // The time bar's height (it is slimmer on a short map) is kept in --tb for what sits above it.
-new ResizeObserver(() => { document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`); placeLayers(); renderTicks(); placeTapCard(); }).observe($('#timebar'));
+new ResizeObserver(() => { document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`); placeLayers(); renderTicks(); placeTapCard(); ctlRoom(); }).observe($('#timebar'));
 // A tap anywhere outside the open panel closes it, and does nothing else:
 // it does not also open a spot or the forecast for that point.
 let layersClosedAt = 0;
@@ -2816,7 +2864,11 @@ const SOCIAL = { at: ['#mapwrap'], title: 'The bait isn\u2019t out yet.', social
 let tourAt = -1, tourBack = null, steps = TOUR;
 function wavesOn() { return document.body.classList.contains('fc-on') && !!document.querySelector('#layer-list input[data-layer="fc-waves"]:checked'); }
 const visible = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
-function tourTarget(step) { for (const s of step.at) { const el = $(s); if (visible(el)) return el; } return null; }
+// On a short map (a phone on its side) the sign-up is only its chip and the
+// card is taller than the room beside it: the card points at nothing there,
+// as when the sign-up was hidden on a short map (UI polish, decision 1).
+const tourSkips = el => el.id === 'joinbar' && $('#mapwrap').classList.contains('short');
+function tourTarget(step) { for (const s of step.at) { const el = $(s); if (visible(el) && !tourSkips(el)) return el; } return null; }
 function tourShow(i) {
   tourAt = i;
   let box = $('#tour');

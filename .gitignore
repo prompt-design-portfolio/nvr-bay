@@ -9,3 +9,6 @@ __pycache__/
 
 # Group previews (Virginia until the owners approve it) are built here, never published.
 preview/
+
+# The sign-up test writes a failed picture and its diff here.
+tests/fixtures/signup/failed/
