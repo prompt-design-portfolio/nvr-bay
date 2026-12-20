@@ -26,6 +26,7 @@ export const FLAGS = Object.freeze({
   underlay: true,  // a coarse copy of the imagery under the sharp one, so panning never shows bare ground
   grade: true,     // the imagery's colour grade
   fade: true,      // tile fade-in and the ground colour matched to the imagery
+  depth: true,     // depth-shaded water from NOAA BlueTopo (depth.js)
 });
 
 export const REMEASURE_MS = 14 * 864e5;
