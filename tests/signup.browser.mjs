@@ -17,16 +17,13 @@
 // tests/fixtures/signup/failed/ (not kept in the repository).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { serveFixtures, DATA } from '../tools/visual/page.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SITE = path.join(ROOT, 'site');
 const SHOTS = path.join(ROOT, 'tests/fixtures/signup');
 const FAILED = path.join(SHOTS, 'failed');
 const UPDATE = process.env.SIGNUP_SNAPSHOTS === 'update';
@@ -34,41 +31,41 @@ const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = createRequire(process.cwd() + '/')('playwright')); }
 
-if (!fs.existsSync(path.join(SITE, 'map/ratings/index.json'))) execFileSync('node', ['src/run.mjs', '--rebuild-map'], { cwd: ROOT, stdio: 'ignore' });
-
-// A static server like GitHub Pages: compressed text files, byte ranges for the map tiles.
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.pmtiles': 'application/octet-stream' };
-const server = http.createServer((req, res) => {
-  let f = path.join(SITE, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
-  if (!f.startsWith(SITE) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
-  const size = fs.statSync(f).size, type = TYPES[path.extname(f)] || 'application/octet-stream';
-  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
-  if (m) { const a = +m[1], b = m[2] ? +m[2] : size - 1; res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 }); return fs.createReadStream(f, { start: a, end: b }).pipe(res); }
-  if (/\.(html|js|css|json)$/.test(f)) { const z = zlib.gzipSync(fs.readFileSync(f)); res.writeHead(200, { 'content-type': type, 'content-encoding': 'gzip' }); return res.end(z); }
-  res.writeHead(200, { 'content-type': type, 'content-length': size }); fs.createReadStream(f).pipe(res);
-});
-await new Promise(r => server.listen(0, r));
-const URL_ = `http://localhost:${server.address().port}/map/`;
+// The Bay data is frozen, so a later update can't change what sits above the
+// sign-up and fail a check about its own code (Corey, 20 Dec 2026). It is the
+// visual tests' copy of update 2026-12-19T12:30 (tests/fixtures/
+// visual-2026-12-19: the report and ratings, white perch, with striped bass
+// for a first visit from tests/fixtures/signup-bay-2026-12-19), served as
+// Pages serves it, with no forecast (as these tests have always run) and the clock
+// at 12:45 pm that Saturday, Maryland time, 15 minutes after the update. The
+// page then shows one warning (a Marine Weather Statement until 1:15 pm) and
+// no other notice: report and ratings are from the same update. With today's
+// files, a warning plus a notice could leave a phone on its side too little
+// room for the chip, which then steps aside: the checks further down add
+// notices on purpose to test that.
+const AT = '2026-12-19T17:45:00Z';
+const fixtures = await serveFixtures(ROOT, { snap: [DATA, path.join(ROOT, 'tests/fixtures/signup-bay-2026-12-19')], overlays: [] });
+const URL_ = `${fixtures.url}/map/`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-after(async () => { await browser.close(); server.close(); });
+after(async () => { await browser.close(); await fixtures.close(); });
 
-// spots.json as the scheduled job writes it, always fresh.
+// spots.json as the scheduled job writes it, 10 minutes before the page's clock.
 const SPOTS = {
-  open: () => ({ open: 796, updated: new Date(Date.now() - 10 * 60e3).toISOString() }),
-  full: () => ({ open: 0, updated: new Date(Date.now() - 10 * 60e3).toISOString() }),
+  open: () => ({ open: 796, updated: new Date(Date.parse(AT) - 10 * 60e3).toISOString() }),
+  full: () => ({ open: 0, updated: new Date(Date.parse(AT) - 10 * 60e3).toISOString() }),
   none: () => null,
 };
 // The page as someone sees it: first visit (nothing stored, the tour on) or
 // a visitor who has seen the tour. Phone sizes are touch screens.
 async function open({ w, h, phone = w < 1000 || h < 500, insets, first = false, query = '', spots = 'open', ls = {} }) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: phone && w < 1000, hasTouch: phone, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: phone && w < 1000, hasTouch: phone, serviceWorkers: 'block', timezoneId: 'America/New_York' });
   const body = SPOTS[spots]();
   await ctx.route('**/map/spots.json', r => body == null ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'application/json', body: JSON.stringify(body) }));
   const seed = first ? {} : { 'nvr-hot-tour': 6, 'nvr-hot-species': 'white-perch', ...ls };
   await ctx.addInitScript(o => { if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(o)) localStorage.setItem(k, JSON.stringify(v)); sessionStorage.setItem('seeded', '1'); } }, seed);
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
   if (insets) { const cdp = await ctx.newCDPSession(page); await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets }); }
+  await page.clock.install({ time: new Date(AT) });
   // The map's own ready mark is the wait; the load event can lag behind a slow tile.
   await page.goto(URL_ + '?waves=0' + (first ? '' : '&tour=0') + query, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForSelector('body[data-map-ready]', { timeout: 90000 });

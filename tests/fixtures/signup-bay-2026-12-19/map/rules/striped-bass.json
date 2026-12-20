@@ -1,0 +1,176 @@
+{
+ "species": "striped-bass",
+ "name": "Striped bass (rockfish)",
+ "version": "0.6",
+ "status": "approved",
+ "reviewed_by": [
+  "Corey"
+ ],
+ "review_note": "Partial ratings as a fallback below measured places: Corey's decision of 15 Dec 2026; the per-region hour cap and list order implement it (16 Dec 2026). James approved 0.4.",
+ "updated": "2026-12-16",
+ "season_calendar": "striped-bass",
+ "in_season": {
+  "months": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12
+  ],
+  "basis": "judgement",
+  "note": "All year; the owners' season calendar decides where and when striped bass may be targeted."
+ },
+ "regions": [
+  "upper",
+  "middle",
+  "lower",
+  "potomac"
+ ],
+ "factors": {
+  "temperature": {
+   "weight": 3,
+   "off_above": 86,
+   "poor_above": 80,
+   "good_from": 48,
+   "good_to": 68,
+   "poor_below": 42,
+   "max_miles": 15,
+   "sourced": [
+    {
+     "basis": "source",
+     "source": "Maryland DNR, Click Before You Cast: \"Striped bass: maximum temperature 86°F.\"",
+     "link": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm",
+     "read": "2026-12-13"
+    }
+   ],
+   "basis": "judgement",
+   "note": "86°F is DNR's maximum; the other numbers are NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed by NVR."
+  },
+  "seasonal_temp": {
+   "weight": 1,
+   "basis": "source",
+   "source": "Maryland DNR, Click Before You Cast: \"To find fish in the cooler months, look for warmer water, and in the warmer months, look for cooler water.\"",
+   "link": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm",
+   "read": "2026-12-13",
+   "cool_months": [
+    11,
+    12,
+    1,
+    2,
+    3
+   ],
+   "warm_months": [
+    6,
+    7,
+    8,
+    9
+   ],
+   "diff_f": 2,
+   "max_miles": 25
+  },
+  "tide": {
+   "weight": 2,
+   "basis": "source",
+   "source": "Maryland DNR, Click Before You Cast: \"Rising tides can move fish into shallower areas.\" \"Falling tides can pull prey out of the shallower areas into deeper channels.\"",
+   "link": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm",
+   "read": "2026-12-13",
+   "rising": [
+    "shoal",
+    "point",
+    "ground"
+   ],
+   "falling": [
+    "edge",
+    "creek",
+    "bridge",
+    "reef"
+   ],
+   "match": 1,
+   "other": 0.5,
+   "max_miles": 12
+  },
+  "current": {
+   "weight": 2,
+   "basis": "judgement",
+   "note": "NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed by NVR.",
+   "slack_minutes": 40,
+   "moving": 1,
+   "slack": 0.3,
+   "max_miles": 8
+  },
+  "light": {
+   "weight": 1,
+   "basis": "judgement",
+   "note": "NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed by NVR.",
+   "window_minutes": 90,
+   "in_window": 1,
+   "day": 0.6,
+   "night": 0.5
+  }
+ },
+ "structure": {
+  "weight": 4,
+  "scores": {
+   "bridge": 1,
+   "reef": 0.9,
+   "ground": 0.85,
+   "shoal": 0.8,
+   "point": 0.75,
+   "creek": 0.6
+  },
+  "depth_ft": [
+   6,
+   40
+  ],
+  "basis": "judgement",
+  "note": "NVR base setting, 13 Dec 2026. No published source we could open gives this; to be reviewed by NVR.",
+  "edge": {
+   "basis": "source",
+   "source": "Maryland DNR, Click Before You Cast: \"gamefish will often congregate on or near areas where relatively deep water is near shallow water or habitat edges.\"",
+   "link": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/clickbeforecast.cfm",
+   "read": "2026-12-13",
+   "edge_ft": 10,
+   "edge_bonus": 0.25
+  }
+ },
+ "words": {
+  "prime": 0.92,
+  "very_good": 0.85,
+  "good": 0.75,
+  "fair": 0.62
+ },
+ "words_basis": "NVR base setting, 13 Dec 2026, set so that on the first real day (13 Dec 2026) only a few places rated Prime. No published source gives these; to be reviewed by NVR.",
+ "grade_spread": {
+  "prime": 5,
+  "very_good": 10,
+  "good": 20,
+  "fair": 30,
+  "basis": "judgement",
+  "note": "Approved by Corey and James, 15 Dec 2026. Each day the rated place-hours are put in order; Prime is at most the top 5%, Very good the next 10%, Good the next 20%, Fair the next 30%, the rest Poor. A place never gets a better word than its score earns on the words above, so a poor day has no Prime. NVR setting, no published source."
+ },
+ "not_rated_without": [
+  "temperature",
+  "tide",
+  "current"
+ ],
+ "not_rated_note": "Approved by Corey and James, 15 Dec 2026. Every factor above that needs data is needed for a full rating. Since version 0.5 a place without one is rated partially (below), never on a made-up value. Version 0.3 required only the tide.",
+ "partial": {
+  "cap": "good",
+  "basis": "judgement",
+  "note": "Owner decision, Corey, 15 Dec 2026: \"there always needs to be a hot map and areas showing even if the data can show much in the winter months. Basically always go for the highest probability areas if there is truly no data to work with because of still waters or what not\" (his words). The cap of Good is NVR's setting, so missing data can never lift a place to Very good or Prime. No published source."
+ },
+ "page_link": {
+  "text": "Maryland DNR striped bass rules and maps",
+  "link": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx"
+ },
+ "also_link": [
+  "Maryland DNR Striped Bass Fishing Advisory Forecast (mid-June to Labor Day): https://dnr.maryland.gov/fisheries/Pages/SB_forecast.aspx"
+ ]
+}
