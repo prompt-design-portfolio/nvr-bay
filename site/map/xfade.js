@@ -19,7 +19,7 @@
 export const XFADE = Object.freeze({ ms: 400, off: 250, cut: 120, hold: 1000, frameMs: 150, ease: 'var(--ease-in-out, cubic-bezier(.4,0,.2,1))' });
 
 export function createXfade({ getMap, enabled }) {
-  let cur = null, gen = 0, done = 0, last = null;
+  let cur = null, gen = 0, done = 0, missed = 0, last = null;
   const reduced = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const camKey = m => { const c = m.getCenter(), cv = m.getCanvas(); return `${c.lng},${c.lat},${m.getZoom()},${cv.width}x${cv.height}`; };
 
@@ -87,7 +87,9 @@ export function createXfade({ getMap, enabled }) {
     else {
       const el = await capture(m);
       if (me !== gen) { el?.remove(); return change(); }
-      if (!el) return change();
+      // The map drew no frame in time (a device too slow for a fade, or one
+      // busy loading): the change happens at once, as on Standard.
+      if (!el) { missed++; last = { kind, missed: 'no frame within frameMs' }; return change(); }
       f = cur = { el, gone: false, info: { kind, ms, started: performance.now() } };
       const key = camKey(m), g = f;
       f.onMove = () => { if (camKey(m) === key) return; if (g.gone) g.end?.(); else drop(g, XFADE.cut); };
@@ -118,7 +120,7 @@ export function createXfade({ getMap, enabled }) {
     crossfade,
     // Ends any fade at once (a step down to Standard, say).
     finish() { gen++; if (cur) drop(cur); },
-    state: () => ({ running: !!cur, done, last, enabled: enabled('layer') && !reduced(), base: enabled('base') && !reduced() }),
+    state: () => ({ running: !!cur, done, missed, last, enabled: enabled('layer') && !reduced(), base: enabled('base') && !reduced() }),
   };
 }
 
