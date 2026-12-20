@@ -5,9 +5,12 @@
 // The tiles hold depth in metres (0.25 m steps) only where the charts have
 // water, and stop short of the shore by a pixel or two, so the colour never
 // reaches land. It is drawn over the chart's own water (deep4/deep5 and the
-// navy fill) and under the forecast colour, the land, the shore lines, the
-// names, the heat and the spots, so near the shore the chart's water shows,
-// and gold stays the heat's alone. On the Map background it is hidden; on
+// navy fill) and under the chart's depth contour lines, the forecast colour,
+// the land, the shore lines, the names, the heat and the spots, so near the
+// shore the chart's water shows, the contours read as on the standard tier,
+// and gold stays the heat's alone. A group whose charts come onto the map
+// later puts its water and contours among the others', so the order is kept
+// each time the style changes. On the Map background it is hidden; on
 // Satellite and Dark it shows. The standard tier never loads it.
 //
 // The colours run from the chart's own shallow blue (#1f4a6e) through its
@@ -51,6 +54,16 @@ export function createDepth({ getMap, quality, url, bounds, reduced = () => matc
   // custom layers, and the forecast colour (fc-gl) is one, so the depth went
   // over it and hid it.
   const before = () => map().getLayersOrder().find(id => id === 'fc-gl' || /^land4(-|$)/.test(id));
+  // Then just over the last group's chart water, with every group's contour
+  // lines straight after it. Moves only what is out of place, so it settles.
+  function place() {
+    const m = map(); if (!m?.getLayer(DEPTH_LAYER)) return;
+    let ids = m.getLayersOrder();
+    const lastWater = Math.max(...ids.map((x, i) => (/^deep[45](-|$)/.test(x) ? i : -1)));
+    if (lastWater > ids.indexOf(DEPTH_LAYER)) { m.moveLayer(DEPTH_LAYER, ids[lastWater + 1]); ids = m.getLayersOrder(); }
+    const after = ids[ids.indexOf(DEPTH_LAYER) + 1];
+    for (const c of ids.filter((x, i) => /^contour(-|$)/.test(x) && i < ids.indexOf(DEPTH_LAYER))) m.moveLayer(c, after);
+  }
   const vis = () => (base === 'topo' ? 'none' : 'visible');
 
   function add() {
@@ -59,6 +72,7 @@ export function createDepth({ getMap, quality, url, bounds, reduced = () => matc
     if (!m.getSource(DEPTH_SOURCE)) m.addSource(DEPTH_SOURCE, { type: 'raster-dem', url, tileSize: 512, ...DEPTH_ENCODING, attribution: DEPTH_ATTRIBUTION, ...(bounds ? { bounds } : {}) });
     m.addLayer({ id: DEPTH_LAYER, type: 'color-relief', source: DEPTH_SOURCE, layout: { visibility: vis() },
       paint: { 'color-relief-color': ['interpolate', ['linear'], ['elevation'], ...DEPTH_RAMP], 'color-relief-opacity': 0 } }, before());
+    place();
     // Once its tiles for the view are in, fade it in.
     const stop = () => { m.off('idle', ready); m.off('sourcedata', onData); };
     const ready = () => {
@@ -105,7 +119,7 @@ export function createDepth({ getMap, quality, url, bounds, reduced = () => matc
   return {
     applyBase(b) { base = b; const m = map(); if (m?.getLayer(DEPTH_LAYER)) m.setLayoutProperty(DEPTH_LAYER, 'visibility', vis()); },
     // After the first view has loaded, once the tier is settled.
-    start() { const m = map(); m.on('error', onError); m.once('idle', () => quality.settled().then(() => { if (want()) add(); })); },
+    start() { const m = map(); m.on('error', onError); m.on('styledata', place); m.once('idle', () => quality.settled().then(() => { if (want()) add(); })); },
     // For tests.
     state: () => ({ state, base, want: want() }),
   };

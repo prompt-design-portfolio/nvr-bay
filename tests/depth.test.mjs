@@ -3,7 +3,8 @@
 // the tiles cover every group's charts, every licence is one the build
 // allows and every provider it must credit is on the About page, the colours
 // are the charts' own blues, and the layer goes under the forecast colour
-// and the land, only where the tier wants it.
+// and the land and over the chart's contour lines (kept in that order when
+// another group's charts come later), only where the tier wants it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
@@ -90,11 +91,10 @@ test('Standard: no depth source or layer is ever added', async () => {
   assert.equal(d.state().state, 'off');
 });
 
-test('High: the depth goes over the chart water and under the forecast colour, which getStyle() does not list', async () => {
+test('High: the depth goes over the chart water, under its contour lines and the forecast colour, which getStyle() does not list', async () => {
   const { m, d } = await started({ depth: true });
   const ids = m.ids();
-  assert.equal(ids.indexOf(DEPTH_LAYER) + 1, ids.indexOf('fc-gl'), ids.join(' '));
-  assert.ok(ids.indexOf(DEPTH_LAYER) > ids.indexOf('contour'));
+  assert.deepEqual(ids.slice(ids.indexOf('deep5'), ids.indexOf('fc-gl') + 1), ['deep5', DEPTH_LAYER, 'contour', 'fc-gl'], ids.join(' '));
   assert.equal(m.getLayer(DEPTH_LAYER).paint['color-relief-opacity'], 0, 'added unseen');
   m.loadedSources.add(DEPTH_SOURCE); m.fire('idle'); await tick(80);
   assert.equal(m.getLayer(DEPTH_LAYER).paint['color-relief-opacity'], 1);
@@ -103,9 +103,26 @@ test('High: the depth goes over the chart water and under the forecast colour, w
   assert.equal(src.type, 'raster-dem'); assert.equal(src.encoding, 'custom'); assert.match(src.attribution, /BlueTopo/);
 });
 
-test('High with no forecast colour yet: under the first land', async () => {
+test('High with no forecast colour yet: under the contour lines and the first land', async () => {
   const { m } = await started({ depth: true }, ORDER.filter(x => x !== 'fc-gl'));
-  const ids = m.ids(); assert.equal(ids.indexOf(DEPTH_LAYER) + 1, ids.indexOf('land4'));
+  const ids = m.ids(); assert.deepEqual(ids.slice(ids.indexOf(DEPTH_LAYER), ids.indexOf('land4') + 1), [DEPTH_LAYER, 'contour', 'land4']);
+});
+
+test('another group\'s charts coming later: the depth moves over its water, and every contour line over the depth', async () => {
+  const { m } = await started({ depth: true });
+  // As map.js addGroupMap does: the new group's water just after the others'.
+  for (const id of ['deep4-va', 'deep5-va', 'contour-va']) m.addLayer({ id }, 'fc-gl');
+  m.fire('styledata');
+  const ids = m.ids();
+  assert.deepEqual(ids.slice(ids.indexOf('deep4'), ids.indexOf('fc-gl') + 1), ['deep4', 'deep5', 'deep4-va', 'deep5-va', DEPTH_LAYER, 'contour', 'contour-va', 'fc-gl'], ids.join(' '));
+  // Settled: another style change moves nothing.
+  const moves = m.log.filter(x => x.startsWith('~')).length; m.fire('styledata');
+  assert.equal(m.log.filter(x => x.startsWith('~')).length, moves);
+});
+
+test('Standard: a style change moves no layer', async () => {
+  const { m } = await started({});
+  m.fire('styledata'); assert.ok(!m.log.some(x => x.startsWith('~')));
 });
 
 test('stepping down takes the depth away; the Map background hides it', async () => {

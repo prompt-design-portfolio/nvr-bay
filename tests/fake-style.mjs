@@ -23,6 +23,13 @@ export function fakeStyle(order, { custom = ['fc-gl'] } = {}) {
     },
     getLayer: id => layers.get(id),
     removeLayer(id) { ids = ids.filter(x => x !== id); layers.delete(id); log.push(`-layer ${id}`); },
+    moveLayer(id, before) {
+      if (!layers.has(id)) throw new Error(`no layer ${id}`);
+      if (before != null && !layers.has(before)) throw new Error(`no layer ${before}`);
+      ids = ids.filter(x => x !== id);
+      const i = before == null ? ids.length : ids.indexOf(before);
+      ids.splice(i, 0, id); log.push(`~layer ${id}`);
+    },
     setPaintProperty(id, k, v) { layers.get(id).paint[k] = v; },
     setLayoutProperty(id, k, v) { layers.get(id).layout[k] = v; },
     isSourceLoaded: id => m.loadedSources.has(id) || sources.get(id)?.type !== 'vector' && sources.get(id)?.type !== 'raster-dem',
