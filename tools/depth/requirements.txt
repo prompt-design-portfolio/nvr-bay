@@ -1,7 +1,9 @@
-# For tools/depth/build-depth.py only (not needed by the site or its tests).
+# For tools/depth/build-depth.py and build-shore.py only (not needed by the
+# site or its tests).
 numpy==2.5.3
 pillow==13.0.0
 rasterio==1.5.2
 scipy==1.18.1
 pmtiles==3.8.2
 mapbox-vector-tile==2.3.0
+shapely==2.2.0
