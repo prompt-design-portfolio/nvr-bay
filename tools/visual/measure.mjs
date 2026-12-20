@@ -6,7 +6,8 @@
 //   node tools/visual/measure.mjs --out <dir> [--root <worktree>]
 //     [--mode shots,fps,profile,load] [--query quality=high]
 //     [--snap <dir>] [--tiles stub|net|<cache dir>] [--latency ms] [--offline]
-//     [--views whole,tangier] [--dpr 2,3] [--cpu 1,4] [--runs 3] [--hold 1]
+//     [--views whole,tangier] [--states heat,wind] [--dpr 2,3] [--cpu 1,4]
+//     [--runs 3] [--hold 1]
 //
 // The data is the visual tests' (tools/visual/page.mjs) unless --snap names
 // a frozen copy of a live update (server.mjs). The imagery is the stand-in
@@ -30,6 +31,7 @@ const OUT = path.resolve(arg('out')), ROOT = path.resolve(arg('root', REPO));
 const MODES = list('mode', 'shots'), QUERY = arg('query', ''), RUNS = +arg('runs', 3), HOLD = arg('hold', '1') === '1';
 const DPRS = list('dpr', '2,3').map(Number), CPUS = list('cpu', '1,4').map(Number), AT_ = arg('at', AT);
 const VIEW_LIST = VIEWS.filter(v => !arg('views') || list('views').includes(v.id));
+const STATE_LIST = STATES.filter(s => !arg('states') || list('states').includes(s.id));
 const T = arg('tiles', 'stub');
 const TILES = T === 'stub' || T === 'net' ? { mode: T, latency: +arg('latency', 0) } : { mode: 'cache', dir: T, latency: +arg('latency', 0), offline: process.argv.includes('--offline') };
 fs.mkdirSync(OUT, { recursive: true });
@@ -102,7 +104,7 @@ async function busyView(dpr, st) {
 }
 async function fps() {
   const res = [];
-  for (const cpu of CPUS) for (const dpr of DPRS) for (const st of STATES) for (let run = 0; run < RUNS; run++) {
+  for (const cpu of CPUS) for (const dpr of DPRS) for (const st of STATE_LIST) for (let run = 0; run < RUNS; run++) {
     const { ctx, page, cdp } = await busyView(dpr, st);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
     await page.evaluate(() => window.nvrForecastStats?.reset?.());
