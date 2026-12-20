@@ -1464,6 +1464,11 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 @supports ((-webkit-mask-image: none) or (mask-image: none)) {
   .peek i.up { display: inline-block; width: 10px; height: 6px; overflow: hidden; text-indent: 200%; white-space: nowrap; vertical-align: 0.1em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 6h10L5 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 6h10L5 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
   .joinbar .done-tx i.ok { display: inline-block; width: 12px; height: 10px; margin-right: var(--sp-1); overflow: hidden; text-indent: 200%; white-space: nowrap; vertical-align: -0.05em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M4.2 9.6 0 5.4 1.4 4l2.8 2.8L10.6.4 12 1.8z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M4.2 9.6 0 5.4 1.4 4l2.8 2.8L10.6.4 12 1.8z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  /* The place search's clear button: Chrome and Safari drew their own (blue
+     in Chrome). Now an ash ×, 44 px to touch, in the field's right end. */
+  .find input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: var(--tap); height: var(--tap); margin-right: calc(var(--sp-4) * -1); background: var(--ash); cursor: pointer; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.4 0 6 4.6 10.6 0 12 1.4 7.4 6 12 10.6 10.6 12 6 7.4 1.4 12 0 10.6 4.6 6 0 1.4z'/%3E%3C/svg%3E") center / 12px 12px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.4 0 6 4.6 10.6 0 12 1.4 7.4 6 12 10.6 10.6 12 6 7.4 1.4 12 0 10.6 4.6 6 0 1.4z'/%3E%3C/svg%3E") center / 12px 12px no-repeat; }
+  @media (hover: hover) and (pointer: fine) { .find input::-webkit-search-cancel-button:hover { background: var(--white); } }
 }
+@media (hover: hover) and (pointer: fine) { .find input:hover:not(:focus) { border-color: var(--edge); } }
 
 /* ===== end of stage 3 ===== */
