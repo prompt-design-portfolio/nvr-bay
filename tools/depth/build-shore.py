@@ -12,7 +12,9 @@ instead, as it is: it runs over land that only the fine chart's land covers.
 This makes, for each group:
 
 1. shore.pmtiles (shore-<group>.pmtiles beside the group's chart tiles): the
-   coarse chart's water with the fine chart's area taken out, as vector
+   coarse chart's water with the fine chart's area and the coarse chart's
+   own land taken out (where the two coarse layers overlap, land wins, as
+   the fill and the depth have it), as vector
    tiles (layer water4, with the chart's DRVAL1), at the chart tiles' zooms
    up to 13 (MAXZOOM; the map enlarges zoom 13 from there). This is the
    water the fill draws from the charts, drawn sharp.
@@ -20,11 +22,35 @@ This makes, for each group:
    fill does today.
 2. water-fill-hd.png (water-fill-<group>-hd.png): the fill picture with its
    chart water taken back 2 pixels from the land, so its blur never reaches
-   the shore; the vector water above draws the edge. Water no chart covers
+   the shore; the vector water above draws the edge. A pixel that reaches
+   into a gap the charts enclose, or lies within half a pixel of one (the
+   map blends each pixel with its neighbours), keeps its water, as on the
+   standard tier. The chart tiles carry depth areas and land but not dredged channels
+   (Knapps Narrows, for one), so nothing sharp is drawn there and taking
+   the pixel back would open a line in the water. Water no chart covers
    (USGS's, beyond the charts) and the land colour stay as they are. Same
    size, colours and corners as the fill.
+3. Where two groups' fills overlap (Maryland's runs south to 37.36, Virginia's
+   north to 38.9), only one of them may draw the water near a shore, or the
+   other's blur comes back over the land. For each group and each other group
+   whose fill overlaps it, two more copies of its fill, with its water left
+   out where the other group's charts reach (rasterised from the other
+   group's chart tiles, as above):
+     water-fill-x<other>.png     (the full fill): used while the other group
+                                 is taken back and this one is not.
+     water-fill-hd-x<other>.png  (the taken-back fill): used while both are.
+                                 Where both groups' charts reach, the group
+                                 whose id comes first (md before va) keeps
+                                 its water and the other leaves it out.
+   A gap the other's charts enclose (a creek no chart covers, inside its
+   marsh) counts as reached: the group whose charts have the gap draws it
+   with its own fill, as when it is on the map alone. The left-out area
+   stops 2 pixels short of the outer edge of the other's charts, so the two
+   fills overlap there and no line opens between them. Only water is left
+   out; the land colour stays. The map uses them on the high
+   tier only (site/map/shore.js).
 
-Nothing is invented: both come only from the chart tiles and the fill.
+Nothing is invented: all of it comes only from the chart tiles and the fills.
 """
 import argparse, gzip, json, math, os, re, sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -36,6 +62,7 @@ R = 6378137.0
 WORLD = 2 * math.pi * R
 BACK = 2            # fill pixels taken back from the land
 RASTER_Z = 12       # chart tiles read to place the fill's pixels
+GAP_SUPER = 4       # gaps in the charts found on a grid this many times finer
 # Zoom 13 places a point to about 1 m, finer than the coarse (band 4) charts
 # are drawn; zoom 14 would add over a third to the file for no visible gain.
 MAXZOOM = 13
@@ -66,10 +93,17 @@ def groups():
         fill = os.path.join(REPO, 'site', fl['water_fill'])
         if not (os.path.exists(tiles) and os.path.exists(fill)): continue
         js = os.path.join(REPO, 'site', fl['water']).replace('.png', '.js')
+        # The map finds the shore tiles by this name (site/map/shore.js shoreUrl).
+        if not re.search(r'(^|/)bay(-[a-z0-9]+)?\.pmtiles$', fl['tiles']): sys.exit(f"{g['id']}: chart tiles {fl['tiles']} are not named bay.pmtiles or bay-<group>.pmtiles; the map would not find its shore tiles")
         out.append({'id': g['id'], 'tiles': tiles, 'fill': fill, 'js': js,
-                    'shore': re.sub(r'bay(-[a-z]+)?\.pmtiles$', r'shore\1.pmtiles', tiles),
+                    'shore': re.sub(r'bay(-[a-z0-9]+)?\.pmtiles$', r'shore\1.pmtiles', tiles),
                     'fill_hd': re.sub(r'\.png$', '-hd.png', fill)})
     return out
+
+
+def variant(fill, hd, other):
+    """A fill's copy: taken back (-hd), and/or with another group's water left out (-x<id>)."""
+    return re.sub(r'\.png$', f"{'-hd' if hd else ''}-x{other}.png", fill)
 
 
 def decode(blob):
@@ -116,11 +150,13 @@ def shore_tile(args):
     d4 = polys(t.get('depth4'))
     if not d4: return z, x, y, None
     ext = t['depth4'].get('extent', 4096)
-    fine = [g for g, _ in polys(t.get('depth5')) + polys(t.get('land5'))]
-    cov5 = unary_union(fine) if fine else None
+    # Not water here: the fine chart's area (its own water and land draw
+    # there) and the coarse chart's land.
+    cut = [g for g, _ in polys(t.get('depth5')) + polys(t.get('land5')) + polys(t.get('land4'))]
+    cut = unary_union(cut) if cut else None
     feats = []
     for g, p in d4:
-        w = only_polygons(g.difference(cov5)) if cov5 is not None else g
+        w = only_polygons(g.difference(cut)) if cut is not None else g
         # Slivers under a hundredth of a tile pixel square are left out.
         if w is None or w.area < 0.01: continue
         v = p.get('DRVAL1')
@@ -193,39 +229,121 @@ def raster_tile(args):
     return out
 
 
-def build_fill(g, workers):
-    from PIL import Image
-    from rasterio import features
-    from rasterio.transform import from_bounds
-    from scipy.ndimage import maximum_filter
+def chart_shapes(tiles, box, workers):
+    """A group's chart polygons by kind, from the zoom-12 tiles over box (a
+    fill's corners in web mercator metres)."""
     from pmtiles.reader import Reader, MmapSource, all_tiles
-    im = Image.open(g['fill'])
-    if im.mode != 'P': sys.exit(f'{g["fill"]} is not a palette picture')
-    a = np.array(im)
-    h, w = a.shape
-    lon0, lat0, lon1, lat1 = fill_corners(g['js'])
-    mx0, my0 = merc(lon0, lat0); mx1, my1 = merc(lon1, lat1)
-    tf = from_bounds(mx0, my0, mx1, my1, w, h)
-    with open(g['tiles'], 'rb') as f:
+    with open(tiles, 'rb') as f:
         rd = Reader(MmapSource(f))
-        jobs = [(g['tiles'], x, y) for (z, x, y), _ in all_tiles(rd.get_bytes) if z == RASTER_Z]
+        jobs = []
+        for (z, x, y), _ in all_tiles(rd.get_bytes):
+            if z != RASTER_Z: continue
+            x0, y0, x1, y1 = tile_bounds(z, x, y)
+            if x1 > box[0] and x0 < box[2] and y1 > box[1] and y0 < box[3]: jobs.append((tiles, x, y))
     shapes = {k: [] for k in ('depth4', 'depth5', 'land4', 'land5')}
     with ProcessPoolExecutor(workers) as ex:
         for part in ex.map(raster_tile, jobs, chunksize=8):
             for k, v in part.items(): shapes[k] += v
-    m = {k: features.rasterize(((s, 1) for s in v), out_shape=(h, w), transform=tf, fill=0, dtype='uint8').astype(bool) if v else np.zeros((h, w), bool)
-         for k, v in shapes.items()}
+    return shapes
+
+
+def rasterise(shapes, box, shape):
+    from rasterio import features
+    from rasterio.transform import from_bounds
+    h, w = shape
+    tf = from_bounds(*box, w, h)
+    return features.rasterize(((s, 1) for s in shapes), out_shape=(h, w), transform=tf, fill=0, dtype='uint8').astype(bool) if shapes else np.zeros((h, w), bool)
+
+
+def chart_masks(tiles, box, shape, workers, shapes=None):
+    """A group's chart polygons by kind, rasterised on a fill's pixels:
+    box is the fill's corners in web mercator metres, shape its (h, w)."""
+    shapes = shapes or chart_shapes(tiles, box, workers)
+    return {k: rasterise(v, box, shape) for k, v in shapes.items()}
+
+
+def touches_gap(shapes, box, shape):
+    """The fill pixels the map blends into a gap the charts enclose: water
+    the chart tiles leave out, such as a dredged channel (the tiles carry
+    depth areas and land, not dredged areas). The map blends each point of
+    the fill from the four pixels nearest it, so a gap is wholly covered
+    only if every pixel within half a pixel of it keeps its water. Worked
+    out on a grid GAP_SUPER times finer, so a channel narrower than a pixel
+    still counts."""
+    from scipy.ndimage import binary_fill_holes, binary_dilation
+    h, w = shape
+    fine = rasterise([s for v in shapes.values() for s in v], box, (h * GAP_SUPER, w * GAP_SUPER))
+    gap = binary_fill_holes(fine) & ~fine
+    del fine
+    gap = binary_dilation(gap, structure=np.ones((GAP_SUPER + 1, GAP_SUPER + 1), bool))
+    return gap.reshape(h, GAP_SUPER, w, GAP_SUPER).any(axis=(1, 3))
+
+
+def fill_box(g):
+    lon0, lat0, lon1, lat1 = fill_corners(g['js'])
+    return (*merc(lon0, lat0), *merc(lon1, lat1))
+
+
+def save_like(im, px, path):
+    from PIL import Image
+    out = Image.fromarray(px, 'P'); out.putpalette(im.getpalette())
+    out.save(path, 'PNG', bits=2, transparency=0, optimize=True)
+
+
+def build_fill(g, workers):
+    from PIL import Image
+    from scipy.ndimage import maximum_filter
+    im = Image.open(g['fill'])
+    if im.mode != 'P': sys.exit(f'{g["fill"]} is not a palette picture')
+    a = np.array(im)
+    h, w = a.shape
+    shapes = chart_shapes(g['tiles'], fill_box(g), workers)
+    m = chart_masks(g['tiles'], fill_box(g), (h, w), workers, shapes)
     charted = m['depth4'] | m['depth5'] | m['land4'] | m['land5']
+    # A pixel that reaches into a gap in the charts keeps its water: nothing
+    # sharp is drawn in the gap, so taking it back would open a line there.
+    gap = touches_gap(shapes, fill_box(g), (h, w))
     cov5 = m['depth5'] | m['land5']
     land = np.where(charted, m['land5'] | (m['land4'] & ~cov5), a != 1)
     near_land = maximum_filter(land.astype(np.uint8), size=2 * BACK + 1, mode='constant', cval=0).astype(bool)
     out = a.copy()
-    out[(a == 1) & charted & near_land] = 0
-    hd = Image.fromarray(out, 'P'); hd.putpalette(im.getpalette())
-    hd.save(g['fill_hd'], 'PNG', bits=2, transparency=0, optimize=True)
+    out[(a == 1) & charted & near_land & ~gap] = 0
+    save_like(im, out, g['fill_hd'])
     taken = int(((a == 1) & (out == 0)).sum())
-    log(g['id'], 'wrote', os.path.relpath(g['fill_hd'], REPO), f'{os.path.getsize(g["fill_hd"]) / 1e3:.0f} KB, {taken} of {int((a == 1).sum())} water pixels taken back')
-    return {'bytes': os.path.getsize(g['fill_hd']), 'taken_back': taken, 'water_pixels': int((a == 1).sum())}
+    kept = int(((a == 1) & charted & near_land & gap).sum())
+    log(g['id'], 'wrote', os.path.relpath(g['fill_hd'], REPO), f'{os.path.getsize(g["fill_hd"]) / 1e3:.0f} KB, {taken} of {int((a == 1).sum())} water pixels taken back, {kept} kept at gaps in the charts')
+    return {'bytes': os.path.getsize(g['fill_hd']), 'taken_back': taken, 'kept_at_gaps': kept, 'water_pixels': int((a == 1).sum()), '_charted': charted}
+
+
+def overlaps(g, o):
+    a, b = fill_corners(g['js']), fill_corners(o['js'])
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def build_pairs(g, o, charted, workers):
+    """g's fills with o's water left out (section 3 of the notes above)."""
+    from PIL import Image
+    from scipy.ndimage import binary_erosion, binary_fill_holes
+    im = Image.open(g['fill']); a = np.array(im); hd = np.array(Image.open(g['fill_hd']))
+    m = chart_masks(o['tiles'], fill_box(g), a.shape, workers)
+    # Gaps a group's charts enclose count as reached, so the shrink below
+    # keeps nothing around them (it would put the blur back along every
+    # uncharted creek); in its own gaps a group draws its own fill.
+    cov = binary_fill_holes(m['depth4'] | m['depth5'] | m['land4'] | m['land5'])
+    own = binary_fill_holes(charted)
+    # Stop 2 pixels short of the edge of what is left out (the picture's own
+    # edges count as inside, so nothing is kept along them).
+    shrink = lambda x: binary_erosion(x, structure=np.ones((2 * BACK + 1, 2 * BACK + 1), bool), border_value=1)
+    rec = {}
+    for use_hd, px, out_cov in ((False, a, cov), (True, hd, cov & ~own if g['id'] < o['id'] else cov)):
+        out = px.copy()
+        out[(px == 1) & shrink(out_cov)] = 0
+        path = variant(g['fill'], use_hd, o['id'])
+        save_like(im, out, path)
+        left = int(((px == 1) & (out == 0)).sum())
+        log(g['id'], 'wrote', os.path.relpath(path, REPO), f'{os.path.getsize(path) / 1e3:.0f} KB, {left} water pixels left to {o["id"]}')
+        rec[os.path.basename(path)] = {'bytes': os.path.getsize(path), 'left_out': left}
+    return rec
 
 
 def main():
@@ -234,9 +352,14 @@ def main():
     ap.add_argument('--only', help='one group id')
     a = ap.parse_args()
     rec = {}
-    for g in groups():
+    gs = groups()
+    for g in gs:
         if a.only and g['id'] != a.only: continue
         rec[g['id']] = {'shore': build_shore(g, a.workers), 'fill_hd': build_fill(g, a.workers)}
+        charted = rec[g['id']]['fill_hd'].pop('_charted')
+        rec[g['id']]['pairs'] = {}
+        for o in gs:
+            if o['id'] != g['id'] and overlaps(g, o): rec[g['id']]['pairs'].update(build_pairs(g, o, charted, a.workers))
     log(json.dumps(rec))
 
 
