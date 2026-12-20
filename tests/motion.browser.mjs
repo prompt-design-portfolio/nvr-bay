@@ -286,10 +286,50 @@ test('first load on High: the outline where the map draws the water, then the pi
     // drew no frame within 150 ms to copy (this software renderer, busy
     // loading, now and then), at once, as designed. Either way through the
     // crossfade, not around it.
-    await page.waitForFunction(() => window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !window.nvrXfade.state().running, null, { timeout: 20000 });
+    // A copy fading out is no longer `running` but counts as done only when
+    // it has gone (drop in xfade.js): wait for the count.
+    await page.waitForFunction(() => { const x = window.nvrXfade.state(); return window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !x.running && x.done + x.missed >= 1; }, null, { timeout: 20000 }).catch(() => {});
     const st = await xstate(page);
     assert.ok(st.done >= 1 || st.missed >= 1, `the layers faded in: ${JSON.stringify(st)}`);
     if (!st.done) console.log(`# first load: no frame to copy in time, the layers came in at once (${JSON.stringify(st.last)})`);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('first load on High: the picture comes in once its own tiles are in, not when the whole map has loaded', async () => {
+  // The place names held back 7 s: MapLibre's load event waits for every
+  // source, theirs too; the satellite picture and the water do not.
+  const ctx = await context({ latency: 200 });
+  await ctx.route('**/map/labels.json', async r => { await new Promise(t => setTimeout(t, 7000)); await r.continue(); });
+  await ctx.addInitScript(() => {
+    // When each phase of the first load began, and when the map fired load.
+    window.__t = {};
+    let ml;
+    Object.defineProperty(window, 'maplibregl', { configurable: true, get: () => ml, set(v) {
+      ml = v; const fire = v.Map.prototype.fire;
+      v.Map.prototype.fire = function (e, ...a) { if ((typeof e === 'string' ? e : e?.type) === 'load' && !window.__t.load) window.__t.load = performance.now(); return fire.call(this, e, ...a); };
+    } });
+    const ph = () => { const p = document.body?.dataset.intro; if (p && !window.__t[p]) window.__t[p] = performance.now(); requestAnimationFrame(ph); }; requestAnimationFrame(ph);
+  });
+  try {
+    const page = await ctx.newPage();
+    page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+    await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__t.load && document.body.dataset.intro === 'done', null, { timeout: 60000 });
+    const t = await page.evaluate(() => window.__t);
+    assert.equal(await page.evaluate(() => window.nvrIntro.state().mode), 'outline');
+    assert.ok(t.reveal && t.reveal < t.load - 2000, `the picture came in ${Math.round(t.load - t.reveal)} ms before the map loaded (want 2 s or more): ${JSON.stringify(t)}`);
+    // And not by the 6 s limit on the black (intro.js INTRO.cap), which also
+    // comes before this map loads: by its own tiles.
+    assert.ok(t.reveal - t.wait < 5500, `the picture came in ${Math.round(t.reveal - t.wait)} ms after the black began (the limit is 6 s): ${JSON.stringify(t)}`);
+    // The heat and spots still waited for the map, and came in through the
+    // crossfade (or at once if no frame was drawn in time to copy).
+    // A copy fading out is no longer `running` but counts as done only when
+    // it has gone (drop in xfade.js): wait for the count.
+    await page.waitForFunction(() => { const x = window.nvrXfade.state(); return window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !x.running && x.done + x.missed >= 1; }, null, { timeout: 20000 }).catch(() => {});
+    const st = await xstate(page);
+    assert.ok(st.done >= 1 || st.missed >= 1, `the layers faded in: ${JSON.stringify(st)}`);
+    assert.deepEqual(await page.evaluate(() => window.__phases), ['wait', 'reveal', 'done']);
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
 });

@@ -658,6 +658,7 @@ function initMap() {
   let imgOk = false, imgErr = 0;
   const USGS = [...IMG_SOURCES, 'usgsTopo'];
   map.on('sourcedata', e => { if (USGS.includes(e.sourceId) && e.tile) imgOk = true; });
+  earlyPicture();
   map.on('error', e => {
     if (!USGS.includes(e.sourceId) || imgOk || baseFailed) return;
     if (++imgErr >= 4) { baseFailed = true; applyBase('chart'); const n = $('#base-note'); if (n) { n.hidden = false; n.textContent = 'The USGS background is not answering, so the plain dark background is shown.'; } }
@@ -723,9 +724,10 @@ function initMap() {
       applyHeat();
       renderMarkers();
     };
-    if (intro.holding()) {
+    if (intro.layersWait()) {
       // First load on High (intro.js): the heat, spots, zones and layers wait
-      // under the outline until the picture is in, then fade in together.
+      // under the outline until the picture is in, then fade in together; if
+      // the picture came in before the map had loaded (earlyPicture), now.
       for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
       hot.setVisible(false);
       const fcOn = LAYERS.find(l => l.fc && l.on), pre = fcOn ? Promise.race([fc.preload(fcOn.id).catch(() => {}), new Promise(r => setTimeout(r, XFADE.hold))]) : null;
@@ -3282,6 +3284,29 @@ function openSpotLink(id) {
   if (!intro.holding()) return select(id);
   select(id, { fly: false });
   const p = placeById(id); if (p) map.jumpTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), p.type === 'ground' ? 11 : 12.5) });
+}
+// The first load on High, with the outline (intro.js): the picture fades in as
+// soon as the background's own tiles for the view are in, without waiting for
+// MapLibre's load event, which comes only once every source is in (the place
+// names and their letters too): measured on slow 4G, 2.7 s after the
+// satellite, so the picture came later than without the intro. Over the
+// satellite, its tiles, the charts' (the water) and the water fill picture;
+// over Map, its tiles; over Dark, the charts' and the fill. Each tiled one
+// must have had a tile arrive, as a source with none asked for yet counts as
+// loaded. Not for a link (plain black): the map moves there once it has
+// loaded, and the picture would show the wrong place first.
+function earlyPicture() {
+  if (intro.phase() !== 'wait' || intro.mode() !== 'outline') return;
+  const chart = `bay${SUF(GROUP)}`, fill = `waterfill${SUF(GROUP)}`, got = new Set();
+  const want = () => (base === 'topo' ? ['usgsTopo'] : base === 'sat' ? ['usgsImg', chart, fill] : [chart, fill]).filter(id => map.getSource(id));
+  const check = e => {
+    if (intro.phase() !== 'wait') return map.off('sourcedata', check);
+    if (e.tile) got.add(e.sourceId);
+    if (!e.isSourceLoaded) return;
+    const ids = want();
+    if (ids.length && ids.every(id => (id === fill || got.has(id)) && map.isSourceLoaded(id))) { map.off('sourcedata', check); intro.reveal(null); }
+  };
+  map.on('sourcedata', check);
 }
 // The first load on High (intro.js): the outline where the map will open on
 // the group's view or a saved view not zoomed in close; plain black for a

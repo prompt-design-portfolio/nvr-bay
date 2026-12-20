@@ -6,12 +6,18 @@
 //      map will draw it, while the map loads: one small picture per group
 //      (water-outline.png, tools/build-outline.py), asked for after the
 //      page's own files.
-//   3. The satellite, names and water fade in over it once the background's
-//      tiles are in (0.4 s), at most HOLD ms after the map has loaded, and
-//      at most CAP ms after the page started it, loaded or not (a stalled
-//      tile never keeps the map and its buttons black).
-//   4. Then the heat, spots, arrows and station layers fade in (map.js, with
-//      the crossfade of xfade.js), so nothing pops in.
+//   3. The satellite and water fade in over it (0.4 s) as soon as the
+//      background's own tiles for the view are in (map.js, earlyPicture),
+//      without waiting for MapLibre's load event, which comes only once every
+//      source is in: on slow 4G that was 2.7 s after the satellite, and the
+//      picture came later than without the intro. Place names still on their
+//      way come in with the map's own label fade (0.3 s). Otherwise (a link)
+//      once the map has loaded and its tiles are in, at most HOLD ms after
+//      that; and in any case at most CAP ms after the page started it, loaded
+//      or not (a stalled tile never keeps the map and its buttons black).
+//   4. Then, once the map has loaded, the heat, spots, arrows and station
+//      layers fade in (map.js, with the crossfade of xfade.js), so nothing
+//      pops in.
 //
 // A link to a spot, a forecast or a part of the Bay, or a saved view zoomed
 // in close, opens on plain black with the same fades: the outline would show
@@ -60,7 +66,7 @@ export function placeBox(cam, W, H, corners) {
 }
 
 export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches } = {}) {
-  let veil = null, img = null, corners = null, mode = 'off', phase = 'off', map = null, after = [], holdT = null, capT = null, api = null;
+  let veil = null, img = null, corners = null, mode = 'off', phase = 'off', map = null, after = [], holdT = null, capT = null, api = null, cut = false;
   const body = () => globalThis.document?.body;
   const mark = p => { phase = p; if (body()) { if (p === 'off') delete body().dataset.intro; else body().dataset.intro = p; } };
 
@@ -150,8 +156,12 @@ export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefer
       Promise.resolve(ready).then(run, run);
     },
     // At once: a step down, a failure, or anything else that ends it.
-    finish: end,
+    finish() { cut = true; end(); },
     holding: () => phase === 'wait' || phase === 'reveal',
+    // The map's own layers (heat, spots, forecast) come in after the picture
+    // with a fade, also when the picture came in before the map had loaded.
+    // Not after finish (a step down, a failure): then they show at once.
+    layersWait: () => mode !== 'off' && !cut,
     state: () => ({ mode, phase, outline: !!img?.isConnected }),
   });
 }
