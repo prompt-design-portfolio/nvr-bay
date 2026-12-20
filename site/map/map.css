@@ -1263,6 +1263,11 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button { width: 34px; height: 34px; }
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl:not(:last-child) { margin-bottom: var(--sp-1); }
 }
+/* The same on an upright phone whose map is too short for them under the
+   note, such as a 360 x 740 phone with the panel half open: map.js marks
+   the map ctl-tight while there is no room (ctlRoom). */
+.mapwrap.ctl-tight .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button { width: 34px; height: 34px; }
+.mapwrap.ctl-tight .maplibregl-ctrl-bottom-right .maplibregl-ctrl:not(:last-child) { margin-bottom: var(--sp-1); }
 /* The sign-up keeps 4 px clear of the 44 px zoom buttons on a phone, and
    its name and offer stay on one line: 8 px in from its left edge, and the
    short "1 week" form at 11 px under 390 px (it wrapped at 380 to 389). */

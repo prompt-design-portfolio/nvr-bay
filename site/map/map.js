@@ -2441,6 +2441,15 @@ function jbRoom() {
   const room = !m.classList.contains('short') || $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom >= 58;
   bar.classList.toggle('no-room', !room);
 }
+// The locate, + and - buttons are 44 px (UI polish, decision 6): 152 px with
+// their gaps, standing on the time bar. Where that would reach under "Not for
+// navigation" (a small phone with the panel half open) they are 34 px, as on
+// a phone on its side, until there is room again (UI polish, stage 2).
+function ctlRoom() {
+  const m = $('#mapwrap'), note = $('.nav-note'), tb = $('#timebar'); if (!m || !note || !tb) return;
+  const seen = note.getClientRects().length && tb.getClientRects().length;
+  m.classList.toggle('ctl-tight', !!seen && !wide() && tb.getBoundingClientRect().top - note.getBoundingClientRect().bottom < 150 + 6);
+}
 function foldJoinbar() {
   const bar = $('#joinbar'), chip = $('#jb-chip'); if (!jbReady || !bar || !chip || joined) return;
   const auto = jbAuto(), now = jbNow();
@@ -2497,9 +2506,9 @@ function renderPrompt() {
   // needed to read it: the warnings, the Hot Map switch and Layers at the
   // top, and a slimmer time bar. The sign-up bar, keys and zoom buttons step
   // aside until there is room again (red team P16, P28).
-  const short = () => { const m = $('#mapwrap'), was = m.classList.contains('short'); if (m.classList.toggle('short', !wide() && m.clientHeight < 340) !== was) foldJoinbar(); jbRoom(); };
+  const short = () => { const m = $('#mapwrap'), was = m.classList.contains('short'); if (m.classList.toggle('short', !wide() && m.clientHeight < 340) !== was) foldJoinbar(); jbRoom(); ctlRoom(); };
   short();
-  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => placeTapCard()).observe($('.top-dock')); }
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => { placeTapCard(); ctlRoom(); }).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 
@@ -2608,7 +2617,7 @@ $('#layers-btn').addEventListener('click', () => showLayers(!layersOpen()));
 addEventListener('resize', placeLayers);
 addEventListener('resize', () => placeTapCard());
 // The time bar's height (it is slimmer on a short map) is kept in --tb for what sits above it.
-new ResizeObserver(() => { document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`); placeLayers(); renderTicks(); placeTapCard(); }).observe($('#timebar'));
+new ResizeObserver(() => { document.body.style.setProperty('--tb', `${$('#timebar').offsetHeight + 8}px`); placeLayers(); renderTicks(); placeTapCard(); ctlRoom(); }).observe($('#timebar'));
 // A tap anywhere outside the open panel closes it, and does nothing else:
 // it does not also open a spot or the forecast for that point.
 let layersClosedAt = 0;
