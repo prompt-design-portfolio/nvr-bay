@@ -3,7 +3,7 @@
 // for the chart tiles (.pmtiles). For the visual tools and tests.
 //
 //   node tools/visual/server.mjs [--root <worktree>] [--port 8080]
-//        [--snap <dir> [--record]] [--overlay /map/fc/=<dir>]
+//        [--snap <dir> [--record]] [--overlay /map/fc/=<dir>] [--h2]
 //
 // --snap: the data (the report, ratings, rules, forecast, spots count) comes
 // from a frozen copy instead of site/, so two working trees can be compared
@@ -13,10 +13,17 @@
 // kept gzipped (name.json.gz) and is then sent as Pages sends it.
 // --overlay: every file under a path from a folder (tests/fixtures/
 // forecast-2026-12-19/fc for /map/fc/); nothing under it comes from site/.
+// --h2: HTTP/2 over TLS with a throwaway self-signed certificate, as Pages
+// serves the site (HTTP/1.1 lets a browser open only six connections at a
+// time, so first-load timings over it queue where Pages' would not). The
+// browser must be told to accept the certificate (--ignore-certificate-errors).
 import http from 'node:http';
+import http2 from 'node:http2';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -35,10 +42,10 @@ function find(dir, rel) {
   return null;
 }
 
-export async function startServer({ root = REPO, snap = null, overlays = [], record = false, port = 0, log = null } = {}) {
+export async function startServer({ root = REPO, snap = null, overlays = [], record = false, port = 0, log = null, h2 = false } = {}) {
   const SITE = path.join(path.resolve(root), 'site');
   const counts = { requests: 0, bytes: 0, missing: [] };
-  const server = http.createServer(async (req, res) => {
+  const handle = async (req, res) => {
     try {
       const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       let hit = null;
@@ -72,15 +79,26 @@ export async function startServer({ root = REPO, snap = null, overlays = [], rec
       counts.bytes += size;
       res.writeHead(200, { ...head, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(hit.file).pipe(res);
     } catch (e) { log?.(`server: ${e.message}`); res.writeHead(500); res.end(); }
-  });
+  };
+  const server = h2 ? http2.createSecureServer({ ...selfSigned(), allowHTTP1: true }, handle) : http.createServer(handle);
   await new Promise(r => server.listen(port, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, counts, close: () => new Promise(r => server.close(r)) };
+  return { url: `${h2 ? 'https' : 'http'}://127.0.0.1:${server.address().port}`, counts, close: () => new Promise(r => server.close(r)) };
+}
+
+// A throwaway certificate for 127.0.0.1, made with openssl.
+function selfSigned() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nvr-visual-tls-'));
+  const key = path.join(dir, 'key.pem'), cert = path.join(dir, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
+  const out = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+  fs.rmSync(dir, { recursive: true, force: true });
+  return out;
 }
 
 // As a command: serve until stopped.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = k => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : null; };
   const overlays = process.argv.flatMap((a, i) => (a === '--overlay' ? [process.argv[i + 1]] : [])).map(o => { const [prefix, dir] = o.split('='); return { prefix, dir: path.resolve(dir) }; });
-  const srv = await startServer({ root: arg('root') || REPO, snap: arg('snap') && path.resolve(arg('snap')), overlays, record: process.argv.includes('--record'), port: +(arg('port') || 8080), log: console.log });
+  const srv = await startServer({ root: arg('root') || REPO, snap: arg('snap') && path.resolve(arg('snap')), overlays, record: process.argv.includes('--record'), port: +(arg('port') || 8080), log: console.log, h2: process.argv.includes('--h2') });
   console.log(`Serving ${path.join(path.resolve(arg('root') || REPO), 'site')} at ${srv.url}/map/`);
 }

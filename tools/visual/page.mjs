@@ -55,7 +55,8 @@ export const serveFixtures = (root = REPO, extra = {}) => startServer({ root, sn
 // forecast tests use it), 'shim' moves only Date (the page's own animation
 // frames stay real, for frame rates), null leaves the real time.
 export async function phoneContext(browser, { dpr = 3, clock = 'install', at = AT, tiles = { mode: 'stub' }, store = {} } = {}) {
-  const ctx = await browser.newContext({ viewport: PHONE, deviceScaleFactor: dpr, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'en-US', timezoneId: 'America/New_York' });
+  // ignoreHTTPSErrors: the tools' HTTP/2 server (server.mjs --h2) has a throwaway certificate.
+  const ctx = await browser.newContext({ viewport: PHONE, deviceScaleFactor: dpr, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'en-US', timezoneId: 'America/New_York', ignoreHTTPSErrors: true });
   ctx.tiles = await routeTiles(ctx, tiles);
   await ctx.addInitScript(([s, T, shim]) => {
     for (const [k, v] of Object.entries(s)) if (localStorage.getItem(k) == null) localStorage.setItem(k, JSON.stringify(v));

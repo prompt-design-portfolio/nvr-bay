@@ -7,7 +7,7 @@
 //     [--mode shots,fps,profile,load] [--query quality=high]
 //     [--snap <dir>] [--tiles stub|net|<cache dir>] [--latency ms] [--offline]
 //     [--views whole,tangier] [--states heat,wind] [--dpr 2,3] [--cpu 1,4]
-//     [--runs 3] [--hold 1]
+//     [--runs 3] [--hold 1] [--h2]
 //
 // The data is the visual tests' (tools/visual/page.mjs) unless --snap names
 // a frozen copy of a live update (server.mjs). The imagery is the stand-in
@@ -41,8 +41,9 @@ const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length 
 const r1 = x => (x == null ? null : Math.round(x * 10) / 10);
 const q = extra => `?${[QUERY, extra].filter(Boolean).join('&')}`;
 
-const browser = await launchChromium(chromium, { args: ['--ignore-gpu-blocklist'] });
-const srv = arg('snap') ? await startServer({ root: ROOT, snap: path.resolve(arg('snap')) }) : await serveFixtures(ROOT);
+const H2 = process.argv.includes('--h2');
+const browser = await launchChromium(chromium, { args: ['--ignore-gpu-blocklist', ...(H2 ? ['--ignore-certificate-errors'] : [])] });
+const srv = arg('snap') ? await startServer({ root: ROOT, snap: path.resolve(arg('snap')), h2: H2 }) : await serveFixtures(ROOT, { h2: H2 });
 const meta = { root: ROOT, git: null, query: QUERY, data: arg('snap') || 'tests/fixtures/visual-2026-12-19', tiles: TILES, at: AT_, chromium: browser.version(), gl: null };
 try { meta.git = execSync('git rev-parse --short HEAD && git status --porcelain -- site | wc -l', { cwd: ROOT }).toString().trim().replace('\n', ' site-files-changed:'); } catch { /* not git */ }
 
