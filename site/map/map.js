@@ -411,7 +411,10 @@ const xf = createXfade({ getMap: () => map, enabled: kind => QUALITY.on(kind ===
 const intro = createIntro();
 // The bottom sheet slides with transforms on High, and the map is resized
 // once per move instead of every frame (sheetfx.js, Stage 3).
-const sfx = createSheetFx({ getMap: () => map, stage: $('#stage'), panel: $('#panel'), wrap: $('#mapwrap'), enabled: () => QUALITY.on('sheet') && !wide() });
+// At the end of each slide, what was measured while the bottom edge was
+// shifted (the room for the buttons and the sign-up bar, the tap card's
+// place) is measured again at rest.
+const sfx = createSheetFx({ getMap: () => map, stage: $('#stage'), panel: $('#panel'), wrap: $('#mapwrap'), enabled: () => QUALITY.on('sheet') && !wide(), onEnd: () => { jbRoom(); ctlRoom(); placeTapCard(); } });
 let inSetSheet = false;
 // The page's own parts come and go with opacity and translate on High
 // (motion.js, Stage 3): the entrances in map.css, new banners, the rows
@@ -2636,7 +2639,17 @@ function renderPrompt() {
 (function sheetGestures() {
   const head = $('#sheet-head'), panel = $('#panel');
   let y0 = null, h0 = 0, moved = false;
-  head.addEventListener('pointerdown', e => { if (wide()) return; y0 = e.clientY; h0 = panel.offsetHeight; moved = false; head.setPointerCapture(e.pointerId); });
+  head.addEventListener('pointerdown', e => {
+    if (wide()) return;
+    y0 = e.clientY; moved = false;
+    // Caught mid-slide (High): the drag starts from the height on screen,
+    // and the slide stops there.
+    if (sfx.state().running) {
+      const v = $('#stage').getBoundingClientRect().bottom - panel.getBoundingClientRect().top;
+      sfx.finish(); panel.style.height = `${v}px`; h0 = v;
+    } else h0 = panel.offsetHeight;
+    head.setPointerCapture(e.pointerId);
+  });
   head.addEventListener('pointermove', e => {
     if (y0 == null) return;
     const dy = y0 - e.clientY; if (Math.abs(dy) > 6) moved = true;

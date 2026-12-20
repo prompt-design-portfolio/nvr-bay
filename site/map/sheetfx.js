@@ -28,7 +28,7 @@ import { easeInOut } from './camera.js';
 
 export const SHEETFX = Object.freeze({ ms: 250, ease: 'var(--ease-in-out, cubic-bezier(.4,0,.2,1))' });
 
-export function createSheetFx({ getMap, stage, panel, wrap, enabled }) {
+export function createSheetFx({ getMap, stage, panel, wrap, enabled, onEnd }) {
   const reduced = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const on = () => enabled() && !reduced() && 'translate' in document.documentElement.style;
   let cur = null, count = 0;
@@ -44,6 +44,9 @@ export function createSheetFx({ getMap, stage, panel, wrap, enabled }) {
     panel.style.removeProperty('--sheet-h'); wrap.style.removeProperty('--map-b');
     panel.style.transition = ''; panel.style.translate = '';
     wrap.classList.remove('sheet-glide', 'sheet-go'); wrap.style.removeProperty('--sheet-dy');
+    // Laid out now, while the old transitions are still off: a step down to
+    // Standard straight after must not replay the move with them.
+    void panel.offsetHeight;
     const m = getMap();
     if (c.shrink && m) {
       // The map takes its smaller size now, under the sheet that covers the
@@ -55,14 +58,31 @@ export function createSheetFx({ getMap, stage, panel, wrap, enabled }) {
       const moved = c.user || c.other;
       if (moved && m.isMoving()) m.resize();
       else {
-        if (m.isMoving()) m.stop();   // the slide's own glide, its timer late
-        const keep = moved ? m.unproject([c.W / 2, m.getContainer().clientHeight / 2]) : c.C0;
-        m.resize();
-        if (keep) m.jumpTo({ center: keep });
+        // Another move (a fly) that took the map away from where the slide's
+        // own glide puts it, and has ended: the map keeps that move's centre,
+        // as the old per-frame resizes do. (A resize alone also reports a
+        // move; the map is then still where the glide put it.)
+        const g = c.G && m.project(c.G);
+        const atG = !!g && Math.abs(g.x - c.W / 2) < 1 && Math.abs(g.y - c.H0 / 2) < 1;
+        if (c.other && !c.user && !atG) m.resize();
+        else {
+          if (m.isMoving()) m.stop();   // the slide's own glide, its timer late
+          const keep = moved ? m.unproject([c.W / 2, m.getContainer().clientHeight / 2]) : c.C0;
+          m.resize();
+          if (keep) m.jumpTo({ center: keep });
+        }
       }
       c.ours = false;
+    } else if (m && c.glide && !c.user && !c.other && m.isMoving()) {
+      // A growing slide cut short (the next move of the sheet starts at
+      // once): its own glide ends at its end place, so the next slide starts
+      // from a still map at the centre it had.
+      c.ours = true; m.stop(); m.jumpTo({ center: c.C0 }); c.ours = false;
     }
     count++;
+    // What depends on the map's edge (the room for the zoom buttons and the
+    // sign-up bar) is measured again, now that nothing is shifted.
+    onEnd?.();
   }
 
   return {
@@ -87,7 +107,7 @@ export function createSheetFx({ getMap, stage, panel, wrap, enabled }) {
       const D = ms(), W = wrap.clientWidth, H1 = m?.getContainer().clientHeight;
       // user: the visitor moved the map; other: something else did (a fly);
       // ours: the slide's own camera calls, which count as neither.
-      const c = cur = { shrink: dM < -0.5, W, C0: s.C0, user: false, other: false, ours: false, t: null };
+      const c = cur = { shrink: dM < -0.5, W, H0: s.H0, C0: s.C0, G: null, glide: false, user: false, other: false, ours: false, t: null };
       // The sheet. Shrinking, it keeps its height until the end.
       let p0 = 0;
       if (dh < 0) { panel.style.setProperty('--sheet-h', `${s.h0}px`); p0 = 0; } else p0 = dh;
@@ -115,14 +135,17 @@ export function createSheetFx({ getMap, stage, panel, wrap, enabled }) {
           // map takes its new size now; shrinking, at the end.
           c.other = true;
           if (!c.shrink) m.resize();
-        } else if (c.shrink) m.panBy([0, (s.H0 - H1) / 2], { duration: D, easing: easeInOut });
-        else {
+        } else if (c.shrink) {
+          c.G = m.unproject([W / 2, s.H0 - H1 / 2]);   // where the glide puts the centre
+          m.panBy([0, (s.H0 - H1) / 2], { duration: D, easing: easeInOut });
+        } else {
           // The map is larger already: resized now, placed so its picture
           // has not moved (the point on the new centre line), then eased to
           // the centre it had.
           const at = m.unproject([W / 2, H1 / 2]);
           m.resize(); m.jumpTo({ center: at });
           m.easeTo({ center: s.C0, duration: D, easing: easeInOut });
+          c.glide = true;
         }
         c.ours = false;
         setTimeout(() => m.off('movestart', mark), D + 50);
