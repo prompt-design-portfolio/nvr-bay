@@ -312,10 +312,18 @@ test('first load on High: the picture comes in once its own tiles are in, not wh
       let ml;
       Object.defineProperty(window, 'maplibregl', { configurable: true, get: () => ml, set(v) {
         ml = v; const fire = v.Map.prototype.fire;
-        v.Map.prototype.fire = function (e, ...a) { if ((typeof e === 'string' ? e : e?.type) === 'load' && !window.__t.load) window.__t.load = performance.now(); return fire.call(this, e, ...a); };
+        v.Map.prototype.fire = function (e, ...a) {
+          const t = typeof e === 'string' ? e : e?.type;
+          if (t === 'load' && !window.__t.load) window.__t.load = performance.now();
+          if (t === 'sourcedata' && e.tile && e.sourceId === 'usgsImg') window.__t.imgTiles = (window.__t.imgTiles || 0) + 1;
+          return fire.call(this, e, ...a);
+        };
       } });
+
       const ph = () => {
         const p = document.body?.dataset.intro; if (p && !window.__t[p]) window.__t[p] = performance.now();
+        // The satellite's state in the first frame of the black lifting.
+        if (p === 'reveal' && !window.__t.atReveal) { const m = window.__nvrMap?.(); window.__t.atReveal = { tiles: window.__t.imgTiles || 0, loaded: !!m?.isSourceLoaded('usgsImg') }; }
         // The first frame the buoys (always on) are drawn: under the black or a fading copy, or neither.
         const m = !window.__t.buoy && window.__t.load ? window.__nvrMap?.() : null;
         if (m?.getLayer('buoy') && m.getLayoutProperty('buoy', 'visibility') !== 'none') window.__t.buoy = { t: performance.now(), copy: !!document.querySelector('.nvr-xfade'), veil: !!document.querySelector('#map-intro') };
@@ -333,6 +341,8 @@ test('first load on High: the picture comes in once its own tiles are in, not wh
       // And not by the 6 s limit on the black (intro.js INTRO.cap), which also
       // comes before this map loads: by its own tiles.
       assert.ok(t.reveal - t.wait < 5500, `${name}: the picture came in ${Math.round(t.reveal - t.wait)} ms after the black began (the limit is 6 s): ${JSON.stringify(t)}`);
+      // And once the satellite's tiles for the view were in, not before.
+      assert.ok(t.atReveal && t.atReveal.tiles > 0 && t.atReveal.loaded, `${name}: the satellite's tiles were in when the black lifted: ${JSON.stringify(t.atReveal)}`);
       // The heat and spots still waited for the map, and came in through the
       // crossfade (or at once if no frame was drawn in time to copy).
       // A copy fading out is no longer `running` but counts as done only when
@@ -563,7 +573,7 @@ test('the bottom sheet, both tiers: the page never resizes the map at the size i
       const rz = await page.evaluate(() => window.__rz);
       const again = rz.filter(r => r.same && !r.ml);
       assert.deepEqual(again, [], `${q}: the page's resizes at an unchanged size: ${JSON.stringify(again)}`);
-      assert.ok(rz.some(r => !r.same), `${q}: the map still takes its new size`);
+      assert.ok(rz.some(r => !r.same && !r.ml), `${q}: the page still resizes the map to its new size`);
       assert.deepEqual(page.errors, []);
     } finally { await ctx.close(); }
   }
