@@ -7,6 +7,10 @@
 #   test:quality  the quality tiers, the High tier's sharper graded picture and
 #                 its step down, a failed imagery server, the flat north-up map
 #                 and the credits (tests/quality.browser.mjs).
+#   test:water    the High tier's depth-shaded water and crisp shoreline, for
+#                 both groups: under the forecast colour, off the charts'
+#                 land, no gap at the shore, water kept through a step down,
+#                 and files that fail to load (tests/water.browser.mjs).
 # It runs when the map's code or these tests change, on any branch, so work
 # is checked before it reaches main. It never publishes or saves anything;
 # a failure here does not stop the Bay report or a publish.
@@ -70,5 +74,10 @@ jobs:
       - name: Quality tiers, the High picture, a failed imagery server, the flat map and credits
         if: ${{ !cancelled() }}
         run: npm run test:quality
+        env:
+          VISUAL_SETTLE_MS: '150000'
+      - name: The High tier's depth and crisp shoreline
+        if: ${{ !cancelled() }}
+        run: npm run test:water
         env:
           VISUAL_SETTLE_MS: '150000'

@@ -10,7 +10,9 @@
 // on the same data and differ only in code. A data file the copy lacks is a
 // 404, as Pages answers for a file an update did not publish; with --record
 // it is fetched once from the live site and kept in the copy. A file may be
-// kept gzipped (name.json.gz) and is then sent as Pages sends it.
+// kept gzipped (name.json.gz) and is then sent as Pages sends it. From
+// code, snap may be a list of folders, looked in in order (the water tests
+// add Virginia's frozen data to the visual tests' copy).
 // --overlay: every file under a path from a folder (tests/fixtures/
 // forecast-2026-12-19/fc for /map/fc/); nothing under it comes from site/.
 // --h2: HTTP/2 over TLS with a throwaway self-signed certificate, as Pages
@@ -45,16 +47,17 @@ function find(dir, rel) {
 export async function startServer({ root = REPO, snap = null, overlays = [], record = false, port = 0, log = null, h2 = false } = {}) {
   const SITE = path.join(path.resolve(root), 'site');
   const counts = { requests: 0, bytes: 0, missing: [] };
+  const snaps = snap ? [].concat(snap) : [];
   const handle = async (req, res) => {
     try {
       const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       let hit = null;
       const ov = overlays.find(o => p.startsWith(o.prefix));
       if (ov) hit = find(ov.dir, p.slice(ov.prefix.length));
-      else if (snap && isData(p)) {
-        hit = find(snap, p);
-        if (!hit && record && !fs.existsSync(path.join(snap, `${p}.404`))) {
-          const r = await fetch(LIVE + p).catch(() => null), f = path.join(snap, p);
+      else if (snaps.length && isData(p)) {
+        for (const d of snaps) if ((hit = find(d, p))) break;
+        if (!hit && record && !fs.existsSync(path.join(snaps[0], `${p}.404`))) {
+          const r = await fetch(LIVE + p).catch(() => null), f = path.join(snaps[0], p);
           fs.mkdirSync(path.dirname(f), { recursive: true });
           if (r?.ok) { fs.writeFileSync(f, Buffer.from(await r.arrayBuffer())); hit = { file: f, gz: false }; } else fs.writeFileSync(`${f}.404`, '');
         }
@@ -63,7 +66,7 @@ export async function startServer({ root = REPO, snap = null, overlays = [], rec
         if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
         if (f.startsWith(SITE) && fs.existsSync(f)) hit = { file: f, gz: false };
       }
-      if (!hit) { if (ov || (snap && isData(p))) counts.missing.push(p); res.writeHead(404); return res.end(); }
+      if (!hit) { if (ov || (snaps.length && isData(p))) counts.missing.push(p); res.writeHead(404); return res.end(); }
       counts.requests++;
       const type = TYPES[path.extname(hit.gz ? hit.file.slice(0, -3) : hit.file)] || 'application/octet-stream';
       const head = { 'content-type': type, 'access-control-allow-origin': '*', 'cache-control': 'max-age=600' };

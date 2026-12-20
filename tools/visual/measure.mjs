@@ -76,6 +76,11 @@ async function shots() {
         await page.waitForFunction(() => window.nvrQuality.imagery().hd === 'shown', null, { timeout: 60000 }).catch(() => console.error(`${file}: the sharp copy did not show`));
         await settle(page);
       }
+      // Likewise the depth shading (depth.js), faded in once its tiles are in.
+      if (await page.evaluate(() => { const s = window.nvrQuality?.depth?.(); return !!s && s.want && s.base !== 'topo' && s.state !== 'shown'; })) {
+        await page.waitForFunction(() => window.nvrQuality.depth().state === 'shown', null, { timeout: 60000 }).catch(() => console.error(`${file}: the depth shading did not show`));
+        await settle(page);
+      }
       await page.screenshot({ path: path.join(OUT, file), timeout: 180000 });
       meta.gl ??= await glInfo(page);
       res.push({ view: v.id, state: st.id, dpr, file, ...(await page.evaluate(() => ({ view: window.nvrView(), fc: window.nvrForecastStats?.get() ?? null }))) });
