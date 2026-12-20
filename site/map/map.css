@@ -1231,6 +1231,8 @@ button.fcbtn { margin: var(--sp-2) 0 2px; }
 .since { color: color-mix(in srgb, var(--gold) 65%, var(--white)); }
 .old { border-color: var(--gold); color: var(--gold); }
 #gloss { background: var(--coal); color: var(--white); }
+.pill.info { background: var(--glass); }
+.joinbar .jb-dot { box-shadow: 0 0 6px color-mix(in srgb, var(--gold) 70%, transparent); }
 #gloss .gx { color: var(--white); }
 .rules-f li { border-top-color: var(--seam); }
 table.fct th, table.fct td { border-bottom-color: var(--seam); }
