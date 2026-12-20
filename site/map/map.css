@@ -5,6 +5,35 @@
 @font-face { font-family: 'Hanken Grotesk'; src: url('fonts/hanken-grotesk.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 :root { --black: #000; --coal: #0e0e0e; --seam: #262626; --gold: #ebb92a; --ash: #a3a3a3; --white: #fff; --alert: #ff6b5e;
   --w-prime: #fff1b8; --w-very_good: #ebb92a; --w-good: #b8860b; --w-fair: #6b5418; --w-poor: #3a3a3a; }
+/* Shared motion (agreed with the visual-quality branch) */
+:root { --dur-1: 120ms; --dur-2: 250ms; --dur-3: 400ms; --ease-out: cubic-bezier(.2,.8,.2,1); --ease-in-out: cubic-bezier(.4,0,.2,1); }
+/* ===== UI polish: shared settings (Corey, 19 Dec 2026) =====
+   One small scale for type, spacing, corners, edges and shadows, made only
+   from the colours above (or a mix of two of them). The sign-up uses them
+   first (stage 1); the rest of the page follows in stage 2. */
+:root {
+  --fs-1: 11px; --fs-2: 12px; --fs-3: 13px; --fs-4: 14px; --fs-5: 16px; --fs-6: 20px;
+  --fs-7: 24px; --fs-8: 40px; /* display only: the big figures */
+  --lh-tight: 1.15; --lh-ctl: 1.3; --lh-text: 1.45;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px;
+  --r-tag: 6px; --r-ctl: 10px; --r-card: 14px; --r-pill: 999px;
+  --tap: 44px;
+  --edge: color-mix(in srgb, var(--ash) 60%, var(--black));       /* a field's edge: 3.4:1 on black */
+  --hint: color-mix(in srgb, var(--ash) 85%, var(--coal));        /* placeholder text: 5.8:1 on coal */
+  --glass: color-mix(in srgb, var(--black) 90%, transparent);     /* controls over the map */
+  --gold-hover: color-mix(in srgb, var(--gold) 85%, var(--white));
+  --gold-press: color-mix(in srgb, var(--gold) 80%, var(--black));
+  --alert-ink: color-mix(in srgb, var(--alert) 80%, var(--white)); /* error words: 9:1 on black */
+  --shadow-float: 0 8px 24px color-mix(in srgb, var(--black) 60%, transparent);
+  --shadow-small: 0 2px 8px color-mix(in srgb, var(--black) 50%, transparent);
+  --shadow-sheet: 0 -8px 24px color-mix(in srgb, var(--black) 60%, transparent); /* the float shadow, upwards */
+  --dim: color-mix(in srgb, var(--black) 60%, transparent);                       /* behind a sheet or dialog */
+}
+/* A browser without colour mixing (before Safari 16.2, Firefox 113) gets the nearest plain colour. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root { --edge: var(--ash); --hint: var(--ash); --glass: var(--black); --gold-hover: var(--gold); --gold-press: var(--gold); --alert-ink: var(--alert); --shadow-float: 0 8px 24px var(--black); --shadow-small: 0 2px 8px var(--black); --shadow-sheet: 0 -8px 24px var(--black); --dim: var(--black); }
+}
+/* ===== end of shared settings ===== */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--black); color: var(--white); font: 16px/1.45 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
@@ -628,3 +657,720 @@ section.fc .fcsrc-list li.nr { color: var(--ash); }
 .old { display: inline-block; margin-left: 2px; padding: 0 5px; border: 1px solid var(--gold, #ebb92a); border-radius: 5px; color: var(--gold, #ebb92a); font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .since { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: #ffd27a; }
 .warn-from { color: var(--ash); font-size: 13px; }
+
+/* ===== UI polish, stage 1: the sign-up (Corey, 19 Dec 2026) =====
+   How the join bar, its chip and the join form look, and how big they are.
+   Its words, its form and what it sends are unchanged. How it opens and
+   folds, and its running gold light, belong to the visual-quality branch.
+   These rules override the ones above instead of rewriting them. */
+
+/* The email box: an edge you can see, a readable placeholder, a gold edge
+   while in use, 16 px text everywhere (phones zoom into smaller). */
+.joinbar input { height: var(--tap); border-color: var(--edge); border-radius: var(--r-ctl); padding: 0 12px; font-size: var(--fs-5); }
+.joinbar input::placeholder { color: var(--hint); opacity: 1; }
+.joinbar input:focus { outline: none; border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+/* Claim spot: the one gold action. Hover only where there is a mouse (on a
+   phone a tap would leave it stuck), darker while pressed, a white ring for
+   the keyboard. */
+.joinbar button[type=submit] { height: var(--tap); padding: 0 12px; border-radius: var(--r-ctl); background: var(--gold); color: var(--black); font-size: var(--fs-2); letter-spacing: .05em; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.joinbar button[type=submit]:hover, .joinbar button[type=submit]:focus-visible { background: var(--gold); }
+@media (hover: hover) { .joinbar button[type=submit]:hover { background: var(--gold-hover); } }
+.joinbar button[type=submit]:active { background: var(--gold-press); }
+.joinbar button[type=submit]:focus-visible { outline: 2px solid var(--white); outline-offset: 1px; }
+/* ▾ is a quiet icon, not a third box; 44 px to touch (it reaches over the
+   bar's edge on its right). */
+.joinbar .jb-fold { position: relative; width: 40px; height: var(--tap); border: 0; border-radius: var(--r-ctl); background: none; color: var(--ash); font-size: var(--fs-4); line-height: 1; -webkit-tap-highlight-color: transparent; }
+.joinbar .jb-fold::before { content: ''; position: absolute; inset: 0 -4px 0 0; }
+.joinbar .jb-fold:hover, .joinbar .jb-fold:focus-visible { background: none; border-color: transparent; color: var(--ash); }
+@media (hover: hover) { .joinbar .jb-fold:hover { color: var(--white); } }
+.joinbar .jb-fold:active { background: var(--seam); color: var(--white); }
+.joinbar .jb-fold:focus-visible { outline: 2px solid var(--white); outline-offset: -2px; }
+/* The folded chip: 44 px tall, an 11 px name, the ▴ clear. */
+.joinbar .jb-chip { height: var(--tap); padding: 0 14px 0 12px; font-size: var(--fs-2); -webkit-tap-highlight-color: transparent; }
+.joinbar .jb-chip b { font-size: var(--fs-1); font-stretch: 100%; letter-spacing: .05em; font-weight: 700; }
+.joinbar .jb-chip .jb-up { font-size: var(--fs-2); line-height: 1; }
+.joinbar .jb-chip:hover, .joinbar .jb-chip:focus-visible { background: none; color: var(--white); }
+@media (hover: hover) { .joinbar .jb-chip:hover { color: var(--gold); } }
+.joinbar .jb-chip:active { background: var(--seam); }
+.joinbar .jb-chip:focus-visible { outline: 2px solid var(--white); outline-offset: 1px; }
+/* Joined: the check and words from the bar's left edge, 14 px. */
+.joinbar.done { justify-content: flex-start; min-height: var(--tap); padding: 0 14px; }
+.joinbar .done-tx { font-size: var(--fs-4); line-height: 20px; }
+
+/* Phones and tablets up to 1099 px: the name and offer on a row above the
+   email box and button. The name is Archivo at its normal width: the
+   extra-wide cut does not fit 360 px at 11 px. Whole pixels throughout, so
+   the bar's edges stay sharp. Too big for one row (large text), the offer
+   goes to a second line instead of being cut. */
+@media (max-width: 1099px) {
+  .joinbar { padding: 4px 3px 3px 10px; }
+  .joinbar label { flex-wrap: wrap; justify-content: space-between; column-gap: 8px; row-gap: 0; white-space: normal; line-height: 14px; }
+  .joinbar .jb-nm { white-space: nowrap; }
+  .joinbar label b { font-size: var(--fs-1); font-stretch: 100%; letter-spacing: .05em; font-weight: 700; }
+  .joinbar label .offer-tx { margin-left: 0; overflow: visible; text-overflow: clip; font-size: var(--fs-2); }
+}
+@media (max-width: 379px) {
+  .joinbar label { column-gap: 6px; }
+  .joinbar label b { letter-spacing: .04em; }
+  .joinbar label .offer-tx { font-size: var(--fs-1); }
+}
+/* Very narrow (large text on a small phone): less padding, and Claim spot
+   at Archivo's normal width, so the email box keeps room for its
+   placeholder. */
+@media (max-width: 339px) {
+  .joinbar input { padding: 0 10px; }
+  .joinbar button[type=submit] { padding: 0 10px; font-stretch: 100%; letter-spacing: .04em; }
+}
+/* A tablet, or a phone on its side, beside the side panel: the map is too
+   narrow for one row (the email box was squeezed to 24 px), so the bar
+   keeps the phone's two rows. The side panel, not the notch, is on its left;
+   on its right it keeps clear of the zoom buttons, which move in from a
+   notch. */
+@media (min-width: 768px) {
+  .joinbar { left: 8px; width: min(620px, calc(100% - 68px - env(safe-area-inset-right, 0px))); }
+  .joinbar.done { width: auto; }
+}
+@media (min-width: 768px) and (max-width: 1099px) {
+  .joinbar { flex-direction: column; align-items: stretch; gap: 2px; border-radius: 14px; }
+  .joinbar label { flex-direction: row; align-items: center; justify-content: flex-start; column-gap: 10px; flex: none; padding: 0 4px 0 0; }
+  .joinbar .jb-nm { gap: 6px; }
+  .joinbar .jb-rw { flex: none; }
+}
+@media (min-width: 1100px) {
+  .joinbar { width: min(700px, calc(100% - 68px - env(safe-area-inset-right, 0px))); }
+  .joinbar label .offer-tx { font-size: var(--fs-2); }
+  .joinbar button[type=submit] { padding: 0 16px; letter-spacing: .08em; }
+}
+/* On a landscape phone the map is short: the sign-up stays, folded to its
+   chip, and a tap opens it (decision 1). Open, it keeps a sensible width. */
+#mapwrap.short .joinbar { display: flex; }
+#mapwrap.short .joinbar.done, #mapwrap.short .joinbar.no-room { display: none; }
+@media (max-width: 767px) { .joinbar:not(.folded) { max-width: 560px; } }
+
+/* The join form in the panel: the same field and button language. A wrong
+   email marks the field; "Joining…" reads in white; a button that cannot
+   be pressed looks it (the one disabled look). */
+form.join input[type=email] { border-color: var(--edge); }
+form.join input[type=email]::placeholder { color: var(--hint); opacity: 1; }
+form.join input[type=email]:focus { outline: none; border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+form.join input[type=email][aria-invalid="true"] { border-color: var(--alert); box-shadow: inset 0 0 0 1px var(--alert); }
+form.join .err { color: var(--alert-ink); }
+form.join p[role="status"].sub { color: var(--white); }
+form.join button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+form.join button:disabled, form.join button.live:disabled { opacity: 1; background: var(--seam); color: var(--ash); cursor: default; }
+@media (hover: hover) { form.join button.live:not(:disabled):hover { background: var(--gold-hover); } }
+form.join button.live:not(:disabled):active { background: var(--gold-press); }
+form.join button:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+/* ===== end of stage 1: the sign-up ===== */
+
+/* ===== UI polish, stage 2: one system and sizing (Corey, 20 Dec 2026) =====
+   Every size, corner and gap above now comes from the shared settings at the
+   top. Like stage 1, these rules override the ones above instead of
+   rewriting them, so the visual-quality branch's edits to those lines merge
+   cleanly; the sign-up keeps its own stage 1 rules. Each part copies the
+   rules above that set it, in the same order and media, with the value from
+   the scale.
+
+   2a. Type: six sizes (11, 12, 13, 14, 16, 20), 24 and 40 for the big
+   figures only; weights 500, 700 and 800 (900 for the NVR mark); line
+   heights 1.15 for labels and numbers, 1.3 for controls, 1.45 for reading.
+   Nothing a visitor reads is under 11 px.
+   2b. Corners. 2c. Spacing. 2d. Edges, shadows, plates and colours.
+   2e. Touch: 44 x 44 px. 2f. Fit: nothing clipped or overlapping, at large
+   text, in landscape and around the notch. 2g. Icons drawn the same on
+   every phone. */
+body { font-size: var(--fs-5); line-height: var(--lh-text); }
+h2 { font-size: var(--fs-4); }
+.sub { font-size: var(--fs-4); }
+.layers label { font-size: var(--fs-4); }
+.maplibregl-ctrl-attrib { font-size: var(--fs-1); }
+.maplibregl-popup-content { font-size: var(--fs-4); }
+.maplibregl-popup-close-button { font-size: var(--fs-6); }
+.spots .rs { font-size: var(--fs-3); }
+.word { font-size: var(--fs-1); }
+#detail h3 { font-size: var(--fs-5); }
+.brandline { font-weight: 700; }
+.chips button { font-size: var(--fs-4); }
+table { font-size: var(--fs-4); }
+th { font-weight: 700; }
+.report-head { font-size: var(--fs-5); }
+.foot { font-size: var(--fs-4); }
+.foot .mark { font-size: var(--fs-4); }
+#species-list .st { font-size: var(--fs-3); }
+.alert { font-weight: 700; }
+.big { font-size: var(--fs-8); line-height: var(--lh-tight); }
+.diff { font-size: var(--fs-4); }
+.chart text { font-size: var(--fs-1); }
+.readout { font-size: var(--fs-5); }
+.small { font-size: var(--fs-4); }
+.brand { line-height: var(--lh-tight); }
+.mark { font-size: var(--fs-6); }
+.title { font-size: var(--fs-1); }
+.upd { font-size: var(--fs-3); }
+.species { font-size: var(--fs-1); }
+.report-btn { font-size: var(--fs-3); }
+.pill { font-size: var(--fs-3); font-weight: 700; }
+.pill button, .pill a.more { font-size: var(--fs-2); }
+.pill .x { font-size: var(--fs-5); }
+.warnbar { font-size: var(--fs-2); }
+.warnbar .more { font-size: var(--fs-1); }
+.warnbar .chev { font-size: var(--fs-6); }
+.warn-hd h2 { font-size: var(--fs-5); }
+.warn-x { font-size: var(--fs-7); }
+.wg .wt { font-size: var(--fs-5); }
+.wg .wa { font-size: var(--fs-4); }
+.wg .wh { font-size: var(--fs-2); }
+.wg .wmore { font-size: var(--fs-3); }
+.wg .wdet { font-size: var(--fs-4); }
+.warn-foot { font-size: var(--fs-3); }
+.heat-btn { font-size: var(--fs-2); }
+.legend-bar { font-size: var(--fs-1); font-weight: 700; }
+.layers-btn { font-size: var(--fs-3); }
+.layers fieldset.grp legend, .layers fieldset.base legend { font-size: var(--fs-2); }
+.layers.more::after { font-size: var(--fs-2); }
+.layers label { font-size: var(--fs-4); }
+.layers .key { font-size: var(--fs-3); }
+.tlabel { font-size: var(--fs-3); }
+.kind { font-weight: 500; }
+.tupd { font-size: var(--fs-1); line-height: var(--lh-tight); }
+.step { font-size: var(--fs-7); }
+.ticks { font-size: var(--fs-1); }
+.ticks .hl { font-size: var(--fs-1); font-weight: 700; }
+.timenote { font-size: var(--fs-2); }
+.nav-note { font-size: var(--fs-1); }
+.maplibregl-ctrl-attrib { font-size: var(--fs-1); }
+.maplibregl-popup-content { font-size: var(--fs-4); }
+.maplibregl-popup-close-button { font-size: var(--fs-6); }
+.peek { font-size: var(--fs-4); line-height: var(--lh-ctl); }
+.peek { font-size: var(--fs-3); }
+.sheet-tabs button { font-size: var(--fs-1); }
+.region-row .chips button { font-size: var(--fs-3); }
+.morning { font-size: var(--fs-2); }
+#ctx h3 { font-size: var(--fs-5); }
+.prompt { font-size: var(--fs-4); }
+.ccard .lbl { font-size: var(--fs-1); }
+.ccard .bigv { font-size: var(--fs-7); line-height: var(--lh-tight); }
+.ccard .ln { font-size: var(--fs-2); line-height: var(--lh-ctl); }
+details.rsec > summary { font-size: var(--fs-3); }
+@media (min-width: 768px) {
+  .title { font-size: var(--fs-3); }
+  .mark { font-size: var(--fs-6); }
+}
+body.doc .doc-title { font-size: var(--fs-6); font-weight: 800; }
+body.doc .doc-title .mark { font-size: var(--fs-7); }
+.mk { font-size: var(--fs-2); }
+.mk.pred { font-weight: 500; }
+.fcb { font-size: var(--fs-2); }
+.pill.still { font-size: var(--fs-2); }
+.play { font-size: var(--fs-3); }
+.fcsrc { font-size: var(--fs-1); }
+.fc-legend { font-size: var(--fs-1); }
+.tag { font-size: var(--fs-1); }
+.fcpop dl { font-size: var(--fs-4); }
+.fcpop dd .sub { font-size: var(--fs-1); }
+.sortrow button { font-size: var(--fs-3); }
+.flag { font-size: var(--fs-1); }
+.fcviews button, .fcunits button { font-size: var(--fs-3); }
+table.fct { font-size: var(--fs-3); }
+table.fct caption { font-size: var(--fs-2); }
+table.fct thead th { font-size: var(--fs-1); }
+table.fct tr.day th { font-size: var(--fs-2); }
+table.fct td.lim { font-size: var(--fs-2); }
+.limform label { font-size: var(--fs-4); }
+.g24 h3, .vs h3 { font-size: var(--fs-4); }
+.c24 .lg { font-size: var(--fs-2); }
+.fc-tap.more::after { font-size: var(--fs-2); }
+.fc-tap-x { font-size: var(--fs-7); }
+.offer strong { font-size: var(--fs-3); }
+.offer .spots { font-size: var(--fs-5); }
+#tour h3 { font-size: var(--fs-5); }
+#tour p { font-size: var(--fs-4); }
+#tour .count { font-size: var(--fs-2); }
+#tour button.tskip { font-size: var(--fs-3); }
+#tour button { font-size: var(--fs-4); font-weight: 700; }
+button.btn-line { font-size: inherit; }
+#tour .sign { font-size: var(--fs-4); }
+.layers .base-note { font-size: var(--fs-3); }
+button.term { font-size: inherit; }
+#gloss { font-size: var(--fs-4); line-height: var(--lh-text); }
+#gloss .gx { font-size: var(--fs-6); }
+.fc-legend .lt { line-height: var(--lh-tight); }
+.find input { font-size: var(--fs-5); }
+.find-list button { font-size: var(--fs-5); }
+table.fct thead th { line-height: var(--lh-tight); }
+table.fct thead th .u { font-weight: 500; font-size: var(--fs-1); }
+table.fct tr.gapnote td { font-size: var(--fs-2); }
+.scrollhint { font-size: var(--fs-2); }
+@media (max-width: 767px) and (max-height: 760px) {
+  #ctx h3 { font-size: var(--fs-4); line-height: var(--lh-tight); }
+  #ctx > p.sub { font-size: var(--fs-2); line-height: var(--lh-ctl); }
+}
+.word .pt { font-weight: 500; }
+.tools .fc-open { font-size: var(--fs-3); }
+.fc-open .fc-open-ic { font-size: var(--fs-4); }
+@media (max-width: 767px) {
+  .tools .fc-open { font-size: var(--fs-1); }
+  .tools .fc-open .fc-open-ic { font-size: var(--fs-3); }
+}
+@media (max-width: 379px) {
+  .tools .fc-open .fc-open-ic { font-size: var(--fs-5); }
+}
+button.fcfull, button.fcbtn { font-size: var(--fs-4); }
+.old { font-size: var(--fs-1); line-height: var(--lh-text); }
+.since { font-size: var(--fs-3); }
+.warn-from { font-size: var(--fs-3); }
+/* The top row at 380 to 399 px, with "Forecast" now 11 px: closer gaps keep
+   Layers on screen. */
+@media (max-width: 399px) { .tools { gap: var(--sp-1); } }
+
+/* Every figure is the same width, so numbers that change as the time bar
+   moves don't jitter (Hanken Grotesk's already are; this covers Archivo and
+   the system font shown before the fonts load). */
+body { font-variant-numeric: tabular-nums; }
+
+/* 2b. Corners, by what the thing is: tags and badges 6, buttons and fields
+   10, cards, bars, sheets and lists 14, pills and chips fully round;
+   circles stay circles. */
+.maplibregl-popup-content { border-radius: var(--r-card); }
+.word { border-radius: var(--r-tag); }
+.meter i { border-radius: var(--r-pill); }
+.acts button, .acts a { border-radius: var(--r-ctl); }
+.card { border-radius: var(--r-card); }
+.chips button { border-radius: var(--r-pill); }
+.join input[type=email] { border-radius: var(--r-ctl); }
+.join button { border-radius: var(--r-ctl); }
+.sheet-in { border-radius: var(--r-card) var(--r-card) 0 0; }
+.close { border-radius: var(--r-ctl); }
+.alert { border-radius: var(--r-card); }
+.species { border-radius: var(--r-pill); }
+.report-btn { border-radius: var(--r-pill); }
+.pill { border-radius: var(--r-pill); }
+.pill button, .pill a.more { border-radius: var(--r-pill); }
+.warnbar { border-radius: var(--r-pill); }
+.warnbar .more { border-radius: var(--r-pill); }
+.warn-x { border-radius: var(--r-pill); }
+.wg { border-radius: var(--r-card); }
+.wg .wmore { border-radius: var(--r-pill); }
+.heat-btn { border-radius: var(--r-pill); }
+.heat-btn .tog { border-radius: var(--r-pill); }
+.layers-btn { border-radius: var(--r-pill); }
+.layers { border-radius: var(--r-card); }
+.timebar { border-radius: var(--r-card); }
+.nav-note { border-radius: var(--r-tag); }
+.maplibregl-popup-content { border-radius: var(--r-card); }
+.panel { border-radius: var(--r-card) var(--r-card) 0 0; }
+.grip { border-radius: var(--r-pill); }
+.peek .adv { border-radius: var(--r-tag); }
+.morning { border-radius: var(--r-pill); }
+.prompt { border-radius: var(--r-card); }
+.prompt button { border-radius: var(--r-pill); }
+.ccard { border-radius: var(--r-card); }
+@media (min-width: 768px) {
+  .panel { border-radius: 0; }
+}
+.mk { border-radius: var(--r-pill); }
+.fcb { border-radius: var(--r-pill); }
+.play { border-radius: var(--r-pill); }
+.fc-legend { border-radius: var(--r-tag); }
+.fc-legend .sw2 { border-radius: 0; }
+.tag { border-radius: var(--r-tag); }
+.fc-popup .maplibregl-popup-content { border-radius: var(--r-card); }
+.sortrow button { border-radius: var(--r-pill); }
+.flag { border-radius: var(--r-tag); }
+.fcviews button, .fcunits button { border-radius: var(--r-pill); }
+.limform { border-radius: var(--r-card); }
+.limform input { border-radius: var(--r-ctl); }
+.fc-tap { border-radius: var(--r-card); }
+.offer { border-radius: var(--r-card); }
+.spots.full { border-radius: var(--r-card); }
+#tour { border-radius: var(--r-card); }
+#tour button.tskip { border-radius: var(--r-pill); }
+#tour button { border-radius: var(--r-pill); }
+#gloss { border-radius: var(--r-card); }
+.find input { border-radius: var(--r-pill); }
+.find-list { border-radius: var(--r-card); }
+.tools .fc-open { border-radius: var(--r-pill); }
+@media (max-width: 767px) {
+  .tools .fc-open { border-radius: var(--r-card); }
+}
+@media (max-width: 379px) {
+  .tools .fc-open { border-radius: var(--r-pill); }
+}
+button.fcfull, button.fcbtn { border-radius: var(--r-pill); }
+.old { border-radius: var(--r-tag); }
+
+/* The still-arrows note can run to two lines, so it is a card, not a pill. */
+.pill.still { border-radius: var(--r-card); }
+
+/* The map's locate and zoom buttons (4 px, the map library's own) and the
+   sign-up bar on a wide screen (16 px) take the same corners as the rest. */
+.maplibregl-ctrl-group { border-radius: var(--r-ctl); }
+.maplibregl-ctrl-group button:first-child { border-radius: var(--r-ctl) var(--r-ctl) 0 0; }
+.maplibregl-ctrl-group button:last-child { border-radius: 0 0 var(--r-ctl) var(--r-ctl); }
+.maplibregl-ctrl-group button:only-child { border-radius: var(--r-ctl); }
+@media (min-width: 1100px) { .joinbar:not(.folded) { border-radius: var(--r-card); } }
+
+/* 2c. Spacing: 4, 8, 12, 16, 24 (and 1 or 2 px for hairline gaps). A value
+   halfway between two steps goes to the 8 px grid, except where a 360 px
+   phone has no room to spare. The panel's content and its chips share one
+   16 px left edge; the header's content lines up with the map's controls
+   at 8 px. */
+h2 { margin: 0 0 var(--sp-2); }
+.skip:focus { padding: var(--sp-2) var(--sp-3); }
+.sub { margin: var(--sp-1) 0; }
+.sw { margin-left: var(--sp-1); }
+.layers label { gap: var(--sp-2); }
+.maplibregl-popup-content { padding: var(--sp-2) var(--sp-3); }
+.spots { margin: 0 0 var(--sp-2); }
+.spots li button { gap: 2px var(--sp-2); padding: var(--sp-2) 0; }
+.word { padding: var(--sp-1) var(--sp-2); }
+#detail { padding-bottom: var(--sp-2); }
+#detail h3 { margin: var(--sp-1) 0; }
+#detail .head { gap: var(--sp-2); }
+#detail ul { margin: var(--sp-1) 0 var(--sp-2); padding-left: var(--sp-4); }
+#detail li { margin: var(--sp-1) 0; }
+.acts { gap: var(--sp-2); margin: var(--sp-2) 0; }
+.acts button, .acts a { padding: 0 var(--sp-4); }
+.below { padding: var(--sp-2) var(--sp-3) 40px; }
+.card { padding: var(--sp-4); margin: var(--sp-3) 0; }
+.notice p { margin: var(--sp-1) 0; }
+.chips { gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-2); }
+.chips button { padding: 0 var(--sp-4); }
+th, td { padding: var(--sp-2) var(--sp-1); }
+.join form { gap: var(--sp-2); }
+.join input[type=email] { padding: 0 var(--sp-3); }
+.tick { gap: var(--sp-2); }
+.report-head { margin: var(--sp-5) 0 0; }
+.foot { padding: var(--sp-5) 0; }
+.sheet-in { padding: var(--sp-4) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom)); }
+#species-list button { padding: var(--sp-2) 0; }
+.close { margin-top: var(--sp-2); }
+.when { margin: var(--sp-1) 0 var(--sp-2); }
+.alert { padding: var(--sp-3) var(--sp-4); margin: var(--sp-3) 0; }
+.big { margin: var(--sp-1) 0; }
+.line { margin: var(--sp-2) 0; }
+.row { gap: var(--sp-3); padding: var(--sp-2) 0; }
+.chart { margin: var(--sp-2) 0; }
+.bar { gap: var(--sp-2); padding: var(--sp-1) max(var(--sp-2), env(safe-area-inset-right)) var(--sp-1) max(var(--sp-2), env(safe-area-inset-left)); padding-top: calc(var(--sp-1) + env(safe-area-inset-top)); }
+.brand { gap: var(--sp-2); }
+.species { padding: 0 var(--sp-2); }
+.report-btn { padding: 0 var(--sp-2); }
+.top-dock { gap: var(--sp-2); }
+#banners, #note { gap: var(--sp-2); }
+.pill { gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); }
+.pill button, .pill a.more { padding: 0 var(--sp-2); }
+.warnbar { gap: var(--sp-1); padding: 0 var(--sp-2) 0 var(--sp-2); }
+.warnbar .more { padding: 1px var(--sp-2); }
+.warn-in { padding: calc(var(--sp-2) + env(safe-area-inset-top)) max(var(--sp-4), env(safe-area-inset-right)) calc(var(--sp-4) + env(safe-area-inset-bottom)) max(var(--sp-4), env(safe-area-inset-left)); }
+.warn-hd { gap: var(--sp-2); margin: calc(var(--sp-2) * -1) calc(var(--sp-4) * -1) 0; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); }
+.warn-list { margin: var(--sp-2) 0; }
+.wg { padding: var(--sp-2) var(--sp-2); margin: 0 0 var(--sp-2); }
+.wg p { margin: 2px 0; }
+.wg .wmore { margin-top: var(--sp-1); padding: 0 var(--sp-3); }
+.wg .wdet { margin-top: var(--sp-2); }
+.tools, .keys { gap: var(--sp-2); }
+.heat-btn { gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-3); }
+.heat-btn { gap: var(--sp-1); }
+.legend-bar { gap: 2px; }
+.legend-bar { gap: 2px; }
+.dotkey > span { margin-right: var(--sp-1); }
+.layers-btn { padding: 0 var(--sp-3); }
+.layers { padding: 2px var(--sp-3) var(--sp-2); }
+.layers fieldset.grp { padding: 0 0 var(--sp-1); }
+.layers fieldset.grp legend, .layers fieldset.base legend { padding: var(--sp-2) 0 0; }
+.layers.more::after { margin: -40px calc(var(--sp-3) * -1) calc(var(--sp-2) * -1); padding-bottom: var(--sp-1); }
+.layers label { gap: var(--sp-2); }
+.layers .key { margin-top: var(--sp-2); padding-top: var(--sp-2); }
+.layers .key p { margin: var(--sp-1) 0; }
+.sw { margin-left: var(--sp-1); }
+.timebar { column-gap: var(--sp-1); padding: 2px var(--sp-1) var(--sp-1); }
+.thead { column-gap: var(--sp-2); padding-left: var(--sp-2); }
+.track { padding-bottom: var(--sp-4); }
+.tnotes { padding: 0 var(--sp-2); }
+.time-info { padding: 0 0 var(--sp-2); }
+.ticks span { padding-left: var(--sp-1); }
+.nav-note { padding: 2px var(--sp-2); }
+.maplibregl-popup-content { padding: var(--sp-2) var(--sp-3); }
+.sheet-head { gap: var(--sp-1); padding: var(--sp-1) var(--sp-4) var(--sp-1); }
+.peek .word { margin-left: var(--sp-1); }
+.sheet-body { padding: 0 var(--sp-4) calc(var(--sp-2) + env(safe-area-inset-bottom)); }
+.peek .adv { padding: 0 var(--sp-1); }
+.sheet-tabs { padding: 0 var(--sp-2); }
+.sheet-tabs button { padding: 0 2px; }
+.region-row { gap: var(--sp-2); padding: var(--sp-2) var(--sp-4) 2px; }
+.region-row .chips { padding: 0 0 var(--sp-1); gap: var(--sp-2); }
+.region-row .chips button { padding: 0 var(--sp-3); }
+.morning { padding: 0 var(--sp-2); margin-bottom: var(--sp-1); }
+.sheet-body { padding-top: var(--sp-2); }
+.sheet-body h2 { margin-top: var(--sp-2); }
+#ctx h3 { margin: var(--sp-1) 0; }
+#ctx .head { gap: var(--sp-1) var(--sp-2); }
+#ctx ul { margin: var(--sp-1) 0 var(--sp-2); padding-left: var(--sp-4); }
+#ctx li { margin: var(--sp-1) 0; }
+.prompt { gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); margin: var(--sp-1) 0 var(--sp-2); }
+.prompt button { padding: 0 var(--sp-3); }
+.cards { gap: var(--sp-2); padding: 2px 0 var(--sp-2); }
+.ccard { padding: var(--sp-2) var(--sp-3); }
+details.rsec .card { margin: var(--sp-2) 0; }
+details.plain { margin-top: var(--sp-2); }
+table caption { padding: var(--sp-2) 0 var(--sp-1); }
+#pane-about p { margin: var(--sp-2) 0; }
+@media (min-width: 768px) {
+  .sheet-head { padding: var(--sp-2) var(--sp-4); }
+  .species { margin-left: var(--sp-3); }
+  .report-btn { margin-left: var(--sp-1); }
+}
+body.doc .doc-title { margin: var(--sp-2) 0; }
+body.doc #rules li { margin: var(--sp-1) 0; }
+.pill.still { padding: 2px var(--sp-1) 2px var(--sp-2); }
+.fc-legend { padding: var(--sp-1) var(--sp-1); }
+.fc-legend .lt { padding: 0 var(--sp-1); }
+.tag { padding: 0 var(--sp-1); }
+.fc-popup .maplibregl-popup-content { padding: var(--sp-2) var(--sp-3); }
+.fcpop dl { gap: 2px var(--sp-2); margin: var(--sp-2) 0; }
+.fcpop .meas { padding-top: var(--sp-2); }
+section.fc { margin-top: var(--sp-4); padding-top: var(--sp-2); }
+.sortrow { gap: var(--sp-2); margin: var(--sp-1) 0 var(--sp-2); }
+.sortrow button { padding: 0 var(--sp-3); }
+.flag { padding: 2px var(--sp-2); }
+.peek .flag, .head .flag { margin-left: var(--sp-1); }
+.fcviews, .fcunits { gap: var(--sp-2); margin: var(--sp-2) 0; }
+.fcviews button, .fcunits button { padding: 0 var(--sp-3); }
+table.fct caption { padding: var(--sp-1) 0; }
+table.fct th, table.fct td { padding: var(--sp-1) var(--sp-2); }
+table.fct tr.day th { padding-top: var(--sp-2); }
+.limform { gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2); }
+.limform label { gap: var(--sp-1); }
+.limform input { padding: 0 var(--sp-3); }
+.g24 h3, .vs h3 { margin: var(--sp-3) 0 var(--sp-1); }
+.c24 .lg { margin: var(--sp-1) 0; }
+.fc-tap { padding: var(--sp-2) var(--sp-3); }
+.fc-tap.more::after { margin: -40px calc(var(--sp-3) * -1) calc(var(--sp-2) * -1); padding-bottom: var(--sp-1); }
+.offer { padding: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0 var(--sp-3); }
+.offer ul { margin: var(--sp-2) 0 var(--sp-1); padding-left: var(--sp-4); }
+.offer .spots { margin: var(--sp-1) 0 0; }
+.spots.full { padding: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0 var(--sp-3); }
+#tour { padding: var(--sp-4) var(--sp-4); }
+#tour h3 { margin: 2px 0 var(--sp-2); }
+#tour p { margin: 0 0 var(--sp-2); }
+#tour .thd { gap: var(--sp-2); }
+#tour button.tskip { padding: 0 var(--sp-3); }
+#tour .row { gap: var(--sp-2); }
+#tour button { padding: 0 var(--sp-4); }
+button.btn-line { padding: 0; }
+.rules-f { margin: var(--sp-2) 0; }
+.rules-f li { padding: var(--sp-2) 0; }
+.rules-f li p { margin: var(--sp-1) 0 0; }
+.layers fieldset.base { margin: 0 0 var(--sp-1); padding: 0 0 var(--sp-2); gap: 0 var(--sp-4); }
+.layers .base-note { margin: var(--sp-1) 0; }
+button.term { padding: 0; }
+#gloss { padding: var(--sp-2) 40px var(--sp-2) var(--sp-3); }
+#gloss p { margin: 0; }
+.find { margin: 2px 0 var(--sp-2); }
+.find input { padding: 0 var(--sp-4); }
+.find-list { margin: var(--sp-1) 0 0; }
+.find-list button { padding: var(--sp-2) var(--sp-3); }
+@media (max-width: 767px) {
+  .region-row .chips { gap: var(--sp-1); }
+  .region-row .chips button { padding: 0 var(--sp-2); }
+  .panel.has-ctx:not([data-state="closed"]) .sheet-head { padding: var(--sp-2) var(--sp-4) var(--sp-2); }
+}
+.mapwrap.short .timebar { padding: 2px var(--sp-1); }
+table.fct th, table.fct td { padding: var(--sp-1) var(--sp-1); }
+@media (max-width: 767px) and (max-height: 760px) {
+  #ctx h3 { margin: 2px 0; }
+  #ctx > .meter { margin: var(--sp-1) 0 0; }
+  #ctx h2 { margin: var(--sp-1) 0 2px; }
+}
+.partial-note { padding: var(--sp-1) 0 var(--sp-1) var(--sp-2); margin: var(--sp-2) 0; }
+.tools .fc-open { gap: var(--sp-1); padding: 0 var(--sp-3) 0 var(--sp-2); }
+@media (max-width: 767px) {
+  .tools .fc-open { gap: 2px; padding: 0 var(--sp-2); }
+}
+@media (max-width: 379px) {
+  .tools { gap: var(--sp-1); }
+  .tools .fc-open { padding: 0; }
+}
+button.fcfull, button.fcbtn { padding: 0 var(--sp-4); }
+button.fcfull { margin: var(--sp-2) 0 var(--sp-1); }
+button.fcbtn { margin: var(--sp-2) 0 2px; }
+.fcmeas { margin: var(--sp-2) 0 var(--sp-2); }
+.fcmeas .row { padding: var(--sp-2) 0; }
+.fcmeas .fch { margin: var(--sp-1) 0; }
+.old { padding: 0 var(--sp-1); }
+.since { margin: var(--sp-1) 0 0; }
+/* The "More" fades and the warnings screen's sticky head follow their boxes' new padding. */
+.layers.more::after, .fc-tap.more::after { bottom: calc(var(--sp-2) * -1); }
+.warn-hd { top: calc(var(--sp-2) * -1 - env(safe-area-inset-top)); }
+
+/* 2d. Edges, shadows, see-through plates and colours. One edge (1 px seam),
+   one shadow for anything floating (upwards for the bottom sheet), one small
+   shadow for pills on the map, one 90% black plate for controls over the
+   map, one dimmer. Every colour is one of the variables at the top or a mix
+   of two of them; colours with a meaning (ratings, the forecast band,
+   warnings) keep their look. A browser without colour mixing keeps the
+   colours above. */
+.pill, .warnbar { box-shadow: var(--shadow-small); }
+.mk { box-shadow: var(--shadow-small); }
+.fc-tap, #tour, #gloss { box-shadow: var(--shadow-float); }
+.joinbar { box-shadow: var(--shadow-float); }
+.panel { box-shadow: var(--shadow-sheet); }
+@media (min-width: 768px) {
+  .panel { box-shadow: none; }
+  .warn-screen { box-shadow: var(--shadow-float); }
+}
+.sheet { background: var(--dim); }
+.maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { background: var(--glass) !important; }
+.heat-btn, .layers-btn, .tools .fc-open, .nav-note, .warnbar.calm, .fcb { background: var(--glass); }
+.layers.more::after { background: linear-gradient(transparent, var(--coal) 70%); }
+.fc-tap.more::after { background: linear-gradient(transparent, var(--black) 70%); }
+.heat-btn .tog { border-color: var(--ash); background: color-mix(in srgb, var(--ash) 45%, var(--black)); }
+.legend-bar i.d { border-color: var(--black); }
+.legend-bar i.d.poor, .sw.none { border-color: var(--edge); }
+.sw.none { background: var(--black); }
+.word.prime { box-shadow: 0 0 10px color-mix(in srgb, var(--gold) 70%, transparent); }
+.mk.off { background: color-mix(in srgb, var(--ash) 52%, var(--black)); color: color-mix(in srgb, var(--white) 63%, var(--ash)); }
+.fcb { border-color: color-mix(in srgb, var(--white) 55%, transparent); }
+.fcb.buoy { border-color: var(--white); box-shadow: 0 0 0 2px color-mix(in srgb, var(--black) 60%, transparent); }
+.fcband i.over { background: color-mix(in srgb, var(--alert) 22%, var(--black)); }
+.fcband i.unknown { background: color-mix(in srgb, var(--ash) 31%, var(--black)); }
+.flag { border-color: var(--alert); color: color-mix(in srgb, var(--alert) 51%, var(--white)); }
+.wg .wdet { color: color-mix(in srgb, var(--white) 50%, var(--ash)); }
+.since { color: color-mix(in srgb, var(--gold) 65%, var(--white)); }
+.old { border-color: var(--gold); color: var(--gold); }
+#gloss { background: var(--coal); color: var(--white); }
+.pill.info { background: var(--glass); }
+.maplibregl-ctrl-group button + button { border-top-color: var(--edge); }
+.joinbar .jb-dot { box-shadow: 0 0 6px color-mix(in srgb, var(--gold) 70%, transparent); }
+#gloss .gx { color: var(--white); }
+.rules-f li { border-top-color: var(--seam); }
+table.fct th, table.fct td { border-bottom-color: var(--seam); }
+
+/* 2e. Touch: every control is at least 44 x 44 px to touch. Where the
+   control's look would change the layout, an invisible area around it takes
+   the tap (::before) and it keeps its size. Grown to 44 where nothing moves
+   but the control itself: the map's zoom and locate buttons (decision 6),
+   the layer rows, Find a place and the panel's tabs; the part-of-the-Bay
+   chips are 36, like the other small chips. Left as agreed: the map's dots
+   and labels (decision 10) and the forecast table's 26 px hours
+   (decision 9); links inside running text. */
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button { width: var(--tap); height: var(--tap); }
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin-right: var(--sp-2); }
+/* A phone on its side under 426 px tall has no room for three 44 px buttons
+   between "Not for navigation" and the time bar: there the locate and zoom
+   buttons keep their 34 px, 4 px apart, and stay clear of the note. */
+@media (min-width: 768px) and (max-height: 425px) {
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button { width: 34px; height: 34px; }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl:not(:last-child) { margin-bottom: var(--sp-1); }
+}
+/* The same on an upright phone whose map is too short for them under the
+   note, such as a 360 x 740 phone with the panel half open: map.js marks
+   the map ctl-tight while there is no room (ctlRoom). */
+.mapwrap.ctl-tight .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button { width: 34px; height: 34px; }
+.mapwrap.ctl-tight .maplibregl-ctrl-bottom-right .maplibregl-ctrl:not(:last-child) { margin-bottom: var(--sp-1); }
+/* The sign-up keeps 4 px clear of the 44 px zoom buttons on a phone, and
+   its name and offer stay on one line: 8 px in from its left edge, and the
+   short "1 week" form at 11 px under 390 px (it wrapped at 380 to 389). */
+@media (max-width: 767px) { .joinbar { right: calc(var(--tap) + var(--sp-2) + var(--sp-1)); } }
+@media (max-width: 1099px) { .joinbar { padding-left: var(--sp-2); } }
+/* The fold button draws no box: 2 px narrower to see, still 44 px to touch,
+   so the email box keeps its 140 px. */
+@media (max-width: 767px) { .joinbar .jb-fold { width: 38px; } .joinbar .jb-fold::before { inset: 0 -6px 0 0; } }
+@media (max-width: 389px) {
+  .joinbar label { column-gap: 6px; }
+  .joinbar label b { letter-spacing: .04em; }
+  .joinbar label .offer-tx { font-size: var(--fs-1); }
+  .joinbar .jb-one { display: none; }
+  .joinbar .jb-1 { display: inline; }
+  .joinbar.is-full .jb-dot { display: none; }
+}
+.layers label, .layers fieldset.grp label, .layers fieldset.base label { min-height: var(--tap); }
+.find input { height: var(--tap); }
+.sheet-tabs button { min-height: var(--tap); }
+.region-row .chips button, .morning { min-height: 36px; }
+/* Positioned so their touch area can reach out; :where() keeps any position set above. */
+:where(.species, .report-btn, .layers-btn, .sortrow button, .prompt button, .prompt .x, .wg .wmore, #tour button.tskip, .region-row .chips button, .morning, .play, .info-btn, .back, .pill button, .pill a.more, #gloss .gx, td button, .maplibregl-popup-close-button, .maplibregl-ctrl-attrib-button) { position: relative; }
+/* Wide controls take the extra height only, so neighbours never share a tap. */
+:where(.report-btn, .layers-btn, .heat-btn, .tools .fc-open, .sortrow button, .prompt button, .wg .wmore, #tour button.tskip, .region-row .chips button, .morning)::before { content: ''; position: absolute; inset: -4px 0; }
+:where(.prompt .x, #gloss .gx)::before { content: ''; position: absolute; inset: -4px; }
+:where(.maplibregl-popup-close-button)::before { content: ''; position: absolute; inset: -6px; }
+:where(td button)::before { content: ''; position: absolute; inset: -6px 0; }
+:where(.pill button, .pill a.more)::before { content: ''; position: absolute; inset: -8px 0; }
+.pill button.x::before { inset: -8px; }
+.back::before { content: ''; position: absolute; inset: -2px 0; }
+@media (max-width: 767px) and (max-height: 760px) { #ctx .back::before { inset: -6px 0; } }
+.maplibregl-ctrl-attrib-button::before { content: ''; position: absolute; inset: -10px; }
+.warnbar::before { top: calc(-1 * var(--sp-2)); bottom: calc(-1 * var(--sp-2)); }
+/* Under 380 px the Forecast tile is a 36 px square: it takes the gaps beside it too. */
+@media (max-width: 379px) { .tools .fc-open::before { inset: -4px; } }
+/* The part-of-the-Bay chips: at least 44 wide ("All" was 34), and their row
+   keeps room above and below for the taller touch area (it scrolls, which
+   would cut it off), without moving. */
+.region-row .chips button { min-width: var(--tap); }
+.region-row .chips { padding-top: var(--sp-1); margin-top: calc(-1 * var(--sp-1)); }
+/* The fish picker cuts off its long names, which would cut off an outside
+   touch area too: its gold edge is drawn inside a clear 4 px border, so the
+   pill looks the same and is 44 px to touch. */
+.species { height: var(--tap); margin-block: calc(-1 * var(--sp-1)); border: 4px solid transparent; border-width: 4px 1px; background-clip: padding-box; box-shadow: inset 0 0 0 1px var(--gold); }
+/* The time bar's top row is 36 px (was 32), so the (i) button and Play reach
+   44 px between the zoom buttons above and the hour steps below. */
+.thead { min-height: 36px; }
+.thead .info-btn { top: 2px; }
+#mapwrap.short .thead .info-btn { top: 0; }
+:where(.info-btn)::before { content: ''; position: absolute; inset: -10px -6px -2px; }
+:where(.play)::before { content: ''; position: absolute; inset: -10px 0 -2px; }
+/* The hour steps and the warnings screen's close button are round to see,
+   square to touch. */
+.step, .warn-x { position: relative; }
+.step::before, .warn-x::before { content: ''; position: absolute; inset: 0; }
+
+/* 2f. Fit: nothing clipped, cut short or lying over anything else. */
+/* On a phone held upright the time bar's explanation scrolls inside the bar
+   when the screen is short, so the bar stops below the sign-up, the zoom buttons and "Not for
+   navigation" (on a 360 x 740 phone it reached up over them). */
+@media (max-width: 767px) { .time-info { max-height: max(96px, calc(100vh - 470px)); max-height: max(96px, calc(100dvh - 470px)); overflow-y: auto; overscroll-behavior: contain; } }
+/* On a phone on its side the side panel's content starts after the notch
+   (iOS gives both sides the same inset). The panel keeps its width, so the
+   map beside it is unchanged; its tabs share the narrower row evenly. */
+@media (min-width: 768px) { .panel { padding-left: env(safe-area-inset-left); } }
+@media (min-width: 768px) and (max-height: 500px) { .sheet-tabs { padding: 0; } .sheet-tabs button { flex: 1 1 auto; } }
+/* Under 340 px wide (a small phone, or larger system text) the Hot Map
+   switch and Layers sit 8 px inside their edges, so Layers stays on screen. */
+@media (max-width: 339px) { .heat-btn { padding: 0 var(--sp-1) 0 var(--sp-2); } .layers-btn { padding: 0 var(--sp-2); } }
+/* The fish picker shows the whole name: a long one (Spanish mackerel, or
+   any name with larger text) takes two lines inside the same pill instead of
+   being cut off. Only a single word too wide for the pill still ends in "...". */
+.species { white-space: normal; line-height: var(--lh-tight); text-align: center; }
+/* The time bar's source line wraps instead of being cut off: with larger
+   text, and when an hour has no forecast and the line explains why, the bar
+   is one line taller for as long as the longer text shows. */
+.fcsrc { white-space: normal; text-overflow: clip; line-height: var(--lh-tight); }
+/* On a phone on its side the tour card is wider (its buttons on one row),
+   so the whole card fits the short screen. */
+@media (min-width: 600px) and (max-height: 500px) { #tour { max-width: 560px; } }
+/* On a short map (a phone on its side, 360 to 375 px tall) the sign-up is
+   its chip at the bottom left: the card sits to its right, clear of it
+   (stage 2, question 1, option B; owner approved 20 Dec 2026). */
+@media (min-width: 600px) and (max-height: 500px) {
+  body:has(#mapwrap.short) #tour { left: calc(240px + env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); margin: 0 0 0 auto;
+    max-height: calc(100vh - 24px - env(safe-area-inset-bottom)); max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }   /* never off the top: a very narrow one scrolls */
+}
+/* The place search's hint ends in "…" when the field is too narrow for it
+   (a phone on its side beside the notch), instead of stopping mid-name.
+   While the field is empty its clear button is hidden and does nothing, but
+   Chrome still keeps room for it, which cut the hint short in a 360 px
+   panel; it takes no room until something is typed. */
+.find input { text-overflow: ellipsis; }
+.find input:placeholder-shown::-webkit-search-cancel-button { display: none; }
+/* 2g. Icons. The page's fonts have no ▾, ▴ or ▦, so each phone drew its own
+   from a system font, at its own size and weight. They are drawn here
+   instead: the same on every phone, on whole pixels. The characters stay in
+   the page, hidden, and a browser without masks keeps showing them. */
+@supports ((-webkit-mask-image: none) or (mask-image: none)) {
+  .joinbar .jb-fold { font-size: 0; }
+  .joinbar .jb-fold::after { content: ''; display: block; margin: 0 auto; width: 10px; height: 6px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  .joinbar .jb-chip .jb-up { display: inline-block; flex: none; width: 10px; height: 6px; font-size: 0; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 6h10L5 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 6h10L5 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  .fc-open .fc-open-ic { display: inline-block; flex: none; width: 10px; height: 10px; font-size: 0; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill-rule='evenodd' d='M0 0h10v10H0zM1 1v2h2V1zm3 0v2h2V1zm3 0v2h2V1zM1 4v2h2V4zm3 0v2h2V4zm3 0v2h2V4zM1 7v2h2V7zm3 0v2h2V7zm3 0v2h2V7z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill-rule='evenodd' d='M0 0h10v10H0zM1 1v2h2V1zm3 0v2h2V1zm3 0v2h2V1zM1 4v2h2V4zm3 0v2h2V4zm3 0v2h2V4zM1 7v2h2V7zm3 0v2h2V7zm3 0v2h2V7z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  @media (max-width: 379px) { .tools .fc-open .fc-open-ic { width: 13px; height: 13px; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath fill-rule='evenodd' d='M0 0h13v13H0zM1 1v3h3V1zm4 0v3h3V1zm4 0v3h3V1zM1 5v3h3V5zm4 0v3h3V5zm4 0v3h3V5zM1 9v3h3V9zm4 0v3h3V9zm4 0v3h3V9z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath fill-rule='evenodd' d='M0 0h13v13H0zM1 1v3h3V1zm4 0v3h3V1zm4 0v3h3V1zM1 5v3h3V5zm4 0v3h3V5zm4 0v3h3V5zM1 9v3h3V9zm4 0v3h3V9zm4 0v3h3V9z'/%3E%3C/svg%3E"); } }
+}
+/* ===== end of stage 2 ===== */

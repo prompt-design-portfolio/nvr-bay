@@ -741,7 +741,7 @@ for (const [w, kind] of SPOTS_CASES) test(`The First 1,000 at ${w} px: ${kind} s
   assert.equal(await page.$eval('body', b => b.dataset.spots), state);
   // Beside the join button.
   const bar = await page.$eval('#joinbar label', e => e.innerText.replace(/\s+/g, ' ').trim()); // what the phone shows
-  const week = w < 380 ? '1 week early' : 'One week early'; // a narrow phone says "1 week"
+  const week = w < 390 ? '1 week early' : 'One week early'; // a narrow phone says "1 week" (under 390 px since the stage 2 polish)
   if (state === 'open') assert.equal(bar, `THE FIRST 1,000 796 left · ${week} + 15% off`);
   if (state === 'full') { assert.equal(bar, 'THE FIRST 1,000 IS FULL. Join the list for the drop.'); assert.doesNotMatch(bar, /15%|week early/); }
   if (state === 'none') { assert.equal(bar, `THE FIRST 1,000 ${week} + 15% off`); assert.doesNotMatch(bar, /left|full/); }
@@ -758,7 +758,8 @@ for (const [w, kind] of SPOTS_CASES) test(`The First 1,000 at ${w} px: ${kind} s
   // On a phone the words sit on a row above the email box and button.
   assert.ok(fit.label.bottom <= fit.input.top + 0.5 && fit.label.right <= fit.bar.right && fit.input.right <= fit.btn.left + 0.5 && fit.btn.right <= fit.bar.right, 'words above, email and button side by side, not overlapping');
   assert.ok(fit.input.width >= 140, `room to type an email (${Math.round(fit.input.width)} px)`);
-  assert.ok(fit.btn.height >= 40 && fit.input.height >= 40 && fit.bar.height <= 66, `big enough to tap, still a slim bar (${Math.round(fit.bar.height)} px)`);
+  // 44 px to touch (Corey's UI polish, 19 Dec 2026): the bar grew from 64 to 69 px.
+  assert.ok(fit.btn.height >= 44 && fit.input.height >= 44 && fit.bar.height <= 72, `big enough to tap, still a slim bar (${Math.round(fit.bar.height)} px)`);
   assert.ok(fit.page <= w, `no sideways scroll (${fit.page} px)`);
   // The sign-up panel.
   await page.click('#joinbar button'); await page.waitForSelector('#ctx form.join'); await page.waitForTimeout(400);
