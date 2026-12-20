@@ -191,6 +191,75 @@ test('740 x 360: a notice that arrives later never leaves the chip under the Hot
   await ctx.close();
 });
 
+// Opened from its chip on a short map with notices above, the bar can be
+// taller than the room between the top buttons and the time bar. It then
+// lies over the time bar until it is folded or sent (option B, Corey,
+// 20 Dec 2026), and covers none of the top buttons. The room is set exactly
+// (a spacer in the notices), so the check doesn't hang on the day's notices.
+async function squeeze(page, room) {
+  const gap = () => page.evaluate(() => document.getElementById('timebar').getBoundingClientRect().top - document.querySelector('.top-dock .tools').getBoundingClientRect().bottom);
+  let g = await gap();
+  if (g > room) {
+    await page.evaluate(() => { const d = document.createElement('div'); d.id = 'test-spacer'; document.getElementById('banners').append(d); });
+    for (let i = 0; i < 3 && Math.abs(g - room) > 0.5; i++) {
+      await page.evaluate(dh => { const d = document.getElementById('test-spacer'); d.style.height = Math.max(0, d.offsetHeight + dh) + 'px'; }, g - room);
+      await page.waitForTimeout(300); g = await gap();
+    }
+  }
+  return g;
+}
+for (const { w, h } of [{ w: 740, h: 360 }, { w: 667, h: 375 }, { w: 640, h: 360 }]) {
+  test(`${w} x ${h} with notices: the opened sign-up lies over the time bar and covers no top button`, async () => {
+    const { ctx, page } = await open({ w, h });
+    const g = await squeeze(page, 62);
+    assert.ok(g >= 58 && g < 77, `room for the chip but not the open bar (${Math.round(g)} px)`);
+    await page.click('#jb-chip'); await page.waitForTimeout(600);
+    const r = await page.evaluate(() => {
+      const jb = document.getElementById('joinbar'), b = jb.getBoundingClientRect(), t = document.getElementById('timebar').getBoundingClientRect(), m = document.getElementById('mapwrap').getBoundingClientRect();
+      const over = [];
+      for (const sel of ['.top-dock .tools', '#heat-btn', '.nav-note', '#banners', '#warn-bar', '.keys .fc-legend', '.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group'])
+        for (const el of document.querySelectorAll(sel)) {
+          const r = el.getBoundingClientRect(); if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+          const ix = Math.min(b.right, r.right) - Math.max(b.left, r.left), iy = Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top);
+          if (ix > 0.5 && iy > 0.5) over.push(`${sel} (${Math.round(ix)} x ${Math.round(iy)} px)`);
+        }
+      const pts = []; for (let i = 0; i < 10; i++) for (const fy of [0.3, 0.7]) { const x = b.left + (i + 0.5) / 10 * b.width, y = b.top + fy * b.height, hit = document.elementFromPoint(x, y); if (!hit || !jb.contains(hit)) pts.push(`${Math.round(x)},${Math.round(y)}`); }
+      return { cls: jb.className, over, pts, bottom: Math.round(b.bottom), tbBottom: Math.round(t.bottom), inside: b.top >= m.top - 0.5 && b.bottom <= m.bottom + 0.5 && b.left >= m.left - 0.5 && b.right <= m.right + 0.5 };
+    });
+    assert.match(r.cls, /\bover-tb\b/, 'the bar is marked to lie over the time bar');
+    assert.doesNotMatch(r.cls, /\bfolded\b|\bno-room\b/, 'and it is open');
+    assert.equal(r.bottom, r.tbBottom, 'its bottom is on the time bar\'s');
+    assert.ok(r.inside, 'inside the map');
+    assert.deepEqual(r.over, [], 'it covers none of the top buttons or notices');
+    assert.deepEqual(r.pts, [], 'and nothing is drawn over it');
+    // Folded again with ▾, the chip is back and the time bar is clear.
+    await page.click('#jb-fold'); await page.waitForTimeout(600);
+    const after = await page.evaluate(() => ({ cls: document.getElementById('joinbar').className, chip: !!document.getElementById('jb-chip').getClientRects().length }));
+    assert.match(after.cls, /\bfolded\b/); assert.doesNotMatch(after.cls, /\bover-tb\b/); assert.ok(after.chip, 'the chip shows again');
+    await ctx.close();
+  });
+}
+// On phones that shorten the page for the keyboard (Firefox on Android, older
+// Chrome), a phone on its side leaves little map while typing. The bar must
+// stay, with the email box and the button on screen and the box still in use.
+test('740 x 360: the keyboard shortens the page while typing, and the sign-up stays with the box in use', async () => {
+  const { ctx, page } = await open({ w: 740, h: 360 });
+  await page.click('#jb-chip'); await page.waitForTimeout(500);
+  await page.focus('#joinbar-email'); await page.keyboard.type('angler@exa');
+  for (const hh of [250, 200, 160]) {
+    await page.setViewportSize({ width: 740, height: hh }); await page.waitForTimeout(500);
+    const r = await page.evaluate(() => {
+      const jb = document.getElementById('joinbar'), f = document.getElementById('joinbar-email').getBoundingClientRect(), s = document.querySelector('#joinbar button[type=submit]').getBoundingClientRect();
+      const on = b => b.width > 0 && b.top >= -0.5 && b.bottom <= innerHeight + 0.5;
+      return { shown: getComputedStyle(jb).display !== 'none', field: on(f), btn: on(s), focused: document.activeElement && document.activeElement.id, value: document.getElementById('joinbar-email').value };
+    });
+    assert.ok(r.shown && r.field && r.btn, `at ${hh} px high the bar, box and button are on screen (${JSON.stringify(r)})`);
+    assert.equal(r.focused, 'joinbar-email', `at ${hh} px high the box is still in use`);
+    assert.equal(r.value, 'angler@exa', 'and what was typed is kept');
+  }
+  await ctx.close();
+});
+
 // ---------- Pictures of every state ----------
 const HIDE_MAP = `#map canvas, #map .maplibregl-canvas-container { opacity: 0 !important; }
   #map, .mapwrap { background: #3d5566 !important; }
