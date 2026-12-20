@@ -264,7 +264,7 @@ test('first load on High: the outline where the map draws the water, then the pi
     page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
     // Not waiting for the load event: it waits for the held-back library.
     await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
-    // The page is black from the start (no white flash), before the stylesheets.
+    // The page's own background is black before the stylesheets (its first paint is black).
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(0, 0, 0)');
     await page.waitForFunction(() => document.querySelector('#map-intro img')?.isConnected && +getComputedStyle(document.querySelector('#map-intro img')).opacity > 0, null, { timeout: 30000 });
     const before = await page.evaluate(() => {
