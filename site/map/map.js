@@ -402,20 +402,23 @@ const CHART_LAYERS = () => [
   imagery.layer(base === 'sat'),
   { id: 'base-fill', type: 'raster', source: 'waterfill', layout: { visibility: base === 'topo' ? 'none' : 'visible' }, paint: { 'raster-fade-duration': 0 } },
   { id: 'base-topo', type: 'raster', source: 'usgsTopo', layout: { visibility: base === 'topo' ? 'visible' : 'none' }, paint: { 'raster-fade-duration': 150 } },
-  { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
-  { id: 'deep5', type: 'fill', source: 'bay', 'source-layer': 'depth5', paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
-  { id: 'contour', type: 'line', source: 'bay', 'source-layer': 'contour', paint: { 'line-color': '#fff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.05, 13, 0.18], 'line-width': 0.6 } },
-  { id: 'land4', type: 'fill', source: 'bay', 'source-layer': 'land4', paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
-  { id: 'land5', type: 'fill', source: 'bay', 'source-layer': 'land5', paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
-  { id: 'shore4', type: 'line', source: 'bay', 'source-layer': 'coast4', maxzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.9] } },
-  { id: 'shore5', type: 'line', source: 'bay', 'source-layer': 'coast5', minzoom: 11, paint: { 'line-color': '#fff', 'line-opacity': 0.65, 'line-width': 1 } },
+  // Each layer starts as the background chosen shows it (applyBase), so
+  // nothing of another background is drawn before the map has loaded (the
+  // chart's grey land over the satellite, Stage 3, 20 Dec 2026).
+  { id: 'deep4', type: 'fill', source: 'bay', 'source-layer': 'depth4', layout: { visibility: base === 'chart' ? 'visible' : 'none' }, paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
+  { id: 'deep5', type: 'fill', source: 'bay', 'source-layer': 'depth5', layout: { visibility: base !== 'topo' ? 'visible' : 'none' }, paint: { 'fill-antialias': false, 'fill-color': ['step', ['to-number', ['get', 'DRVAL1'], 0], '#1f4a6e', 1.8, '#173a59', 5, '#0e2740'] } },
+  { id: 'contour', type: 'line', source: 'bay', 'source-layer': 'contour', layout: { visibility: base !== 'topo' ? 'visible' : 'none' }, paint: { 'line-color': '#fff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.05, 13, 0.18], 'line-width': 0.6 } },
+  { id: 'land4', type: 'fill', source: 'bay', 'source-layer': 'land4', layout: { visibility: base === 'chart' ? 'visible' : 'none' }, paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
+  { id: 'land5', type: 'fill', source: 'bay', 'source-layer': 'land5', layout: { visibility: base === 'chart' ? 'visible' : 'none' }, paint: { 'fill-antialias': false, 'fill-color': '#2b2e31' } },
+  { id: 'shore4', type: 'line', source: 'bay', 'source-layer': 'coast4', maxzoom: 11, layout: { visibility: base !== 'topo' ? 'visible' : 'none' }, paint: { 'line-color': '#fff', 'line-opacity': base === 'sat' ? 0.35 : 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.9] } },
+  { id: 'shore5', type: 'line', source: 'bay', 'source-layer': 'coast5', minzoom: 11, layout: { visibility: base !== 'topo' ? 'visible' : 'none' }, paint: { 'line-color': '#fff', 'line-opacity': base === 'sat' ? 0.35 : 0.6, 'line-width': 1 } },
   { id: 'piers', type: 'line', source: 'bay', 'source-layer': 'piers', minzoom: 12, paint: { 'line-color': '#fff', 'line-opacity': 0.4, 'line-width': 0.8 } },
   { id: 'restricted', type: 'line', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'line-color': '#ff6b5e', 'line-opacity': 0.7, 'line-width': 1, 'line-dasharray': [2, 2] } },
   { id: 'restricted-fill', type: 'fill', source: 'bay', 'source-layer': 'restricted', layout: { visibility: 'none' }, paint: { 'fill-color': '#ff6b5e', 'fill-opacity': 0.05 } },
   // Place names from USGS GNIS: cities far out, then rivers, towns and
   // waters, then islands and small places close in. White on a dark halo.
   ...NAME_TIERS.map(([tier, minzoom, size, font]) => ({ id: `names-${tier}`, type: 'symbol', source: 'names', minzoom, filter: ['==', ['get', 'kind'], tier],
-    layout: { 'text-field': ['get', 'name'], 'text-font': [font], 'text-size': size, 'text-max-width': 8, 'text-padding': 4, 'symbol-sort-key': ['get', 'tier'] },
+    layout: { visibility: base !== 'topo' ? 'visible' : 'none', 'text-field': ['get', 'name'], 'text-font': [font], 'text-size': size, 'text-max-width': 8, 'text-padding': 4, 'symbol-sort-key': ['get', 'tier'] },
     paint: { 'text-color': tier === 'water' || tier === 'river' ? '#cfe3f5' : '#fff', 'text-halo-color': 'rgba(0,0,0,.85)', 'text-halo-width': 1.4, 'text-opacity': 0.92 } })),
 ];
 const MAP_GROUPS = new Set();
@@ -2909,6 +2912,11 @@ function warmGroup(g, sp) {
   const f = g.files.forecast ? gfile('forecast', g) : 'fc';
   preload(`${f}/meta.json`); preload(`${f}/tables/index.json`);
   pmLib.then(() => warmChart(g)).catch(() => {});
+  // Another group's water outline, asked for with its data: the heat and
+  // the forecast colour wait for it (hotgl.js, fcgl.js), so it should be in
+  // when the group is shown. Not for the opening group: its outline comes
+  // with the map, not ahead of the page's own files.
+  if (GROUP && GROUP.id !== g.id && g.files.water) { const im = new Image(); im.decoding = 'async'; im.src = new URL(gfile('water', g), location.href).href; }
   // The map's label font, which every group's chart names use.
   if (!GROUP) preload('glyphs/Open%20Sans%20Bold/0-255.pbf');
 }

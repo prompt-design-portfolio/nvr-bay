@@ -81,7 +81,7 @@ export function setWater(w) {
 // an estimate from the pictures' sizes). This file owns the textures: the
 // drawings never delete them. A lost context loses its textures; they are
 // dropped then and made again on the next draw. Null until the picture
-// has arrived (the drawings then draw unmasked).
+// has arrived (the drawings then draw nothing, Stage 3).
 const cards = new WeakMap();   // gl -> Map(src -> WebGLTexture)
 export function waterTexture(gl) {
   if (!gl || gl.isContextLost?.()) return null;

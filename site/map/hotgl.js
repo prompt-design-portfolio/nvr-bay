@@ -229,6 +229,10 @@ export function createHotGl({ getMap }) {
       ndraw++;
       const M = matrixOf(args); if (!M || M.length !== 16) return;
       const map = getMap(), z = zoom(), wtex = water();
+      // Nothing until the water outline is in: drawn without it, the gold
+      // would show over land (Stage 3 review, 20 Dec 2026). Its arrival asks
+      // for a new frame (onAdd).
+      if (!wtex) return;
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       const useWater = p => { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(p.loc.u_w, 3); gl.uniform1f(p.loc.u_wo, wtex ? 1 : 0); };

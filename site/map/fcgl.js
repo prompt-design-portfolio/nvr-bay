@@ -106,7 +106,8 @@ export function createFcGl({ getMap, canRun, onSlow }) {
   let washP = null, segP = null, cornerBuf = null, segBuf = null, lutTex = null;
   // The water texture of the group shown, shared with the heat layer
   // (watermask.js owns it: never deleted here). Null until the picture has
-  // arrived; until then the wash is drawn unmasked.
+  // arrived; until then nothing is drawn, as the colour must stay on the
+  // water (Stage 3 review, 20 Dec 2026; it used to be drawn unmasked).
   const water = () => waterTexture(gl);
   let cfg = null;                     // the layer shown: { name, vmax, colors, stops, floor, mode }
   let mesh = null;                    // wash mesh for cfg's grid
@@ -190,7 +191,7 @@ export function createFcGl({ getMap, canRun, onSlow }) {
     },
     onRemove() { gl = null; texOf.clear(); mesh = null; lutTex = null; },
     render(_gl, args) {
-      if (!ok || !cfg || !B) return;
+      if (!ok || !cfg || !B || !water()) return;
       const map = getMap(), M = args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;
       if (!M || M.length !== 16) return;
       const now = performance.now();
