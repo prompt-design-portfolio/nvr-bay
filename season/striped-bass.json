@@ -135,11 +135,11 @@
     }
   ],
   "auto": {
-    "checked_at": "2026-12-19T04:31:49-05:00",
+    "checked_at": "2026-12-20T04:32:27-05:00",
     "ok": true,
     "note": "5 whole-Bay periods for 2026 read from DNR’s page.",
     "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
-    "last_ok_at": "2026-12-19T04:31:49-05:00"
+    "last_ok_at": "2026-12-20T04:32:27-05:00"
   },
   "checked_by_agency": {
     "vmrc": {
