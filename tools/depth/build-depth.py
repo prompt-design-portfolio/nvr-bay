@@ -182,6 +182,8 @@ def licences(tifs):
                          'providers': sorted([{'provider': p, 'surveys': sorted(s)} for p, s in who.get(k, {}).items()], key=lambda x: x['provider'])}
                         for k, v in sorted(tally.items(), key=lambda kv: -kv[1])]}
     bad = [k for k in tally if k not in ALLOWED and k != 'none given']
+    # A licence that asks for credit needs a name to credit.
+    bad += [f'{k} (a survey with no provider named)' for k in who if k != 'none given' and '' in who[k]]
     # A survey with no licence named is accepted only if it is NOAA Coast
     # Survey's own: all data Coast Survey acquires is dedicated to the public
     # domain (CC0), https://nauticalcharts.noaa.gov/data/data-licensing.html
@@ -372,7 +374,20 @@ def main():
     os.makedirs(a.cache, exist_ok=True)
 
     if a.offline:
-        tifs = sorted(os.path.join(a.cache, f) for f in os.listdir(a.cache) if re.match(r'BlueTopo_\w+_\d{8}\.tiff$', f))
+        # Every tile NOAA's scheme lists for this area must be in the cache
+        # (an earlier run may have fetched only part of it, with --box):
+        # otherwise the missing squares would fall back to the charts' bands
+        # and be written as if they were the depth model.
+        schemes = sorted(f for f in os.listdir(a.cache) if f.endswith('.gpkg'))
+        if not schemes: sys.exit(f'No BlueTopo tile scheme in {a.cache}: run without --offline first.')
+        have = {}
+        for f in os.listdir(a.cache):
+            m = re.match(r'BlueTopo_(\w+?)_\d{8}\.tiff$', f)
+            if m and os.path.exists(os.path.join(a.cache, f + '.aux.xml')): have[m.group(1)] = max(have.get(m.group(1), ''), os.path.join(a.cache, f))
+        need = [t for t, _ in bay_tiles(os.path.join(a.cache, schemes[-1]), box)]
+        missing = [t for t in need if t not in have]
+        if missing: sys.exit(f'{len(missing)} of {len(need)} BlueTopo tiles for this area are not in {a.cache} (for example {", ".join(missing[:3])}): nothing written. Run without --offline to download them.')
+        tifs = sorted(have[t] for t in need)
     else:
         tifs = download(bay_tiles(newest_scheme(a.cache), box), a.cache)
     # Only the newest delivery of each tile.
