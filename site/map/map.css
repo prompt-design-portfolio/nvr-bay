@@ -1342,6 +1342,13 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 /* On a phone on its side the tour card is wider (its buttons on one row),
    so the whole card fits the short screen. */
 @media (min-width: 600px) and (max-height: 500px) { #tour { max-width: 560px; } }
+/* The place search's hint ends in "…" when the field is too narrow for it
+   (a phone on its side beside the notch), instead of stopping mid-name.
+   While the field is empty its clear button is hidden and does nothing, but
+   Chrome still keeps room for it, which cut the hint short in a 360 px
+   panel; it takes no room until something is typed. */
+.find input { text-overflow: ellipsis; }
+.find input:placeholder-shown::-webkit-search-cancel-button { display: none; }
 /* 2g. Icons. The page's fonts have no ▾, ▴ or ▦, so each phone drew its own
    from a system font, at its own size and weight. They are drawn here
    instead: the same on every phone, on whole pixels. The characters stay in
