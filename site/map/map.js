@@ -775,7 +775,7 @@ function placeTapCard() {
   const el = $('#fc-tap'); if (el.hidden) return;
   const wrap = $('#mapwrap').getBoundingClientRect();
   const jb = $('#joinbar'), jbOn = jb.offsetParent !== null && !jb.hidden;
-  const T = controlsBottom() + 6, F = (jbOn ? jb.getBoundingClientRect().top : $('#timebar').getBoundingClientRect().top) - 6;
+  const T = controlsBottom() + 6, F = Math.min(jbOn ? jb.getBoundingClientRect().top : Infinity, $('#timebar').getBoundingClientRect().top) - 6;
   const y = tapAt && map ? $('#map').getBoundingClientRect().top + map.project(tapAt).y : null;
   const above = y == null ? F - T : Math.min(y - 18, F) - T, below = y == null ? -1 : F - Math.max(y + 18, T);
   const under = below > above, room = Math.max(above, below);
@@ -2442,10 +2442,20 @@ var jbReady = true;
 // between the map's top buttons and the time bar: it steps aside, as the bar
 // always did on a short map, until there is room again (UI polish, decision 1).
 // Checked again whenever the top buttons move, as when a notice comes in (stage 3).
+// Open there, the bar needs its own height and a gap above and below. Where
+// the map is too short for that (a phone on its side with a warning and a
+// notice, or with the keyboard up), it lies over the time bar until it is
+// folded or sent (option B, owners 20 Dec 2026). And it never steps aside
+// while its email box is in use: the keyboard shortens the map on some
+// phones, and the box would vanish under the visitor's fingers.
 function jbRoom() {
   const bar = $('#joinbar'), m = $('#mapwrap'); if (!bar || !m) return;
-  const room = !m.classList.contains('short') || $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom >= 58;
-  bar.classList.toggle('no-room', !room);
+  const short = m.classList.contains('short'), typing = document.activeElement === $('#joinbar-email');
+  const gap = short ? $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom : Infinity;
+  const was = bar.className;
+  bar.classList.toggle('no-room', gap < 58 && !typing);
+  bar.classList.toggle('over-tb', short && !bar.classList.contains('folded') && gap < bar.offsetHeight + 8);
+  if (bar.className !== was) { placeTapCard(); placeLayers(); }
 }
 // The locate, + and - buttons are 44 px (UI polish, decision 6): 152 px with
 // their gaps, standing on the time bar. Where that would reach under "Not for
@@ -2468,12 +2478,13 @@ function foldJoinbar() {
   if (fold === bar.classList.contains('folded')) return;
   bar.classList.toggle('folded', fold);
   chip.hidden = !fold; chip.setAttribute('aria-expanded', String(!fold));
+  jbRoom();
   // The bar's top edge moved: the tap card and the Layers list above it follow.
   placeTapCard(); placeLayers();
 }
 $('#jb-fold').addEventListener('click', () => { jbUser = 'fold'; store.set(JB_FOLD, { day: today }); foldJoinbar(); $('#jb-chip').focus({ preventScroll: true }); });
 $('#jb-chip').addEventListener('click', () => { jbUser = 'open'; jbWas = jbNow(); store.set(JB_FOLD, null); foldJoinbar(); $('#joinbar-email').focus({ preventScroll: true }); });
-$('#joinbar').addEventListener('focusout', () => setTimeout(foldJoinbar, 0));
+$('#joinbar').addEventListener('focusout', () => setTimeout(() => { foldJoinbar(); jbRoom(); }, 0));
 foldJoinbar();
 function renderPrompt() {
   const box = $('#prompt'); box.replaceChildren();
@@ -2591,7 +2602,7 @@ function syncTicks() {
 const layersOpen = () => !$('#layers').hidden;
 // The list ends above the sign-up (open or folded), or above the time bar
 // when there is no sign-up on the map, so it covers neither (UI polish, decision 4).
-const layersFloor = () => { const jb = $('#joinbar'); return (jb && jb.offsetParent && !jb.hidden ? jb : $('#timebar')).getBoundingClientRect().top; };
+const layersFloor = () => { const jb = $('#joinbar'), tb = $('#timebar').getBoundingClientRect().top; return jb && jb.offsetParent && !jb.hidden ? Math.min(jb.getBoundingClientRect().top, tb) : tb; }; // the bar may lie over the time bar (option B)
 function placeLayers() {
   const el = $('#layers'); if (el.hidden) return;
   const dock = $('.top-dock').getBoundingClientRect(), btn = $('#layers-btn').getBoundingClientRect();

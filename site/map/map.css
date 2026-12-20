@@ -1478,4 +1478,10 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 html { overscroll-behavior: none; }
 :is(.fc-tap, .sheet-in) { overscroll-behavior: contain; }
 .region-row .chips.scrolls { overscroll-behavior-x: contain; }
+/* 3d. The sign-up on a short map (option B, owners 20 Dec 2026). Where the
+   open bar doesn't fit between the top buttons and the time bar (a phone on
+   its side with a warning and a notice, or with the keyboard up), map.js
+   marks it over-tb: it lies over the time bar, its bottom on the time bar's,
+   until it is folded or sent. */
+#mapwrap.short .joinbar.over-tb:not(.folded) { bottom: 8px; z-index: 4; box-shadow: var(--shadow-sheet); }
 /* ===== end of stage 3 ===== */
