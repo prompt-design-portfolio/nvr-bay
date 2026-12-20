@@ -50,3 +50,10 @@ One edit by hand since, in both takes: `camera.maxPitch` is 0, not 60, in
 all three backgrounds. The owners locked the map flat and north up (19 Dec 2026,
 commit "Map: keep the map flat and north up"); the map could be tilted
 before with Shift and the arrow keys. Nothing else in the baseline changed.
+
+`ui-boxes.json` taken again on 20 Dec 2026 (`baseline.mjs --only boxes`,
+three identical runs) from the UI polish, stages 1 and 2, merged on the
+visual upgrade's stage 2: the owners approved the new sizes of the sign-up,
+the buttons, the type and the touch areas (Corey, 20 Dec 2026; size list in
+the stage 2 report). `style-standard.json` is unchanged: the polish does not
+touch the map's style.
