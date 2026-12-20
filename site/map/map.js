@@ -2617,13 +2617,16 @@ $('#species-btn').addEventListener('click', () => { $('#species-sheet').hidden =
 $('#species-sheet').addEventListener('click', e => { if (e.target.id === 'species-sheet') e.target.hidden = true; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#species-sheet').hidden = true; });
 // A drag can send more than one input event a frame, and each one drew the
-// map, the lists and the bar again. Only the latest is drawn, once a frame
-// (Stage 3, 20 Dec 2026).
-let slideTo = null;
+// map, the lists and the bar again. The first of a frame is drawn at once,
+// as before; any more in the same frame wait, and only the latest of them
+// is drawn at the next frame (Stage 3, 20 Dec 2026).
+let slideBusy = false, slideTo = null;
 $('#slider').addEventListener('input', e => {
   if (playing) play();
-  const go = slideTo == null; slideTo = Number(e.target.value);
-  if (go) requestAnimationFrame(() => { const v = slideTo; slideTo = null; setTi(v); });
+  const v = Number(e.target.value);
+  if (slideBusy) { slideTo = v; return; }
+  slideBusy = true; setTi(v);
+  requestAnimationFrame(() => { slideBusy = false; if (slideTo != null) { const w = slideTo; slideTo = null; setTi(w); } });
 });
 $('#t-prev').addEventListener('click', () => { if (playing) play(); setTi(ti - 1); });
 $('#t-next').addEventListener('click', () => { if (playing) play(); setTi(ti + 1); });
