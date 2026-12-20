@@ -701,7 +701,9 @@ function initMap() {
     // A forecast table link: the map moves to its buoy or point.
     if (LINK_FC) { const p = LINK_FC.kind === 'point' ? LINK_FC : posOfId(LINK_FC.id); if (p) map.jumpTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 9.5) }); }
     document.body.dataset.mapReady = '1';
-    if (region !== 'all' && !at) fitRegion(region, false);
+    // Not after a forecast link's jump: the map shows its buoy or point, as
+    // the link says (a Virginia buoy's link carries its part of the Bay).
+    if (region !== 'all' && !at && !LINK_FC) fitRegion(region, false);
     // From here on, where the visitor moves the map is kept for next time.
     map.once('idle', () => { map.on('moveend', () => { const c = map.getCenter(); saveView({ center: [+c.lng.toFixed(5), +c.lat.toFixed(5)], zoom: +map.getZoom().toFixed(2) }); }); });
   });
@@ -3124,7 +3126,7 @@ async function start() {
     // the one shown.
     const rg = new URLSearchParams(location.hash.slice(1)).get('region');
     const f = parseFcLink(new URLSearchParams(location.hash.slice(1)).get('fc'));
-    const openLink = () => { openFc(f, { remember: false }); const p = f.kind === 'point' ? f : posOfId(f.id); if (p && map?.loaded?.()) map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 9.5), speed: 1.6 }); };
+    const openLink = () => { openFc(f, { remember: false }); const p = f.kind === 'point' ? f : posOfId(f.id); if (p && document.body.dataset.mapReady) flyNear([p.lon, p.lat], 9.5); };
     if (rg && groupOf(rg)) {
       if (groupOf(rg) !== GROUP.id) { switchGroup(groupOf(rg), { region: rg, fit: !f }).then(() => { if (f && GROUP.id === groupOf(rg)) openLink(); }); return; }
       if (rg !== region) { region = rg; store.set('nvr-hot-region', region); ctx = null; selected = null; lastView = null; renderPanel(); refreshMap(); if (!f) fitRegion(region); }
@@ -3134,7 +3136,9 @@ async function start() {
     if (f) { openLink(); return; }
     const id = new URLSearchParams(location.hash.slice(1)).get('spot');
     if (!id || !placeById(id) || (ctx?.kind === 'spot' && ctx.id === id)) return;
-    select(id, { fly: !!map?.loaded?.() }); if (!wide() && sheet === 'closed') setSheet('half');
+    // Flies once the map has loaded (map.loaded() is false whenever a tile or
+    // a source is still loading, which kept these links from moving the map).
+    select(id, { fly: !!document.body.dataset.mapReady }); if (!wide() && sheet === 'closed') setSheet('half');
   });
   regionsP.then(regionsArrived);
   document.body.dataset.ready = '1';
