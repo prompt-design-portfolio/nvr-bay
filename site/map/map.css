@@ -26,10 +26,12 @@
   --alert-ink: color-mix(in srgb, var(--alert) 80%, var(--white)); /* error words: 9:1 on black */
   --shadow-float: 0 8px 24px color-mix(in srgb, var(--black) 60%, transparent);
   --shadow-small: 0 2px 8px color-mix(in srgb, var(--black) 50%, transparent);
+  --shadow-sheet: 0 -8px 24px color-mix(in srgb, var(--black) 60%, transparent); /* the float shadow, upwards */
+  --dim: color-mix(in srgb, var(--black) 60%, transparent);                       /* behind a sheet or dialog */
 }
 /* A browser without colour mixing (before Safari 16.2, Firefox 113) gets the nearest plain colour. */
 @supports not (color: color-mix(in srgb, red, blue)) {
-  :root { --edge: var(--ash); --hint: var(--ash); --glass: var(--black); --gold-hover: var(--gold); --gold-press: var(--gold); --alert-ink: var(--alert); --shadow-float: 0 8px 24px var(--black); --shadow-small: 0 2px 8px var(--black); }
+  :root { --edge: var(--ash); --hint: var(--ash); --glass: var(--black); --gold-hover: var(--gold); --gold-press: var(--gold); --alert-ink: var(--alert); --shadow-float: 0 8px 24px var(--black); --shadow-small: 0 2px 8px var(--black); --shadow-sheet: 0 -8px 24px var(--black); --dim: var(--black); }
 }
 /* ===== end of shared settings ===== */
 * { box-sizing: border-box; }
@@ -1192,4 +1194,44 @@ button.fcbtn { margin: var(--sp-2) 0 2px; }
 /* The "More" fades and the warnings screen's sticky head follow their boxes' new padding. */
 .layers.more::after, .fc-tap.more::after { bottom: calc(var(--sp-2) * -1); }
 .warn-hd { top: calc(var(--sp-2) * -1 - env(safe-area-inset-top)); }
+
+/* 2d. Edges, shadows, see-through plates and colours. One edge (1 px seam),
+   one shadow for anything floating (upwards for the bottom sheet), one small
+   shadow for pills on the map, one 90% black plate for controls over the
+   map, one dimmer. Every colour is one of the variables at the top or a mix
+   of two of them; colours with a meaning (ratings, the forecast band,
+   warnings) keep their look. A browser without colour mixing keeps the
+   colours above. */
+.pill, .warnbar { box-shadow: var(--shadow-small); }
+.mk { box-shadow: var(--shadow-small); }
+.fc-tap, #tour, #gloss { box-shadow: var(--shadow-float); }
+.joinbar { box-shadow: var(--shadow-float); }
+.panel { box-shadow: var(--shadow-sheet); }
+@media (min-width: 768px) {
+  .panel { box-shadow: none; }
+  .warn-screen { box-shadow: var(--shadow-float); }
+}
+.sheet { background: var(--dim); }
+.maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { background: var(--glass) !important; }
+.heat-btn, .layers-btn, .tools .fc-open, .nav-note, .warnbar.calm, .fcb { background: var(--glass); }
+.layers.more::after { background: linear-gradient(transparent, var(--coal) 70%); }
+.fc-tap.more::after { background: linear-gradient(transparent, var(--black) 70%); }
+.heat-btn .tog { border-color: var(--ash); background: color-mix(in srgb, var(--ash) 45%, var(--black)); }
+.legend-bar i.d { border-color: var(--black); }
+.legend-bar i.d.poor, .sw.none { border-color: var(--edge); }
+.sw.none { background: var(--black); }
+.word.prime { box-shadow: 0 0 10px color-mix(in srgb, var(--gold) 70%, transparent); }
+.mk.off { background: color-mix(in srgb, var(--ash) 52%, var(--black)); color: color-mix(in srgb, var(--white) 63%, var(--ash)); }
+.fcb { border-color: color-mix(in srgb, var(--white) 55%, transparent); }
+.fcb.buoy { border-color: var(--white); box-shadow: 0 0 0 2px color-mix(in srgb, var(--black) 60%, transparent); }
+.fcband i.over { background: color-mix(in srgb, var(--alert) 22%, var(--black)); }
+.fcband i.unknown { background: color-mix(in srgb, var(--ash) 31%, var(--black)); }
+.flag { border-color: var(--alert); color: color-mix(in srgb, var(--alert) 51%, var(--white)); }
+.wg .wdet { color: color-mix(in srgb, var(--white) 50%, var(--ash)); }
+.since { color: color-mix(in srgb, var(--gold) 65%, var(--white)); }
+.old { border-color: var(--gold); color: var(--gold); }
+#gloss { background: var(--coal); color: var(--white); }
+#gloss .gx { color: var(--white); }
+.rules-f li { border-top-color: var(--seam); }
+table.fct th, table.fct td { border-bottom-color: var(--seam); }
 /* ===== end of stage 2 ===== */
