@@ -296,55 +296,59 @@ test('first load on High: the outline where the map draws the water, then the pi
   } finally { await ctx.close(); }
 });
 
-test('first load on High: the picture comes in once its own tiles are in, not when the whole map has loaded', async () => {
-  // The place names and the charts held back 7 s: MapLibre's load event
-  // waits for every source, theirs too; over the satellite, the picture
-  // waits only for its own tiles and the water fill (the charts' tiles are
-  // the largest on the page, the last in on a slow connection).
-  const ctx = await context({ latency: 200 });
-  for (const f of ['labels.json', 'bay.pmtiles']) await ctx.route(`**/map/${f}`, async r => { await new Promise(t => setTimeout(t, 7000)); await r.continue(); });
-  await ctx.addInitScript(() => {
-    // When each phase of the first load began, and when the map fired load.
-    window.__t = {};
-    let ml;
-    Object.defineProperty(window, 'maplibregl', { configurable: true, get: () => ml, set(v) {
-      ml = v; const fire = v.Map.prototype.fire;
-      v.Map.prototype.fire = function (e, ...a) { if ((typeof e === 'string' ? e : e?.type) === 'load' && !window.__t.load) window.__t.load = performance.now(); return fire.call(this, e, ...a); };
-    } });
-    const ph = () => {
-      const p = document.body?.dataset.intro; if (p && !window.__t[p]) window.__t[p] = performance.now();
-      // The first frame the buoys (always on) are drawn: under the black or a fading copy, or neither.
-      const m = !window.__t.buoy && window.__t.load ? window.__nvrMap?.() : null;
-      if (m?.getLayer('buoy') && m.getLayoutProperty('buoy', 'visibility') !== 'none') window.__t.buoy = { t: performance.now(), copy: !!document.querySelector('.nvr-xfade'), veil: !!document.querySelector('#map-intro') };
-      requestAnimationFrame(ph);
-    }; requestAnimationFrame(ph);
-  });
-  try {
-    const page = await ctx.newPage();
-    page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
-    await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.__t.load && document.body.dataset.intro === 'done', null, { timeout: 60000 });
-    const t = await page.evaluate(() => window.__t);
-    assert.equal(await page.evaluate(() => window.nvrIntro.state().mode), 'outline');
-    assert.ok(t.reveal && t.reveal < t.load - 2000, `the picture came in ${Math.round(t.load - t.reveal)} ms before the map loaded (want 2 s or more): ${JSON.stringify(t)}`);
-    // And not by the 6 s limit on the black (intro.js INTRO.cap), which also
-    // comes before this map loads: by its own tiles.
-    assert.ok(t.reveal - t.wait < 5500, `the picture came in ${Math.round(t.reveal - t.wait)} ms after the black began (the limit is 6 s): ${JSON.stringify(t)}`);
-    // The heat and spots still waited for the map, and came in through the
-    // crossfade (or at once if no frame was drawn in time to copy).
-    // A copy fading out is no longer `running` but counts as done only when
-    // it has gone (drop in xfade.js): wait for the count.
-    await page.waitForFunction(() => { const x = window.nvrXfade.state(); return window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !x.running && x.done + x.missed >= 1; }, null, { timeout: 20000 }).catch(() => {});
-    const st = await xstate(page);
-    assert.ok(st.done >= 1 || st.missed >= 1, `the layers faded in: ${JSON.stringify(st)}`);
-    // The buoys came in with them, under the fading copy (or at once with
-    // them if no frame was drawn in time to copy), never on their own.
-    const b = await page.evaluate(() => window.__t.buoy);
-    assert.ok(b, 'the buoys are drawn');
-    if (st.done >= 1 && !st.missed) assert.ok(b.copy || b.veil, `the buoys came in under the fade: ${JSON.stringify(b)}`);
-    assert.deepEqual(await page.evaluate(() => window.__phases), ['wait', 'reveal', 'done']);
-    assert.deepEqual(page.errors, []);
-  } finally { await ctx.close(); }
+test('first load on High: the picture comes in once its own tiles are in, not when the whole map has loaded (the outline, and a saved close view)', async () => {
+  // A first visit opens on the outline; a visitor who left the map zoomed in
+  // close opens on plain black, at that view, which the map keeps at load.
+  for (const [name, store, mode] of [['first visit', {}, 'outline'], ['saved close view', at(BRIDGE), 'black']]) {
+    // The place names and the charts held back 7 s: MapLibre's load event
+    // waits for every source, theirs too; over the satellite, the picture
+    // waits only for its own tiles and the water fill (the charts' tiles are
+    // the largest on the page, the last in on a slow connection).
+    const ctx = await context({ latency: 200, store });
+    for (const f of ['labels.json', 'bay.pmtiles']) await ctx.route(`**/map/${f}`, async r => { await new Promise(t => setTimeout(t, 7000)); await r.continue(); });
+    await ctx.addInitScript(() => {
+      // When each phase of the first load began, and when the map fired load.
+      window.__t = {};
+      let ml;
+      Object.defineProperty(window, 'maplibregl', { configurable: true, get: () => ml, set(v) {
+        ml = v; const fire = v.Map.prototype.fire;
+        v.Map.prototype.fire = function (e, ...a) { if ((typeof e === 'string' ? e : e?.type) === 'load' && !window.__t.load) window.__t.load = performance.now(); return fire.call(this, e, ...a); };
+      } });
+      const ph = () => {
+        const p = document.body?.dataset.intro; if (p && !window.__t[p]) window.__t[p] = performance.now();
+        // The first frame the buoys (always on) are drawn: under the black or a fading copy, or neither.
+        const m = !window.__t.buoy && window.__t.load ? window.__nvrMap?.() : null;
+        if (m?.getLayer('buoy') && m.getLayoutProperty('buoy', 'visibility') !== 'none') window.__t.buoy = { t: performance.now(), copy: !!document.querySelector('.nvr-xfade'), veil: !!document.querySelector('#map-intro') };
+        requestAnimationFrame(ph);
+      }; requestAnimationFrame(ph);
+    });
+    try {
+      const page = await ctx.newPage();
+      page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+      await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.__t.load && document.body.dataset.intro === 'done', null, { timeout: 60000 });
+      const t = await page.evaluate(() => window.__t);
+      assert.equal(await page.evaluate(() => window.nvrIntro.state().mode), mode, name);
+      assert.ok(t.reveal && t.reveal < t.load - 2000, `${name}: the picture came in ${Math.round(t.load - t.reveal)} ms before the map loaded (want 2 s or more): ${JSON.stringify(t)}`);
+      // And not by the 6 s limit on the black (intro.js INTRO.cap), which also
+      // comes before this map loads: by its own tiles.
+      assert.ok(t.reveal - t.wait < 5500, `${name}: the picture came in ${Math.round(t.reveal - t.wait)} ms after the black began (the limit is 6 s): ${JSON.stringify(t)}`);
+      // The heat and spots still waited for the map, and came in through the
+      // crossfade (or at once if no frame was drawn in time to copy).
+      // A copy fading out is no longer `running` but counts as done only when
+      // it has gone (drop in xfade.js): wait for the count.
+      await page.waitForFunction(() => { const x = window.nvrXfade.state(); return window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !x.running && x.done + x.missed >= 1; }, null, { timeout: 20000 }).catch(() => {});
+      const st = await xstate(page);
+      assert.ok(st.done >= 1 || st.missed >= 1, `${name}: the layers faded in: ${JSON.stringify(st)}`);
+      // The buoys came in with them, under the fading copy (or at once with
+      // them if no frame was drawn in time to copy), never on their own.
+      const b = await page.evaluate(() => window.__t.buoy);
+      assert.ok(b, 'the buoys are drawn');
+      if (st.done >= 1 && !st.missed) assert.ok(b.copy || b.veil, `${name}: the buoys came in under the fade: ${JSON.stringify(b)}`);
+      assert.deepEqual(await page.evaluate(() => window.__phases), ['wait', 'reveal', 'done']);
+      assert.deepEqual(page.errors, []);
+    } finally { await ctx.close(); }
+  }
 });
 
 test('first load: a spot link opens on plain black, and Standard has no intro at all', async () => {

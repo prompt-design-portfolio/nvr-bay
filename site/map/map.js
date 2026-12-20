@@ -3299,11 +3299,14 @@ function openSpotLink(id) {
 // its tiles are in, the largest on the page (in 4.5 s after the satellite on
 // slow 4G). Over Map, its tiles; over Dark, the charts' and the fill, as the
 // charts are its picture. Each tiled one must have had a tile arrive, as a
-// source with none asked for yet counts as loaded. Not for a link (plain
-// black): the map moves there once it has loaded, and the picture would show
-// the wrong place first.
+// source with none asked for yet counts as loaded. Also under plain black
+// for a saved view zoomed in close, which the map opens on and stays on. Not
+// when the map moves once it has loaded: a spot or forecast link goes to its
+// place, and a part of the Bay without a saved view is framed (fitRegion);
+// the picture would show the wrong place first.
 function earlyPicture() {
-  if (intro.phase() !== 'wait' || intro.mode() !== 'outline') return;
+  const moves = LINK_SPOT || LINK_FC || (region !== 'all' && !savedAt());
+  if (intro.phase() !== 'wait' || moves) return;
   const chart = `bay${SUF(GROUP)}`, fill = `waterfill${SUF(GROUP)}`, got = new Set();
   const want = () => (base === 'topo' ? ['usgsTopo'] : base === 'sat' ? ['usgsImg', fill] : [chart, fill]).filter(id => map.getSource(id));
   const check = e => {
