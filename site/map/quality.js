@@ -179,8 +179,9 @@ export function createQuality({ search = location.search, storage = globalThis.l
     on(name) {
       if (!(name in FLAGS)) throw new Error(`no quality flag ${name}`);
       if (tier !== 'high' || !FLAGS[name] || st.fxOff.has(name)) return false;
-      // A visitor who asked their browser to save data gets no extra imagery bytes.
-      if ((name === 'hd' || name === 'underlay') && saveData) return false;
+      // A visitor who asked their browser to save data gets none of the extra
+      // downloads: no sharper imagery, no depth, no sharp shoreline.
+      if ((name === 'hd' || name === 'underlay' || name === 'depth' || name === 'shore') && saveData) return false;
       return true;
     },
     onChange(fn) { fns.add(fn); return () => fns.delete(fn); },
