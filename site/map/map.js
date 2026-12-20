@@ -1923,10 +1923,11 @@ function setSheet(state) {
 }
 function renderPeek() {
   const pk = $('#peek'); if (!R || !report) return;
-  const open = sheet === 'closed' && !wide() ? h('span.sub', ' ▲') : '';
+  const up = () => h('i.up', { 'aria-hidden': 'true' }, '▲'); // drawn by map.css (UI polish, stage 3)
+  const open = sheet === 'closed' && !wide() ? h('span.sub', ' ', up()) : '';
   if (ctx?.kind === 'spot') {
     const p = placeById(ctx.id), s = rateById(ctx.id)?.sc[hour];
-    pk.replaceChildren(p ? p.name : '', wordTag(s ?? null, hour, s != null && partAt(rateById(ctx.id))), flagEl(ctx.id), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ▲') : '');
+    pk.replaceChildren(p ? p.name : '', wordTag(s ?? null, hour, s != null && partAt(rateById(ctx.id))), flagEl(ctx.id), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ', up()) : '');
   } else if (ctx?.kind === 'station') { const n = stationView(ctx.id, ctx.key)[0]?.textContent; pk.replaceChildren(n || 'Station', open); }
   else if (ctx?.kind === 'point') pk.replaceChildren('A point on the water', open);
   else pk.replaceChildren(...summary(), open);
@@ -2417,7 +2418,7 @@ if (!days.includes(today)) { days.push(today); store.set('nvr-hot-days', days.sl
 $('#joinbar').addEventListener('submit', e => { e.preventDefault(); const v = $('#joinbar-email').value.trim(); $('#joinbar-email').value = ''; openJoin(v); });
 function renderJoinbar() {
   const bar = $('#joinbar');
-  if (joined) { bar.classList.remove('folded'); bar.classList.add('done'); bar.replaceChildren(h('span.done-tx', '✓ You’re on the NVR Baits list')); }
+  if (joined) { bar.classList.remove('folded'); bar.classList.add('done'); bar.replaceChildren(h('span.done-tx', h('i.ok', { 'aria-hidden': 'true' }, '✓'), ' You’re on the NVR Baits list')); }
 }
 // ---------- The join bar folds (customer panel C4, T10; Corey, 19 Dec 2026) ----------
 // On a phone the bar, the time bar and an open panel left a thin strip of
