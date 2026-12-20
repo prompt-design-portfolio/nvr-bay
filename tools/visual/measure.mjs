@@ -54,9 +54,11 @@ const RECORDER = () => {
     if (!m.topSpots && document.querySelector('#top li')) m.topSpots = n;
     if (!m.mapReady && document.body?.dataset.mapReady) m.mapReady = n; };
   new MutationObserver(mark).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-map-ready'] });
-  const rec = window.__rec = { on: false, t: [], lt: [] };
+  const rec = window.__rec = { on: false, t: [], lt: [], run: 0 };
   try { new PerformanceObserver(l => { if (rec.on) for (const e of l.getEntries()) rec.lt.push(e.duration); }).observe({ type: 'longtask' }); } catch { /* none */ }
-  window.__recStart = () => { rec.on = true; rec.t = []; rec.lt = []; const loop = ts => { if (!rec.on) return; rec.t.push(ts); requestAnimationFrame(loop); }; requestAnimationFrame(loop); };
+  // One loop per recording: a stop then a start within a frame would otherwise
+  // leave the old loop running beside the new one, counting every frame twice.
+  window.__recStart = () => { const run = ++rec.run; rec.on = true; rec.t = []; rec.lt = []; const loop = ts => { if (!rec.on || run !== rec.run) return; rec.t.push(ts); requestAnimationFrame(loop); }; requestAnimationFrame(loop); };
   window.__recStop = () => { rec.on = false; return { t: rec.t, lt: rec.lt }; };
 };
 // Frame rates need the page's own animation frames: only Date is moved (clock 'shim').
