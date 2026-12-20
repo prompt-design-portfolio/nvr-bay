@@ -1,11 +1,12 @@
 // The forecast layer's arithmetic that needs no browser (site/map/fcgl.js and
 // site/map/fctrails.js, Stage 4): the High streaks' quick blend gives the
-// same numbers as the Standard one, and the High particle count. The
-// drawing itself is checked in a real browser by tests/streaks.browser.mjs.
+// same numbers as the Standard one, the High particle count, and the wave
+// arrows' brightness on High. The drawing itself is checked in a real
+// browser by tests/streaks.browser.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blend } from '../site/map/fcgl.js';
-import { blendInto, hiCount, TRAILS } from '../site/map/fctrails.js';
+import { blendInto, hiCount, pulse, overAlpha, TRAILS } from '../site/map/fctrails.js';
 
 // A small random generator with a seed, so a failure can be repeated.
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -52,4 +53,27 @@ test('High draws about five times the Standard streaks, within its bounds, and h
   assert.equal(hiCount(100, 100), TRAILS.min);
   assert.equal(hiCount(2560, 1440), TRAILS.max);
   assert.ok(TRAILS.showMs >= 1800 && TRAILS.showMs <= 2000 && TRAILS.showMs <= (TRAILS.ring - 2) * TRAILS.pushMs, 'a trail of about 1.9 s, which the ring always holds');
+});
+
+test('High wave arrows: as bright on average as Standard\'s, as bright at the peak, and dark when they jump back', () => {
+  const n = 100000; let sum = 0, top = 0, std = 0;
+  for (let i = 0; i < n; i++) { const ph = (i + 0.5) / n, a = pulse(ph); sum += a; top = Math.max(top, a); std += 0.3 + 0.65 * Math.sin(Math.PI * ph) ** 2; }
+  assert.ok(Math.abs(sum / n - std / n) < 0.001, `average ${(sum / n).toFixed(4)} against Standard's ${(std / n).toFixed(4)}`);
+  assert.ok(Math.abs(top - 0.95) < 1e-6, 'the same peak');
+  assert.equal(pulse(0), 0); assert.ok(pulse(0.9999) < 0.01 && pulse(0.0001) < 0.01, 'dark at the jump');
+});
+
+test('arrows drawn over one another during a fade keep their brightness where they are the same', () => {
+  // Coverage after drawing sets one over another (premultiplied, "over").
+  const cover = list => 1 - list.reduce((p, x) => p * (1 - x), 1);
+  for (const a of [0.9, 0.5, 0.3]) {
+    for (const w of [0, 0.1, 0.5, 0.9, 1]) {
+      const two = [overAlpha(a, 1 - w, 0), overAlpha(a, w, 1 - w)];
+      assert.ok(Math.abs(cover(two) - a) < 1e-9, `two sets at ${w}: ${cover(two)} against ${a}`);
+      const four = [[0.3, 0], [0.2, 0.3], [0.4, 0.5], [0.1, 0.9]].map(([ww, before]) => overAlpha(a, ww, before));
+      assert.ok(Math.abs(cover(four) - a) < 1e-9, 'four sets');
+    }
+    // An arrow in one set only fades with that set's weight.
+    assert.ok(Math.abs(overAlpha(a, 0.25, 0) - a * 0.25) < 1e-12);
+  }
 });

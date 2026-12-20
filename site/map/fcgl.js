@@ -17,7 +17,7 @@
 // cost far less than the map's own drawing.
 
 import { waterTexture, waterVersion, waterBox, isWater, GLSL_WATER, WBOX } from './watermask.js';
-import { createHiStreaks, hiCount, TRAILS } from './fctrails.js';
+import { createHiStreaks, hiCount, blendInto, pulse, overAlpha, TRAILS } from './fctrails.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -126,7 +126,12 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // hi: the streaks drawn on the graphics chip (fctrails.js), made the first
   // time they are needed; hiOff: why they are not used for the rest of the
   // visit ('failed', or 'slow' when the page could not step down).
-  let isGl2 = false, hi = null, hiOff = null, hiSlow = 0, vrefSnap = true, drewGpu = false;
+  let isGl2 = false, hi = null, hiOff = null, hiSlow = 0, vrefSnap = true, drewGpu = false, lastMoving = null;
+  // Arrow fades: the spacing shown and the one before it, when that changed;
+  // when the layer went still, and what was moving then.
+  let latNow = 0, latPrev = 0, latT0 = -1e9, stillT0 = -1e9, stillFrom = null, fadesStarted = 0, fadeB = null;
+  const FADE = { lattice: 250, still: 400 };
+  const bs = [0, 0, 0];
 
   function program(vs, fs) {
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
@@ -253,6 +258,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
           inst.draw(gl.TRIANGLE_STRIP, 0, 4, count);
         }
       }
+      // What moved in this frame, for a fade to still arrows (High).
+      lastMoving = inst && vec && !still ? (cfg.mode === 'streaks' ? (drewGpu ? 'gpu' : 'cpu') : 'waves') : null;
       if (vao) inst.bind(null);
       cpuMs.push(performance.now() - now); if (cpuMs.length > 120) cpuMs.shift();
       watchSpeed();
@@ -373,17 +380,40 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   }
 
   // ---------- High only (Stage 4): on Standard none of this draws ----------
-  // The streaks the High way, on the graphics chip. False when this frame's
-  // marks are to be drawn the Standard way (Standard, arrows, WebGL 1, a
-  // failure).
+  // The marks the High way: the streaks drawn on the graphics chip, and
+  // arrows that fade rather than pop. False when this frame's marks are to be
+  // drawn the Standard way (Standard, reduced motion, WebGL 1, a failure).
   function highMarks(map, M, at, now, dt, wtex) {
     drewGpu = false;
     if (hi && !fx('streaks')) dropHi();   // stepped down since the last frame
     const moving = !still && cfg.mode === 'streaks';
-    if (!moving || !hiReady()) return false;
+    if (moving && !hiReady()) return false;
+    const fxMarks = fx('marks') && !reducedNow();
+    if (!moving && !fxMarks) return false;
     const c = map.getCenter(), cx = merX(c.lng), cy = merY(c.lat);
-    try { lastCount = hiDraw(map, M, at, dt, cx, cy, wtex, 1); drewGpu = true; return true; } catch (e) { hiFailed(e); return false; }
+    if (moving) {
+      try { lastCount = hiDraw(map, M, at, dt, cx, cy, wtex, 1); drewGpu = true; return true; } catch (e) { hiFailed(e); return false; }
+    }
+    // Still arrows, or moving wave arrows; during a fade to still, what was
+    // moving fades out under them.
+    let n = 0;
+    const g = stillFrom ? ease((now - stillT0) / FADE.still) : 1;
+    if (g >= 1) stillFrom = null;
+    if (stillFrom === 'gpu' && hi) {
+      try { n += hiDraw(map, M, at, dt, cx, cy, wtex, 1 - g); } catch (e) { hiFailed(e); }
+    } else if (stillFrom === 'cpu') {
+      const k = streaks(map, dt, cx, cy);
+      for (let j = 0; j < k; j++) { segData[j * 8 + 4] *= 1 - g; segData[j * 8 + 5] *= 1 - g; }
+      if (k) segDraw(k, M, at, cx, cy, wtex);
+      n += k;
+    }
+    const k = arrowsFx(map, now, cx, cy, stillFrom === 'gpu' || stillFrom === 'cpu' ? g : 1, stillFrom === 'waves' ? g : 1);
+    if (k) segDraw(k, M, at, cx, cy, wtex);
+    lastCount = n + k;
+    return true;
   }
+  const ease = x => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+  function fading() { const t = performance.now(); return t - latT0 < FADE.lattice || (!!stillFrom && t - stillT0 < FADE.still); }
   function hiReady() {
     if (hi) return true;
     if (hiOff || !isGl2 || !gl || !fx('streaks')) return false;
@@ -430,24 +460,101 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     }, 0);
     return true;
   }
+  // Segments in segData, drawn as the Standard marks are.
+  function segDraw(count, M, at, cx, cy, wtex) {
+    gl.useProgram(segP.p); inst.bind(vao.seg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.enableVertexAttribArray(segP.loc.a_corner); gl.vertexAttribPointer(segP.loc.a_corner, 2, gl.FLOAT, false, 0, 0); inst.div(segP.loc.a_corner, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, segBuf); gl.bufferData(gl.ARRAY_BUFFER, segData.subarray(0, count * 8), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(segP.loc.a_seg); gl.vertexAttribPointer(segP.loc.a_seg, 4, gl.FLOAT, false, 32, 0); inst.div(segP.loc.a_seg, 1);
+    gl.enableVertexAttribArray(segP.loc.a_tw); gl.vertexAttribPointer(segP.loc.a_tw, 4, gl.FLOAT, false, 32, 16); inst.div(segP.loc.a_tw, 1);
+    gl.uniformMatrix4fv(segP.loc.u_m, false, M); gl.uniform4fv(segP.loc.u_c, at(cx, cy));
+    gl.uniform2f(segP.loc.u_half, gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 2);
+    gl.uniform3fv(segP.loc.u_color, STREAK);
+    gl.uniform2f(segP.loc.u_center, cx, cy); gl.uniform4fv(segP.loc.u_wbox, WBOX);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(segP.loc.u_w, 3); gl.uniform1f(segP.loc.u_wo, wtex ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
+    inst.draw(gl.TRIANGLE_STRIP, 0, 4, count);
+  }
+  // arrows(), with fades: the old hour's arrows give way to the new hour's
+  // over the wash's blend; when the spacing changes with the zoom, one
+  // spacing fades into the other; moving wave arrows are dark as they jump
+  // back; and moving arrows fade into still ones. Only the brightness
+  // changes: places, shapes, sizes, widths and colour are arrows()'s own.
+  // w: the weight of all the arrows (below 1 while streaks fade out over
+  // them); g: how far moving wave arrows have faded into still ones.
+  function arrowsFx(map, now, cx, cy, w = 1, g = 1) {
+    const v = viewOf(map); if (!(v.e > v.w && v.n > v.s)) return 0;
+    const degPerPx = 360 / v.world, base = cfg.grid.step * cfg.stride;
+    const step = base * 2 ** Math.round(Math.log2(Math.max(1e-6, 58 * degPerPx / base)));
+    if (!latNow) { latNow = step; latT0 = -1e9; } else if (step !== latNow) {
+      // Back to the spacing it was leaving: the fade turns round where it is.
+      const f = ease((now - latT0) / FADE.lattice);
+      latT0 = step === latPrev && f < 1 ? now - (1 - f) * FADE.lattice : now;
+      latPrev = latNow; latNow = step; fadesStarted++; kick();
+    }
+    const f = ease((now - latT0) / FADE.lattice);
+    const hours = A && B && A !== B && A.vec ? [[A.vec, 1 - mix], [vec, mix]] : [[vec, 1]];
+    if (hours.length > 1 && fadeB !== B) { fadeB = B; fadesStarted++; }
+    const steps = f < 1 ? [[latPrev, 1 - f], [latNow, f]] : [[latNow, 1]];
+    const moves = !still ? [[true, 1]] : g < 1 ? [[true, 1 - g], [false, g]] : [[false, 1]];
+    const fine = Math.min(latNow, f < 1 ? latPrev : latNow);
+    const need = (Math.ceil((v.e - v.w) / fine) + 2) * (Math.ceil((v.n - v.s) / (fine * 0.78)) + 2) * 3 * 8 * hours.length * steps.length * moves.length;
+    if (segData.length < need) segData = new Float32Array(need);
+    let n = 0, before = 0;
+    for (const [mv, wm] of moves) for (const [vx, wh] of hours) for (const [st, ws] of steps) {
+      const ww = wm * wh * ws * w;
+      if (ww > 0.002) n = lattice(v, vx, st, mv, now, cx, cy, ww, before, n);
+      before += ww;
+    }
+    return n;
+  }
+  // One set of arrows (arrows()'s loop) at weight ww, after sets weighing `before`.
+  function lattice(v, vx, step, move, now, cx, cy, ww, before, n) {
+    const stepLat = step * 0.78, wpx = 1 / v.world, g = cfg.grid;
+    const seg = (x0, y0, x1, y1, a, w0, w1) => { const j = n * 8; segData[j] = x0; segData[j + 1] = y0; segData[j + 2] = x1; segData[j + 3] = y1; segData[j + 4] = a; segData[j + 5] = a; segData[j + 6] = w0 * v.dpr; segData[j + 7] = w1 * v.dpr; n++; };
+    for (let lat = g.lat1 - Math.ceil((g.lat1 - v.n) / stepLat) * stepLat; lat >= v.s; lat -= stepLat) {
+      for (let lon = g.lon0 + Math.ceil((v.w - g.lon0) / step) * step; lon <= v.e; lon += step) {
+        if (!blendInto(vx, lon, lat, bs) || !isWater(lon, lat)) continue;
+        const len = Math.hypot(bs[0], bs[1]); if (!(len > 0)) continue;
+        const ux = bs[0] / len, uy = -bs[1] / len;
+        const L = 9 + 7 * Math.min(1, bs[2] / cfg.vmax * 1.6);
+        let mx = merX(lon) - cx, my = merY(lat) - cy, a = 0.9;
+        if (move) {
+          const along = (merX(lon) * ux + merY(lat) * uy) * v.world;
+          const ph = ((now / 3400 - along / 190) % 1 + 1) % 1;
+          a = pulse(ph); mx += ux * (ph - 0.5) * 12 * wpx; my += uy * (ph - 0.5) * 12 * wpx;
+        }
+        a = overAlpha(a, ww, before); if (!(a > 0.003)) continue;
+        const tipx = mx + ux * L * wpx, tipy = my + uy * L * wpx;
+        seg(mx - ux * L * wpx, my - uy * L * wpx, tipx, tipy, a, 1.2, 2);
+        const hx = 7 * wpx, c = -0.82, sn = 0.57;
+        seg(tipx, tipy, tipx + (ux * c - uy * sn) * hx, tipy + (uy * c + ux * sn) * hx, a, 2, 1.4);
+        seg(tipx, tipy, tipx + (ux * c + uy * sn) * hx, tipy + (uy * c - ux * sn) * hx, a, 2, 1.4);
+      }
+    }
+    return n;
+  }
   // For the tests and the measuring tools: which way the streaks were drawn
   // ('gpu' on High, else 'cpu'), how many particles are alive, how far back
-  // a trail reaches (ms), and heads(): the particles' places and
+  // a trail reaches (ms), the arrow fades started, a sum of the arrows last
+  // drawn (to compare two drawings), and heads(): the particles' places and
   // ages, asked for only by the tests (a function, so it is not copied into
   // the measuring tools' records).
   function highStats() {
     let live = 0; if (!drewGpu && life) for (let i = 0; i < N; i++) if (life[i] > 0) live++;
+    let sum = 0; if (!drewGpu) for (let j = 0; j < lastCount * 8 && j < segData.length; j++) sum += segData[j];
     const heads = () => {
       if (drewGpu && hi) return hi.heads();
       const out = []; if (px) for (let i = 0; i < N && out.length < 400; i++) if (life[i] > 0) out.push([i, px[i], py[i], age[i]]);
       return out;
     };
     return { path: drewGpu ? 'gpu' : 'cpu', live: drewGpu && hi ? hi.live : live, trail: drewGpu ? TRAILS.showMs : TRAIL * TRAIL_MS,
-      held: !!hi, hiSlow, hiOff, slow, heads };
+      held: !!hi, hiSlow, hiOff, slow, fades: fadesStarted, sum, heads };
   }
 
   const transitioning = () => A && B && A !== B;
-  const running = () => !!(cfg && B && canRun() && !document.hidden && (!still || transitioning()));
+  const running = () => !!(cfg && B && canRun() && !document.hidden && (!still || transitioning() || fading()));
   // The layer asks the map to redraw about 30 times a second: enough for
   // smooth streaks, and half the work of redrawing on every screen refresh.
   // While a finger moves the map, the map redraws itself and the layer
@@ -472,7 +579,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       texOf.clear(); lutTex = null; cfg = c; A = B = null; vec = null; mix = 0; simT = 0; slow = 0; frameMs.length = 0;
       if (px) for (let i = 0; i < N; i++) life[i] = 0;
       // High: the streaks go with the old layer, and the pace starts true.
-      vrefSnap = true; hiSlow = 0; drewGpu = false;
+      vrefSnap = true; hiSlow = 0; drewGpu = false; latNow = latPrev = 0; latT0 = stillT0 = -1e9; stillFrom = lastMoving = fadeB = null;
       if (hi) { if (c) hi.kill(); else { hi.free(); hi = null; } }
       kick();
     },
@@ -484,7 +591,12 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       vec = v; simT = 0;
       kick();
     },
-    setStill(on) { still = on; frameMs.length = 0; kick(); },
+    setStill(on) {
+      // High: a layer that goes still fades from what was moving to the still arrows.
+      if (!on) stillFrom = null;
+      else if (!still && lastMoving && fx('marks') && !reducedNow()) { stillFrom = lastMoving; stillT0 = performance.now(); fadesStarted++; }
+      still = on; frameMs.length = 0; kick();
+    },
     moved() { simT = 0; kick(); },
     kick,
     stop() { if (raf) cancelAnimationFrame(raf); raf = null; lastT = 0; },
@@ -497,6 +609,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     // ones start already under way, so the map is never empty.
     tierChanged() {
       if (!fx('streaks')) dropHi();
+      if (!fx('marks')) { stillFrom = null; latT0 = -1e9; }
       kick();
     },
   };

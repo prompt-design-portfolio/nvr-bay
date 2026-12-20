@@ -71,6 +71,21 @@ export function blendInto(vec, lon, lat, out) {
   return true;
 }
 
+// Wave arrows on High (quality.js 'marks'): brightness over each arrow's
+// phase. As bright on average as the Standard pulse (0.3 + 0.65 sin², mean
+// 0.625), and as bright at its peak (0.95), but dark at the moment an arrow
+// jumps back to the start of its slide, so the jump is never seen.
+export const PULSE_POW = 0.8961;
+export const pulse = ph => 0.95 * Math.sin(Math.PI * ph) ** PULSE_POW;
+
+// Several sets of arrows drawn one over another while one picture gives way
+// to the next (an hour to the next, one spacing to the next): the alpha of
+// an arrow of brightness `a` in a set of weight `w`, when the sets drawn
+// before it weigh `before` in all. An arrow that is the same in every set
+// then keeps its brightness all through, and one in a single set fades with
+// its weight.
+export const overAlpha = (a, w, before) => a * w / Math.max(0.05, 1 - a * before);
+
 const R = TRAILS.ring;
 const TRAIL_VS = `#version 300 es
 precision highp float;
