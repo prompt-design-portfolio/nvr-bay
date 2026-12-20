@@ -290,13 +290,27 @@ test('camera on High: a spot chosen from the open list waits for the sheet to cl
     await tick(page, 'a.skip');                       // the list, full height
     await page.waitForTimeout(500);
     const z0 = await page.evaluate(() => window.__nvrMap().getZoom());
-    // The list's own way to a spot: select it and close the sheet.
-    await page.evaluate(id => { const b = document.createElement('button'); b.dataset.spot = id; document.querySelector('#sheet-body').append(b); b.click(); b.remove(); }, SPOT.id);
-    // The fly waits until the sheet is down (280 ms): the zoom has not
-    // changed before then (on High the sheet's own slide may glide the picture).
-    const early = await page.evaluate(() => new Promise(r => setTimeout(() => r(window.__nvrMap().getZoom()), 200)));
-    assert.equal(early, z0, 'the camera waits for the sheet');
-    await page.waitForFunction(z => Math.abs(window.__nvrMap().getZoom() - z) > 0.01, z0, { timeout: 3000 });
+    // The list's own way to a spot: select it and close the sheet. Watched
+    // by the map's own events, not the clock (a timer here can fire late,
+    // after the move has rightly begun): until the fly starts the zoom does
+    // not change, and when it starts the map already has its final height.
+    await page.evaluate(id => {
+      const m = window.__nvrMap(), z = m.getZoom(), w = window.__cam = { start: null, zoomedEarly: false };
+      const onMove = () => { if (!w.start && Math.abs(m.getZoom() - z) > 1e-6) w.zoomedEarly = true; };
+      m.on('move', onMove);
+      m.once('zoomstart', () => { w.start = { h: m.getContainer().clientHeight, z: m.getZoom(), after: performance.now() - w.t0, sliding: window.nvrSheetFx.state().running }; m.off('move', onMove); });
+      w.t0 = performance.now();
+      const b = document.createElement('button'); b.dataset.spot = id; document.querySelector('#sheet-body').append(b); b.click(); b.remove();
+    }, SPOT.id);
+    await page.waitForFunction(z => Math.abs(window.__nvrMap().getZoom() - z) > 0.01, z0, { timeout: 5000 });
+    const cam = await page.evaluate(() => window.__cam);
+    assert.ok(cam.start, 'the fly started');
+    assert.equal(cam.zoomedEarly, false, 'the zoom did not change before the fly started');
+    assert.ok(Math.abs(cam.start.z - z0) < 1e-6, `the fly started from the zoom before the tap (${cam.start.z} against ${z0})`);
+    // It waited for the sheet: 280 ms at least (a late timer only adds to
+    // this), and the sheet's slide had ended.
+    assert.ok(cam.start.after >= 270, `the fly started ${Math.round(cam.start.after)} ms after the tap`);
+    assert.equal(cam.start.sliding, false, 'the sheet had stopped sliding');
     const t0 = Date.now();
     await page.waitForFunction(() => !window.__nvrMap().isMoving(), null, { timeout: 10000 });
     const took = Date.now() - t0;
@@ -308,8 +322,47 @@ test('camera on High: a spot chosen from the open list waits for the sheet to cl
     assert.ok(Math.hypot(r.dx, r.dy) <= 2, `the spot is in the middle of the map (${r.dx.toFixed(1)}, ${r.dy.toFixed(1)} px off)`);
     assert.ok(r.z > z0 && Math.abs(r.z - 12.5) < 0.01, `zoomed to the reef's zoom (${r.z})`);
     assert.ok(took >= 300 && took <= 2500, `the move took ${took} ms (software graphics, so loose bounds)`);
+    // The sheet was down when the fly began: the map's height then is its height now.
+    assert.equal(cam.start.h, await page.evaluate(() => window.__nvrMap().getContainer().clientHeight), 'the fly began once the map had its new size');
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
+});
+
+// Each new visual can be switched off alone (?fx=-flag) and the map still
+// works: the camera and the sheet's slide never undo each other. With the
+// camera off the move is today's (Standard's): it starts at once, while the
+// sheet closes, so it lands where Standard lands, half the map's growth above
+// the middle; the camera flag is what brings it to the middle.
+async function landing(query) {
+  const SPOT = { id: 'cedar-point-artificial-reef-reef', lon: -76.37878, lat: 38.31224 };
+  const ctx = await context();
+  try {
+    const page = await open(ctx, query);
+    await ready(page);
+    await tick(page, 'a.skip');
+    await page.waitForTimeout(500);
+    const z0 = await page.evaluate(() => window.__nvrMap().getZoom());
+    await page.evaluate(id => { const b = document.createElement('button'); b.dataset.spot = id; document.querySelector('#sheet-body').append(b); b.click(); b.remove(); }, SPOT.id);
+    await page.waitForFunction(z => Math.abs(window.__nvrMap().getZoom() - z) > 0.01, z0, { timeout: 5000 });
+    await page.waitForFunction(() => !window.__nvrMap().isMoving() && !window.nvrSheetFx.state().running, null, { timeout: 15000 });
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(p => {
+      const m = window.__nvrMap(), c = m.getContainer(), q = m.project([p.lon, p.lat]);
+      return { dx: q.x - c.clientWidth / 2, dy: q.y - c.clientHeight / 2, z: m.getZoom(), h: c.clientHeight, off: window.nvrQuality.info().off };
+    }, SPOT);
+    assert.deepEqual(page.errors, [], query);
+    return r;
+  } finally { await ctx.close(); }
+}
+test('any one of camera and sheet off alone: a spot chosen from the open list is still flown to, as on Standard or better', async () => {
+  const std = await landing('quality=standard'), noCam = await landing('quality=high&fx=-camera'), noSheet = await landing('quality=high&fx=-sheet');
+  assert.ok(noCam.off.includes('camera') && noSheet.off.includes('sheet'), 'the flags are off');
+  for (const [k, r] of [['Standard', std], ['camera off', noCam], ['sheet off', noSheet]]) {
+    assert.ok(Math.abs(r.z - 12.5) < 0.01, `${k}: at the reef's zoom (${r.z})`);
+    assert.ok(Math.abs(r.dx) < r.h && r.dy > -r.h / 2 && r.dy < r.h / 2, `${k}: the spot is on the map (${r.dx.toFixed(1)}, ${r.dy.toFixed(1)})`);
+  }
+  assert.ok(Math.hypot(noSheet.dx, noSheet.dy) <= 2, `sheet off: in the middle (${noSheet.dx.toFixed(1)}, ${noSheet.dy.toFixed(1)} px off)`);
+  assert.ok(Math.hypot(noCam.dx - std.dx, noCam.dy - std.dy) <= 2, `camera off: where Standard puts it (${noCam.dx.toFixed(1)}, ${noCam.dy.toFixed(1)} against ${std.dx.toFixed(1)}, ${std.dy.toFixed(1)})`);
 });
 
 test('camera under reduced motion: the same spot is reached at once', async () => {
