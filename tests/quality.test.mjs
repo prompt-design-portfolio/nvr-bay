@@ -80,9 +80,10 @@ test('on(): every flag is off on standard, on on high, and off when switched off
   assert.throws(() => hi.on('nope'));
 });
 
-test('on(): a visitor saving data gets no extra imagery', () => {
+test('on(): a visitor saving data gets no extra downloads: no sharper imagery, depth or sharp shoreline', () => {
   const q = createQuality({ search: '?quality=high', storage: memory(), saveData: true });
-  assert.equal(q.on('hd'), false); assert.equal(q.on('underlay'), false); assert.equal(q.on('grade'), FLAGS.grade);
+  for (const f of ['hd', 'underlay', 'depth', 'shore']) assert.equal(q.on(f), false, f);
+  assert.equal(q.on('grade'), FLAGS.grade);
 });
 
 test('stepDown: goes to standard once, saves it, tells listeners, never goes back up', () => {

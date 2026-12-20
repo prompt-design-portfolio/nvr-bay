@@ -80,6 +80,37 @@ const store = {
 // standard the map as it was. The satellite picture follows it (imagery.js).
 const QUALITY = createQuality();
 const imagery = createImagery({ getMap: () => map, quality: QUALITY });
+// A visual of the high tier whose code is loaded only on High, once the first
+// view has loaded and the tier is settled (flag: its quality.js flag): the
+// first load and the standard tier download none of it. Until then it
+// answers as off, and the background chosen is passed on when it arrives.
+function highOnly(flag, load, off) {
+  let mod = null, b = null;
+  return {
+    start() {
+      map.once('idle', () => QUALITY.settled().then(() => {
+        if (!QUALITY.on(flag)) return;
+        // Its own start waits for the map's next idle: a repaint brings one.
+        load().then(m => { mod = m; if (b) mod.applyBase(b); mod.start(); map?.triggerRepaint(); }).catch(() => {});
+      }));
+    },
+    applyBase(x) { b = x; mod?.applyBase(x); },
+    state: () => (mod ? mod.state() : { want: QUALITY.on(flag), base: b, ...off() }),
+  };
+}
+// Depth-shaded water on the high tier (depth.js), from our own tiles of NOAA's
+// BlueTopo (tools/depth/build-depth.py), over the Bay and the tidal Potomac.
+const depthShade = highOnly('depth', () => import('./depth.js').then(({ createDepth }) =>
+  createDepth({ getMap: () => map, quality: QUALITY, url: `pmtiles://${new URL('depth.pmtiles', location.href).href}` })), () => ({ state: 'off' }));
+// A crisp shoreline over the satellite on the high tier (shore.js): each
+// group's coarse chart water drawn sharp, and its fill taken back from the
+// land. Every group with its fill on the map is listed, with whether its
+// charts are there too: only those get the sharp water, and the others'
+// fills leave their water to them where the fills overlap.
+const shoreGroups = () => allGroups().filter(g => map?.getSource(`waterfill${SUF(g)}`)).map(g => ({
+  id: g.id, suf: SUF(g), tiles: g.files.tiles ? new URL(gfile('tiles', g), location.href).href : null, charts: !!(g.files.tiles && map.getSource(`bay${SUF(g)}`)) }));
+const shore = highOnly('shore', () => import('./shore.js').then(({ createShore }) => createShore({ getMap: () => map, quality: QUALITY, groups: shoreGroups })),
+  () => ({ groups: {}, failed: [], settled: true, fills: Object.fromEntries(shoreGroups().map(g => [g.suf, map.getSource(`waterfill${g.suf}`).url.split('/').pop()])) }));
 // What the visitor was looking at, kept on this device between visits (red
 // team P12): the hour they chose (only while it is still ahead), the open
 // spot, the layers and the Hot Map switch, and the map's position and zoom.
@@ -538,7 +569,7 @@ function initMap() {
   map.on('load', () => {
     applyBase(base);
     // Measure this phone once the map is first still, then the sharp picture (high tier).
-    QUALITY.start(map); imagery.start();
+    QUALITY.start(map); imagery.start(); depthShade.start(); shore.start();
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
     const sg = spotsGeo();
     map.addSource('spots', { type: 'geojson', data: sg });
@@ -2600,7 +2631,7 @@ let base = ['sat', 'topo', 'chart'].includes(store.get(BASE_KEY)) ? store.get(BA
 function applyBase(b) {
   base = b; if (!map?.getLayer) return;
   const vis = (ids, on) => { for (const id of ALLG(ids)) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
-  imagery.applyBase(b); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
+  imagery.applyBase(b); depthShade.applyBase(b); shore.applyBase(b); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
   vis(['land4', 'land5'], b === 'chart');
   // Over the satellite, NOAA's coarse chart (band 4) is left out: it runs over
   // land that only the fine chart's land covers. The navy fill covers that water.
@@ -2769,7 +2800,7 @@ window.nvrFly = c => map?.jumpTo({ center: c });
 // For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
 window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 // The quality tier: how it was chosen and every step down (tests, ?quality=probe).
-window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), stepDown: why => QUALITY.stepDown(why) };
+window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), depth: () => depthShade.state(), shore: () => shore.state(), stepDown: why => QUALITY.stepDown(why) };
 // The map's camera, for the test that it stays flat and north up.
 window.nvrCamera = () => (map ? { bearing: map.getBearing(), pitch: map.getPitch(), maxPitch: map.getMaxPitch() } : null);
 window.nvrView = () => (map ? { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat } : null);

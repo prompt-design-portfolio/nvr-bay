@@ -26,6 +26,8 @@ export const FLAGS = Object.freeze({
   underlay: true,  // a coarse copy of the imagery under the sharp one, so panning never shows bare ground
   grade: true,     // the imagery's colour grade
   fade: true,      // tile fade-in and the ground colour matched to the imagery
+  depth: true,     // depth-shaded water from NOAA BlueTopo (depth.js)
+  shore: true,     // a crisp shoreline over the satellite: the charts' water drawn sharp, the fill taken back (shore.js)
 });
 
 export const REMEASURE_MS = 14 * 864e5;
@@ -177,8 +179,9 @@ export function createQuality({ search = location.search, storage = globalThis.l
     on(name) {
       if (!(name in FLAGS)) throw new Error(`no quality flag ${name}`);
       if (tier !== 'high' || !FLAGS[name] || st.fxOff.has(name)) return false;
-      // A visitor who asked their browser to save data gets no extra imagery bytes.
-      if ((name === 'hd' || name === 'underlay') && saveData) return false;
+      // A visitor who asked their browser to save data gets none of the extra
+      // downloads: no sharper imagery, no depth, no sharp shoreline.
+      if ((name === 'hd' || name === 'underlay' || name === 'depth' || name === 'shore') && saveData) return false;
       return true;
     },
     onChange(fn) { fns.add(fn); return () => fns.delete(fn); },
