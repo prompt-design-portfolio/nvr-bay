@@ -495,8 +495,8 @@ test('the bottom sheet, both tiers: the page never resizes the map at the size i
       await page.evaluate(() => {
         const m = window.__nvrMap(), orig = m.resize.bind(m); window.__rz = [];
         m.resize = function (...a) {
-          const c = m.getContainer(), v = m.getCanvas();
-          const same = v.style.width === `${c.clientWidth}px` && v.style.height === `${c.clientHeight}px`;
+          const c = m.getContainer(), v = m.getCanvas(), r = m.getPixelRatio();
+          const same = v.style.width === `${c.clientWidth}px` && v.style.height === `${c.clientHeight}px` && v.width === Math.floor(c.clientWidth * r) && v.height === Math.floor(c.clientHeight * r);
           const by = (new Error().stack || '').split('\n')[2] || '';
           window.__rz.push({ same, h: c.clientHeight, ml: /maplibre-gl\.js/.test(by), by: by.trim() });
           return orig(...a);
@@ -510,6 +510,26 @@ test('the bottom sheet, both tiers: the page never resizes the map at the size i
       assert.deepEqual(page.errors, []);
     } finally { await ctx.close(); }
   }
+});
+
+test('a window moved to a sharper screen, same size: the map is drawn again at the new density', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  try {
+    const page = await open(ctx, 'quality=standard');
+    await ready(page);
+    // The browser reports twice the density and a resize, as when a window is
+    // dragged from a 1x monitor to a 2x laptop screen: its size is the same.
+    const got = await page.evaluate(async () => {
+      const m = window.__nvrMap(), c = m.getContainer(), v = m.getCanvas(), before = v.width;
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 2 });
+      dispatchEvent(new Event('resize'));
+      await new Promise(r => setTimeout(r, 400));
+      return { before, after: v.width, want: Math.floor(c.clientWidth * 2) };
+    });
+    assert.notEqual(got.before, got.want, 'the test starts at another density');
+    assert.equal(got.after, got.want, `the map's canvas at twice the density: ${JSON.stringify(got)}`);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
 });
 
 test('the bottom sheet part way: the map\'s picture always reaches the sheet, and what sits on its edge moves with the sheet', async () => {

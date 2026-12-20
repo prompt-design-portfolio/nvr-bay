@@ -2043,12 +2043,14 @@ function spotInView() {
 // A resize makes the map's canvas anew, draws it again and reports a move. A
 // sheet move asked for it four times at the same size: the slide itself, the
 // map's size watcher, the 280 ms timer and MapLibre's own watcher (which this
-// cannot reach). On both tiers; nothing on screen changes (Stage 3,
+// cannot reach). The pixel density counts too: a window moved to a sharper
+// screen keeps its size, and only a resize draws the map at the new density
+// (review, 20 Dec 2026). On both tiers; nothing on screen changes (Stage 3,
 // 20 Dec 2026).
 function fitMap() {
   if (!map) return;
-  const c = map.getContainer(), v = map.getCanvas();
-  if (v.style.width === `${c.clientWidth}px` && v.style.height === `${c.clientHeight}px`) return;
+  const c = map.getContainer(), v = map.getCanvas(), w = c.clientWidth, h = c.clientHeight, r = map.getPixelRatio();
+  if (v.style.width === `${w}px` && v.style.height === `${h}px` && v.width === Math.floor(w * r) && v.height === Math.floor(h * r)) return;
   map.resize();
 }
 function setSheet(state) {
