@@ -2441,6 +2441,7 @@ var jbReady = true;
 // On a short map with the panel raised there is no room for the chip
 // between the map's top buttons and the time bar: it steps aside, as the bar
 // always did on a short map, until there is room again (UI polish, decision 1).
+// Checked again whenever the top buttons move, as when a notice comes in (stage 3).
 function jbRoom() {
   const bar = $('#joinbar'), m = $('#mapwrap'); if (!bar || !m) return;
   const room = !m.classList.contains('short') || $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom >= 58;
@@ -2513,7 +2514,7 @@ function renderPrompt() {
   // aside until there is room again (red team P16, P28).
   const short = () => { const m = $('#mapwrap'), was = m.classList.contains('short'); if (m.classList.toggle('short', !wide() && m.clientHeight < 340) !== was) foldJoinbar(); jbRoom(); ctlRoom(); };
   short();
-  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => { placeTapCard(); ctlRoom(); }).observe($('.top-dock')); }
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => { placeTapCard(); ctlRoom(); jbRoom(); }).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 

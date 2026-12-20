@@ -173,6 +173,24 @@ for (const size of FIRST_VISIT) {
   });
 }
 
+// A notice that comes in after the page has opened (here a second line under
+// the warning) pushes the Hot Map switch down. On a short map the chip then
+// steps aside, as it does when the panel is raised, rather than lie under it.
+test('740 x 360: a notice that arrives later never leaves the chip under the Hot Map switch', async () => {
+  const { ctx, page } = await open({ w: 740, h: 360 });
+  // Notices are added until the Hot Map switch has come down to where the chip was.
+  const chipTop = await page.$eval('#jb-chip', e => e.getBoundingClientRect().top);
+  for (let i = 0; i < 4 && await page.$eval('#heat-btn', e => e.getBoundingClientRect().bottom) <= chipTop; i++) {
+    await page.evaluate(() => { const p = document.createElement('div'); p.className = 'pill info'; p.append(Object.assign(document.createElement('span'), { className: 'tx', textContent: 'No buoy is reporting in this part of the Bay. Tap the water for its forecast.' })); document.getElementById('banners').append(p); });
+    await page.waitForTimeout(300);
+  }
+  assert.ok(await page.$eval('#heat-btn', e => e.getBoundingClientRect().bottom) > chipTop, 'the switch came down past where the chip was');
+  await page.waitForTimeout(300);
+  const over = await page.evaluate(() => { const c = document.getElementById('jb-chip'), h = document.getElementById('heat-btn'); if (!c.getClientRects().length) return 0; const a = c.getBoundingClientRect(), b = h.getBoundingClientRect(); return Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) * Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)); });
+  assert.equal(over, 0, 'the chip and the Hot Map switch do not overlap');
+  await ctx.close();
+});
+
 // ---------- Pictures of every state ----------
 const HIDE_MAP = `#map canvas, #map .maplibregl-canvas-container { opacity: 0 !important; }
   #map, .mapwrap { background: #3d5566 !important; }
