@@ -1,0 +1,98 @@
+{
+ "built_from": "630 BlueTopo tiles",
+ "box": [
+  -77.4749999,
+  36.6,
+  -75.3,
+  39.675
+ ],
+ "zooms": {
+  "12": {
+   "tiles": 1170,
+   "bytes": 7608196,
+   "drawn_pixels": 73724751
+  },
+  "11": {
+   "tiles": 299,
+   "bytes": 2757588,
+   "drawn_pixels": 18017571
+  },
+  "10": {
+   "tiles": 84,
+   "bytes": 936970,
+   "drawn_pixels": 4347895
+  },
+  "9": {
+   "tiles": 24,
+   "bytes": 302018,
+   "drawn_pixels": 1029302
+  },
+  "8": {
+   "tiles": 9,
+   "bytes": 94358,
+   "drawn_pixels": 236415
+  },
+  "7": {
+   "tiles": 4,
+   "bytes": 28004,
+   "drawn_pixels": 51538
+  },
+  "6": {
+   "tiles": 1,
+   "bytes": 7170,
+   "drawn_pixels": 10323
+  },
+  "5": {
+   "tiles": 1,
+   "bytes": 1788,
+   "drawn_pixels": 1763
+  }
+ },
+ "bytes": 11702666,
+ "licences": [
+  {
+   "licence": "cc0-1.0",
+   "share_of_cells": 0.992775,
+   "providers": []
+  },
+  {
+   "licence": "cc-by-4.0",
+   "share_of_cells": 0.006332,
+   "providers": [
+    {
+     "provider": "Dominion Energy",
+     "surveys": [
+      "W00659_MB_50cm_MLLW_1of1",
+      "W00662_MB_50cm_MLLW_1of1"
+     ]
+    },
+    {
+     "provider": "Waterway Surveys & Engineering, Ltd.",
+     "surveys": [
+      "W00563_VB_4m_MLLW_1of1",
+      "W00726_VB_4m_MLLW_1of1",
+      "W00726_VB_4m_MLLW_1of1_interpolated",
+      "W00734_VB_4m_MLLW_1of1",
+      "W00734_VB_4m_MLLW_1of1_interpolated"
+     ]
+    }
+   ]
+  },
+  {
+   "licence": "none given",
+   "share_of_cells": 0.000893,
+   "providers": [
+    {
+     "provider": "DOC/NOAA/NOS/OCS -- Office of Coast Survey",
+     "surveys": [
+      "T00813",
+      "T00813.interpolated",
+      "T00814",
+      "T00814.interpolated",
+      "T00815"
+     ]
+    }
+   ]
+  }
+ ]
+}
