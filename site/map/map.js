@@ -53,6 +53,10 @@ const h = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
   return el;
 };
+// Pressed states (UI polish, stage 3): Safari on iPhone shows a control's
+// pressed look on a tap only when the page listens for touches. This listens
+// and does nothing else.
+document.addEventListener('touchstart', () => {}, { passive: true });
 const FMTTIME_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
 const fmtTime = iso => FMTTIME_F.format(new Date(iso)).toLowerCase().replace(':00', '');
 const FMTDAY_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' });

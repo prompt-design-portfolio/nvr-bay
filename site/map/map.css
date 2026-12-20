@@ -1374,3 +1374,81 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
   @media (max-width: 379px) { .tools .fc-open .fc-open-ic { width: 13px; height: 13px; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath fill-rule='evenodd' d='M0 0h13v13H0zM1 1v3h3V1zm4 0v3h3V1zm4 0v3h3V1zM1 5v3h3V5zm4 0v3h3V5zm4 0v3h3V5zM1 9v3h3V9zm4 0v3h3V9zm4 0v3h3V9z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath fill-rule='evenodd' d='M0 0h13v13H0zM1 1v3h3V1zm4 0v3h3V1zm4 0v3h3V1zM1 5v3h3V5zm4 0v3h3V5zm4 0v3h3V5zM1 9v3h3V9zm4 0v3h3V9zm4 0v3h3V9z'/%3E%3C/svg%3E"); } }
 }
 /* ===== end of stage 2 ===== */
+
+/* ===== UI polish, stage 3: finish (Corey, 20 Dec 2026) =====
+   One set of states for every control, the last symbols drawn, and each
+   scrolling area keeping its scroll to itself. The sign-up keeps the states
+   it was given in stage 1. Colours only from the settings at the top. */
+
+/* 3a. States.
+   - Hover, with a mouse only: a faint white wash; gold and white controls
+     lighten a little, like the sign-up's button.
+   - Pressed, for as long as the finger or button is down: a stronger wash on
+     dark controls, a darker shade on gold and white ones; a text link dims.
+     It replaces the grey flash phones draw on a tap.
+   - Focus, from the keyboard only: one 2 px white ring, just outside the
+     control, or just inside it where the screen's edge, a scrolling row, a
+     table or the map's own buttons would cut it off.
+   - Selected: as before (gold fill for buttons and chips, gold underline for
+     tabs, gold edge for the condition cards, gold name in the species list).
+   - Disabled: 40%, with no hover or press.
+   The wash is a layer over the control's own colour, so one rule fits every
+   dark control however it is filled. Colour changes take --dur-1; with
+   reduced motion they are instant (the rule near the top turns off every
+   transition). */
+:root {
+  --wash-hover: color-mix(in srgb, var(--white) 8%, transparent);
+  --wash-press: color-mix(in srgb, var(--white) 16%, transparent);
+  --lift-hover: color-mix(in srgb, var(--white) 15%, transparent);  /* gold: as --gold-hover */
+  --shade-press: color-mix(in srgb, var(--black) 20%, transparent); /* gold: as --gold-press */
+  --off: .4;
+}
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root { --wash-hover: transparent; --wash-press: var(--seam); --lift-hover: transparent; --shade-press: transparent; }
+}
+:where(button, a[href], summary, [role="button"], .layers label):not(.joinbar *, form.join *) {
+  --hov: var(--wash-hover); --prs: var(--wash-press);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out);
+}
+:where(button, summary, [role="button"]):not(:disabled) { cursor: pointer; }
+/* Gold and white controls. */
+:is(.chips button[aria-pressed="true"], .sortrow button[aria-pressed="true"], .fcviews button[aria-pressed="true"], .fcunits button[aria-pressed="true"], .fcswitch button[aria-checked="true"], #tour button.gold, .warnbar.warn, .play, .prompt button:not(.x), table.fcs-t th.fcs-sel button) { --hov: var(--lift-hover); --prs: var(--shade-press); }
+/* Dark controls: the wash. (Text links are below.) */
+@media (hover: hover) and (pointer: fine) {
+  :is(button, summary, [role="button"], .layers label):not(.joinbar *, form.join *, .term, .back, .btn-line, td button, :disabled):hover,
+  :is(#species-list button, #tour button, #gloss .gx, table.fcs-t th.fcs-hr button):not(:disabled):hover { background-image: linear-gradient(var(--hov), var(--hov)); }
+}
+:is(button, summary, [role="button"], .layers label):not(.joinbar *, form.join *, .term, .back, .btn-line, td button, :disabled):active,
+:is(#species-list button, #tour button, #gloss .gx, table.fcs-t th.fcs-hr button):not(:disabled):active { background-image: linear-gradient(var(--prs), var(--prs)); }
+/* Rows run edge to edge of their list: the wash reaches 8 px past the text on each side. */
+@media (hover: hover) and (pointer: fine) {
+  :is(.spots li button, #species-list button, .layers label):hover { box-shadow: calc(var(--sp-2) * -1) 0 0 var(--hov), var(--sp-2) 0 0 var(--hov); }
+}
+:is(.spots li button, #species-list button, .layers label):active { box-shadow: calc(var(--sp-2) * -1) 0 0 var(--prs), var(--sp-2) 0 0 var(--prs); }
+/* Text links and text buttons: underlined on hover, dimmed while pressed. */
+@media (hover: hover) and (pointer: fine) {
+  :is(a[href], .back, .btn-line, td button):not(.joinbar *, form.join *, .maplibregl-ctrl *, :disabled):hover { text-decoration-line: underline; text-decoration-style: solid; }
+  button.term:hover { text-decoration-style: solid; }
+}
+:is(a[href], .back, .btn-line, td button, button.term):not(.joinbar *, form.join *, :disabled):active { opacity: .6; }
+/* Focus: one white ring. */
+:is(button, a[href], summary, [role="button"], [tabindex]:not([tabindex="-1"]), input[type="range"], input[type="checkbox"], input[type="radio"]):not(.joinbar *, form.join *, .maplibregl-canvas, .maplibregl-marker):focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+:is(.region-row .chips button, .sheet-tabs button, .species, .ccard, #slider, table.fcs-t button, td button, .maplibregl-ctrl-group button, .fc-tap-x, #gloss .gx, .fcs-wrap, .fcs-rib):focus-visible { outline-offset: -2px; }
+/* The ring takes each control's own shape: the hour slider and the tap card's
+   close are rounded, and so are text buttons and links (no visible change at rest). */
+#slider { border-radius: var(--r-pill); }
+.fc-tap-x { border-radius: var(--r-ctl); }
+:where(a[href], .back, .btn-line, button.term) { border-radius: var(--r-tag); }
+/* The closed panel's head ends at the screen's edge: its ring sits 1 px further in. */
+#sheet-head:focus-visible { outline-offset: -3px; }
+/* A box at the end of the Layers list: the ring stays inside the list. */
+#layers input:focus-visible { outline-offset: 1px; }
+/* Moving through a list with the keyboard leaves room for the ring at its edge. */
+:is(.layers, .sheet-body, .sheet-in, .fc-tap) :where(button, a[href], input, summary) { scroll-margin-block: var(--sp-2); }
+.maplibregl-ctrl.maplibregl-ctrl-group button:focus { box-shadow: none; }
+/* Disabled: one strength. */
+:is(button, [role="button"]):not(.joinbar *, form.join *):disabled { opacity: var(--off); cursor: default; }
+.maplibregl-ctrl button:disabled .maplibregl-ctrl-icon { opacity: 1; } /* the map's own 25% on top would make 10% */
+
+/* ===== end of stage 3 ===== */
