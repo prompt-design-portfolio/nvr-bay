@@ -543,8 +543,15 @@ async function goldCount(page) {
     const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
     const m = document.getElementById('map').getBoundingClientRect(), tb = document.getElementById('timebar').getBoundingClientRect();
-    const d = x.getImageData(Math.round(m.x), Math.round(m.y + 150), Math.round(m.width), Math.round(tb.top - m.y - 160)).data; let n = 0;
-    for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2]; if (r > b + 50 && g > b + 15 && r > 110 && r - g < 110 && g <= r) n++; }
+    // The map's own gold only: the sign-up bar above the time bar (its gold
+    // Claim spot button, UI polish stage 1) is left out of the count.
+    const jbEl = document.getElementById('joinbar'), jb = jbEl && jbEl.getClientRects().length ? jbEl.getBoundingClientRect() : null;
+    const X = Math.round(m.x), Y = Math.round(m.y + 150), W = Math.round(m.width);
+    const d = x.getImageData(X, Y, W, Math.round(tb.top - m.y - 160)).data; let n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (jb) { const px = X + (i / 4) % W, py = Y + Math.floor(i / 4 / W); if (px >= jb.left && px < jb.right && py >= jb.top && py < jb.bottom) continue; }
+      const r = d[i], g = d[i + 1], b = d[i + 2]; if (r > b + 50 && g > b + 15 && r > 110 && r - g < 110 && g <= r) n++;
+    }
     return n;
   }, b64);
 }
