@@ -88,9 +88,11 @@ async function open({ w, h, phone = w < 1000 || h < 500, insets, first = false, 
 // after the map was ready and so passed or failed by timing.
 // On a phone on its side, and on a 390 phone at 130% text, the first card is
 // taller than the room above or beside the sign-up and covers part of it
-// (found 20 Dec 2026; it did since stage 1). Those sizes are marked as known
-// until the owners choose a fix (stage 2 report).
-const CARD_OVER = 'the tour\'s first card covers part of the sign-up here: known, waiting for the owners\' choice (UI polish stage 2 report)';
+// while it is up (found 20 Dec 2026; it did since stage 1). The owners
+// accepted that (stage 2, question 1, option A, Corey, 20 Dec 2026): at those
+// sizes the card alone may cover the sign-up, nothing else may, and once it
+// is closed nothing does. Where the map is short (740 x 360, 667 x 375) the
+// card sits right of the chip instead (option B) and covers nothing.
 const FIRST_VISIT = [
   { w: 360, h: 740 }, { w: 390, h: 844 }, { w: 412, h: 915 }, { w: 430, h: 932 },
   { w: 390, h: 844, insets: { top: 47, bottom: 34, left: 0, right: 0 } },
@@ -100,10 +102,11 @@ const FIRST_VISIT = [
   { w: 844, h: 390, cardOver: true }, { w: 932, h: 430, cardOver: true },
   { w: 844, h: 390, insets: { top: 0, bottom: 21, left: 47, right: 47 }, cardOver: true },
   { w: 932, h: 430, insets: { top: 0, bottom: 21, left: 59, right: 59 }, cardOver: true },
-  { w: 740, h: 360, cardOver: true }, { w: 667, h: 375, cardOver: true },
+  { w: 740, h: 360 }, { w: 667, h: 375 },
+  { w: 740, h: 360, insets: { top: 0, bottom: 21, left: 47, right: 47 } },
 ];
-async function signupClear(page, insets) {
-  const r = await page.evaluate(insets => {
+async function signupClear(page, insets, cardMayCover = false) {
+  const r = await page.evaluate(([insets, cardMayCover]) => {
     const jb = document.getElementById('joinbar'), short = document.getElementById('mapwrap').classList.contains('short');
     const target = jb.classList.contains('folded') ? document.getElementById('jb-chip') : jb;
     const b = target.getBoundingClientRect(), s = getComputedStyle(jb);
@@ -112,6 +115,7 @@ async function signupClear(page, insets) {
     for (let i = 0; i < 12; i++) for (const fy of [0.2, 0.5, 0.8]) {
       const x = b.left + (i + 0.5) / 12 * b.width, y = b.top + fy * b.height;
       const hit = document.elementFromPoint(x, y);
+      if (cardMayCover && hit && hit.closest('#tour')) continue;
       if (!hit || !jb.contains(hit)) covered.push(`${Math.round(x)},${Math.round(y)}: ${hit ? (hit.id ? '#' + hit.id : hit.tagName.toLowerCase() + '.' + [...hit.classList].join('.')) : 'nothing'}`);
     }
     // Nor does it sit over anything else on the map (it could be drawn on top and still hide a button).
@@ -119,6 +123,7 @@ async function signupClear(page, insets) {
     const over = [];
     for (const sel of ['#timebar', '#panel', '#fc-tap', '.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group', '.maplibregl-ctrl-attrib', '#tour', '.top-dock .tools', '.keys .fc-legend', '.nav-note', '#banners', '#warn-bar', '#zoomhint', '#layers'])
       for (const el of document.querySelectorAll(sel)) {
+        if (cardMayCover && sel === '#tour') continue;
         if (!vis(el) || el.contains(jb) || jb.contains(el)) continue;
         const r = el.getBoundingClientRect(), ix = Math.min(b.right, r.right) - Math.max(b.left, r.left), iy = Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top);
         if (ix > 0.5 && iy > 0.5) over.push(`${sel} (${Math.round(ix)} x ${Math.round(iy)} px)`);
@@ -126,7 +131,7 @@ async function signupClear(page, insets) {
     return { short, folded: jb.classList.contains('folded'), over, shown: s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.9 && b.width > 0,
       rect: [b.left, b.top, b.right, b.bottom].map(Math.round), inside: b.left >= i.left - 0.5 && b.right <= innerWidth - i.right + 0.5 && b.top >= i.top - 0.5 && b.bottom <= innerHeight - i.bottom + 0.5,
       field: document.getElementById('joinbar-email').getBoundingClientRect().width, covered };
-  }, insets);
+  }, [insets, cardMayCover]);
   assert.ok(r.shown, `the sign-up shows (${JSON.stringify(r)})`);
   assert.equal(r.folded, r.short, r.short ? 'a short landscape map shows the folded chip' : 'the sign-up is open on a first visit');
   if (!r.folded) assert.ok(r.field >= 100, `the email box has room (${Math.round(r.field)} px)`);
@@ -136,10 +141,10 @@ async function signupClear(page, insets) {
 }
 for (const size of FIRST_VISIT) {
   const label = `${size.w} x ${size.h}${size.insets ? ' with notch and home bar' : ''}${size.note ? ` (${size.note})` : ''}`;
-  test(`first visit at ${label}: the sign-up is on screen and nothing covers it, with the tour's first card up`, { todo: size.cardOver ? CARD_OVER : false }, async () => {
+  test(`first visit at ${label}: the sign-up is on screen and ${size.cardOver ? 'nothing but the tour\'s first card (accepted) covers it' : 'nothing covers it, with the tour\'s first card up'}`, async () => {
     const { ctx, page } = await open({ ...size, first: true });
     await page.waitForSelector('#tour', { timeout: 20000 }); await page.waitForTimeout(400);
-    await signupClear(page, size.insets);
+    await signupClear(page, size.insets, !!size.cardOver);
     assert.deepEqual(page.errors, []);
     await ctx.close();
   });
