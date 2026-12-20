@@ -413,7 +413,7 @@ const xf = createXfade({ getMap: () => map, enabled: kind => QUALITY.on(kind ===
 // The first load on High: the outline of the water, then the picture, then
 // the layers (intro.js).
 const intro = createIntro();
-// The bottom sheet slides with transforms on High, and the map is resized
+// The bottom sheet slides with transforms on High, and the map changes size
 // once per move instead of every frame (sheetfx.js, Stage 3).
 // At the end of each slide, what was measured while the bottom edge was
 // shifted (the room for the buttons and the sign-up bar, the tap card's
@@ -2051,8 +2051,10 @@ function spotInView() {
 // map's size watcher, the 280 ms timer and MapLibre's own watcher (which this
 // cannot reach). The pixel density counts too: a window moved to a sharper
 // screen keeps its size, and only a resize draws the map at the new density
-// (review, 20 Dec 2026). On both tiers; nothing on screen changes (Stage 3,
-// 20 Dec 2026).
+// (review, 20 Dec 2026). A map wider than the browser's largest drawing
+// surface (MapLibre's maxCanvasSize, a desktop on a 5K screen) has a smaller
+// buffer than its size asks for, so it is resized each time, as before. On
+// both tiers; nothing on screen changes (Stage 3, 20 Dec 2026).
 function fitMap() {
   if (!map) return;
   const c = map.getContainer(), v = map.getCanvas(), w = c.clientWidth, h = c.clientHeight, r = map.getPixelRatio();

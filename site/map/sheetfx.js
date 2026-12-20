@@ -4,13 +4,13 @@
 // On Standard the sheet grows and shrinks by animating its height, and the
 // map's bottom edge follows by animating `bottom`: every frame of those
 // 0.25 s lays the page out again, and the map is resized (its canvas made
-// anew) at in-between sizes, once for each frame drawn: 8 to 11 times a move
+// anew) at in-between sizes, once for each frame drawn: 8 to 12 times a move
 // at full speed on the test computer, 5 with its CPU slowed four times.
 //
 // Here the slide lays the page out once at the start and once at the end,
 // and the map takes its new size once (map.js's fitMap skips the repeats at
-// the same size; MapLibre's own size watcher still resizes once more, 50 ms
-// later, which the page cannot reach):
+// the same size; MapLibre's own size watcher still resizes once more, at the
+// same size a frame or two later, which the page cannot reach):
 // - The sheet slides with `translate`. Growing, it takes its new height at
 //   the start and slides up into place; shrinking, it keeps its height,
 //   slides down, and takes its new height at the end.
