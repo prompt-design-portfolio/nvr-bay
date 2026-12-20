@@ -54,6 +54,14 @@ async function context({ dpr = 2, latency = 0, fail = false, store = {}, reduced
 const at = view => ({ 'nvr-hot-view': { center: view.center, zoom: view.zoom, layers: [], heat: false } });
 const open = (ctx, query) => openMap(ctx, `${server.url}/map/?${query}&waves=0&tour=0`);
 const hdShown = page => page.waitForFunction(() => window.nvrQuality.imagery().hd === 'shown', null, { timeout: 60000 });
+// The High tier's depth and sharp shoreline (Stage 2) come after the first
+// view and fade in: wait until both are done, so two pictures of the map
+// taken one after the other differ only by what the test changed.
+const waterShown = page => page.waitForFunction(() => {
+  const d = window.nvrQuality.depth(), s = window.nvrQuality.shore();
+  const g = Object.values(s.groups);
+  return (d.state === 'shown' || d.state === 'failed') && s.settled && g.length > 0 && g.every(x => /^shown/.test(x));
+}, null, { timeout: 90000 });
 const style = (page, id) => page.evaluate(i => { const m = window.__nvrMap(); return m.getStyle().layers.find(l => l.id === i) || null; }, id);
 
 // Share of the map (below the top controls, above the sign-up and time bar) within 3 levels of a colour.
@@ -191,7 +199,7 @@ test('High: the coarse copy lies under the picture and never covers it', async (
     const ctx = await context({ stub: true, store });
     try {
       const page = await open(ctx, 'quality=high');
-      await hdShown(page); await settle(page);
+      await hdShown(page); await waterShown(page); await settle(page);
       const ids = await page.evaluate(() => window.__nvrMap().getStyle().layers.map(l => l.id));
       const i = id => ids.indexOf(id);
       assert.ok(i('land') < i('base-img-lo') && i('base-img-lo') < i('base-img') && i('base-img') < i('base-img-hd') && i('base-img-hd') < i('base-fill'),
