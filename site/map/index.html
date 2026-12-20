@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#000000">
-<!-- Black from the very first frame, before the stylesheets arrive (Stage 3,
-     the first-load design): the page's canvas is dark, and the page itself
-     keeps its own colours as before. -->
+<!-- The page's canvas is dark (Stage 3, the first-load design), and the
+     page itself keeps its own colours as before. Measured in Chromium, the
+     browser still shows its own blank page until the stylesheets arrive, as
+     before: the page's first paint is black either way. -->
 <meta name="color-scheme" content="dark">
 <style>html { background: #000; } body { color-scheme: light; }</style>
 <title>NVR Hot Map · Chesapeake Bay and tidal Potomac · NVR Baits</title>

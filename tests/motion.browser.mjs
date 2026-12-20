@@ -264,7 +264,7 @@ test('first load on High: the outline where the map draws the water, then the pi
     page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
     // Not waiting for the load event: it waits for the held-back library.
     await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
-    // The page is black from the start (no white flash), before the stylesheets.
+    // The page's own background is black before the stylesheets (its first paint is black).
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(0, 0, 0)');
     await page.waitForFunction(() => document.querySelector('#map-intro img')?.isConnected && +getComputedStyle(document.querySelector('#map-intro img')).opacity > 0, null, { timeout: 30000 });
     const before = await page.evaluate(() => {
@@ -286,12 +286,79 @@ test('first load on High: the outline where the map draws the water, then the pi
     // drew no frame within 150 ms to copy (this software renderer, busy
     // loading, now and then), at once, as designed. Either way through the
     // crossfade, not around it.
-    await page.waitForFunction(() => window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !window.nvrXfade.state().running, null, { timeout: 20000 });
+    // A copy fading out is no longer `running` but counts as done only when
+    // it has gone (drop in xfade.js): wait for the count.
+    await page.waitForFunction(() => { const x = window.nvrXfade.state(); return window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !x.running && x.done + x.missed >= 1; }, null, { timeout: 20000 }).catch(() => {});
     const st = await xstate(page);
     assert.ok(st.done >= 1 || st.missed >= 1, `the layers faded in: ${JSON.stringify(st)}`);
     if (!st.done) console.log(`# first load: no frame to copy in time, the layers came in at once (${JSON.stringify(st.last)})`);
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
+});
+
+test('first load on High: the picture comes in once its own tiles are in, not when the whole map has loaded (the outline, and a saved close view)', async () => {
+  // A first visit opens on the outline; a visitor who left the map zoomed in
+  // close opens on plain black, at that view, which the map keeps at load.
+  for (const [name, store, mode] of [['first visit', {}, 'outline'], ['saved close view', at(BRIDGE), 'black']]) {
+    // The place names and the charts held back 7 s: MapLibre's load event
+    // waits for every source, theirs too; over the satellite, the picture
+    // waits only for its own tiles and the water fill (the charts' tiles are
+    // the largest on the page, the last in on a slow connection).
+    const ctx = await context({ latency: 200, store });
+    for (const f of ['labels.json', 'bay.pmtiles']) await ctx.route(`**/map/${f}`, async r => { await new Promise(t => setTimeout(t, 7000)); await r.continue(); });
+    await ctx.addInitScript(() => {
+      // When each phase of the first load began, and when the map fired load.
+      window.__t = {};
+      let ml;
+      Object.defineProperty(window, 'maplibregl', { configurable: true, get: () => ml, set(v) {
+        ml = v; const fire = v.Map.prototype.fire;
+        v.Map.prototype.fire = function (e, ...a) {
+          const t = typeof e === 'string' ? e : e?.type;
+          if (t === 'load' && !window.__t.load) window.__t.load = performance.now();
+          if (t === 'sourcedata' && e.tile && e.sourceId === 'usgsImg') window.__t.imgTiles = (window.__t.imgTiles || 0) + 1;
+          return fire.call(this, e, ...a);
+        };
+      } });
+
+      const ph = () => {
+        const p = document.body?.dataset.intro; if (p && !window.__t[p]) window.__t[p] = performance.now();
+        // The satellite's state in the first frame of the black lifting.
+        if (p === 'reveal' && !window.__t.atReveal) { const m = window.__nvrMap?.(); window.__t.atReveal = { tiles: window.__t.imgTiles || 0, loaded: !!m?.isSourceLoaded('usgsImg') }; }
+        // The first frame the buoys (always on) are drawn: under the black or a fading copy, or neither.
+        const m = !window.__t.buoy && window.__t.load ? window.__nvrMap?.() : null;
+        if (m?.getLayer('buoy') && m.getLayoutProperty('buoy', 'visibility') !== 'none') window.__t.buoy = { t: performance.now(), copy: !!document.querySelector('.nvr-xfade'), veil: !!document.querySelector('#map-intro') };
+        requestAnimationFrame(ph);
+      }; requestAnimationFrame(ph);
+    });
+    try {
+      const page = await ctx.newPage();
+      page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+      await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.__t.load && document.body.dataset.intro === 'done', null, { timeout: 60000 });
+      const t = await page.evaluate(() => window.__t);
+      assert.equal(await page.evaluate(() => window.nvrIntro.state().mode), mode, name);
+      assert.ok(t.reveal && t.reveal < t.load - 2000, `${name}: the picture came in ${Math.round(t.load - t.reveal)} ms before the map loaded (want 2 s or more): ${JSON.stringify(t)}`);
+      // And not by the 6 s limit on the black (intro.js INTRO.cap), which also
+      // comes before this map loads: by its own tiles.
+      assert.ok(t.reveal - t.wait < 5500, `${name}: the picture came in ${Math.round(t.reveal - t.wait)} ms after the black began (the limit is 6 s): ${JSON.stringify(t)}`);
+      // And once the satellite's tiles for the view were in, not before.
+      assert.ok(t.atReveal && t.atReveal.tiles > 0 && t.atReveal.loaded, `${name}: the satellite's tiles were in when the black lifted: ${JSON.stringify(t.atReveal)}`);
+      // The heat and spots still waited for the map, and came in through the
+      // crossfade (or at once if no frame was drawn in time to copy).
+      // A copy fading out is no longer `running` but counts as done only when
+      // it has gone (drop in xfade.js): wait for the count.
+      await page.waitForFunction(() => { const x = window.nvrXfade.state(); return window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !x.running && x.done + x.missed >= 1; }, null, { timeout: 20000 }).catch(() => {});
+      const st = await xstate(page);
+      assert.ok(st.done >= 1 || st.missed >= 1, `${name}: the layers faded in: ${JSON.stringify(st)}`);
+      // The buoys came in with them, under the fading copy (or at once with
+      // them if no frame was drawn in time to copy), never on their own.
+      const b = await page.evaluate(() => window.__t.buoy);
+      assert.ok(b, 'the buoys are drawn');
+      if (st.done >= 1 && !st.missed) assert.ok(b.copy || b.veil, `${name}: the buoys came in under the fade: ${JSON.stringify(b)}`);
+      assert.deepEqual(await page.evaluate(() => window.__phases), ['wait', 'reveal', 'done']);
+      assert.deepEqual(page.errors, []);
+    } finally { await ctx.close(); }
+  }
 });
 
 test('first load: a spot link opens on plain black, and Standard has no intro at all', async () => {
@@ -440,7 +507,7 @@ test('camera under reduced motion: from the open list, the spot is reached at on
 });
 
 // The bottom sheet (sheetfx.js): on High it slides with transforms, the map
-// is resized once per move, and every place at the end is Standard's.
+// changes size once per move, and every place at the end is Standard's.
 const sheetKey = async (page, k) => { await page.focus('#sheet-head'); await page.keyboard.press(k); };
 const sheetLook = page => page.evaluate(() => {
   const r = s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
@@ -448,7 +515,7 @@ const sheetLook = page => page.evaluate(() => {
   return { state: document.querySelector('#panel').dataset.state, panel: r('#panel'), wrap: r('#mapwrap'), timebar: r('#timebar'), joinbar: r('#joinbar'), zoom: r('.maplibregl-ctrl-bottom-right'), canvas: r('.maplibregl-canvas'), center: [+c.lng.toFixed(6), +c.lat.toFixed(6)] };
 });
 
-test('the bottom sheet: on High every place at the end of each move is Standard\'s, and the map is resized once a move', async () => {
+test('the bottom sheet: on High every place at the end of each move is Standard\'s, and the map changes size once a move', async () => {
   const keys = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown'];
   const ends = {};
   for (const q of ['quality=standard', 'quality=high']) {
@@ -481,6 +548,55 @@ test('the bottom sheet: on High every place at the end of each move is Standard\
   }
   assert.deepEqual(ends['quality=high'].map(e => e.state), ['closed', 'half', 'full', 'half', 'closed']);
   assert.deepEqual(ends['quality=high'], ends['quality=standard'], 'every place and the map\'s centre at the end of each move');
+});
+
+test('the bottom sheet, both tiers: the page never resizes the map at the size it has already (each resize makes its canvas anew)', async () => {
+  for (const q of ['quality=standard', 'quality=high']) {
+    const ctx = await context({ store: at(BRIDGE) });
+    try {
+      const page = await open(ctx, q);
+      await ready(page);
+      // Every map.resize() call: whether the map already had the container's
+      // size, and whether MapLibre's own size watcher made it (the page
+      // cannot reach that one).
+      await page.evaluate(() => {
+        const m = window.__nvrMap(), orig = m.resize.bind(m); window.__rz = [];
+        m.resize = function (...a) {
+          const c = m.getContainer(), v = m.getCanvas(), r = m.getPixelRatio();
+          const same = v.style.width === `${c.clientWidth}px` && v.style.height === `${c.clientHeight}px` && v.width === Math.floor(c.clientWidth * r) && v.height === Math.floor(c.clientHeight * r);
+          const by = (new Error().stack || '').split('\n')[2] || '';
+          window.__rz.push({ same, h: c.clientHeight, ml: /maplibre-gl\.js/.test(by), by: by.trim() });
+          return orig(...a);
+        };
+      });
+      for (const k of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown']) { await sheetKey(page, k); await page.waitForTimeout(900); }
+      const rz = await page.evaluate(() => window.__rz);
+      const again = rz.filter(r => r.same && !r.ml);
+      assert.deepEqual(again, [], `${q}: the page's resizes at an unchanged size: ${JSON.stringify(again)}`);
+      assert.ok(rz.some(r => !r.same && !r.ml), `${q}: the page still resizes the map to its new size`);
+      assert.deepEqual(page.errors, []);
+    } finally { await ctx.close(); }
+  }
+});
+
+test('a window moved to a sharper screen, same size: the map is drawn again at the new density', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  try {
+    const page = await open(ctx, 'quality=standard');
+    await ready(page);
+    // The browser reports twice the density and a resize, as when a window is
+    // dragged from a 1x monitor to a 2x laptop screen: its size is the same.
+    const got = await page.evaluate(async () => {
+      const m = window.__nvrMap(), c = m.getContainer(), v = m.getCanvas(), before = v.width;
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 2 });
+      dispatchEvent(new Event('resize'));
+      await new Promise(r => setTimeout(r, 400));
+      return { before, after: v.width, want: Math.floor(c.clientWidth * 2) };
+    });
+    assert.notEqual(got.before, got.want, 'the test starts at another density');
+    assert.equal(got.after, got.want, `the map's canvas at twice the density: ${JSON.stringify(got)}`);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
 });
 
 test('the bottom sheet part way: the map\'s picture always reaches the sheet, and what sits on its edge moves with the sheet', async () => {

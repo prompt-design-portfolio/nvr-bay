@@ -1,21 +1,31 @@
 // The Hot Map's first load on the High tier (Stage 3, 20 Dec 2026), as the
 // owners chose it ("As shown, with outline"):
 //
-//   1. Black from the start (index.html), never white.
+//   1. Black from the page's first paint (index.html). Before it the browser
+//      shows its own blank page, as it always has (measured in Chromium).
 //   2. A dim outline of the Bay's water at half strength, exactly where the
 //      map will draw it, while the map loads: one small picture per group
 //      (water-outline.png, tools/build-outline.py), asked for after the
 //      page's own files.
-//   3. The satellite, names and water fade in over it once the background's
-//      tiles are in (0.4 s), at most HOLD ms after the map has loaded, and
-//      at most CAP ms after the page started it, loaded or not (a stalled
-//      tile never keeps the map and its buttons black).
-//   4. Then the heat, spots, arrows and station layers fade in (map.js, with
-//      the crossfade of xfade.js), so nothing pops in.
+//   3. The satellite and water fade in over it (0.4 s) as soon as the
+//      background's own tiles for the view are in (map.js, earlyPicture),
+//      without waiting for MapLibre's load event, which comes only once every
+//      source is in: on slow 4G that was 2.7 s after the satellite, and the
+//      picture came later than without the intro. Place names still on their
+//      way come in with the map's own label fade (0.3 s); the charts' lines
+//      (shoreline, depth lines) at once when their tiles arrive, as before
+//      Stage 3. When the map moves once it has loaded (a spot or forecast
+//      link, a part of the Bay without a saved view), once it has loaded and
+//      its tiles are in, at most HOLD ms after that; and in any case at most
+//      CAP ms after the page started it, loaded or not (a stalled tile never
+//      keeps the map and its buttons black).
+//   4. Then, once the map has loaded, the heat, spots, arrows and station
+//      layers fade in (map.js, with the crossfade of xfade.js), so nothing
+//      pops in.
 //
 // A link to a spot, a forecast or a part of the Bay, or a saved view zoomed
 // in close, opens on plain black with the same fades: the outline would show
-// the whole Bay, not what opens. Reduced motion: the outline shows, nothing
+// the whole Bay, not what opens (or be blurry, zoomed in). Reduced motion: the outline shows, nothing
 // fades. Standard, a visitor saving data, or the flag off: today's load.
 //
 // Before the map exists the outline is placed with MapLibre's own sums for
@@ -60,7 +70,7 @@ export function placeBox(cam, W, H, corners) {
 }
 
 export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches } = {}) {
-  let veil = null, img = null, corners = null, mode = 'off', phase = 'off', map = null, after = [], holdT = null, capT = null, api = null;
+  let veil = null, img = null, corners = null, mode = 'off', phase = 'off', map = null, after = [], holdT = null, capT = null, api = null, cut = false;
   const body = () => globalThis.document?.body;
   const mark = p => { phase = p; if (body()) { if (p === 'off') delete body().dataset.intro; else body().dataset.intro = p; } };
 
@@ -129,8 +139,9 @@ export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefer
       placeByMap();
       m.on('move', placeByMap); m.on('resize', placeByMap);
     },
-    // The map has loaded: reveal once `ready` resolves (the background's
-    // tiles in) or after HOLD ms, whichever is first. Then run `next`.
+    // Reveal once `ready` resolves (the background's tiles in) or after HOLD
+    // ms, whichever is first; then run `next`. Called before the map has
+    // loaded too (map.js earlyPicture, ready null: at once).
     reveal(ready, next) {
       if (next) after.push(next);
       // No intro, or already over: the next step now. Already revealing: at its end.
@@ -150,8 +161,12 @@ export function createIntro({ reduced = () => !!globalThis.matchMedia?.('(prefer
       Promise.resolve(ready).then(run, run);
     },
     // At once: a step down, a failure, or anything else that ends it.
-    finish: end,
+    finish() { cut = true; end(); },
     holding: () => phase === 'wait' || phase === 'reveal',
+    // The map's own layers (heat, spots, forecast) come in after the picture
+    // with a fade, also when the picture came in before the map had loaded.
+    // Not after finish (a step down, a failure): then they show at once.
+    layersWait: () => mode !== 'off' && !cut,
     state: () => ({ mode, phase, outline: !!img?.isConnected }),
   });
 }
