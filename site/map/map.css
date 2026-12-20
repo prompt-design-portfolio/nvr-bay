@@ -1331,4 +1331,15 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 /* On a phone on its side the tour card is wider (its buttons on one row),
    so the whole card fits the short screen. */
 @media (min-width: 600px) and (max-height: 500px) { #tour { max-width: 560px; } }
+/* 2g. Icons. The page's fonts have no ▾, ▴ or ▦, so each phone drew its own
+   from a system font, at its own size and weight. They are drawn here
+   instead: the same on every phone, on whole pixels. The characters stay in
+   the page, hidden, and a browser without masks keeps showing them. */
+@supports ((-webkit-mask-image: none) or (mask-image: none)) {
+  .joinbar .jb-fold { font-size: 0; }
+  .joinbar .jb-fold::after { content: ''; display: block; margin: 0 auto; width: 10px; height: 6px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  .joinbar .jb-chip .jb-up { display: inline-block; flex: none; width: 10px; height: 6px; font-size: 0; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 6h10L5 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 6h10L5 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  .fc-open .fc-open-ic { display: inline-block; flex: none; width: 10px; height: 10px; font-size: 0; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill-rule='evenodd' d='M0 0h10v10H0zM1 1v2h2V1zm3 0v2h2V1zm3 0v2h2V1zM1 4v2h2V4zm3 0v2h2V4zm3 0v2h2V4zM1 7v2h2V7zm3 0v2h2V7zm3 0v2h2V7z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill-rule='evenodd' d='M0 0h10v10H0zM1 1v2h2V1zm3 0v2h2V1zm3 0v2h2V1zM1 4v2h2V4zm3 0v2h2V4zm3 0v2h2V4zM1 7v2h2V7zm3 0v2h2V7zm3 0v2h2V7z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  @media (max-width: 379px) { .tools .fc-open .fc-open-ic { width: 13px; height: 13px; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath fill-rule='evenodd' d='M0 0h13v13H0zM1 1v3h3V1zm4 0v3h3V1zm4 0v3h3V1zM1 5v3h3V5zm4 0v3h3V5zm4 0v3h3V5zM1 9v3h3V9zm4 0v3h3V9zm4 0v3h3V9z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath fill-rule='evenodd' d='M0 0h13v13H0zM1 1v3h3V1zm4 0v3h3V1zm4 0v3h3V1zM1 5v3h3V5zm4 0v3h3V5zm4 0v3h3V5zM1 9v3h3V9zm4 0v3h3V9zm4 0v3h3V9z'/%3E%3C/svg%3E"); } }
+}
 /* ===== end of stage 2 ===== */
