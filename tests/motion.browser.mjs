@@ -138,6 +138,95 @@ test('a step down to Standard during a crossfade ends it at once', async () => {
   } finally { await ctx.close(); }
 });
 
+// What a tick shows and saves straight after the click, in the same task.
+const tickNow = (page, id) => page.evaluate(i => {
+  document.querySelector(`#layer-list input[data-layer="${i}"]`).click();
+  const on = [...document.querySelectorAll('#layer-list input[data-layer]')].filter(b => b.checked).map(b => b.dataset.layer);
+  return { on, saved: JSON.parse(localStorage.getItem('nvr-hot-view') || '{}').layers || [] };
+}, id);
+
+test('High: a forecast layer chosen in Layers is ticked and saved at once, though the map changes after its fade', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  // The wind's pictures held back, so the switch waits for them.
+  await ctx.route('**/map/fc/wind/*.png', async r => { await new Promise(t => setTimeout(t, 700)); await r.continue(); });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    const n = (await xstate(page)).done;
+    const now = await tickNow(page, 'fc-wind');
+    assert.ok(now.on.includes('fc-wind') && !now.on.includes('fc-waves'), `ticked at once: ${now.on}`);
+    assert.ok(now.saved.includes('fc-wind') && !now.saved.includes('fc-waves'), `saved at once: ${now.saved}`);
+    await ended(page, n + 1);
+    const after = await page.evaluate(() => [...document.querySelectorAll('#layer-list input[data-layer]')].filter(b => b.checked).map(b => b.dataset.layer));
+    assert.ok(after.includes('fc-wind') && !after.includes('fc-waves'), `still ticked after the fade: ${after}`);
+    assert.ok(await page.evaluate(() => document.body.classList.contains('fc-on')), 'the forecast is drawn');
+    // Off again: unticked at once too.
+    const off = await tickNow(page, 'fc-wind');
+    assert.ok(!off.on.includes('fc-wind') && !off.saved.includes('fc-wind'), `unticked and saved at once: ${off.on} / ${off.saved}`);
+    await ended(page, n + 2);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('reduced motion on High: a forecast layer switches at once, with no wait for its picture', async () => {
+  const ctx = await context({ store: at(BRIDGE), reduced: true });
+  await ctx.route('**/map/fc/wind/*.png', async r => { await new Promise(t => setTimeout(t, 700)); await r.continue(); });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    const now = await tickNow(page, 'fc-wind');
+    assert.ok(now.on.includes('fc-wind') && !now.on.includes('fc-waves'), `ticked at once: ${now.on}`);
+    // The switch itself happened in the click (setLayer marks the page at once).
+    assert.ok(await page.evaluate(() => document.body.classList.contains('fc-on')));
+    assert.equal(await page.evaluate(() => window.__copies), 0, 'no copy');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('High: the copy never stays more than its hold after the change, even while the change waits on the network', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  // The wind's picture takes 6 s once the map is ready: the 1 s wait for it
+  // runs out, and the change itself then waits for the download. Before
+  // then it is refused, so the first load (which asks for every layer's
+  // picture for the hour) does not leave it in memory.
+  let slow = 0, slowOn = false;
+  await ctx.route('**/map/fc/wind/*.png', async r => { if (!slowOn) return r.abort(); slow++; await new Promise(t => setTimeout(t, 6000)); await r.continue().catch(() => {}); });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    slowOn = true;
+    const n = (await xstate(page)).done;
+    const t0 = Date.now();
+    await tick(page, '#layer-list input[data-layer="fc-wind"]');
+    await page.waitForFunction(k => window.nvrXfade.state().done >= k && !document.querySelector('.nvr-xfade'), n + 1, { timeout: 15000 });
+    const took = Date.now() - t0;
+    assert.ok(slow >= 1, 'the picture was asked for');
+    // 1 s wait for the picture, one frame for the copy, 1 s hold, 0.4 s fade:
+    // under 3.5 s with room for software graphics, against 6 s or more before.
+    assert.ok(took < 3500, `the copy was gone ${took} ms after the tick`);
+    assert.ok(took < 5500, 'before the picture arrived');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('first load on High: a map that never finishes loading is shown after 6 s anyway, with its buttons', async () => {
+  // Every tile takes 30 s: MapLibre's load event does not come for that long.
+  const ctx = await context({ latency: 30000 });
+  try {
+    const page = await ctx.newPage();
+    page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+    const t0 = Date.now();
+    await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.body.dataset.intro === 'done', null, { timeout: 15000 });
+    const took = Date.now() - t0;
+    assert.ok(took < 8000, `the black lifted ${took} ms after the page started (cap 6 s, 0.4 s fade)`);
+    assert.equal(await page.$('#map-intro'), null, 'the veil is gone');
+    assert.deepEqual(await page.evaluate(() => window.__phases), ['wait', 'reveal', 'done']);
+    assert.ok(await page.evaluate(() => { const b = document.querySelector('.maplibregl-ctrl-zoom-in'); return !!b && b.getClientRects().length > 0; }), 'the zoom buttons show');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('first load on High: the outline where the map draws the water, then the picture, then the layers', async () => {
   const ctx = await context({ latency: 400 });
   // The map library held back 3 s, so the outline is placed by the page's
@@ -203,10 +292,11 @@ test('camera on High: a spot chosen from the open list waits for the sheet to cl
     const z0 = await page.evaluate(() => window.__nvrMap().getZoom());
     // The list's own way to a spot: select it and close the sheet.
     await page.evaluate(id => { const b = document.createElement('button'); b.dataset.spot = id; document.querySelector('#sheet-body').append(b); b.click(); b.remove(); }, SPOT.id);
-    // The map is resized once the sheet is down (280 ms), and only then does the camera move.
-    const early = await page.evaluate(() => new Promise(r => setTimeout(() => r(window.__nvrMap().isMoving()), 150)));
-    assert.equal(early, false, 'the camera waits for the sheet');
-    await page.waitForFunction(() => window.__nvrMap().isMoving(), null, { timeout: 3000 });
+    // The fly waits until the sheet is down (280 ms): the zoom has not
+    // changed before then (on High the sheet's own slide may glide the picture).
+    const early = await page.evaluate(() => new Promise(r => setTimeout(() => r(window.__nvrMap().getZoom()), 200)));
+    assert.equal(early, z0, 'the camera waits for the sheet');
+    await page.waitForFunction(z => Math.abs(window.__nvrMap().getZoom() - z) > 0.01, z0, { timeout: 3000 });
     const t0 = Date.now();
     await page.waitForFunction(() => !window.__nvrMap().isMoving(), null, { timeout: 10000 });
     const took = Date.now() - t0;
@@ -238,6 +328,139 @@ test('camera under reduced motion: the same spot is reached at once', async () =
     assert.ok(Math.hypot(r.dx, r.dy) <= 2, `the spot is in the middle at once (${r.dx.toFixed(1)}, ${r.dy.toFixed(1)} px off)`);
     assert.ok(Math.abs(r.z - 12.5) < 0.01, `at the reef's zoom at once (${r.z})`);
     assert.equal(r.moving, false);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('camera under reduced motion: from the open list, the spot is reached at once, with no wait for the sheet', async () => {
+  const SPOT = { id: 'cedar-point-artificial-reef-reef', lon: -76.37878, lat: 38.31224 };
+  const ctx = await context({ reduced: true });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await page.emulateMedia({ reducedMotion: 'reduce' });   // the stylesheet's own rule as well
+    await ready(page);
+    await tick(page, 'a.skip');                       // the list, full height
+    await page.waitForTimeout(500);
+    const r = await page.evaluate(async p => {
+      const b = document.createElement('button'); b.dataset.spot = p.id; document.querySelector('#sheet-body').append(b); b.click(); b.remove();
+      await new Promise(t => setTimeout(t, 100));
+      const m = window.__nvrMap(), c = m.getContainer(), q = m.project([p.lon, p.lat]);
+      return { dx: q.x - c.clientWidth / 2, dy: q.y - c.clientHeight / 2, z: m.getZoom(), moving: m.isMoving() };
+    }, SPOT);
+    assert.ok(Math.abs(r.z - 12.5) < 0.01, `at the reef's zoom within 0.1 s (${r.z})`);
+    assert.ok(Math.hypot(r.dx, r.dy) <= 2, `the spot is in the middle of the map (${r.dx.toFixed(1)}, ${r.dy.toFixed(1)} px off)`);
+    assert.equal(r.moving, false);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+// The bottom sheet (sheetfx.js): on High it slides with transforms, the map
+// is resized once per move, and every place at the end is Standard's.
+const sheetKey = async (page, k) => { await page.focus('#sheet-head'); await page.keyboard.press(k); };
+const sheetLook = page => page.evaluate(() => {
+  const r = s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+  const m = window.__nvrMap(), c = m.getCenter();
+  return { state: document.querySelector('#panel').dataset.state, panel: r('#panel'), wrap: r('#mapwrap'), timebar: r('#timebar'), joinbar: r('#joinbar'), zoom: r('.maplibregl-ctrl-bottom-right'), canvas: r('.maplibregl-canvas'), center: [+c.lng.toFixed(6), +c.lat.toFixed(6)] };
+});
+
+test('the bottom sheet: on High every place at the end of each move is Standard\'s, and the map is resized once a move', async () => {
+  const keys = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown'];
+  const ends = {};
+  for (const q of ['quality=standard', 'quality=high']) {
+    const ctx = await context({ store: at(BRIDGE) });
+    try {
+      const page = await open(ctx, q);
+      await ready(page);
+      // Real changes of the canvas's size (a new drawing buffer each).
+      await page.evaluate(() => { window.__sizes = 0; const c = document.querySelector('.maplibregl-canvas'); new MutationObserver(rs => { for (const r of rs) if (r.oldValue !== c.getAttribute(r.attributeName)) window.__sizes++; }).observe(c, { attributes: true, attributeFilter: ['width', 'height'], attributeOldValue: true }); });
+      ends[q] = [await sheetLook(page)];
+      const sizes = [];
+      for (const k of keys) {
+        const n0 = await page.evaluate(() => window.__sizes);
+        await sheetKey(page, k); await page.waitForTimeout(900);
+        sizes.push(await page.evaluate(() => window.__sizes) - n0);
+        ends[q].push(await sheetLook(page));
+      }
+      if (q === 'quality=high') {
+        assert.equal(await page.evaluate(() => window.nvrSheetFx.state().on), true);
+        // Half and back: the map changes size; full over half: it does not.
+        // Half and back: the map's height changes once; full over half: not at all.
+        assert.deepEqual(sizes, [1, 0, 0, 1], `real changes of the canvas's size per move: ${sizes}`);
+        assert.equal(await page.$$eval('.mapwrap.sheet-glide, .panel[style*="translate"]', e => e.length), 0, 'nothing left part way');
+      } else {
+        assert.equal(await page.evaluate(() => document.querySelector('#stage').classList.contains('sheetfx')), false, 'Standard keeps the old transitions');
+        assert.ok(sizes[0] > 2, `Standard resizes the map on every frame of a move, as before (${sizes[0]} changes)`);
+      }
+      assert.deepEqual(page.errors, []);
+    } finally { await ctx.close(); }
+  }
+  assert.deepEqual(ends['quality=high'].map(e => e.state), ['closed', 'half', 'full', 'half', 'closed']);
+  assert.deepEqual(ends['quality=high'], ends['quality=standard'], 'every place and the map\'s centre at the end of each move');
+});
+
+test('the bottom sheet part way: the map\'s picture always reaches the sheet, and what sits on its edge moves with the sheet', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    await page.addStyleTag({ content: ':root { --dur-2: 3000ms; }' });   // slowed, to look part way
+    for (const k of ['ArrowUp', 'ArrowDown']) {
+      await sheetKey(page, k);
+      for (const t of [500, 1400]) {
+        await page.waitForTimeout(t === 500 ? 500 : 900);
+        const g = await page.evaluate(() => {
+          const top = e => document.querySelector(e).getBoundingClientRect().top, bottom = e => document.querySelector(e).getBoundingClientRect().bottom;
+          return { sheet: top('#panel'), canvas: bottom('.maplibregl-canvas'), timebar: bottom('#timebar') };
+        });
+        assert.ok(g.canvas >= g.sheet - 1, `${k} at ${t} ms: the map's picture reaches the sheet (${g.canvas} against ${g.sheet})`);
+        assert.ok(Math.abs(g.sheet - g.timebar - 8) <= 2, `${k} at ${t} ms: the time bar rides 8 px above the sheet (${g.timebar} against ${g.sheet})`);
+      }
+      await page.waitForTimeout(2200);
+    }
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('reduced motion on High: the sheet and the page\'s parts change as before, with no slide and no entrance', async () => {
+  const ctx = await context({ store: at(BRIDGE), reduced: true });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    assert.equal(await page.evaluate(() => document.body.classList.contains('fx-motion')), false);
+    assert.equal(await page.evaluate(() => window.nvrSheetFx.state().on), false);
+    await page.evaluate(() => { window.__glide = 0; new MutationObserver(() => { if (document.querySelector('.mapwrap.sheet-glide')) window.__glide++; }).observe(document.querySelector('#mapwrap'), { attributes: true }); });
+    await sheetKey(page, 'ArrowUp'); await page.waitForTimeout(600);
+    assert.equal(await page.evaluate(() => window.__glide), 0);
+    assert.equal(await page.evaluate(() => document.querySelector('#panel').dataset.state), 'half');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('entrances on High: a new banner fades in and the rows under it glide; the same banner drawn again does not', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    assert.equal(await page.evaluate(() => document.body.classList.contains('fx-motion')), true);
+    const r = await page.evaluate(async () => {
+      const b = document.querySelector('#banners'), tools = document.querySelector('.top-dock .tools');
+      const p = document.createElement('div'); p.className = 'pill info'; p.textContent = 'A test banner';
+      b.append(p);
+      await new Promise(r => requestAnimationFrame(r));
+      const fresh = p.classList.contains('nvr-new'), slid = tools.getAnimations().some(a => a.transitionProperty === 'translate');
+      await new Promise(r => setTimeout(r, 700));
+      // Drawn again with the same words: no entrance.
+      const q = p.cloneNode(true); q.classList.remove('nvr-new'); p.replaceWith(q);
+      await new Promise(r => requestAnimationFrame(r));
+      const again = q.classList.contains('nvr-new');
+      q.remove();
+      await new Promise(r => setTimeout(r, 700));
+      return { fresh, slid, again, after: tools.style.translate };
+    });
+    assert.equal(r.fresh, true, 'the new banner fades in');
+    assert.equal(r.slid, true, 'the row under it glides');
+    assert.equal(r.again, false, 'the same banner drawn again does not');
+    assert.equal(r.after, '', 'nothing left on the row');
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
 });
