@@ -1348,6 +1348,13 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 /* On a phone on its side the tour card is wider (its buttons on one row),
    so the whole card fits the short screen. */
 @media (min-width: 600px) and (max-height: 500px) { #tour { max-width: 560px; } }
+/* On a short map (a phone on its side, 360 to 375 px tall) the sign-up is
+   its chip at the bottom left: the card sits to its right, clear of it
+   (stage 2, question 1, option B; owner approved 20 Dec 2026). */
+@media (min-width: 600px) and (max-height: 500px) {
+  body:has(#mapwrap.short) #tour { left: calc(240px + env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); margin: 0 0 0 auto;
+    max-height: calc(100vh - 24px - env(safe-area-inset-bottom)); max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }   /* never off the top: a very narrow one scrolls */
+}
 /* The place search's hint ends in "…" when the field is too narrow for it
    (a phone on its side beside the notch), instead of stopping mid-name.
    While the field is empty its clear button is hidden and does nothing, but
