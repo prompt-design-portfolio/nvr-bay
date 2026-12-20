@@ -11,6 +11,10 @@
 #                 both groups: under the forecast colour, off the charts'
 #                 land, no gap at the shore, water kept through a step down,
 #                 and files that fail to load (tests/water.browser.mjs).
+#   test:motion   the High tier's crossfades (layers, the Hot Map, the
+#                 background) with no blank frame, the first load, the camera,
+#                 and none of it on Standard or under reduced motion
+#                 (tests/motion.browser.mjs).
 # It runs when the map's code or these tests change, on any branch, so work
 # is checked before it reaches main. It never publishes or saves anything;
 # a failure here does not stop the Bay report or a publish.
@@ -80,5 +84,10 @@ jobs:
       - name: The High tier's depth and crisp shoreline
         if: ${{ !cancelled() }}
         run: npm run test:water
+        env:
+          VISUAL_SETTLE_MS: '150000'
+      - name: Crossfades, the first load and the camera
+        if: ${{ !cancelled() }}
+        run: npm run test:motion
         env:
           VISUAL_SETTLE_MS: '150000'

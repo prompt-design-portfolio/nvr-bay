@@ -13,7 +13,8 @@
     "test:live": "node --test tests/live.browser.mjs",
     "test:visual": "node --test tests/visual.browser.mjs",
     "test:quality": "node --test tests/quality.browser.mjs",
-    "test:water": "node --test tests/water.browser.mjs"
+    "test:water": "node --test tests/water.browser.mjs",
+    "test:motion": "node --test tests/motion.browser.mjs"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",
