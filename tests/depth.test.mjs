@@ -52,11 +52,19 @@ test('the depth colours are the charts\' own blues, never near the heat\'s gold'
   assert.match(map, /'#1f4a6e', 1\.8, '#173a59', 5, '#0e2740'/, 'map.js chart blues');
   assert.equal(DEPTH_RAMP[3], '#1f4a6e', 'the shallowest depth is the chart\'s shallow blue, so the edge meets the chart water unseen');
   assert.match(DEPTH_RAMP[1], /rgba\(\s*31,\s*74,\s*110,\s*0\s*\)/, 'no depth is see-through, in the same blue (no dark fringe)');
+  // A gap beside deep water is stored as 63.75 (tools/depth/build-depth.py):
+  // see-through in the deepest navy, after the deepest colour held to 60 m,
+  // so the blend into a gap never passes through the shallow blues.
+  assert.deepEqual(DEPTH_RAMP.slice(-6), [28, '#08192c', 60, '#08192c', 63.75, 'rgba(8,25,44,0)']);
+  for (let d = 7; d <= 63.75; d += 0.25) { const c = colour(d); assert.ok(c[2] <= hex('#0e2740')[2] + 0.5, `${d} m is no lighter than the 7 m blue`); }
+  const py = fs.readFileSync(path.join(ROOT, 'tools/depth/build-depth.py'), 'utf8');
+  assert.match(py, /^MAX_R = 240 /m); assert.match(py, /^DEEP_EDGE = 7\.0 /m);
+  assert.match(py, /deep = ~have & \(n > 0\) & \(s >= DEEP_EDGE \* n\)\n    r\[deep\] = 255/);
   for (const [, c] of stops) { const [r, g, b] = c; assert.ok(b > g && g > r, `${c} is blue`); }
 });
 
 test('the tiles\' rounding (0.5 m past 7 m, 1 m past 14 m) never changes a colour by a whole level', () => {
-  for (let d = 7; d < 64; d += 0.05) {
+  for (let d = 7; d < 60; d += 0.05) {
     const half = d > 14 ? 0.5 : 0.25; // the most the rounding moves a depth
     const a = colour(d), b = colour(d + half);
     for (let k = 0; k < 3; k++) assert.ok(Math.abs(a[k] - b[k]) < 1, `at ${d.toFixed(2)} m channel ${k} moves ${Math.abs(a[k] - b[k]).toFixed(2)}`);

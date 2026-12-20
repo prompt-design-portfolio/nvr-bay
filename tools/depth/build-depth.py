@@ -34,8 +34,15 @@ What it does, in order:
    never reaches land. Pixels near the shore are left to the chart's own
    water colour underneath. Each zoom below 12 is made from the one above
    (coverage and depth averaged over 2 x 2 pixels) and trimmed the same way.
-6. Depth is stored in the red channel in 0.25 m steps (0 = nothing drawn,
-   255 = 63.75 m or deeper; green and blue are 0), as lossless WebP. Past
+6. Depth is stored in the red channel in 0.25 m steps, up to 60 m (240;
+   deeper is stored as 60 m, which the map colours the same as 28 m), green
+   and blue 0, as lossless WebP. A pixel not drawn is stored as 0 or 255
+   (63.75 m), both see-through on the map: the map blends the value between
+   pixel centres, so beside deep water a 0 would draw a thin ring of the
+   shallow blues around every gap in the depth, suggesting a shoal that is
+   not there. So a pixel not drawn takes 255 where its drawn neighbours
+   average 7 m (DEEP_EDGE) or deeper, and 0 where they are shallower (as at
+   the shore). Nothing new is drawn either way. Past
    7 m it is rounded to 0.5 m, and past 14 m to 1 m (quantise): the colours
    change slowly there, so no colour moves by a whole level, and the file is
    about a fifth smaller. The
@@ -59,6 +66,8 @@ ZMAX, ZMIN, TILE = 12, 5, 512
 SUPER = 4            # chart drawn 4 x 4 times finer than a depth pixel
 STEP = 0.25          # metres per red step
 FULL = 0.98          # share of a pixel that must be chart water to count as wholly water
+MAX_R = 240          # deepest stored depth, 60 m (deeper is stored as 60 m)
+DEEP_EDGE = 7.0      # a pixel not drawn beside water this deep or deeper is stored as 255
 ALLOWED = {'cc0-1.0', 'cc-by-4.0'}
 OWN_SURVEYS = re.compile(r'NOAA/NOS/OCS|Office of Coast Survey')
 R = 6378137.0
@@ -295,9 +304,21 @@ def quantise(depth_m):
     return np.where(d > 14, np.rint(d), np.where(d > 7, np.rint(d * 2) / 2, d)).astype(np.float32)
 
 
-def encode(depth_m):
+def red(drawn):
+    """A whole zoom's red values (section 6 of the notes above): depth where
+    drawn; where not, 0 or 255 by the average depth of its drawn neighbours."""
+    from scipy.ndimage import uniform_filter
+    have = ~np.isnan(drawn)
+    r = np.clip(np.rint(quantise(np.nan_to_num(drawn, nan=0.0)) / STEP), 0, MAX_R).astype(np.uint8)
+    n = uniform_filter(have.astype(np.float32), size=3, mode='constant')
+    s = uniform_filter(np.where(have, drawn, 0).astype(np.float32), size=3, mode='constant')
+    deep = ~have & (n > 0) & (s >= DEEP_EDGE * n)
+    r[deep] = 255
+    return r
+
+
+def encode(r):
     from PIL import Image
-    r = np.clip(np.rint(quantise(np.nan_to_num(depth_m, nan=0.0)) / STEP), 0, 255).astype(np.uint8)
     rgb = np.zeros(r.shape + (3,), np.uint8); rgb[..., 0] = r
     buf = io.BytesIO()
     # Effort 4 makes the same file size as 6 here, about 30 times faster.
@@ -399,9 +420,10 @@ def main():
         if a.preview and drawn.shape[1] <= 6000 and not previewed: preview(drawn, a.preview); previewed = True
         h, w = drawn.shape
         n = 0; size = 0
+        rv = red(drawn)
         for j in range(h // TILE):
             for i in range(w // TILE):
-                blob = encode(drawn[j * TILE:(j + 1) * TILE, i * TILE:(i + 1) * TILE])
+                blob = encode(rv[j * TILE:(j + 1) * TILE, i * TILE:(i + 1) * TILE])
                 tiles.append((zxy_to_tileid(z, ox + i, oy + j), blob)); n += 1; size += len(blob)
         stats[z] = {'tiles': n, 'bytes': size, 'drawn_pixels': int((~np.isnan(drawn)).sum())}
         log(f'zoom {z}: {n} tiles, {size / 1e6:.2f} MB')
@@ -424,7 +446,7 @@ def main():
         }, {
             'name': 'NVR Hot Map depth', 'format': 'webp', 'tileSize': TILE,
             'encoding': {'redFactor': STEP, 'greenFactor': 64, 'blueFactor': 16384, 'baseShift': 0},
-            'about': 'Depth in metres below NAVD88 (not chart datum), 0 = not drawn. Relative depth for colour only: not for navigation or measurement.',
+            'about': 'Depth in metres below NAVD88 (not chart datum), up to 60; 0 and 63.75 = not drawn. Relative depth for colour only: not for navigation or measurement.',
             'attribution': 'Depth: NOAA Office of Coast Survey BlueTopo',
         })
     total = os.path.getsize(a.out)

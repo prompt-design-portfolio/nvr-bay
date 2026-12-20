@@ -9,46 +9,46 @@
  "zooms": {
   "12": {
    "tiles": 1170,
-   "bytes": 7608196,
+   "bytes": 7637254,
    "drawn_pixels": 73724751
   },
   "11": {
    "tiles": 299,
-   "bytes": 2757588,
+   "bytes": 2772138,
    "drawn_pixels": 18017571
   },
   "10": {
    "tiles": 84,
-   "bytes": 936970,
+   "bytes": 945460,
    "drawn_pixels": 4347895
   },
   "9": {
    "tiles": 24,
-   "bytes": 302018,
+   "bytes": 305084,
    "drawn_pixels": 1029302
   },
   "8": {
    "tiles": 9,
-   "bytes": 94358,
+   "bytes": 96034,
    "drawn_pixels": 236415
   },
   "7": {
    "tiles": 4,
-   "bytes": 28004,
+   "bytes": 29074,
    "drawn_pixels": 51538
   },
   "6": {
    "tiles": 1,
-   "bytes": 7170,
+   "bytes": 7786,
    "drawn_pixels": 10323
   },
   "5": {
    "tiles": 1,
-   "bytes": 1788,
+   "bytes": 2028,
    "drawn_pixels": 1763
   }
  },
- "bytes": 11702666,
+ "bytes": 11761451,
  "licences": [
   {
    "licence": "cc0-1.0",

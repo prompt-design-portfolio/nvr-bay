@@ -24,7 +24,11 @@ export const DEPTH_LAYER = 'depth';
 // How the tiles store depth (tools/depth/build-depth.py): red x 0.25 m.
 export const DEPTH_ENCODING = Object.freeze({ encoding: 'custom', redFactor: 0.25, greenFactor: 64, blueFactor: 16384, baseShift: 0 });
 export const DEPTH_ATTRIBUTION = 'Depth: NOAA Office of Coast Survey BlueTopo · Not for navigation';
-// Depth in metres to colour. 0 is "nothing here": see-through.
+// Depth in metres to colour. 0 and 63.75 are "nothing here": see-through.
+// The build stores real depth up to 60 m, and a pixel with nothing beside
+// deep water as 63.75 (beside shallow water as 0), so the blend between a
+// drawn pixel and an empty one runs through colours of that depth or deeper,
+// never the shallow blues (tools/depth/build-depth.py, section 6).
 export const DEPTH_RAMP = Object.freeze([
   0, 'rgba(31,74,110,0)',
   0.25, '#1f4a6e',
@@ -33,6 +37,8 @@ export const DEPTH_RAMP = Object.freeze([
   7, '#0e2740',
   14, '#0b2037',
   28, '#08192c',
+  60, '#08192c',
+  63.75, 'rgba(8,25,44,0)',
 ]);
 export const DEPTH_FADE_MS = 400;
 
