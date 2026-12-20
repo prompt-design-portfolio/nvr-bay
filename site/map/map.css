@@ -1319,9 +1319,10 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 #mapwrap.short .thead .info-btn { top: 0; }
 :where(.info-btn)::before { content: ''; position: absolute; inset: -10px -6px -2px; }
 :where(.play)::before { content: ''; position: absolute; inset: -10px 0 -2px; }
-/* The hour steps are round to see, square to touch. */
-.step { position: relative; }
-.step::before { content: ''; position: absolute; inset: 0; }
+/* The hour steps and the warnings screen's close button are round to see,
+   square to touch. */
+.step, .warn-x { position: relative; }
+.step::before, .warn-x::before { content: ''; position: absolute; inset: 0; }
 
 /* 2f. Fit: nothing clipped, cut short or lying over anything else. */
 /* On a phone held upright the time bar's explanation scrolls inside the bar
