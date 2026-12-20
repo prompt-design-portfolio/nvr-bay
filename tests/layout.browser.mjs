@@ -741,7 +741,7 @@ for (const [w, kind] of SPOTS_CASES) test(`The First 1,000 at ${w} px: ${kind} s
   assert.equal(await page.$eval('body', b => b.dataset.spots), state);
   // Beside the join button.
   const bar = await page.$eval('#joinbar label', e => e.innerText.replace(/\s+/g, ' ').trim()); // what the phone shows
-  const week = w < 380 ? '1 week early' : 'One week early'; // a narrow phone says "1 week"
+  const week = w < 390 ? '1 week early' : 'One week early'; // a narrow phone says "1 week" (under 390 px since the stage 2 polish)
   if (state === 'open') assert.equal(bar, `THE FIRST 1,000 796 left · ${week} + 15% off`);
   if (state === 'full') { assert.equal(bar, 'THE FIRST 1,000 IS FULL. Join the list for the drop.'); assert.doesNotMatch(bar, /15%|week early/); }
   if (state === 'none') { assert.equal(bar, `THE FIRST 1,000 ${week} + 15% off`); assert.doesNotMatch(bar, /left|full/); }
