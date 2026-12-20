@@ -33,6 +33,7 @@ export const FLAGS = Object.freeze({
   basefade: true,  // the background (Satellite, Map, Dark) crossfades once the new tiles are in (xfade.js)
   intro: true,     // first load: the dim outline of the water, then the picture and the layers fade in (intro.js)
   sheet: true,     // the bottom sheet slides with transforms and the map is resized once per move (sheetfx.js)
+  motion: true,    // the page's parts come and go with opacity and translate: the tap card, the sign-up pill, banners, a spot's card (motion.js, map.css)
 });
 
 export const REMEASURE_MS = 14 * 864e5;

@@ -19,6 +19,7 @@ import { moveTo as camMove, nudge as camNudge } from './camera.js';
 import { createXfade, tilesLoaded, XFADE } from './xfade.js';
 import { createIntro, openingCamera } from './intro.js';
 import { createSheetFx } from './sheetfx.js';
+import { createMotion } from './motion.js';
 import { loadSpots, spotsLine } from './spots.js';
 import { loadRegions, groups as allGroups, groupById, groupOf, firstGroup, allRegions, regionName, regionShort, agencyOf, agencyName, possessive, inBox } from '../regions.js';
 
@@ -412,7 +413,15 @@ const intro = createIntro();
 // once per move instead of every frame (sheetfx.js, Stage 3).
 const sfx = createSheetFx({ getMap: () => map, stage: $('#stage'), panel: $('#panel'), wrap: $('#mapwrap'), enabled: () => QUALITY.on('sheet') && !wide() });
 let inSetSheet = false;
-QUALITY.onChange(() => { xf.finish(); intro.finish(); sfx.finish(); sfx.sync(); });
+// The page's own parts come and go with opacity and translate on High
+// (motion.js, Stage 3): the entrances in map.css, new banners, the rows
+// under them.
+const motion = createMotion({ enabled: () => QUALITY.on('motion') });
+motion.sync();
+motion.dock({ box: $('.top-dock'), watch: [$('#banners'), $('#note')], rows: () => [$('.top-dock .tools'), $('.top-dock .keys')].filter(Boolean) });
+// Labels and markers drawn by a change under a crossfade fade in with it.
+const marksIn = fn => () => { motion.pulse(document.body, 'layers-in'); return fn(); };
+QUALITY.onChange(() => { xf.finish(); intro.finish(); sfx.finish(); sfx.sync(); motion.sync(); });
 // A layer choice still on its way (High): its tick and the saved view show
 // it at once, though the map changes once the fade can start (id -> { on }).
 const pend = new Map();
@@ -430,7 +439,7 @@ function fadeLayer(id, on) {
   if (l?.fc && on) for (const x of LAYERS) if (x.fc && x.id !== id) pend.delete(x.id);
   const clear = () => { if (pend.get(id) === p) pend.delete(id); };
   let r;
-  if (!l?.fc) r = xf.crossfade(() => setLayer(id, on), opt);
+  if (!l?.fc) r = xf.crossfade(marksIn(() => setLayer(id, on)), opt);
   else {
     // A forecast switched on waits for its picture (at most 1 s); a later
     // forecast choice, or switching this one off, cancels the wait. Switching
@@ -441,7 +450,7 @@ function fadeLayer(id, on) {
     r = Promise.resolve(pre).then(() => {
       if (me !== fcSeq) return null;
       if (fcWant === id) fcWant = null;
-      return xf.crossfade(() => setLayer(id, on), opt);
+      return xf.crossfade(marksIn(() => setLayer(id, on)), opt);
     });
   }
   Promise.resolve(r).then(clear, clear);
@@ -701,7 +710,7 @@ function initMap() {
       for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
       hot.setVisible(false);
       const fcOn = LAYERS.find(l => l.fc && l.on), pre = fcOn ? Promise.race([fc.preload(fcOn.id).catch(() => {}), new Promise(r => setTimeout(r, XFADE.hold))]) : null;
-      intro.reveal(tilesLoaded(map), () => Promise.resolve(pre).then(() => xf.crossfade(showLayers, { kind: 'layer', ms: XFADE.off })));
+      intro.reveal(tilesLoaded(map), () => Promise.resolve(pre).then(() => xf.crossfade(marksIn(showLayers), { kind: 'layer', ms: XFADE.off })));
     } else showLayers();
     // A dot is small for a finger: anything within 12 px counts, the nearest wins.
     const dotAt = pt => {
@@ -1405,6 +1414,7 @@ function renderCtx({ keepFc = false } = {}) {
   box.append(h('p.sub', 'A rating is NVR\'s model, not a measurement and not a promise of fish. Not for navigation.'));
 }
 function select(id, { fly = true } = {}) {
+  if (selected !== id) motion.pulse($('#ctx'), 'ctx-in');
   selected = id; ctx = { kind: 'spot', id }; $('#ctx').replaceChildren(); renderPanel(); refreshMap();
   if (viewTracked) rememberFc({ kind: 'spot', id });
   if (fly) { const p = placeById(id); flyNear([p.lon, p.lat], p.type === 'ground' ? 11 : 12.5); }
@@ -1412,7 +1422,7 @@ function select(id, { fly = true } = {}) {
 }
 // Opened afresh: nothing of what was open before is kept (renderCtx keeps
 // a forecast table only while the same thing stays open).
-function openCtx(c) { ctx = c; selected = c.kind === 'spot' ? c.id : null; $('#ctx').replaceChildren(); renderPanel(); refreshMap(); $('#sheet-body').scrollTop = 0; }
+function openCtx(c) { motion.pulse($('#ctx'), 'ctx-in'); ctx = c; selected = c.kind === 'spot' ? c.id : null; $('#ctx').replaceChildren(); renderPanel(); refreshMap(); $('#sheet-body').scrollTop = 0; }
 
 // ---------- the forecast table: a buoy, a point, the Forecast button ----------
 const stationById = id => { for (const g of report?.regions || []) for (const x of g.stations) if (x.id === id) return x; return null; };

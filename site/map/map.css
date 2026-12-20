@@ -1386,4 +1386,17 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 .stage.sheetfx .mapwrap, .stage.sheetfx .panel { transition: none; }
 .mapwrap.sheet-glide :is(.timebar, .joinbar, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left, #zoomhint) { translate: 0 var(--sheet-dy, 0px); }
 .mapwrap.sheet-glide.sheet-go :is(.timebar, .joinbar, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left, #zoomhint) { transition: translate var(--dur-2) var(--ease-in-out); }
+/* Entrances on High (motion.js sets body.fx-motion; off on Standard and
+   under reduced motion). Opacity and `translate` only, from a little away
+   to where each part already is. */
+@keyframes nvr-fade { from { opacity: 0; } }
+@keyframes nvr-drop { from { opacity: 0; translate: 0 -6px; } }
+@keyframes nvr-rise { from { opacity: 0; translate: 0 6px; } }
+body.fx-motion #banners > .nvr-new, body.fx-motion #note > .nvr-new { animation: nvr-drop var(--dur-2) var(--ease-out) both; }
+body.fx-motion #fc-tap:not([hidden]) { animation: nvr-rise var(--dur-2) var(--ease-out) both; }
+body.fx-motion .joinbar .jb-chip:not([hidden]), body.fx-motion .joinbar:not(.folded) > :is(label, .jb-rw) { animation: nvr-fade var(--dur-2) var(--ease-out) both; }
+body.fx-motion #ctx.ctx-in > * { animation: nvr-rise var(--dur-2) var(--ease-out) both; }
+body.fx-motion.layers-in :is(.maplibregl-marker, .fcb) { animation: nvr-fade var(--dur-2) var(--ease-out) both; }
+/* The first load (intro.js): the sign-up's running light waits for the map. */
+body[data-intro="wait"] .joinbar { animation-play-state: paused; }
 /* ===== end of visual upgrade, stage 3 ===== */
