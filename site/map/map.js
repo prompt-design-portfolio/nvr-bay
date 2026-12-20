@@ -728,10 +728,14 @@ function initMap() {
       // First load on High (intro.js): the heat, spots, zones and layers wait
       // under the outline until the picture is in, then fade in together; if
       // the picture came in before the map had loaded (earlyPicture), now.
-      for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+      // The buoys too, always on and added just above: with the picture
+      // already in, they would pop in on their own (review, 20 Dec 2026).
+      const BUOYS = ['buoy', 'buoy-dot'];
+      for (const id of [...HEAT_LAYERS, ...BUOYS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
       hot.setVisible(false);
       const fcOn = LAYERS.find(l => l.fc && l.on), pre = fcOn ? Promise.race([fc.preload(fcOn.id).catch(() => {}), new Promise(r => setTimeout(r, XFADE.hold))]) : null;
-      intro.reveal(tilesLoaded(map), () => Promise.resolve(pre).then(() => xf.crossfade(marksIn(showLayers), { kind: 'layer', ms: XFADE.off })));
+      const show = () => { for (const id of BUOYS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible'); showLayers(); };
+      intro.reveal(tilesLoaded(map), () => Promise.resolve(pre).then(() => xf.crossfade(marksIn(show), { kind: 'layer', ms: XFADE.off })));
     } else showLayers();
     // A dot is small for a finger: anything within 12 px counts, the nearest wins.
     const dotAt = pt => {

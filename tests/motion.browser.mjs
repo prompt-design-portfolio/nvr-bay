@@ -311,7 +311,13 @@ test('first load on High: the picture comes in once its own tiles are in, not wh
       ml = v; const fire = v.Map.prototype.fire;
       v.Map.prototype.fire = function (e, ...a) { if ((typeof e === 'string' ? e : e?.type) === 'load' && !window.__t.load) window.__t.load = performance.now(); return fire.call(this, e, ...a); };
     } });
-    const ph = () => { const p = document.body?.dataset.intro; if (p && !window.__t[p]) window.__t[p] = performance.now(); requestAnimationFrame(ph); }; requestAnimationFrame(ph);
+    const ph = () => {
+      const p = document.body?.dataset.intro; if (p && !window.__t[p]) window.__t[p] = performance.now();
+      // The first frame the buoys (always on) are drawn: under the black or a fading copy, or neither.
+      const m = !window.__t.buoy && window.__t.load ? window.__nvrMap?.() : null;
+      if (m?.getLayer('buoy') && m.getLayoutProperty('buoy', 'visibility') !== 'none') window.__t.buoy = { t: performance.now(), copy: !!document.querySelector('.nvr-xfade'), veil: !!document.querySelector('#map-intro') };
+      requestAnimationFrame(ph);
+    }; requestAnimationFrame(ph);
   });
   try {
     const page = await ctx.newPage();
@@ -331,6 +337,11 @@ test('first load on High: the picture comes in once its own tiles are in, not wh
     await page.waitForFunction(() => { const x = window.nvrXfade.state(); return window.__nvrMap().getLayoutProperty('heat', 'visibility') === 'visible' && !x.running && x.done + x.missed >= 1; }, null, { timeout: 20000 }).catch(() => {});
     const st = await xstate(page);
     assert.ok(st.done >= 1 || st.missed >= 1, `the layers faded in: ${JSON.stringify(st)}`);
+    // The buoys came in with them, under the fading copy (or at once with
+    // them if no frame was drawn in time to copy), never on their own.
+    const b = await page.evaluate(() => window.__t.buoy);
+    assert.ok(b, 'the buoys are drawn');
+    if (st.done >= 1 && !st.missed) assert.ok(b.copy || b.veil, `the buoys came in under the fade: ${JSON.stringify(b)}`);
     assert.deepEqual(await page.evaluate(() => window.__phases), ['wait', 'reveal', 'done']);
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
