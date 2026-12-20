@@ -27,6 +27,7 @@ export const FLAGS = Object.freeze({
   grade: true,     // the imagery's colour grade
   fade: true,      // tile fade-in and the ground colour matched to the imagery
   depth: true,     // depth-shaded water from NOAA BlueTopo (depth.js)
+  shore: true,     // a crisp shoreline over the satellite: the charts' water drawn sharp, the fill taken back (shore.js)
 });
 
 export const REMEASURE_MS = 14 * 864e5;
