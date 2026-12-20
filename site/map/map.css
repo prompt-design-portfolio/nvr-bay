@@ -1384,7 +1384,7 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
    - Hover, with a mouse only: a faint white wash; gold and white controls
      lighten a little, like the sign-up's button.
    - Pressed, for as long as the finger or button is down: a stronger wash on
-     dark controls, a darker shade on gold and white ones; a text link dims.
+     dark controls and text links, a darker shade on gold and white ones.
      It replaces the grey flash phones draw on a tap.
    - Focus, from the keyboard only: one 2 px white ring, just outside the
      control, or just inside it where the screen's edge, a scrolling row, a
@@ -1426,12 +1426,13 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
   :is(.spots li button, #species-list button, .layers label):hover { box-shadow: calc(var(--sp-2) * -1) 0 0 var(--hov), var(--sp-2) 0 0 var(--hov); }
 }
 :is(.spots li button, #species-list button, .layers label):active { box-shadow: calc(var(--sp-2) * -1) 0 0 var(--prs), var(--sp-2) 0 0 var(--prs); }
-/* Text links and text buttons: underlined on hover, dimmed while pressed. */
+/* Text links and text buttons: underlined on hover, the wash while pressed. */
 @media (hover: hover) and (pointer: fine) {
   :is(a[href], .back, .btn-line, td button):not(.joinbar *, form.join *, .maplibregl-ctrl *, :disabled):hover { text-decoration-line: underline; text-decoration-style: solid; }
   button.term:hover { text-decoration-style: solid; }
 }
-:is(a[href], .back, .btn-line, td button, button.term):not(.joinbar *, form.join *, :disabled):active { opacity: .6; }
+:is(a[href], .back, .btn-line, td button, button.term):not(.joinbar *, form.join *, :disabled):active { background-image: linear-gradient(var(--prs), var(--prs)); }
+/* (A pressed link takes the wash, not a dimmer colour: dimmed, gold and ash text would fall under 4.5:1.) */
 /* Focus: one white ring. */
 :is(button, a[href], summary, [role="button"], [tabindex]:not([tabindex="-1"]), input[type="range"], input[type="checkbox"], input[type="radio"]):not(.joinbar *, form.join *, .maplibregl-canvas, .maplibregl-marker):focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
 :is(.region-row .chips button, .sheet-tabs button, .species, .ccard, #slider, table.fcs-t button, td button, .maplibregl-ctrl-group button, .fc-tap-x, #gloss .gx, .fcs-wrap, .fcs-rib):focus-visible { outline-offset: -2px; }
