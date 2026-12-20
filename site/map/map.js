@@ -810,8 +810,7 @@ function initMap() {
   // fetched if it comes into view, and the warnings bar names the warning for
   // the water now in view. map.resize() also ends in 'moveend', with the
   // centre and zoom unchanged, and the sheet, panel and time bar resize the
-  // map about every frame while they move, so this ran some fifteen times per
-  // sheet move. A moveend that leaves the camera where it was now runs it
+  // map as they move, so this ran several times per sheet move. A moveend that leaves the camera where it was now runs it
   // once, 150 ms after the last one; a real move runs it at once, as before
   // (Stage 3, 20 Dec 2026).
   let endKey = '', endT = null;
@@ -2040,6 +2039,18 @@ function spotInView() {
   const dx = q.x - wrap.width / 2, dy = q.y - (top + bottom) / 2;
   if (QUALITY.on('camera')) camNudge(map, dx, dy); else map.panBy([dx, dy], { duration: 350 });
 }
+// Resizes the map only if its box changed since the map last took its size.
+// A resize makes the map's canvas anew, draws it again and reports a move. A
+// sheet move asked for it four times at the same size: the slide itself, the
+// map's size watcher, the 280 ms timer and MapLibre's own watcher (which this
+// cannot reach). On both tiers; nothing on screen changes (Stage 3,
+// 20 Dec 2026).
+function fitMap() {
+  if (!map) return;
+  const c = map.getContainer(), v = map.getCanvas();
+  if (v.style.width === `${c.clientWidth}px` && v.style.height === `${c.clientHeight}px`) return;
+  map.resize();
+}
 function setSheet(state) {
   const sx = sfx.snapshot(); inSetSheet = true;
   const mb0 = mapBottom();
@@ -2062,7 +2073,7 @@ function setSheet(state) {
   if (mapBottom() !== mb0) { w = new Promise(r => { done = r; }); sheetWait = w; }
   // A camera move waiting for the sheet goes first; the spot is brought into
   // view after it (spotInView waits for a moving map), not before it.
-  setTimeout(() => { map?.resize(); placeLayers(); if (w) { if (sheetWait === w) sheetWait = null; done(); } if (state === 'half') setTimeout(spotInView, 0); }, 280);
+  setTimeout(() => { fitMap(); placeLayers(); if (w) { if (sheetWait === w) sheetWait = null; done(); } if (state === 'half') setTimeout(spotInView, 0); }, 280);
   if (state !== 'full') fc.resume();
 }
 // Where the map's bottom edge is set (--map-b, or the sheet's height).
@@ -2093,7 +2104,7 @@ function fitClosed(resize = true) {
   const sx = px !== closedPx && !inSetSheet ? sfx.snapshot() : null;
   st.setProperty('--sheet-h', `calc(${px}px + env(safe-area-inset-bottom))`); st.setProperty('--map-b', 'var(--sheet-h)');
   sfx.play(sx);
-  if (px !== closedPx) { closedPx = px; if (resize) setTimeout(() => { map?.resize(); placeLayers(); }, 280); }
+  if (px !== closedPx) { closedPx = px; if (resize) setTimeout(() => { fitMap(); placeLayers(); }, 280); }
 }
 // The day in one line, for the part of the Bay in view: any advisory in the
 // Weather Service's own name for it, the tide from NOAA's predictions and
@@ -2292,7 +2303,7 @@ function refitHalf() {
   const sx = sfx.snapshot();
   st.setProperty('--sheet-h', `${want}px`); st.setProperty('--map-b', `${want}px`);
   sfx.play(sx);
-  setTimeout(() => { map?.resize(); placeLayers(); spotInView(); }, 280);
+  setTimeout(() => { fitMap(); placeLayers(); spotInView(); }, 280);
 }
 if ('ResizeObserver' in window) new ResizeObserver(() => refitHalf()).observe($('#ctx'));
 function renderTab() {
@@ -2693,7 +2704,7 @@ function renderPrompt() {
   head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
   head.addEventListener('keydown', e => { if (e.key === 'ArrowUp') { setSheet(sheet === 'closed' ? 'half' : 'full'); renderPeek(); } if (e.key === 'ArrowDown') { setSheet(sheet === 'full' ? 'half' : 'closed'); renderPeek(); } });
   // Rotation, browser bars and desktop/phone changes: keep the sheet's size right.
-  const fit = () => { setSheet(sheet); map?.resize(); };
+  const fit = () => { setSheet(sheet); fitMap(); };
   addEventListener('resize', fit); addEventListener('orientationchange', fit);
   // A short map (a short phone with the sheet raised) keeps only what is
   // needed to read it: the warnings, the Hot Map switch and Layers at the
@@ -2701,7 +2712,7 @@ function renderPrompt() {
   // aside until there is room again (red team P16, P28).
   const short = () => { const m = $('#mapwrap'), was = m.classList.contains('short'); if (m.classList.toggle('short', !wide() && m.clientHeight < 340) !== was) foldJoinbar(); jbRoom(); ctlRoom(); };
   short();
-  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => { placeTapCard(); ctlRoom(); jbRoom(); }).observe($('.top-dock')); }
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); fitMap(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => { placeTapCard(); ctlRoom(); jbRoom(); }).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 

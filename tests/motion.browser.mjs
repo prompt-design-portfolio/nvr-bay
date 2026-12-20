@@ -448,7 +448,7 @@ const sheetLook = page => page.evaluate(() => {
   return { state: document.querySelector('#panel').dataset.state, panel: r('#panel'), wrap: r('#mapwrap'), timebar: r('#timebar'), joinbar: r('#joinbar'), zoom: r('.maplibregl-ctrl-bottom-right'), canvas: r('.maplibregl-canvas'), center: [+c.lng.toFixed(6), +c.lat.toFixed(6)] };
 });
 
-test('the bottom sheet: on High every place at the end of each move is Standard\'s, and the map is resized once a move', async () => {
+test('the bottom sheet: on High every place at the end of each move is Standard\'s, and the map changes size once a move', async () => {
   const keys = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown'];
   const ends = {};
   for (const q of ['quality=standard', 'quality=high']) {
@@ -481,6 +481,35 @@ test('the bottom sheet: on High every place at the end of each move is Standard\
   }
   assert.deepEqual(ends['quality=high'].map(e => e.state), ['closed', 'half', 'full', 'half', 'closed']);
   assert.deepEqual(ends['quality=high'], ends['quality=standard'], 'every place and the map\'s centre at the end of each move');
+});
+
+test('the bottom sheet, both tiers: the page never resizes the map at the size it has already (each resize makes its canvas anew)', async () => {
+  for (const q of ['quality=standard', 'quality=high']) {
+    const ctx = await context({ store: at(BRIDGE) });
+    try {
+      const page = await open(ctx, q);
+      await ready(page);
+      // Every map.resize() call: whether the map already had the container's
+      // size, and whether MapLibre's own size watcher made it (the page
+      // cannot reach that one).
+      await page.evaluate(() => {
+        const m = window.__nvrMap(), orig = m.resize.bind(m); window.__rz = [];
+        m.resize = function (...a) {
+          const c = m.getContainer(), v = m.getCanvas();
+          const same = v.style.width === `${c.clientWidth}px` && v.style.height === `${c.clientHeight}px`;
+          const by = (new Error().stack || '').split('\n')[2] || '';
+          window.__rz.push({ same, h: c.clientHeight, ml: /maplibre-gl\.js/.test(by), by: by.trim() });
+          return orig(...a);
+        };
+      });
+      for (const k of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown']) { await sheetKey(page, k); await page.waitForTimeout(900); }
+      const rz = await page.evaluate(() => window.__rz);
+      const again = rz.filter(r => r.same && !r.ml);
+      assert.deepEqual(again, [], `${q}: the page's resizes at an unchanged size: ${JSON.stringify(again)}`);
+      assert.ok(rz.some(r => !r.same), `${q}: the map still takes its new size`);
+      assert.deepEqual(page.errors, []);
+    } finally { await ctx.close(); }
+  }
 });
 
 test('the bottom sheet part way: the map\'s picture always reaches the sheet, and what sits on its edge moves with the sheet', async () => {
