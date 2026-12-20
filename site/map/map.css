@@ -1002,6 +1002,14 @@ button.fcfull, button.fcbtn { border-radius: var(--r-pill); }
 /* The still-arrows note can run to two lines, so it is a card, not a pill. */
 .pill.still { border-radius: var(--r-card); }
 
+/* The map's locate and zoom buttons (4 px, the map library's own) and the
+   sign-up bar on a wide screen (16 px) take the same corners as the rest. */
+.maplibregl-ctrl-group { border-radius: var(--r-ctl); }
+.maplibregl-ctrl-group button:first-child { border-radius: var(--r-ctl) var(--r-ctl) 0 0; }
+.maplibregl-ctrl-group button:last-child { border-radius: 0 0 var(--r-ctl) var(--r-ctl); }
+.maplibregl-ctrl-group button:only-child { border-radius: var(--r-ctl); }
+@media (min-width: 1100px) { .joinbar:not(.folded) { border-radius: var(--r-card); } }
+
 /* 2c. Spacing: 4, 8, 12, 16, 24 (and 1 or 2 px for hairline gaps). A value
    halfway between two steps goes to the 8 px grid, except where a 360 px
    phone has no room to spare. The panel's content and its chips share one
@@ -1232,6 +1240,7 @@ button.fcbtn { margin: var(--sp-2) 0 2px; }
 .old { border-color: var(--gold); color: var(--gold); }
 #gloss { background: var(--coal); color: var(--white); }
 .pill.info { background: var(--glass); }
+.maplibregl-ctrl-group button + button { border-top-color: var(--edge); }
 .joinbar .jb-dot { box-shadow: 0 0 6px color-mix(in srgb, var(--gold) 70%, transparent); }
 #gloss .gx { color: var(--white); }
 .rules-f li { border-top-color: var(--seam); }
