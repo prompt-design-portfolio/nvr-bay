@@ -1375,6 +1375,117 @@ table.fct th, table.fct td { border-bottom-color: var(--seam); }
 }
 /* ===== end of stage 2 ===== */
 
+/* ===== UI polish, stage 3: finish (Corey, 20 Dec 2026) =====
+   One set of states for every control, the last symbols drawn, and each
+   scrolling area keeping its scroll to itself. The sign-up keeps the states
+   it was given in stage 1. Colours only from the settings at the top. */
+
+/* 3a. States.
+   - Hover, with a mouse only: a faint white wash; gold and white controls
+     lighten a little, like the sign-up's button.
+   - Pressed, for as long as the finger or button is down: a stronger wash on
+     dark controls and text links, a darker shade on gold and white ones.
+     It replaces the grey flash phones draw on a tap.
+   - Focus, from the keyboard only: one 2 px white ring, just outside the
+     control, or just inside it where the screen's edge, a scrolling row, a
+     table or the map's own buttons would cut it off.
+   - Selected: as before (gold fill for buttons and chips, gold underline for
+     tabs, gold edge for the condition cards, gold name in the species list).
+   - Disabled: 40%, with no hover or press.
+   The wash is a layer over the control's own colour, so one rule fits every
+   dark control however it is filled. Colour changes take --dur-1; with
+   reduced motion they are instant (the rule near the top turns off every
+   transition). */
+:root {
+  --wash-hover: color-mix(in srgb, var(--white) 8%, transparent);
+  --wash-press: color-mix(in srgb, var(--white) 16%, transparent);
+  --lift-hover: color-mix(in srgb, var(--white) 15%, transparent);  /* gold: as --gold-hover */
+  --shade-press: color-mix(in srgb, var(--black) 20%, transparent); /* gold: as --gold-press */
+  --off: .4;
+}
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root { --wash-hover: transparent; --wash-press: var(--seam); --lift-hover: transparent; --shade-press: transparent; }
+}
+:where(button, a[href], summary, [role="button"], .layers label):not(.joinbar *, form.join *) {
+  --hov: var(--wash-hover); --prs: var(--wash-press);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out);
+}
+:where(button, summary, [role="button"]):not(:disabled) { cursor: pointer; }
+/* Gold and white controls. */
+:is(.chips button[aria-pressed="true"], .sortrow button[aria-pressed="true"], .fcviews button[aria-pressed="true"], .fcunits button[aria-pressed="true"], .fcswitch button[aria-checked="true"], #tour button.gold, .warnbar.warn, .play, .prompt button:not(.x), table.fcs-t th.fcs-sel button) { --hov: var(--lift-hover); --prs: var(--shade-press); }
+/* Dark controls: the wash. (Text links are below.) */
+@media (hover: hover) and (pointer: fine) {
+  :is(button, summary, [role="button"], .layers label):not(.joinbar *, form.join *, .term, .back, .btn-line, td button, :disabled):hover,
+  :is(#species-list button, #tour button, #gloss .gx, table.fcs-t th.fcs-hr button):not(:disabled):hover { background-image: linear-gradient(var(--hov), var(--hov)); }
+}
+:is(button, summary, [role="button"], .layers label):not(.joinbar *, form.join *, .term, .back, .btn-line, td button, :disabled):active,
+:is(#species-list button, #tour button, #gloss .gx, table.fcs-t th.fcs-hr button):not(:disabled):active { background-image: linear-gradient(var(--prs), var(--prs)); }
+/* Rows run edge to edge of their list: the wash reaches 8 px past the text on each side. */
+@media (hover: hover) and (pointer: fine) {
+  :is(.spots li button, #species-list button, .layers label):hover { box-shadow: calc(var(--sp-2) * -1) 0 0 var(--hov), var(--sp-2) 0 0 var(--hov); }
+}
+:is(.spots li button, #species-list button, .layers label):active { box-shadow: calc(var(--sp-2) * -1) 0 0 var(--prs), var(--sp-2) 0 0 var(--prs); }
+/* Text links and text buttons: underlined on hover, the wash while pressed. */
+@media (hover: hover) and (pointer: fine) {
+  :is(a[href], .back, .btn-line, td button):not(.joinbar *, form.join *, .maplibregl-ctrl *, :disabled):hover { text-decoration-line: underline; text-decoration-style: solid; }
+  button.term:hover { text-decoration-style: solid; }
+}
+:is(a[href], .back, .btn-line, td button, button.term):not(.joinbar *, form.join *, :disabled):active { background-image: linear-gradient(var(--prs), var(--prs)); }
+/* (A pressed link takes the wash, not a dimmer colour: dimmed, gold and ash text would fall under 4.5:1.) */
+/* Focus: one white ring. */
+:is(button, a[href], summary, [role="button"], [tabindex]:not([tabindex="-1"]), input[type="range"], input[type="checkbox"], input[type="radio"]):not(.joinbar *, form.join *, .maplibregl-canvas, .maplibregl-marker):focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+:is(.region-row .chips button, .sheet-tabs button, .species, .ccard, #slider, table.fcs-t button, td button, .maplibregl-ctrl-group button, .fc-tap-x, #gloss .gx, .fcs-wrap, .fcs-rib):focus-visible { outline-offset: -2px; }
+/* The ring takes each control's own shape: the hour slider and the tap card's
+   close are rounded, and so are text buttons and links (no visible change at rest). */
+#slider { border-radius: var(--r-pill); }
+.fc-tap-x { border-radius: var(--r-ctl); }
+:where(a[href], .back, .btn-line, button.term) { border-radius: var(--r-tag); }
+/* The closed panel's head ends at the screen's edge: its ring sits 1 px further in. */
+#sheet-head:focus-visible { outline-offset: -3px; }
+/* A box at the end of the Layers list: the ring stays inside the list. */
+#layers input:focus-visible { outline-offset: 1px; }
+/* Moving through a list with the keyboard leaves room for the ring at its edge. */
+:is(.layers, .sheet-body, .sheet-in, .fc-tap) :where(button, a[href], input, summary) { scroll-margin-block: var(--sp-2); }
+.maplibregl-ctrl.maplibregl-ctrl-group button:focus { box-shadow: none; }
+/* Disabled: one strength. */
+:is(button, [role="button"]):not(.joinbar *, form.join *):disabled { opacity: var(--off); cursor: default; }
+.maplibregl-ctrl button:disabled .maplibregl-ctrl-icon { opacity: 1; } /* the map's own 25% on top would make 10% */
+
+/* 3b. The last symbols drawn. "More ▾", the closed sheet's "▲" and the
+   sign-up's "✓" came from each phone's own font (the page's fonts have
+   none); now they are drawn, the same everywhere. The ▲ and ✓ stay in the
+   page as text: a browser without masks shows them as before, and screen
+   readers skip them. "More" keeps its gold: a picture can't take the text's
+   colour, so its gold is written in it. */
+.layers.more::after, .fc-tap.more::after {
+  content: 'More\00a0' url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23ebb92a' d='M0 0h10L5 6z'/%3E%3C/svg%3E");
+  align-items: flex-end; align-items: last baseline;
+}
+@supports ((-webkit-mask-image: none) or (mask-image: none)) {
+  .peek i.up { display: inline-block; width: 10px; height: 6px; overflow: hidden; text-indent: 200%; white-space: nowrap; vertical-align: 0.1em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 6h10L5 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 6h10L5 0z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  .joinbar .done-tx i.ok { display: inline-block; width: 12px; height: 10px; margin-right: var(--sp-1); overflow: hidden; text-indent: 200%; white-space: nowrap; vertical-align: -0.05em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M4.2 9.6 0 5.4 1.4 4l2.8 2.8L10.6.4 12 1.8z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M4.2 9.6 0 5.4 1.4 4l2.8 2.8L10.6.4 12 1.8z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+  /* The place search's clear button: Chrome and Safari drew their own (blue
+     in Chrome). Now an ash ×, 44 px to touch, in the field's right end. */
+  .find input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: var(--tap); height: var(--tap); margin-right: calc(var(--sp-4) * -1); background: var(--ash); cursor: pointer; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.4 0 6 4.6 10.6 0 12 1.4 7.4 6 12 10.6 10.6 12 6 7.4 1.4 12 0 10.6 4.6 6 0 1.4z'/%3E%3C/svg%3E") center / 12px 12px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.4 0 6 4.6 10.6 0 12 1.4 7.4 6 12 10.6 10.6 12 6 7.4 1.4 12 0 10.6 4.6 6 0 1.4z'/%3E%3C/svg%3E") center / 12px 12px no-repeat; }
+  @media (hover: hover) and (pointer: fine) { .find input::-webkit-search-cancel-button:hover { background: var(--white); } }
+}
+@media (hover: hover) and (pointer: fine) { .find input:hover:not(:focus) { border-color: var(--edge); } }
+
+/* 3c. Scrolling. The page never stretches or reloads when a drag reaches the
+   end of something (the map, a list, the top bar); each list, sheet and card
+   that scrolls keeps its scroll to itself, as the panel and Layers did. */
+html { overscroll-behavior: none; }
+:is(.fc-tap, .sheet-in) { overscroll-behavior: contain; }
+.region-row .chips.scrolls { overscroll-behavior-x: contain; }
+/* 3d. The sign-up on a short map (option B, owners 20 Dec 2026). Where the
+   open bar doesn't fit between the top buttons and the time bar (a phone on
+   its side with a warning and a notice, or with the keyboard up), map.js
+   marks it over-tb: it lies over the time bar, its bottom on the time bar's,
+   until it is folded or sent. */
+#mapwrap.short .joinbar.over-tb:not(.folded) { bottom: 8px; z-index: 4; box-shadow: var(--shadow-sheet); }
+/* ===== end of stage 3 ===== */
+
 /* ===== Visual upgrade, stage 3: motion (Corey, 20 Dec 2026) =====
    Motion only: nothing here changes how anything looks once it has
    stopped, its size or its place. Durations and easing are the shared

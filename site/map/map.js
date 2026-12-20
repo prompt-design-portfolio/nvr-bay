@@ -58,6 +58,10 @@ const h = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
   return el;
 };
+// Pressed states (UI polish, stage 3): Safari on iPhone shows a control's
+// pressed look on a tap only when the page listens for touches. This listens
+// and does nothing else.
+document.addEventListener('touchstart', () => {}, { passive: true });
 const FMTTIME_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
 const fmtTime = iso => FMTTIME_F.format(new Date(iso)).toLowerCase().replace(':00', '');
 const FMTDAY_F = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' });
@@ -896,7 +900,7 @@ function placeTapCard() {
   const el = $('#fc-tap'); if (el.hidden) return;
   const wrap = $('#mapwrap').getBoundingClientRect();
   const jb = $('#joinbar'), jbOn = jb.offsetParent !== null && !jb.hidden;
-  const T = controlsBottom() + 6, F = (jbOn ? jb.getBoundingClientRect().top : $('#timebar').getBoundingClientRect().top) - 6;
+  const T = controlsBottom() + 6, F = Math.min(jbOn ? jb.getBoundingClientRect().top : Infinity, $('#timebar').getBoundingClientRect().top) - 6;
   const y = tapAt && map ? $('#map').getBoundingClientRect().top + map.project(tapAt).y : null;
   const above = y == null ? F - T : Math.min(y - 18, F) - T, below = y == null ? -1 : F - Math.max(y + 18, T);
   const under = below > above, room = Math.max(above, below);
@@ -2065,10 +2069,11 @@ function setSheet(state) {
 function mapBottom() { const st = $('#stage').style, mb = st.getPropertyValue('--map-b'); return /--sheet-h/.test(mb) ? st.getPropertyValue('--sheet-h') : mb; }
 function renderPeek() {
   const pk = $('#peek'); if (!R || !report) return;
-  const open = sheet === 'closed' && !wide() ? h('span.sub', ' ▲') : '';
+  const up = () => h('i.up', { 'aria-hidden': 'true' }, '▲'); // drawn by map.css (UI polish, stage 3)
+  const open = sheet === 'closed' && !wide() ? h('span.sub', ' ', up()) : '';
   if (ctx?.kind === 'spot') {
     const p = placeById(ctx.id), s = rateById(ctx.id)?.sc[hour];
-    pk.replaceChildren(p ? p.name : '', wordTag(s ?? null, hour, s != null && partAt(rateById(ctx.id))), flagEl(ctx.id), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ▲') : '');
+    pk.replaceChildren(p ? p.name : '', wordTag(s ?? null, hour, s != null && partAt(rateById(ctx.id))), flagEl(ctx.id), sheet === 'closed' && !wide() ? h('span.sub', ' · Why ', up()) : '');
   } else if (ctx?.kind === 'station') { const n = stationView(ctx.id, ctx.key)[0]?.textContent; pk.replaceChildren(n || 'Station', open); }
   else if (ctx?.kind === 'point') pk.replaceChildren('A point on the water', open);
   else pk.replaceChildren(...summary(), open);
@@ -2579,7 +2584,7 @@ if (!days.includes(today)) { days.push(today); store.set('nvr-hot-days', days.sl
 $('#joinbar').addEventListener('submit', e => { e.preventDefault(); const v = $('#joinbar-email').value.trim(); $('#joinbar-email').value = ''; openJoin(v); });
 function renderJoinbar() {
   const bar = $('#joinbar');
-  if (joined) { bar.classList.remove('folded'); bar.classList.add('done'); bar.replaceChildren(h('span.done-tx', '✓ You’re on the NVR Baits list')); }
+  if (joined) { bar.classList.remove('folded'); bar.classList.add('done'); bar.replaceChildren(h('span.done-tx', h('i.ok', { 'aria-hidden': 'true' }, '✓'), ' You’re on the NVR Baits list')); }
 }
 // ---------- The join bar folds (customer panel C4, T10; Corey, 19 Dec 2026) ----------
 // On a phone the bar, the time bar and an open panel left a thin strip of
@@ -2602,10 +2607,21 @@ var jbReady = true;
 // On a short map with the panel raised there is no room for the chip
 // between the map's top buttons and the time bar: it steps aside, as the bar
 // always did on a short map, until there is room again (UI polish, decision 1).
+// Checked again whenever the top buttons move, as when a notice comes in (stage 3).
+// Open there, the bar needs its own height and a gap above and below. Where
+// the map is too short for that (a phone on its side with a warning and a
+// notice, or with the keyboard up), it lies over the time bar until it is
+// folded or sent (option B, owners 20 Dec 2026). And it never steps aside
+// while its email box is in use: the keyboard shortens the map on some
+// phones, and the box would vanish under the visitor's fingers.
 function jbRoom() {
   const bar = $('#joinbar'), m = $('#mapwrap'); if (!bar || !m) return;
-  const room = !m.classList.contains('short') || $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom >= 58;
-  bar.classList.toggle('no-room', !room);
+  const short = m.classList.contains('short'), typing = document.activeElement === $('#joinbar-email');
+  const gap = short ? $('#timebar').getBoundingClientRect().top - $('.top-dock .tools').getBoundingClientRect().bottom : Infinity;
+  const was = bar.className;
+  bar.classList.toggle('no-room', gap < 58 && !typing);
+  bar.classList.toggle('over-tb', short && !bar.classList.contains('folded') && gap < bar.offsetHeight + 8);
+  if (bar.className !== was) { placeTapCard(); placeLayers(); }
 }
 // The locate, + and - buttons are 44 px (UI polish, decision 6): 152 px with
 // their gaps, standing on the time bar. Where that would reach under "Not for
@@ -2628,12 +2644,13 @@ function foldJoinbar() {
   if (fold === bar.classList.contains('folded')) return;
   bar.classList.toggle('folded', fold);
   chip.hidden = !fold; chip.setAttribute('aria-expanded', String(!fold));
+  jbRoom();
   // The bar's top edge moved: the tap card and the Layers list above it follow.
   placeTapCard(); placeLayers();
 }
 $('#jb-fold').addEventListener('click', () => { jbUser = 'fold'; store.set(JB_FOLD, { day: today }); foldJoinbar(); $('#jb-chip').focus({ preventScroll: true }); });
 $('#jb-chip').addEventListener('click', () => { jbUser = 'open'; jbWas = jbNow(); store.set(JB_FOLD, null); foldJoinbar(); $('#joinbar-email').focus({ preventScroll: true }); });
-$('#joinbar').addEventListener('focusout', () => setTimeout(foldJoinbar, 0));
+$('#joinbar').addEventListener('focusout', () => setTimeout(() => { foldJoinbar(); jbRoom(); }, 0));
 foldJoinbar();
 function renderPrompt() {
   const box = $('#prompt'); box.replaceChildren();
@@ -2684,7 +2701,7 @@ function renderPrompt() {
   // aside until there is room again (red team P16, P28).
   const short = () => { const m = $('#mapwrap'), was = m.classList.contains('short'); if (m.classList.toggle('short', !wide() && m.clientHeight < 340) !== was) foldJoinbar(); jbRoom(); ctlRoom(); };
   short();
-  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => { placeTapCard(); ctlRoom(); }).observe($('.top-dock')); }
+  if ('ResizeObserver' in window) { new ResizeObserver(() => { short(); map?.resize(); fitWarnBar(); placeTapCard(); }).observe($('#mapwrap')); new ResizeObserver(() => { placeTapCard(); ctlRoom(); jbRoom(); }).observe($('.top-dock')); }
 })();
 $('#time-info-btn').addEventListener('click', () => { const i = $('#time-info'); i.hidden = !i.hidden; $('#time-info-btn').setAttribute('aria-expanded', String(!i.hidden)); if (R) renderBar(); });
 
@@ -2774,7 +2791,7 @@ function syncTicks() {
 const layersOpen = () => !$('#layers').hidden;
 // The list ends above the sign-up (open or folded), or above the time bar
 // when there is no sign-up on the map, so it covers neither (UI polish, decision 4).
-const layersFloor = () => { const jb = $('#joinbar'); return (jb && jb.offsetParent && !jb.hidden ? jb : $('#timebar')).getBoundingClientRect().top; };
+const layersFloor = () => { const jb = $('#joinbar'), tb = $('#timebar').getBoundingClientRect().top; return jb && jb.offsetParent && !jb.hidden ? Math.min(jb.getBoundingClientRect().top, tb) : tb; }; // the bar may lie over the time bar (option B)
 function placeLayers() {
   const el = $('#layers'); if (el.hidden) return;
   const dock = $('.top-dock').getBoundingClientRect(), btn = $('#layers-btn').getBoundingClientRect();

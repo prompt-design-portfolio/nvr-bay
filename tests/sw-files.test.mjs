@@ -45,8 +45,9 @@ test('every module the map page loads at start is kept for no signal', () => {
 });
 
 test('a new list of kept files comes with a new version', () => {
-  // The version names the cache, so a phone that kept v54 fetches the list
-  // again. Stage 3 added five modules, so the list is at least v55.
+  // The version names the cache, so a phone that kept an older list fetches
+  // it again. v55 went live without Stage 3's five modules (the UI polish),
+  // so the list with them is at least v56.
   const v = Number(read('sw.js').match(/nvr-hot-shell-v(\d+)/)?.[1]);
-  assert.ok(v >= 55, `shell version ${v}`);
+  assert.ok(v >= 56, `shell version ${v}`);
 });
