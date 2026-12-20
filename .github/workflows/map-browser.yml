@@ -30,6 +30,7 @@ on:
       - 'tests/visual/**'
       - 'tests/fixtures/visual-*/**'
       - 'tests/fixtures/forecast-2026-12-19/**'
+      - 'tests/fixtures/water-va-*/**'
       - 'tests/*.browser.mjs'
       - 'package.json'
       - 'package-lock.json'
