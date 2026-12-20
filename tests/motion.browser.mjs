@@ -168,6 +168,33 @@ test('High: a forecast layer chosen in Layers is ticked and saved at once, thoug
   } finally { await ctx.close(); }
 });
 
+test('High: unticking a forecast still on its way leaves no forecast on, as on Standard', async () => {
+  for (const q of ['quality=standard', 'quality=high']) {
+    const ctx = await context({ store: at(BRIDGE) });
+    // The wind's pictures held back, so the second click comes while the
+    // first waits for them; refused during the first load, so none is kept.
+    let slowOn = false;
+    await ctx.route('**/map/fc/wind/*.png', async r => { if (!slowOn) return r.abort(); await new Promise(t => setTimeout(t, 3000)); await r.continue().catch(() => {}); });
+    try {
+      const page = await open(ctx, q);
+      await ready(page);
+      slowOn = true;
+      const fcOn = () => page.evaluate(() => ({
+        on: [...document.querySelectorAll('#layer-list input[data-layer]')].filter(b => b.checked).map(b => b.dataset.layer).filter(x => x.startsWith('fc-')),
+        drawn: document.body.classList.contains('fc-on'),
+        saved: (JSON.parse(localStorage.getItem('nvr-hot-view') || '{}').layers || []).filter(x => x.startsWith('fc-')),
+      }));
+      assert.deepEqual((await fcOn()).on, ['fc-waves'], `${q}: the waves forecast is on to start`);
+      await tickNow(page, 'fc-wind');
+      await page.waitForTimeout(100);
+      await tickNow(page, 'fc-wind');
+      await page.waitForTimeout(4500);
+      assert.deepEqual(await fcOn(), { on: [], drawn: false, saved: [] }, `${q}: wind on, then off within 0.1 s`);
+      assert.deepEqual(page.errors, []);
+    } finally { await ctx.close(); }
+  }
+});
+
 test('reduced motion on High: a forecast layer switches at once, with no wait for its picture', async () => {
   const ctx = await context({ store: at(BRIDGE), reduced: true });
   await ctx.route('**/map/fc/wind/*.png', async r => { await new Promise(t => setTimeout(t, 700)); await r.continue(); });
@@ -470,6 +497,111 @@ test('the bottom sheet part way: the map\'s picture always reaches the sheet, an
       }
       await page.waitForTimeout(2200);
     }
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('the bottom sheet on a small phone: quick moves end where Standard\'s do, the centre and the room for the buttons included', async () => {
+  // Half and back on a 664 px phone, where the zoom buttons are smaller with
+  // the sheet half open and full size again once it closes. Two moves come
+  // 80 ms apart (a double tap): the sheet closing, then opening again.
+  const steps = [['ArrowUp', 900], ['ArrowDown', 900], ['ArrowUp', 900], ['ArrowDown', 80], ['ArrowUp', 900], ['ArrowDown', 900]];
+  const ends = {};
+  for (const q of ['quality=standard', 'quality=high']) {
+    const ctx = await context({ store: at(BRIDGE) });
+    try {
+      const page = await open(ctx, q);
+      await page.setViewportSize({ width: 390, height: 664 });
+      await ready(page); await page.waitForTimeout(400);
+      ends[q] = [];
+      for (const [k, w] of steps) {
+        await sheetKey(page, k); await page.waitForTimeout(w);
+        if (w < 500) continue;
+        const room = await page.evaluate(() => ({ tight: document.querySelector('#mapwrap').classList.contains('ctl-tight'), noRoom: document.querySelector('#joinbar').classList.contains('no-room') }));
+        ends[q].push({ ...(await sheetLook(page)), ...room });
+      }
+      assert.deepEqual(page.errors, []);
+    } finally { await ctx.close(); }
+  }
+  const tight = ends['quality=standard'].map(e => e.tight);
+  assert.ok(tight.includes(true) && tight.includes(false), `both sizes of the buttons are reached: ${tight}`);
+  assert.deepEqual(ends['quality=high'].map(e => e.state), ['half', 'closed', 'half', 'half', 'closed']);
+  assert.deepEqual(ends['quality=high'], ends['quality=standard'], 'every place, the centre and the room classes at the end of each move');
+});
+
+test('the bottom sheet: a drag caught mid-slide starts from the height on screen, with no jump', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    await page.addStyleTag({ content: ':root { --dur-2: 3000ms; }' });   // slowed, to catch it part way
+    // Where the sheet is on screen at the moment the finger comes down.
+    await page.evaluate(() => document.addEventListener('pointerdown', e => { window.__top = document.querySelector('#panel').getBoundingClientRect().top; window.__on = e.target.closest('#sheet-head')?.id; }, true));
+    const top = () => page.evaluate(() => document.querySelector('#panel').getBoundingClientRect().top);
+    await sheetKey(page, 'ArrowUp'); await page.waitForTimeout(1000);
+    // Near the head's top edge: the sheet is still rising as the finger comes down.
+    const h = await page.evaluate(() => { const r = document.querySelector('#sheet-head').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 4 }; });
+    await page.mouse.move(h.x, h.y); await page.mouse.down();
+    await page.waitForTimeout(600);
+    const t0 = await page.evaluate(() => window.__top), t1 = await top();
+    assert.equal(await page.evaluate(() => window.__on), 'sheet-head', 'the finger came down on the sheet\'s head');
+    assert.equal(await page.evaluate(() => window.nvrSheetFx.state().running), false, 'the slide has stopped');
+    assert.ok(Math.abs(t1 - t0) <= 3, `the sheet stays under the finger (${t0} then ${t1})`);
+    await page.mouse.move(h.x, h.y - 40, { steps: 4 }); await page.waitForTimeout(150);
+    const t2 = await top();
+    assert.ok(Math.abs(t2 - (t0 - 40)) <= 4, `40 px up, from the height on screen (${t2} against ${t0 - 40})`);
+    await page.mouse.up(); await page.waitForTimeout(3600);
+    assert.equal(await page.evaluate(() => window.nvrSheetFx.state().running), false);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('entrances on High: when a banner pushes the rows down, the tap card under them is placed again once they stop', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    // A tap low on the free map: the card opens above the ring, just under the keys.
+    const p = await page.evaluate(() => {
+      const m = document.querySelector('#map').getBoundingClientRect(), jb = document.querySelector('#joinbar'), tb = document.querySelector('#timebar');
+      const bot = (jb.offsetParent && !jb.hidden ? jb : tb).getBoundingClientRect().top;
+      for (const dy of [50, 80, 110]) for (const dx of [0, -40, 40, -90, 90, -140, 140]) {
+        const x = m.x + m.width / 2 + dx, y = bot - dy;
+        if (window.nvrTapTarget(x, y) === null && document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas')) return { x, y };
+      }
+      return null;
+    });
+    assert.ok(p, 'a free point low on the map');
+    await page.mouse.click(p.x, p.y); await page.waitForTimeout(1500);
+    const place = () => page.evaluate(() => {
+      const c = document.querySelector('#fc-tap'); if (c.hidden) return null;
+      let b = document.querySelector('.top-dock .tools').getBoundingClientRect().bottom;
+      for (const k of document.querySelectorAll('.keys > *')) if (!k.hidden && k.offsetParent) b = Math.max(b, k.getBoundingClientRect().bottom);
+      return { card: Math.round(c.getBoundingClientRect().top), rows: Math.round(b) };
+    });
+    const p0 = await place();
+    assert.ok(p0, 'the card is open');
+    assert.ok(Math.abs(p0.card - (p0.rows + 6)) <= 1, `the card sits 6 px under the rows (${p0.card} against ${p0.rows})`);
+    await page.evaluate(() => { const b = document.createElement('div'); b.className = 'pill info'; b.textContent = 'A test banner'; document.querySelector('#banners').append(b); });
+    await page.waitForTimeout(900);
+    const p1 = await place();
+    assert.ok(p1.rows > p0.rows + 10, `the banner pushed the rows down (${p0.rows} to ${p1.rows})`);
+    assert.ok(Math.abs(p1.card - (p1.rows + 6)) <= 1, `the card sits 6 px under the rows at rest (${p1.card} against ${p1.rows})`);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('entrances: reduced motion turned on with the page open stops them and the sheet\'s slide', async () => {
+  const ctx = await context({ store: at(BRIDGE) });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await ready(page);
+    assert.equal(await page.evaluate(() => document.body.classList.contains('fx-motion')), true);
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => document.body.classList.contains('fx-motion')), false, 'the entrances are off');
+    assert.equal(await page.evaluate(() => document.querySelector('#stage').classList.contains('sheetfx')), false, 'the sheet is back to the old way');
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
 });
