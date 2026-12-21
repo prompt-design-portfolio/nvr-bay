@@ -17,7 +17,8 @@
 //   ?fx=-hd,-grade             switch single visuals off on this visit
 // Kill switch for everyone: set a flag in FLAGS to false.
 
-export const QUALITY_VERSION = 1;
+// 2: Stage 4's layer animations cost more on High (20 Dec 2026).
+export const QUALITY_VERSION = 2;
 export const QUALITY_KEY = 'nvr-hot-quality';
 
 // One flag per new visual. false = nobody gets it (no rollback needed).
@@ -89,6 +90,13 @@ export function startState({ search = '', saved = null, now = 0 } = {}) {
   if (TIERS.has(want)) return { tier: want, source: 'address', measure: false, watch: false, fxOff, readout };
   const ok = saved && typeof saved === 'object' && saved.v === QUALITY_VERSION && TIERS.has(saved.tier) && Number.isFinite(saved.at);
   if (ok) return { tier: saved.tier, source: 'saved', measure: now - saved.at > REMEASURE_MS || now < saved.at, watch: saved.tier === 'high', fxOff, readout };
+  // Saved before Stage 4 (version 1). Stage 4 only added to High's cost, so
+  // a phone too slow for High then is too slow now: its Standard is kept
+  // as it was. One saved as High starts on High, as saved, and is measured
+  // again on Stage 4's costs.
+  const v1 = saved && typeof saved === 'object' && saved.v === 1 && Number.isFinite(saved.at);
+  if (v1 && saved.tier === 'standard') return { tier: 'standard', source: 'saved', measure: now - saved.at > REMEASURE_MS || now < saved.at, watch: false, fxOff, readout };
+  if (v1 && saved.tier === 'high') return { tier: 'high', source: 'saved', measure: true, watch: true, fxOff, readout };
   return { tier: 'high', source: 'first-visit', measure: true, watch: true, fxOff, readout };
 }
 

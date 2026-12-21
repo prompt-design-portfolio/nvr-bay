@@ -57,10 +57,70 @@ test('start: a saved tier is used without measuring, until it is old or from ano
   assert.deepEqual([high.tier, high.measure, high.watch], ['high', false, true]);
   const old = startState({ saved: { tier: 'standard', v: QUALITY_VERSION, at: now - REMEASURE_MS - 1 }, now });
   assert.deepEqual([old.tier, old.measure], ['standard', true]);
-  const other = startState({ saved: { tier: 'standard', v: QUALITY_VERSION - 1, at: now }, now });
+  const other = startState({ saved: { tier: 'standard', v: QUALITY_VERSION + 1, at: now }, now });
   assert.deepEqual([other.tier, other.source], ['high', 'first-visit']);
+  const none = startState({ saved: { tier: 'standard', at: now }, now });
+  assert.deepEqual([none.tier, none.source], ['high', 'first-visit']);
   const junk = startState({ saved: { tier: 'ultra', v: QUALITY_VERSION, at: now }, now });
   assert.equal(junk.source, 'first-visit');
+});
+
+// Version 2 (Stage 4) added to High's cost only: a phone saved as High
+// before it is measured again; one saved as Standard stays Standard.
+test('start: the version is 2, and a version 2 save is used as it is', () => {
+  const now = 2e12;
+  assert.equal(QUALITY_VERSION, 2);
+  const high = startState({ saved: { tier: 'high', v: 2, at: now - 1000 }, now });
+  assert.deepEqual([high.tier, high.source, high.measure, high.watch], ['high', 'saved', false, true]);
+  const std = startState({ saved: { tier: 'standard', v: 2, at: now - 1000 }, now });
+  assert.deepEqual([std.tier, std.source, std.measure, std.watch], ['standard', 'saved', false, false]);
+});
+
+test('start: a High saved before Stage 4 (version 1) starts on High, as saved, and is measured again', () => {
+  const now = 2e12;
+  const fresh = startState({ saved: { tier: 'high', v: 1, at: now - 1000 }, now });
+  assert.deepEqual([fresh.tier, fresh.source, fresh.measure, fresh.watch], ['high', 'saved', true, true]);
+  const old = startState({ saved: { tier: 'high', v: 1, at: now - REMEASURE_MS - 1 }, now });
+  assert.deepEqual([old.tier, old.source, old.measure, old.watch], ['high', 'saved', true, true]);
+  // The address still wins over any save.
+  assert.equal(startState({ search: '?quality=standard', saved: { tier: 'high', v: 1, at: now }, now }).tier, 'standard');
+  // A broken version 1 save is a first visit.
+  assert.equal(startState({ saved: { tier: 'high', v: 1, at: 'yesterday' }, now }).source, 'first-visit');
+  assert.equal(startState({ saved: { tier: 'ultra', v: 1, at: now }, now }).source, 'first-visit');
+});
+
+test('start: a Standard saved before Stage 4 (version 1) is kept as it was, measured only once it is old', () => {
+  const now = 2e12;
+  const fresh = startState({ saved: { tier: 'standard', v: 1, at: now - 1000 }, now });
+  assert.deepEqual([fresh.tier, fresh.source, fresh.measure, fresh.watch], ['standard', 'saved', false, false]);
+  const old = startState({ saved: { tier: 'standard', v: 1, at: now - REMEASURE_MS - 1 }, now });
+  assert.deepEqual([old.tier, old.source, old.measure, old.watch], ['standard', 'saved', true, false]);
+  const ahead = startState({ saved: { tier: 'standard', v: 1, at: now + 1000 }, now });
+  assert.equal(ahead.measure, true, 'a save from the future is measured again');
+});
+
+test('a version 1 High is measured on its visit and saved as version 2', async () => {
+  const realNow = performance.now;
+  globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  try {
+    // A phone too slow for Stage 4's High: down at its first still moment.
+    let map = fakeMap(() => 45); performance.now = () => map.now();
+    let store = memory({ tier: 'high', v: 1, at: 4000 });
+    const q = createQuality({ search: '', storage: store, now: () => 5000, saveData: false });
+    assert.deepEqual([q.tier, q.info().source], ['high', 'saved']);
+    q.start(map); map.emit('idle'); await new Promise(r => setTimeout(r, 400)); await q.settled();
+    assert.equal(q.tier, 'standard');
+    let kept = JSON.parse(store.getItem(QUALITY_KEY));
+    assert.deepEqual([kept.tier, kept.v, kept.why], ['standard', 2, 'probe-slow']);
+    // A phone fast enough: it stays on High, saved as version 2.
+    map = fakeMap(() => 16.7); performance.now = () => map.now();
+    store = memory({ tier: 'high', v: 1, at: 4000 });
+    const q2 = createQuality({ search: '', storage: store, now: () => 5000, saveData: false });
+    q2.start(map); map.emit('idle'); await new Promise(r => setTimeout(r, 400)); await q2.settled();
+    assert.equal(q2.tier, 'high');
+    kept = JSON.parse(store.getItem(QUALITY_KEY));
+    assert.deepEqual([kept.tier, kept.v], ['high', 2]);
+  } finally { performance.now = realNow; delete globalThis.document; }
 });
 
 test('start: the address pins a tier and switches visuals off', () => {
