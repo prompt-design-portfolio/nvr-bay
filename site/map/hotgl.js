@@ -26,7 +26,7 @@
 //     clipped to the water the same way.
 // Nothing here is a value: the dots, lists and words carry the ratings.
 
-import { waterImage, waterTexture, GLSL_WATER, WBOX } from './watermask.js';
+import { waterImage, waterTexture, waterVersion, GLSL_WATER, WBOX } from './watermask.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -104,6 +104,88 @@ void main() {
   float a = t * t * (3.0 - 2.0 * t) * v_col.a * water(v_q);
   if (a < 0.003) discard;
   gl_FragColor = vec4(v_col.rgb * a, a);
+}`;
+
+// ---------- the High tier's way (Stage 4) ----------
+// Drawn beside the Standard way above, which is left exactly as it was.
+// heathd: the heat summed at the screen's full size in half floats where
+// the phone can (else full size in bytes), at high precision, with a fine
+// dither on the final colour; the sum is kept while nothing changes. heatfade: an hour or fish change fades over the
+// forecast wash's blend time, and the glow comes in by zoom just above 8.5
+// and 10.5 instead of popping. The colours, sizes and strengths are the
+// same constants as above.
+const FADE_MS = 420;       // the forecast wash's blend from hour to hour (fcgl.js MIX_MS)
+const GLOW_RAMP = 0.3;     // zoom levels over which a glow comes in, above 8.5 and 10.5
+const ease = u => 1 - (1 - u) * (1 - u);   // quick to start, so a dragged slider keeps up
+const HD_PREC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif`;
+// a_pt: Mercator position from the centre (xy), the weight before and after
+// a change (zw), mixed by u_e. A weight too faint to reach the edge of the
+// bump (one fading to nothing) draws nothing.
+const HD_HEAT_VS = `
+attribute vec2 a_corner; attribute vec4 a_pt;
+uniform mat4 u_m; uniform vec4 u_c; uniform vec2 u_half; uniform float u_r; uniform float u_int; uniform float u_e;
+varying vec2 v_e; varying float v_w;
+void main() {
+  float w = mix(a_pt.z, a_pt.w, u_e) * u_int;
+  v_e = vec2(0.0); v_w = w;
+  if (w * ${GAUSS} <= ${ZERO}) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float s = sqrt(-2.0 * log(${ZERO} / (w * ${GAUSS}))) / 3.0;
+  v_e = a_corner * s;
+  vec4 c = u_c + u_m * vec4(a_pt.xy, 0.0, 0.0);
+  gl_Position = vec4(c.xy / c.w + v_e * u_r / u_half, 0.0, 1.0);
+}`;
+const HD_HEAT_FS = `${HD_PREC}
+varying vec2 v_e; varying float v_w;
+void main() { gl_FragColor = vec4(v_w * ${GAUSS} * exp(-4.5 * dot(v_e, v_e)), 0.0, 0.0, 1.0); }`;
+// The water clip, as the Standard way's (smoothstep 0.2 to 0.8 of the
+// blended picture).
+// dith(a): a fine dither of about half a level either way, for the final colour.
+const HD_FS_HEAD = `${HD_PREC}
+uniform sampler2D u_w; uniform float u_wo; uniform float u_dith;
+float water(vec2 q) { if (u_wo < 0.5) return 1.0; if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0; return smoothstep(0.2, 0.8, texture2D(u_w, q).r); }
+vec3 dith(float a) {
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  return vec3(u_dith * (n - 0.5) / 255.0 * min(1.0, a * 255.0));
+}`;
+const HD_COMP_FS = `${HD_FS_HEAD}
+uniform sampler2D u_d; uniform sampler2D u_lut; uniform float u_op;
+varying vec2 v_uv; varying vec2 v_q;
+void main() {
+  float d = texture2D(u_d, v_uv).r;
+  if (d < 0.004) discard;
+  vec4 c = texture2D(u_lut, vec2(min(d, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, 0.5));
+  float a = c.a * u_op * water(v_q);
+  if (a <= 0.0) discard;
+  gl_FragColor = vec4(c.rgb * a + dith(a), a);
+}`;
+// a_c0 and a_c1: the disc's colour and strength before and after a change;
+// a_big: a big place (from 8.5) or not (from 10.5); u_zr: the share of each
+// shown at this zoom.
+const HD_GLOW_VS = `
+attribute vec2 a_corner; attribute vec4 a_pt; attribute vec4 a_c0; attribute vec4 a_c1; attribute float a_big;
+uniform mat4 u_m; uniform vec4 u_c; uniform vec2 u_half; uniform float u_r; uniform float u_degpx; uniform float u_e; uniform vec2 u_zr;
+varying vec2 v_e; varying vec4 v_col; varying vec2 v_q;
+${GLSL_WATER}
+void main() {
+  v_e = a_corner; v_col = mix(a_c0, a_c1, u_e);
+  v_col.a *= mix(u_zr.y, u_zr.x, a_big);
+  vec2 off = a_corner * u_r;
+  v_q = waterAt(vec2(a_pt.z + off.x * u_degpx, a_pt.w + off.y * u_degpx * cos(radians(a_pt.w))));
+  vec4 c = u_c + u_m * vec4(a_pt.xy, 0.0, 0.0);
+  gl_Position = v_col.a > 0.0 ? vec4(c.xy / c.w + off / u_half, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+}`;
+const HD_GLOW_FS = `${HD_FS_HEAD}
+varying vec2 v_e; varying vec4 v_col; varying vec2 v_q;
+void main() {
+  float t = clamp(1.0 - length(v_e), 0.0, 1.0);
+  float a = t * t * (3.0 - 2.0 * t) * v_col.a * water(v_q);
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(v_col.rgb * a + dith(a), a);
 }`;
 
 // fx(flag) says whether a High-tier visual is on (quality.js FLAGS); asked at
@@ -184,6 +266,259 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
   const dpr = () => gl.drawingBufferWidth / Math.max(1, cssSize(getMap().getCanvas())[0]);
   const heatShown = () => on && ok && nHeat > 0 && zoom() < 11;
 
+  // ---------- the High tier's way (Stage 4) ----------
+  // Its own programs, buffers and picture, so the Standard way's are never
+  // touched. A failure here (a shader, a picture the phone cannot draw to)
+  // falls back to the Standard way for the rest of the visit.
+  let hP = null, hFailed = false, hHeatBuf = null, hGlowBuf = null, hCompBuf = null, hHighp = false;
+  let hFmts = null, hFmt = null, hFbo = null, hTex = null, hW = 0, hH = 0, hFull = false, hCheck = false;
+  // Each place drawn: weight and glow colour before (0) and after (1) the
+  // last change, mixed by hE. Kept by place, so a change mid-fade starts
+  // again from what is on the screen.
+  let hPts = new Map(), hKey = null, hSeen = -1, hN = 0, hNG = 0, hRef = [0, 0], hVer = 0;
+  let fading = false, fadeT0 = 0, hE = 1, nSet = 0, cutNext = false;
+  let sumKey = null, meshKey = null, meshN = 0, ticked = false, framePath = false, lastPath = 'standard', hZr = [0, 0];
+  let nsum = 0, nchange = 0, nfade = 0, ncut = 0, nretarget = 0, hCounts = [0, 0], hCountsAt = -1;
+
+  // The fade: on with its switch, unless the visitor asks for reduced
+  // motion; never run on a hidden page.
+  const fadeOn = () => fx('heatfade') && !reducedNow();
+  const fadeOk = () => fadeOn() && !(typeof document !== 'undefined' && document.hidden);
+  const highWanted = () => !hFailed && (fx('heathd') || fadeOn());
+  function hInit() {
+    if (hP || hFailed) return !hFailed;
+    try {
+      hP = { heat: program(HD_HEAT_VS, HD_HEAT_FS), comp: program(COMP_VS, HD_COMP_FS), glow: program(HD_GLOW_VS, HD_GLOW_FS) };
+      hHeatBuf = gl.createBuffer(); hGlowBuf = gl.createBuffer(); hCompBuf = gl.createBuffer();
+      hHighp = (gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision || 0) > 0;
+    } catch (e) { hFailed = true; hP = null; console.warn('heat layer, High way:', e.message, '(the Standard way is used)'); }
+    return !hFailed;
+  }
+  // The full-size picture's possible formats, best first: half floats where
+  // the phone can draw into them, else bytes (with the dither).
+  let hHalf = null;
+  function formats() {
+    if (hFmts) return hFmts;
+    hHalf = { id: 'rgba8-half', ifmt: gl.RGBA, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE };
+    const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext, out = [];
+    if (gl2 && (gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) {
+      out.push({ id: 'r16f', ifmt: gl.R16F, fmt: gl.RED, type: gl.HALF_FLOAT }, { id: 'rgba16f', ifmt: gl.RGBA16F, fmt: gl.RGBA, type: gl.HALF_FLOAT });
+    } else if (!gl2) {
+      const hf = gl.getExtension('OES_texture_half_float');
+      if (hf && gl.getExtension('EXT_color_buffer_half_float')) out.push({ id: 'rgba16f', ifmt: gl.RGBA, fmt: gl.RGBA, type: hf.HALF_FLOAT_OES });
+    }
+    out.push({ id: 'rgba8', ifmt: gl.RGBA, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE });
+    return (hFmts = out);
+  }
+  function hFreeTarget() {
+    if (hFbo) { gl.deleteFramebuffer(hFbo); gl.deleteTexture(hTex); }
+    hFbo = hTex = null; hW = hH = 0; hFmt = null; sumKey = null;
+  }
+  // The picture the heat is summed into: full size in the best format that
+  // works (checked with checkFramebufferStatus), or half size in bytes as the
+  // Standard way has it when only the fade is on. Made again only when the
+  // size or the format changes. False if none can be made.
+  function hTarget(W, H, full) {
+    const want = full ? formats().find(f => !f.bad) : (formats(), hHalf);
+    if (hFbo && W === hW && H === hH && hFmt === want) return true;
+    hFreeTarget();
+    for (let f = want; f; f = full ? formats().find(x => !x.bad) : null) {
+      const prevFb = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, f.ifmt, W, H, 0, f.fmt, f.type, null);
+      // At full size each screen pixel reads its own texel, so no blending
+      // between texels is needed (half floats cannot always be blended).
+      const filt = full ? gl.NEAREST : gl.LINEAR;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      const done = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prevFb);
+      if (done) { hFbo = fb; hTex = t; hW = W; hH = H; hFmt = f; hFull = full; hCheck = f.type !== gl.UNSIGNED_BYTE; return true; }
+      gl.deleteFramebuffer(fb); gl.deleteTexture(t);
+      if (!full) break;
+      f.bad = true;
+    }
+    return false;
+  }
+
+  // The points as drawn: one entry per place, kept in the order the
+  // Standard way draws them once a change has finished.
+  const keysOf = list => { const n = new Map(); return list.map(p => { const k = `${p.lon},${p.lat}`, i = n.get(k) || 0; n.set(k, i + 1); return i ? `${k}#${i}` : k; }); };
+  const glowOf = g => { const c = GLOW_COLOR[g]; return c ? [c[0] / 255, c[1] / 255, c[2] / 255, 0.8] : null; };
+  function fresh() {
+    const m = new Map(), ks = keysOf(pts);
+    pts.forEach((p, i) => {
+      const w = heatWeight(p.g, top) * (p.pa ? PARTIAL_FADE : 1), c = glowOf(p.g);
+      m.set(ks[i], { lon: p.lon, lat: p.lat, big: !!p.big, w0: w, w1: w, c0: c || [0, 0, 0, 0], c1: c || [0, 0, 0, 0] });
+    });
+    return m;
+  }
+  // A change: what is on the screen now becomes the start of a fade to the
+  // new points (fade), or the new points are drawn at once (a cut).
+  function take(now, fade) {
+    if (!fade) { hPts = fresh(); fading = false; hE = 1; ncut++; upload(); return; }
+    const e = fading ? ease(Math.min(1, (now - fadeT0) / FADE_MS)) : 1;
+    if (fading) nretarget++; else nfade++;
+    for (const s of hPts.values()) {
+      s.w0 += (s.w1 - s.w0) * e; s.c0 = s.c0.map((v, j) => v + (s.c1[j] - v) * e);
+      s.w1 = 0; s.c1 = [s.c0[0], s.c0[1], s.c0[2], 0];
+    }
+    const ks = keysOf(pts);
+    pts.forEach((p, i) => {
+      let s = hPts.get(ks[i]);
+      if (!s) hPts.set(ks[i], s = { lon: p.lon, lat: p.lat, w0: 0, c0: [0, 0, 0, 0] });
+      s.big = !!p.big; s.w1 = heatWeight(p.g, top) * (p.pa ? PARTIAL_FADE : 1);
+      const c = glowOf(p.g);
+      if (c) { s.c1 = c; if (!(s.c0[3] > 0)) s.c0 = [c[0], c[1], c[2], 0]; }
+    });
+    fading = true; fadeT0 = now; hE = 0;
+    upload();
+  }
+  function finish() { hPts = fresh(); fading = false; hE = 1; upload(); }
+  function upload() {
+    const all = [...hPts.values()];
+    hRef = all.length ? [all.reduce((a, s) => a + merX(s.lon), 0) / all.length, all.reduce((a, s) => a + merY(s.lat), 0) / all.length] : [0, 0];
+    const hs = all.filter(s => s.w0 > 0 || s.w1 > 0);
+    // The big places first, as the Standard way draws them.
+    const gs = all.filter(s => s.c0[3] > 0 || s.c1[3] > 0).map((s, i) => [s, i]).sort((a, b) => (b[0].big - a[0].big) || (a[1] - b[1])).map(x => x[0]);
+    const hd = new Float32Array(hs.length * 4), gd = new Float32Array(gs.length * 13);
+    hs.forEach((s, i) => hd.set([merX(s.lon) - hRef[0], merY(s.lat) - hRef[1], s.w0, s.w1], i * 4));
+    gs.forEach((s, i) => gd.set([merX(s.lon) - hRef[0], merY(s.lat) - hRef[1], s.lon, s.lat, ...s.c0, ...s.c1, s.big ? 1 : 0], i * 13));
+    gl.bindBuffer(gl.ARRAY_BUFFER, hHeatBuf); gl.bufferData(gl.ARRAY_BUFFER, hd, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, hGlowBuf); gl.bufferData(gl.ARRAY_BUFFER, gd, gl.DYNAMIC_DRAW);
+    hN = hs.length; hNG = gs.length; hVer++;
+  }
+  // Once a frame, before anything is drawn: take in a change of the points
+  // (by their content: a call that changes nothing is not a change), and
+  // move the fade on. A fade ends at once on a hidden page or under reduced
+  // motion.
+  function tick(now) {
+    const fade = fadeOk();
+    // The counts for stats(), kept as the Standard way keeps them.
+    if (hCountsAt !== nSet) { hCountsAt = nSet; hCounts = [pts.filter(p => heatWeight(p.g, top) > 0).length, pts.filter(p => p.g >= 4).length]; }
+    // A change made while the heat was hidden is drawn at once when it shows.
+    if (on && hSeen !== nSet) {
+      hSeen = nSet;
+      const k = `${top};${pts.map(p => `${p.lon},${p.lat},${p.g},${p.pa ? 1 : 0},${p.big ? 1 : 0}`).join(';')}`;
+      if (k !== hKey) { const first = hKey === null; hKey = k; nchange++; take(now, fade && !first && !cutNext); }
+    }
+    if (on) cutNext = false;
+    if (fading) { const u = (now - fadeT0) / FADE_MS; if (!fade || u >= 1) finish(); else hE = ease(u); }
+  }
+  // Leaving the High way (a step down, or reduced motion with only the fade
+  // on): its picture is freed and its points are taken in afresh next time.
+  function hLeave() {
+    if (hFbo) hFreeTarget();
+    hKey = null; hSeen = -1; fading = false; hE = 1; meshKey = null;
+  }
+  // A new context (the layer added again): nothing of the old one is kept.
+  function hReset() {
+    hP = null; hFailed = false; hFmts = null; hFbo = hTex = null; hW = hH = 0; hFmt = null;
+    sumKey = meshKey = null; hKey = null; hSeen = -1; fading = false; hE = 1; ticked = false;
+  }
+  const sameKey = (a, b) => !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+  function hdPrerender(args) {
+    tick(performance.now()); ticked = true;
+    if (!(on && hN > 0 && zoom() < 11)) return;
+    npre++;
+    const M = matrixOf(args); if (!M || M.length !== 16) return;
+    const full = fx('heathd'), z = zoom(), [cw, ch] = cssSize(getMap().getCanvas());
+    const W = full ? gl.drawingBufferWidth : Math.max(1, Math.ceil(gl.drawingBufferWidth / 2)), H = full ? gl.drawingBufferHeight : Math.max(1, Math.ceil(gl.drawingBufferHeight / 2));
+    if (!hTarget(W, H, full)) { hFailed = true; hLeave(); return; }
+    // Nothing changed since the last sum: the picture is kept (heathd).
+    const key = [...M, W, H, cw, ch, z, hVer, hE, hFmt.id];
+    if (full && sameKey(key, sumKey)) return;
+    for (let tries = 0; tries < 3; tries++) {
+      const prevFb = gl.getParameter(gl.FRAMEBUFFER_BINDING), prevVp = gl.getParameter(gl.VIEWPORT);
+      const check = hCheck; hCheck = false;
+      if (check) for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, hFbo); gl.viewport(0, 0, hW, hH);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      const p = hP.heat; gl.useProgram(p.p);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf); gl.enableVertexAttribArray(p.loc.a_corner); gl.vertexAttribPointer(p.loc.a_corner, 2, gl.FLOAT, false, 0, 0); inst.div(p.loc.a_corner, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, hHeatBuf); gl.enableVertexAttribArray(p.loc.a_pt); gl.vertexAttribPointer(p.loc.a_pt, 4, gl.FLOAT, false, 16, 0); inst.div(p.loc.a_pt, 1);
+      gl.uniformMatrix4fv(p.loc.u_m, false, M); gl.uniform4fv(p.loc.u_c, at(M, hRef[0], hRef[1]));
+      gl.uniform2f(p.loc.u_half, gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 2);
+      gl.uniform1f(p.loc.u_r, lerp(z, RADIUS) * dpr()); gl.uniform1f(p.loc.u_int, lerp(z, INTENSITY)); gl.uniform1f(p.loc.u_e, hE);
+      inst.draw(gl.TRIANGLE_STRIP, 0, 4, hN);
+      inst.div(p.loc.a_pt, 0); gl.disableVertexAttribArray(p.loc.a_pt);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prevFb); gl.viewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+      // The first sum into half floats: a phone that cannot add into them
+      // says so here, and the next format is used.
+      if (check && gl.getError() !== gl.NO_ERROR) { hFmt.bad = true; if (!hTarget(W, H, full)) { hFailed = true; hLeave(); return; } continue; }
+      break;
+    }
+    nsum++; sumKey = key;
+  }
+  // The screen mesh whose corners carry their place on the water picture
+  // (as the Standard way's), made again only when the view changes.
+  function hMesh(map, M, full) {
+    const [cw, ch] = cssSize(map.getCanvas());
+    const key = [...M, cw, ch, ...WBOX, waterVersion()];
+    if (full && sameKey(key, meshKey)) return meshN;
+    const COLS = 8, ROWS = 16, out = [], per = (COLS + 1) * 2, strip = [];
+    const q = (x, y) => { const ll = map.unproject([x, y]); return [(ll.lng - WBOX[0]) / WBOX[2], (WBOX[1] - ll.lat) / WBOX[3]]; };
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c <= COLS; c++) for (const rr of [r, r + 1]) out.push(c / COLS * 2 - 1, 1 - rr / ROWS * 2, ...q(c / COLS * cw, rr / ROWS * ch));
+    for (let r = 0; r < ROWS; r++) { const s = out.slice(r * per * 4, (r + 1) * per * 4); if (r) strip.push(...s.slice(0, 4), ...s.slice(0, 4)); strip.push(...s); if (r < ROWS - 1) strip.push(...s.slice(-4)); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, hCompBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(strip), gl.DYNAMIC_DRAW);
+    meshKey = full ? key : null; meshN = strip.length / 4;
+    return meshN;
+  }
+  // The water clip's settings for one program, and the dither with heathd
+  // (and high precision, which it needs).
+  function hWater(p, wtex, full) {
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(p.loc.u_w, 3); gl.uniform1f(p.loc.u_wo, 1);
+    gl.uniform1f(p.loc.u_dith, full && hHighp ? 1 : 0);
+  }
+  function hdRender(args, wasTicked) {
+    if (!wasTicked) tick(performance.now());
+    const M = matrixOf(args); if (!M || M.length !== 16) return;
+    const map = getMap(), z = zoom(), wtex = water(), full = fx('heathd'), fade = fadeOk();
+    if (!wtex) { askOnLoad(waterImage()); return; }
+    ndraw++;
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    // ---- the heat ----
+    if (hN > 0 && z < 11 && hFbo && sumKey) {
+      const n = hMesh(map, M, full), p = hP.comp;
+      gl.useProgram(p.p);
+      gl.bindBuffer(gl.ARRAY_BUFFER, hCompBuf);
+      gl.enableVertexAttribArray(p.loc.a_pos); gl.vertexAttribPointer(p.loc.a_pos, 2, gl.FLOAT, false, 16, 0);
+      gl.enableVertexAttribArray(p.loc.a_q); gl.vertexAttribPointer(p.loc.a_q, 2, gl.FLOAT, false, 16, 8);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hTex); gl.uniform1i(p.loc.u_d, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lut()); gl.uniform1i(p.loc.u_lut, 1);
+      hWater(p, wtex, full);
+      gl.uniform1f(p.loc.u_op, lerp(z, OPACITY));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, n);
+      gl.disableVertexAttribArray(p.loc.a_q);
+    }
+
+    // ---- the glow: each disc's share by zoom, ramped with heatfade ----
+    const ramp = t => (z < t ? 0 : !fade ? 1 : z >= t + GLOW_RAMP ? 1 : ((s) => s * s * (3 - 2 * s))((z - t) / GLOW_RAMP));
+    hZr = [ramp(8.5), ramp(10.5)];
+    if (hNG && hZr[0] > 0) {
+      const p = hP.glow; gl.useProgram(p.p);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf); gl.enableVertexAttribArray(p.loc.a_corner); gl.vertexAttribPointer(p.loc.a_corner, 2, gl.FLOAT, false, 0, 0); inst.div(p.loc.a_corner, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, hGlowBuf);
+      for (const [name, size, off] of [['a_pt', 4, 0], ['a_c0', 4, 16], ['a_c1', 4, 32], ['a_big', 1, 48]]) { gl.enableVertexAttribArray(p.loc[name]); gl.vertexAttribPointer(p.loc[name], size, gl.FLOAT, false, 52, off); inst.div(p.loc[name], 1); }
+      gl.uniformMatrix4fv(p.loc.u_m, false, M); gl.uniform4fv(p.loc.u_c, at(M, hRef[0], hRef[1]));
+      gl.uniform2f(p.loc.u_half, gl.drawingBufferWidth / 2 / dpr(), gl.drawingBufferHeight / 2 / dpr());
+      gl.uniform1f(p.loc.u_r, lerp(z, GLOW_R)); gl.uniform1f(p.loc.u_degpx, 360 / (512 * 2 ** z));
+      gl.uniform4fv(p.loc.u_wbox, WBOX); gl.uniform1f(p.loc.u_e, hE); gl.uniform2f(p.loc.u_zr, hZr[0], hZr[1]);
+      hWater(p, wtex, full);
+      inst.draw(gl.TRIANGLE_STRIP, 0, 4, hNG);
+      for (const name of ['a_pt', 'a_c0', 'a_c1', 'a_big']) { inst.div(p.loc[name], 0); gl.disableVertexAttribArray(p.loc[name]); }
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    // A fade asks for the next frame only while it runs, and not on a hidden page.
+    if (fading && !document.hidden) map.triggerRepaint();
+  }
+
   const layer = {
     id: 'heat', type: 'custom', renderingMode: '2d',
     onAdd(map, context) {
@@ -199,6 +534,7 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
         ptBuf = gl.createBuffer(); glowBuf = gl.createBuffer(); compBuf = gl.createBuffer();
       } catch (e) { ok = false; console.warn('heat layer:', e.message); }
       lutTex = fbo = null; fboW = fboH = 0; dirty = true;
+      hReset();
       // Draw again once the water outline has arrived, so the clipping starts at once.
       askOnLoad(waterImage());
     },
@@ -206,6 +542,12 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
     // The heat is summed off screen before the map is drawn.
     prerender(_gl, args) {
       if (!ok) return;
+      // The High tier's way when one of its switches is on (Stage 4); it
+      // falls back to the Standard way below if it cannot draw.
+      framePath = highWanted() && hInit(); ticked = false;
+      if (framePath) { lastPath = 'high'; hdPrerender(args); if (!hFailed) return; framePath = ticked = false; }
+      if (hFbo || hKey !== null) hLeave();
+      lastPath = 'standard';
       if (dirty) build();
       if (!heatShown()) return;
       npre++;
@@ -229,7 +571,12 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
       gl.bindFramebuffer(gl.FRAMEBUFFER, prevFb); gl.viewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
     },
     render(_gl, args) {
+      const wasTicked = ticked; ticked = false;
       if (!on || !ok) return;
+      const high = wasTicked ? framePath : highWanted() && hInit();
+      if (high) { lastPath = 'high'; return hdRender(args, wasTicked); }
+      if (hFbo || hKey !== null) hLeave();
+      lastPath = 'standard';
       if (dirty) build();
       const M = matrixOf(args); if (!M || M.length !== 16) return;
       const map = getMap(), z = zoom(), wtex = water();
@@ -290,12 +637,26 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
     layer,
     // The rated spots for the hour shown: [{lon, lat, g (word 0-5), big, pa (1: partial)}].
     // The heat is scaled to the best word among them (heatWeight).
-    setPoints(list) { pts = list.filter(p => p.g >= 1); top = Math.max(1, ...pts.map(p => p.g)); dirty = true; getMap()?.triggerRepaint(); },
-    setVisible(v) { on = v; getMap()?.triggerRepaint(); },
-    // The tier changed: draw again, the Standard way if it stepped down.
-    tierChanged() { void fx; void reducedNow; getMap()?.triggerRepaint(); },
+    setPoints(list) { pts = list.filter(p => p.g >= 1); top = Math.max(1, ...pts.map(p => p.g)); dirty = true; nSet++; getMap()?.triggerRepaint(); },
+    setVisible(v) { if (v && !on) cutNext = true; on = v; getMap()?.triggerRepaint(); },
+    // The tier changed: the Standard way from the next frame, and the High
+    // way's picture freed (at once, or at the next frame if this comes in
+    // the middle of one).
+    tierChanged() { if (gl && !ticked && !highWanted()) hLeave(); getMap()?.triggerRepaint(); },
     supported: () => ok,
     // For the tests: what was drawn last.
-    stats: () => ({ ok, on, points: pts.length, top, partial: pts.filter(p => p.pa).length, heat: nHeat, glow: nGlow, zoom: zoom(), fbo: !!fbo, pre: npre, drawn: ndraw }),
+    // path, target, sums, fade, glowZoom and dither are the High tier's (Stage
+    // 4): the way drawn last, the summed picture's size and format, the sums
+    // made (the High way keeps its sum while nothing changes), the fade and
+    // the glow's share by zoom (big places, all).
+    stats: () => {
+      const high = lastPath === 'high';
+      return { ok, on, points: pts.length, top, partial: pts.filter(p => p.pa).length, heat: high ? hCounts[0] : nHeat, glow: high ? hCounts[1] : nGlow, zoom: zoom(), fbo: !!(fbo || hFbo), pre: npre, drawn: ndraw,
+        path: lastPath, highFailed: hFailed, highTarget: !!hFbo,
+        target: high ? (hFbo ? { w: hW, h: hH, format: hFmt.id, full: hFull } : null) : (fbo ? { w: fboW, h: fboH, format: 'rgba8-half', full: false } : null),
+        buffer: gl ? [gl.drawingBufferWidth, gl.drawingBufferHeight] : null, highp: hHighp,
+        sums: nsum, fade: { running: fading, e: hE, changes: nchange, fades: nfade, retargets: nretarget, cuts: ncut, ms: FADE_MS }, glowZoom: hZr.slice(), glowRamp: GLOW_RAMP,
+        dither: high && fx('heathd') && hHighp };
+    },
   };
 }
