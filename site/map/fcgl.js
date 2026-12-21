@@ -237,33 +237,48 @@ export function washBlend(ms, max, join) {
   };
 }
 // Two hours the High wash joins into one (washBlend's join, [[hour, share],
-// [hour, share]]) keep the flow and number of the stronger, so the streaks
-// and arrows keep following them (marksFrom).
-export function joinedFlow(list) {
+// [hour, share]]): `parts`, the hours inside it at their shares of it (an
+// hour joined earlier spread into its own parts), so the streaks and arrows
+// go on following every hour the colour shows (marksFrom); `k`, the
+// stronger one's number, for the stats. Only the hours are kept, not their
+// pictures.
+export function joinParts(list) {
+  const m = new Map();
+  for (const [src, sh] of list) for (const [h, f] of (src?.parts || [[src, 1]])) m.set(h, (m.get(h) || 0) + sh * f);
   const big = list[0][1] >= list[1][1] ? list[0][0] : list[1][0];
-  return { vec: big?.vec ?? null, k: big?.k ?? null };
+  return { parts: [...m], k: big?.k ?? null };
 }
 // The hours the streaks and arrows follow on High, from the wash's hours on
-// screen (washBlend at(): [[hour, share], ...], the newest last): the newest,
-// and each hour going out that has a flow (`vec`; two hours the wash joined
-// into one keep the stronger one's) and a share of at least `cut`, their
-// shares made to add up to one. So the marks' hours change as the wash's
-// shares do (in tests, within 0.035 a frame of the colour's own change),
-// where choosing hours afresh moved all the weight at once. Only when the
-// wash joins two hours (past 12 going out, in a drag faster than about 29
-// hours a second) does the weaker one's share move to the stronger in one
-// frame: in tests, up to 0.26 of the weight, where the colour moves less.
-// `max` hours at most (the strongest going out); the default, one more than
-// the wash keeps (HI_MAX), never binds there.
+// screen (washBlend at(): [[hour, share], ...], the newest last): every hour
+// the colour shows, an hour the wash joined spread back into the hours in
+// it (joinParts) and an hour shown twice counted once, each at its share of
+// the colour. An hour going out with no flow (`vec`) is left out, and one
+// under `cut` fades out of the marks as its share falls to half of that (so
+// none leaves at once). `max` hours at most: the newest and the strongest
+// going out (the cost of the streaks grows with the hours). The shares are
+// made to add up to one. So the marks' hours change as the colour's do:
+// choosing two hours afresh each frame, as the first Stage 4 fix did, moved
+// all the weight at once. In tests (tests/wash.test.mjs) the marks' weights
+// move at most 0.05 more in a frame than the colour's own, in drags and taps
+// at 20 to 120 frames a second, except where more than 12 hours going out
+// are each 3% of the colour or more (drags faster than about 45 hours a
+// second; the slider moves at most one hour a frame): there the weakest are
+// let go, and up to about 0.13 of the weight moves at once between them.
 export function marksFrom(list, max = 13, cut = 0.03) {
-  const last = list.length - 1;
+  const last = list.length - 1, newest = list[last][0], w = new Map();
+  let wn = list[last][1];
+  for (let i = 0; i < last; i++) {
+    const [src, sh] = list[i];
+    if (!(sh > 0)) continue;
+    for (const [h, f] of (src?.parts || [[src, 1]])) if (h === newest) wn += sh * f; else w.set(h, (w.get(h) || 0) + sh * f);
+  }
   let old = [];
-  for (let i = 0; i < last; i++) { const e = list[i]; if (e[0]?.vec && e[1] >= cut) old.push(i); }
-  if (old.length > max - 1) old = old.sort((a, b) => list[b][1] - list[a][1]).slice(0, max - 1).sort((a, b) => a - b);
-  let tot = list[last][1];
-  for (const i of old) tot += list[i][1];
-  if (!(tot > 0)) return [[list[last][0], 1]];
-  return [...old.map(i => [list[i][0], list[i][1] / tot]), [list[last][0], list[last][1] / tot]];
+  for (const [h, x] of w) if (h?.vec && x > cut / 2) old.push([h, x >= cut ? x : x * (x - cut / 2) / (cut / 2)]);
+  if (old.length > max - 1) { const keep = new Set([...old].sort((a, b) => b[1] - a[1]).slice(0, max - 1)); old = old.filter(e => keep.has(e)); }
+  let tot = wn;
+  for (const e of old) tot += e[1];
+  if (!(tot > 0)) return [[newest, 1]];
+  return [...old.map(([h, x]) => [h, x / tot]), [newest, wn / tot]];
 }
 
 // Is the layer drawing too slowly? ms: the last frame times (90 of them,
@@ -423,7 +438,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   const hb = washBlend(MIX_MS, HI_MAX, list => {
     const n = B.w * B.h, out = washCompose(list, cfg.field, cfg.vmax, n, new Float32Array(2 * n)), v = new Float32Array(n), a = new Float32Array(n);
     for (let i = 0; i < n; i++) { v[i] = out[2 * i]; a[i] = out[2 * i + 1]; }
-    return { blend: true, v, a, ...joinedFlow(list) };
+    return { blend: true, v, a, ...joinParts(list) };
   });
   const hiOn = () => !!gl && !hiFail && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext && fx('wash');
   const hiBusy = () => hiOn() && !reducedNow() && hb.busy();
