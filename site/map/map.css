@@ -1484,6 +1484,18 @@ html { overscroll-behavior: none; }
    marks it over-tb: it lies over the time bar, its bottom on the time bar's,
    until it is folded or sent. */
 #mapwrap.short .joinbar.over-tb:not(.folded) { bottom: 8px; z-index: 4; box-shadow: var(--shadow-sheet); }
+/* 3e. Found with a full forecast in the table (21 Dec 2026).
+   - The table's scrolling box takes focus for the keyboard, so Chrome drew
+     its grey tap flash over the whole table on a tap. It no longer does.
+   - The view and unit buttons are pills: on one as narrow as "Daily" the
+     round ends left the corners of its 44 px square dead. A plain box behind
+     each takes those taps, reaching half way into the gap on each side.
+   - The list view's table box (desktop: up to 60% of the screen tall, inside
+     the panel that scrolls too) let its scroll run on into the panel. */
+.fcs-wrap, .fcwrap { -webkit-tap-highlight-color: transparent; }
+.fcwrap { overscroll-behavior: contain; }
+.fcviews button, .fcunits button { position: relative; }
+.fcviews button::before, .fcunits button::before { content: ''; position: absolute; inset: -1px calc(var(--sp-2) / -2); }
 /* ===== end of stage 3 ===== */
 
 /* ===== Visual upgrade, stage 3: motion (Corey, 20 Dec 2026) =====
