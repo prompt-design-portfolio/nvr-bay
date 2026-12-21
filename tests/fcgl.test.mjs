@@ -6,8 +6,7 @@
 // tests/streaks.browser.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blend, slowWindow, refreshFrom } from '../site/map/fcgl.js';
-import { MOVING } from '../site/map/quality.js';
+import { blend, slowWindow, HIGH_LINE, ASK_MS } from '../site/map/fcgl.js';
 import { blendInto, hiCount, pulse, overAlpha, TRAILS } from '../site/map/fctrails.js';
 
 // A small random generator with a seed, so a failure can be repeated.
@@ -80,76 +79,54 @@ test('arrows drawn over one another during a fade keep their brightness where th
   }
 });
 
-test('too slow: as before Stage 4 on Standard (under 20 a second), and the page\'s own line when drawn the High way', () => {
+test('too slow: as before Stage 4 on Standard (under 20 a second), and a median over 43 ms when drawn the High way', () => {
   const win = (pairs) => pairs.flatMap(([ms, n]) => Array(n).fill(ms));
   const all = (x, n = 90) => Array(n).fill(x);
-  assert.equal(MOVING.med, 35);
+  assert.equal(HIGH_LINE, 43);
   for (const costly of [null, all(false), win([[true, 45], [false, 45]])]) {
     // Standard: the average, over 50 ms, as before.
     assert.equal(slowWindow(all(50), costly).slow, false, 'a steady 20 a second holds');
     assert.equal(slowWindow(all(50.5), costly).slow, true, 'under 20 a second is slow');
     assert.equal(slowWindow(win([[33.3, 40], [50, 50]]), costly).slow, false, 'between 20 and 30 a second holds on Standard');
-    assert.equal(slowWindow(all(36), costly).high, false);
+    assert.equal(slowWindow(all(44.4), costly).high, false);
+    assert.equal(slowWindow(all(44.4), costly).slow, false);
   }
   const hi = all(true);
   assert.equal(slowWindow(all(36), hi).high, true);
-  // High: a median over 35 ms.
+  // High: a median over 43 ms.
   assert.equal(slowWindow(all(33.3), hi).slow, false, 'a steady 30 a second holds');
-  assert.equal(slowWindow(all(36), hi).slow, true, 'a steady 28 a second is slow');
+  assert.equal(slowWindow(all(42.9), hi).slow, false);
+  assert.equal(slowWindow(all(43.1), hi).slow, true);
   assert.equal(slowWindow(win([[33.3, 50], [50, 40]]), hi).slow, false, 'mostly 30 a second holds');
   assert.equal(slowWindow(win([[33.3, 40], [50, 50]]), hi).slow, true, 'mostly 20 a second is slow on High');
   // And still under 20 a second on average, even with a fast median.
   assert.equal(slowWindow(win([[16.7, 60], [120, 30]]), hi).slow, true);
   // Drawn mostly the High way: more than half of the frames.
-  assert.equal(slowWindow(all(40), win([[true, 46], [false, 44]])).slow, true);
-  assert.equal(slowWindow(all(40), win([[true, 45], [false, 45]])).slow, false);
+  assert.equal(slowWindow(all(45), win([[true, 46], [false, 44]])).slow, true);
+  assert.equal(slowWindow(all(45), win([[true, 45], [false, 45]])).slow, false);
   assert.ok(Math.abs(slowWindow(win([[20, 45], [60, 45]]), hi).avg - 40) < 1e-9);
 });
 
-test('too slow on High: judged against the frames the layer asks for on this screen, so no fast screen is called slow', () => {
+test('too slow on High: no healthy screen is over the line, whatever its refresh rate, and one refresh late at 60 or 90 Hz is', () => {
   const all = (x, n = 90) => Array(n).fill(x), hi = all(true);
-  // The layer asks for a frame on the first refresh at least 30 ms after the
-  // last (fcgl.js loop()), so a healthy frame lasts a whole number of refreshes.
   for (const hz of [48, 50, 60, 72, 75, 85, 90, 100, 120, 144, 165, 240]) {
-    const tick = 1000 / hz, n = Math.ceil(30 / tick - 1e-9), healthy = n * tick;
-    assert.equal(slowWindow(all(healthy), hi, tick).slow, false, `${hz} Hz: a steady ${healthy.toFixed(1)} ms holds`);
-    // At 100 Hz the clock's jitter can make it one refresh more.
-    if (hz === 100) assert.equal(slowWindow(all(healthy + tick), hi, tick).slow, false, '100 Hz: 40 ms holds');
-    // One refresh later than asked, where that is over the page's line (35 ms), is slow.
-    const late = (n + (hz === 100 ? 2 : 1)) * tick;
-    if (late > 35) assert.equal(slowWindow(all(late), hi, tick).slow, true, `${hz} Hz: a steady ${late.toFixed(1)} ms is slow`);
-    // Standard: as before, only the average over 50 ms.
-    assert.equal(slowWindow(all(healthy), null, tick).slow, false);
+    const tick = 1000 / hz;
+    // The layer asks for a frame on the first refresh at least 30 ms after
+    // the last (fcgl.js loop()); with the clock's jitter, maybe one more.
+    const n = Math.ceil(ASK_MS / tick - 1e-9), asked = n * tick;
+    const jitter = Math.abs(ASK_MS / tick - Math.round(ASK_MS / tick)) < 0.02 ? asked + tick : asked;
+    for (const ms of [asked, jitter]) {
+      assert.equal(slowWindow(all(ms), hi).slow, false, `${hz} Hz: a steady ${ms.toFixed(1)} ms holds`);
+      // Half the frames drawn while the map moves (one refresh each), the
+      // first of a move on the refresh the layer asked for.
+      assert.equal(slowWindow([...all(ms, 46), ...all(tick, 44)], hi).slow, false, `${hz} Hz, a pan after a still spell`);
+    }
+    assert.equal(slowWindow(all(tick), hi).slow, false, `${hz} Hz: the map moving`);
   }
-  // Never below the page's own line.
-  assert.equal(slowWindow(all(34.9), hi, 1000 / 165).slow, false);
-  assert.equal(slowWindow(all(35.1), hi, 1000 / 165).slow, true);
-  assert.equal(slowWindow(all(40), hi, 1000 / 75).line, 42);
-  // Frames the map drew of its own accord (it moves, so it draws on every
-  // refresh) are judged by the page's line, 35 ms, whatever the screen.
-  const still = all(true), moving = all(false);
-  assert.equal(slowWindow(all(40), hi, 1000 / 75, still).slow, false, '75 Hz, asked frames of 40 ms hold');
-  assert.equal(slowWindow(all(40), hi, 1000 / 75, moving).slow, true, '75 Hz, 40 ms frames while the map moves are slow');
-  assert.equal(slowWindow(all(40), hi, 1000 / 75, moving).line, 35);
-  assert.equal(slowWindow(all(34), hi, 1000 / 75, moving).slow, false);
-  // Mostly: more than half of the frames.
-  assert.equal(slowWindow(all(40), hi, 1000 / 75, [...all(true, 46), ...all(false, 44)]).line, 42);
-  assert.equal(slowWindow(all(40), hi, 1000 / 75, [...all(true, 45), ...all(false, 45)]).line, 35);
-  // Standard: as before, whatever the frames.
-  assert.equal(slowWindow(all(45), null, 1000 / 75, moving).slow, false);
-});
-
-test('the screen\'s refresh time, from the layer loop\'s refreshes while the map is still', () => {
-  const all = (x, n) => Array(n).fill(x);
-  assert.equal(refreshFrom([]), 1000 / 60, '60 Hz until 8 are known');
-  assert.equal(refreshFrom(all(13.3, 7)), 1000 / 60);
-  assert.ok(Math.abs(refreshFrom(all(1000 / 75, 30)) - 1000 / 75) < 1e-9, '75 Hz');
-  assert.ok(Math.abs(refreshFrom([...all(1000 / 120, 30), ...all(1000 / 60, 30)]) - 1000 / 120) < 1e-9, '120 Hz with some slower refreshes');
-  // A slow phone: each frame the layer asks for costs 2 refreshes or more,
-  // but the refresh that asks is light, so half the times are one refresh.
-  const slowPhone = []; for (let i = 0; i < 30; i++) slowPhone.push(1000 / 60, 50);
-  assert.ok(Math.abs(refreshFrom(slowPhone) - 1000 / 60) < 1e-9, 'a slow phone at 60 Hz');
-  // Kept between 4 and 21 ms.
-  assert.equal(refreshFrom(all(41.7, 30)), 1000 / 48);
-  assert.equal(refreshFrom(all(2, 30)), 4);
+  // One refresh late: caught at 60 and 90 Hz (the brief's phones).
+  assert.equal(slowWindow(all(50), hi).slow, true, '60 Hz, one refresh late');
+  assert.equal(slowWindow(all(3000 / 90 + 1000 / 90), hi).slow, true, '90 Hz, one refresh late');
+  // At 120 Hz one refresh late (41.7 ms) is not over the line: only two late is.
+  assert.equal(slowWindow(all(5000 / 120), hi).slow, false);
+  assert.equal(slowWindow(all(6000 / 120), hi).slow, true);
 });

@@ -270,21 +270,21 @@ test('a phone too slow for High\'s streaks: half as many, then the page steps do
   } finally { await ctx.close(); }
 });
 
-test('High fixed in the address and too slow: half as many, then today\'s rules (fewer streaks, then still arrows); arrow fades ask for frames only while they run', async () => {
+test('High fixed in the address and too slow: half as many, then still arrows after the second slow spell, as before Stage 4; arrow fades ask for frames only while they run', async () => {
   const ctx = await context({ store: at(POTOMAC) });
   try {
     const page = await open(ctx, 'quality=high', { hold: false });
     await layer(page, 'fc-wind');
     await drawing(page, 'gpu');
-    const p0 = (await stats(page)).particles, wh = await size(page);
+    const p0 = (await stats(page)).particles;
     await page.evaluate(() => window.__warp(4));
     await page.waitForFunction(n => { const s = window.nvrForecastStats.get(); return s.hiSlow === 1 && s.particles === n; }, Math.round(p0 / 2), { timeout: 90000 });
     assert.equal((await stats(page)).path, 'gpu', 'first: half as many, still on the graphics chip');
-    await page.waitForFunction(() => window.nvrForecastStats.get().hiOff === 'slow', null, { timeout: 90000 });
-    await drawing(page, 'cpu', 5000);
-    const mid = await stats(page);
-    assert.equal(mid.particles, stdCount(...wh, 1), `the Standard streaks after one slow strike (${mid.particles})`);
-    await page.waitForFunction(() => window.nvrForecastStats.get().still === true, null, { timeout: 90000 });
+    // Both slow spells were under 20 frames a second, today's rule: still
+    // arrows after the second, as before Stage 4 (the halving was the
+    // first step, in place of fewer Standard streaks).
+    await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.hiOff === 'slow' && s.still === true; }, null, { timeout: 90000 });
+    assert.equal((await stats(page)).slow, 2, 'two slow spells, as before');
     assert.match(await page.textContent('#fc-still'), /keep the map smooth/);
     assert.equal((await quality(page)).tier, 'high', 'fixed: the tier stays High');
     assert.ok((await stats(page)).fades >= 1, 'the streaks faded into the still arrows');
