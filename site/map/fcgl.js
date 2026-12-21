@@ -114,6 +114,11 @@ float mono(float a, float b, float c, float d, float t) {
   float m1 = slope(b - a, c - b), m2 = slope(c - b, d - c), t2 = t * t, t3 = t2 * t;
   return (2.0 * t3 - 3.0 * t2 + 1.0) * b + (t3 - 2.0 * t2 + t) * m1 + (3.0 * t2 - 2.0 * t3) * c + (t3 - t2) * m2;
 }
+// A square's value and share with a value, clamped at the grid's edge.
+// Named values rather than arrays: arrays made it twice as slow on software graphics.
+vec2 cell(ivec2 b, ivec2 top, int i, int j) { return texelFetch(u_f, clamp(b + ivec2(i, j), ivec2(0), top), 0).rg; }
+// Its value, or vl (the Standard way's value here) where it has none, so no colour reaches into a gap.
+float tap(ivec2 b, ivec2 top, float vl, int i, int j) { vec2 s = cell(b, top, i, j); return mix(vl, s.x, s.y); }
 void main() {
   // Water only, as the Standard way.
   float wm = (v_q.x < 0.0 || v_q.x > 1.0 || v_q.y < 0.0 || v_q.y > 1.0) ? 0.0 : texture(u_w, v_q).r;
@@ -121,17 +126,18 @@ void main() {
   ivec2 sz = textureSize(u_f, 0), top = sz - 1;
   vec2 p = v_uv * vec2(sz) - 0.5, c0 = floor(p), f = p - c0;
   ivec2 b = ivec2(c0) - 1;
-  vec2 s[16];
-  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) s[j * 4 + i] = texelFetch(u_f, clamp(b + ivec2(i, j), ivec2(0), top), 0).rg;
-  // Where colour shows, and the value there, as the Standard way works them out.
-  float w = mix(mix(s[5].y, s[6].y, f.x), mix(s[9].y, s[10].y, f.x), f.y);
+  // The four squares around: where colour shows, and the value there, as the Standard way works them out.
+  vec2 s5 = cell(b, top, 1, 1), s6 = cell(b, top, 2, 1), s9 = cell(b, top, 1, 2), s10 = cell(b, top, 2, 2);
+  float w = mix(mix(s5.y, s6.y, f.x), mix(s9.y, s10.y, f.x), f.y);
   if (w < 0.002) discard;
-  float vl = mix(mix(s[5].y * s[5].x, s[6].y * s[6].x, f.x), mix(s[9].y * s[9].x, s[10].y * s[10].x, f.x), f.y) / w;
-  float n[16];
-  for (int k = 0; k < 16; k++) n[k] = mix(vl, s[k].x, s[k].y);
-  float r0 = mono(n[0], n[1], n[2], n[3], f.x), r1 = mono(n[4], n[5], n[6], n[7], f.x);
-  float r2 = mono(n[8], n[9], n[10], n[11], f.x), r3 = mono(n[12], n[13], n[14], n[15], f.x);
-  float v = clamp(mono(r0, r1, r2, r3, f.y), min(min(n[5], n[6]), min(n[9], n[10])), max(max(n[5], n[6]), max(n[9], n[10])));
+  float vl = mix(mix(s5.y * s5.x, s6.y * s6.x, f.x), mix(s9.y * s9.x, s10.y * s10.x, f.x), f.y) / w;
+  float n5 = mix(vl, s5.x, s5.y), n6 = mix(vl, s6.x, s6.y), n9 = mix(vl, s9.x, s9.y), n10 = mix(vl, s10.x, s10.y);
+  // Along the four rows, then down: the twelve squares further out only set the slopes.
+  float r0 = mono(tap(b, top, vl, 0, 0), tap(b, top, vl, 1, 0), tap(b, top, vl, 2, 0), tap(b, top, vl, 3, 0), f.x);
+  float r1 = mono(tap(b, top, vl, 0, 1), n5, n6, tap(b, top, vl, 3, 1), f.x);
+  float r2 = mono(tap(b, top, vl, 0, 2), n9, n10, tap(b, top, vl, 3, 2), f.x);
+  float r3 = mono(tap(b, top, vl, 0, 3), tap(b, top, vl, 1, 3), tap(b, top, vl, 2, 3), tap(b, top, vl, 3, 3), f.x);
+  float v = clamp(mono(r0, r1, r2, r3, f.y), min(min(n5, n6), min(n9, n10)), max(max(n5, n6), max(n9, n10)));
   vec4 c = texture(u_lut, vec2(clamp(v, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, 0.5));
   float edge = smoothstep(0.0, 0.06, v_uv.x) * smoothstep(0.0, 0.06, 1.0 - v_uv.x) * smoothstep(0.0, 0.06, v_uv.y) * smoothstep(0.0, 0.06, 1.0 - v_uv.y);
   o_col = c * smoothstep(0.3, 0.6, w) * u_alpha * smoothstep(0.2, 0.8, wm) * edge * u_op;
