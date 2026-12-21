@@ -1019,11 +1019,16 @@ const FCV = {
   waves: v => (v.waves.wave != null ? `${v.waves.wave.toFixed(1)} ft` : null),
 };
 const SHORTV = { water_temperature: r => `${r.value.toFixed(1)}°F`, salinity: r => `${r.value} PSU`, wind: r => `${r.dir ? r.dir + ' ' : ''}${r.speed.toFixed(1)} kn`, waves: r => `${r.value.toFixed(1)} ft` };
+// On High (Stage 4, flag marks) a label drawn again (each hour) keeps
+// whether it was shown or hidden, so the labels already there do not blink;
+// a label new to the map waits hidden until declutter shows it, and fades in.
+const mkKey = el => (el.dataset.station ? `s${el.dataset.station}` : `p${el.dataset.pred}`);
 function renderMarkers() {
+  const was = marksFx() ? new Map(markers.map(m => [mkKey(m.getElement()), m.getElement().classList.contains('hid')])) : null;
   for (const m of markers) m.remove(); markers = [];
   if (!map || !report) return;
   const on = LAYERS.filter(l => l.on && l.id !== 'restricted');
-  const add = (lon, lat, el, k) => { el.dataset.oy = String(-8 - 22 * k); markers.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -8 - 22 * k] }).setLngLat([lon, lat]).addTo(map)); };
+  const add = (lon, lat, el, k) => { if (was && was.get(mkKey(el)) !== false) el.classList.add('hid'); el.dataset.oy = String(-8 - 22 * k); markers.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -8 - 22 * k] }).setLngLat([lon, lat]).addTo(map)); };
   // One label per station, with every switched-on reading it has. On the
   // current hour: the station's latest measurement, with its time and age.
   // On an hour ahead: the forecast grid's value at the station for that
@@ -1093,7 +1098,10 @@ function declutter() {
   // (Stage 3, 20 Dec 2026): each label was shown, read and moved in turn, a
   // fresh layout per label. Only a label that slides is read again.
   const all = [...markers].sort((a, b) => rank(a) - rank(b)), hide = [];
-  for (const m of all) { m.getElement().classList.remove('hid'); if (m.getOffset().x) m.setOffset([0, Number(m.getElement().dataset.oy || 0)]); }
+  // On High a label keeps its class while the page is read (visibility
+  // leaves its box as it is), so only a label that comes or goes fades.
+  const fade = marksFx();
+  for (const m of all) { if (!fade) m.getElement().classList.remove('hid'); if (m.getOffset().x) m.setOffset([0, Number(m.getElement().dataset.oy || 0)]); }
   const first = all.map(m => { const el = m.getElement(); return el.offsetParent ? el.getBoundingClientRect() : null; });
   all.forEach((m, i) => {
     const el = m.getElement();
@@ -1127,7 +1135,8 @@ function declutter() {
     if (kept.some(k => hits(r, k))) hide.push(el);
     else kept.push(r);
   });
-  for (const el of hide) el.classList.add('hid');
+  if (fade) { const hs = new Set(hide); for (const m of all) m.getElement().classList.toggle('hid', hs.has(m.getElement())); }
+  else for (const el of hide) el.classList.add('hid');
   // The forecast's numbers keep off the labels now shown.
   fc.placeNumbers();
 }

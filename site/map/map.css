@@ -1525,4 +1525,12 @@ body[data-intro="wait"] .joinbar { animation-play-state: paused; }
 @media (prefers-reduced-motion: no-preference) {
   .fcb.fcb-f { transition: opacity var(--dur-2) var(--ease-out); }
 }
+/* The station labels fade when they are hidden (.hid) or shown again, in
+   their place (body.fx-marks, map.js). MapLibre writes each label's
+   opacity on it, so the hidden one's 0 must be marked important. Its
+   visibility turns hidden once the fade has ended; colours keep --dur-1. */
+@media (prefers-reduced-motion: no-preference) {
+  body.fx-marks .mk { transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s; }
+  body.fx-marks .mk.hid { opacity: 0 !important; transition-delay: 0s, 0s, 0s, 0s, var(--dur-2); }
+}
 /* ===== end of visual upgrade, stage 4 ===== */
