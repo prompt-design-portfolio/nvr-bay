@@ -81,6 +81,155 @@ void main() {
   gl_FragColor = vec4(u_color, 1.0) * v_a * e * smoothstep(0.2, 0.8, wm);
 }`;
 
+// ---------- the wash on the High tier (Stage 4, switch 'wash') ----------
+// Drawn beside the Standard way above, which is left exactly as it was, and
+// on WebGL 2 only (a phone with WebGL 1 keeps the Standard way).
+//   - The hours on screen are blended square by square on the processor,
+//     the same sum the Standard way does on the graphics chip, into one
+//     picture: each square's value (0 to 1) and its share with a value.
+//   - Between squares the value follows a monotone cubic, read square by
+//     square, so the colour turns smoothly at a square's edge instead of
+//     bending there. It never leaves the values of the four squares around
+//     it, and a square with no value takes the Standard way's value at that
+//     point, so no colour reaches into a gap.
+//   - Where colour shows (the share with a value, blended between the four
+//     squares), the colour scale, the strength, the edge fade and the water
+//     clip are the Standard way's. Full precision, the water picture's
+//     position worked out at the corners, and a dither of half a level
+//     either way on the final colour, so slow ramps show no bands.
+const HI_WASH_VS = `#version 300 es
+in vec2 a_pos; in vec2 a_uv;
+uniform mat4 u_m; uniform vec4 u_c; uniform vec4 u_wt;
+out vec2 v_uv; out vec2 v_q;
+void main() { v_uv = a_uv; v_q = a_uv * u_wt.xy + u_wt.zw; gl_Position = u_c + u_m * vec4(a_pos, 0.0, 0.0); }`;
+const HI_WASH_FS = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D u_f; uniform sampler2D u_lut; uniform sampler2D u_w; uniform float u_alpha; uniform float u_op;
+in vec2 v_uv; in vec2 v_q;
+out vec4 o_col;
+// The slope at a square: the harmonic mean of the two sides, none at a peak, a dip or a flat.
+float slope(float d0, float d1) { return d0 * d1 > 0.0 ? 2.0 * d0 * d1 / (d0 + d1) : 0.0; }
+// From b (t = 0) to c (t = 1), with a and d the squares beyond: never outside b..c.
+float mono(float a, float b, float c, float d, float t) {
+  float m1 = slope(b - a, c - b), m2 = slope(c - b, d - c), t2 = t * t, t3 = t2 * t;
+  return (2.0 * t3 - 3.0 * t2 + 1.0) * b + (t3 - 2.0 * t2 + t) * m1 + (3.0 * t2 - 2.0 * t3) * c + (t3 - t2) * m2;
+}
+void main() {
+  // Water only, as the Standard way.
+  float wm = (v_q.x < 0.0 || v_q.x > 1.0 || v_q.y < 0.0 || v_q.y > 1.0) ? 0.0 : texture(u_w, v_q).r;
+  if (wm < 0.05) discard;
+  ivec2 sz = textureSize(u_f, 0), top = sz - 1;
+  vec2 p = v_uv * vec2(sz) - 0.5, c0 = floor(p), f = p - c0;
+  ivec2 b = ivec2(c0) - 1;
+  vec2 s[16];
+  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) s[j * 4 + i] = texelFetch(u_f, clamp(b + ivec2(i, j), ivec2(0), top), 0).rg;
+  // Where colour shows, and the value there, as the Standard way works them out.
+  float w = mix(mix(s[5].y, s[6].y, f.x), mix(s[9].y, s[10].y, f.x), f.y);
+  if (w < 0.002) discard;
+  float vl = mix(mix(s[5].y * s[5].x, s[6].y * s[6].x, f.x), mix(s[9].y * s[9].x, s[10].y * s[10].x, f.x), f.y) / w;
+  float n[16];
+  for (int k = 0; k < 16; k++) n[k] = mix(vl, s[k].x, s[k].y);
+  float r0 = mono(n[0], n[1], n[2], n[3], f.x), r1 = mono(n[4], n[5], n[6], n[7], f.x);
+  float r2 = mono(n[8], n[9], n[10], n[11], f.x), r3 = mono(n[12], n[13], n[14], n[15], f.x);
+  float v = clamp(mono(r0, r1, r2, r3, f.y), min(min(n[5], n[6]), min(n[9], n[10])), max(max(n[5], n[6]), max(n[9], n[10])));
+  vec4 c = texture(u_lut, vec2(clamp(v, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, 0.5));
+  float edge = smoothstep(0.0, 0.06, v_uv.x) * smoothstep(0.0, 0.06, 1.0 - v_uv.x) * smoothstep(0.0, 0.06, v_uv.y) * smoothstep(0.0, 0.06, 1.0 - v_uv.y);
+  o_col = c * smoothstep(0.3, 0.6, w) * u_alpha * smoothstep(0.2, 0.8, wm) * edge * u_op;
+  // Under a level: nothing, so the colour never reaches a pixel the Standard way leaves bare.
+  if (o_col.a < 1.0 / 255.0) discard;
+  // Half a level either way, the same on average; none where there is no colour.
+  float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  o_col.rgb += 2.0 * g * min(0.5 / 255.0, min(o_col.r, min(o_col.g, o_col.b)));
+}`;
+
+// The same sums on the processor, for the tests (tests/wash.test.mjs).
+const harm = (d0, d1) => (d0 * d1 > 0 ? 2 * d0 * d1 / (d0 + d1) : 0);
+export function mono(a, b, c, d, t) {
+  const m1 = harm(b - a, c - b), m2 = harm(c - b, d - c), t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * b + (t3 - 2 * t2 + t) * m1 + (3 * t2 - 2 * t3) * c + (t3 - t2) * m2;
+}
+// The High wash at (x, y), in squares (square centres at whole numbers), of
+// a picture { w, h, v, a }: value v (0 to 1) and share with a value a. Null
+// where the shader draws nothing; else { v, w }: the value, and the share
+// that sets where colour shows (as the Standard way's).
+export function washAt(f, x, y) {
+  const at = (i, j) => { const k = Math.max(0, Math.min(f.h - 1, j)) * f.w + Math.max(0, Math.min(f.w - 1, i)); return [f.v[k], f.a[k]]; };
+  const i0 = Math.floor(x), j0 = Math.floor(y), fx = x - i0, fy = y - j0, lerp = (p, q, t) => p + (q - p) * t, s = [];
+  for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) s.push(at(i0 + i, j0 + j));
+  const w = lerp(lerp(s[5][1], s[6][1], fx), lerp(s[9][1], s[10][1], fx), fy);
+  if (w < 0.002) return null;
+  const vl = lerp(lerp(s[5][1] * s[5][0], s[6][1] * s[6][0], fx), lerp(s[9][1] * s[9][0], s[10][1] * s[10][0], fx), fy) / w;
+  const n = s.map(([v, a]) => lerp(vl, v, a));
+  const r = [0, 4, 8, 12].map(j => mono(n[j], n[j + 1], n[j + 2], n[j + 3], fx));
+  const lo = Math.min(n[5], n[6], n[9], n[10]), hi = Math.max(n[5], n[6], n[9], n[10]);
+  return { v: Math.min(hi, Math.max(lo, mono(r[0], r[1], r[2], r[3], fy))), w };
+}
+// The hour to hour blend on High: eased in and out.
+export const ease = u => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+// Hours going: each { w0, t0 } had share w0 when it was replaced at t0, and
+// is gone by t0 + ms. The newest hour has the rest. So a new hour mid-blend
+// starts from what is on screen, and no hour shows longer than ms after its
+// time was left.
+export const fadeShares = (olds, now, ms) => olds.map(o => o.w0 * (1 - ease((now - o.t0) / ms)));
+// One picture of several hours, square by square, as the Standard way blends
+// two: list [[hour, share], ...] where an hour is a frame (its value in
+// `field`, NaN for none, put into steps of 1/255 of vmax as the Standard
+// way's texture does) or { blend: true, v, a } from an earlier blend.
+// Writes value and share with a value, pairwise, into out.
+export function washCompose(list, field, vmax, n, out) {
+  out.fill(0);
+  for (const [src, sh] of list) {
+    if (!(sh > 0)) continue;
+    if (src.blend) { for (let i = 0; i < n; i++) { const a = src.a[i] * sh; out[2 * i] += a * src.v[i]; out[2 * i + 1] += a; } continue; }
+    const x = src[field];
+    for (let i = 0; i < n; i++) { const y = x[i]; if (Number.isNaN(y)) continue; out[2 * i] += sh * Math.max(0, Math.min(255, Math.round(y / vmax * 255))) / 255; out[2 * i + 1] += sh; }
+  }
+  for (let i = 0; i < n; i++) out[2 * i] = out[2 * i + 1] > 0 ? out[2 * i] / out[2 * i + 1] : 0;
+  return out;
+}
+// The hours of the High blend, apart from the drawing. add(hour, now,
+// fadeIn): a new hour; fadeIn, after an hour with no picture, fades the
+// first one in. at(now): { list: [[hour, share], ...] with the newest last,
+// op: the fade-in's strength }. Past `max` hours going out, the two closest
+// in time become one, made by join([[hour, share], [hour, share]]), and are
+// gone by the earlier one's time; one with under a thousandth of its share
+// left is dropped instead (the newest takes that bit).
+export function washBlend(ms, max, join) {
+  let olds = [], newest = null, fadeT0 = null;
+  function merge(now) {
+    let k = 0;
+    for (let i = 1; i < olds.length - 1; i++) if (olds[i + 1].t0 - olds[i].t0 < olds[k + 1].t0 - olds[k].t0) k = i;
+    const p = olds[k], q = olds[k + 1], [sp, sq] = fadeShares([p, q], now, ms), left = 1 - ease((now - p.t0) / ms);
+    if (left < 1e-3 || !(sp + sq > 0)) { olds.splice(k, 1); return; }
+    olds.splice(k, 2, { src: join([[p.src, sp / (sp + sq)], [q.src, sq / (sp + sq)]]), w0: (sp + sq) / left, t0: p.t0 });
+  }
+  return {
+    get newest() { return newest; },
+    get going() { return olds.length; },
+    busy: () => olds.length > 0 || fadeT0 != null,
+    reset() { olds = []; newest = null; fadeT0 = null; },
+    add(fr, now, fadeIn = false) {
+      if (newest == null) { olds = []; newest = fr; fadeT0 = fadeIn ? now : null; return; }
+      if (fr === newest) return;
+      const sh = fadeShares(olds, now, ms);
+      olds = olds.filter((o, i) => sh[i] > 0);
+      olds.push({ src: newest, w0: Math.max(0, 1 - sh.reduce((x, y) => x + y, 0)), t0: now });
+      newest = fr;
+      while (olds.length > max) merge(now);
+    },
+    at(now) {
+      const sh = fadeShares(olds, now, ms), list = [];
+      let rest = 1;
+      olds.forEach((o, i) => { if (sh[i] > 0) { list.push([o.src, sh[i]]); rest -= sh[i]; } });
+      if (list.length < olds.length) olds = olds.filter((o, i) => sh[i] > 0);
+      list.push([newest, Math.max(0, rest)]);
+      const op = fadeT0 == null ? 1 : ease((now - fadeT0) / ms);
+      if (op >= 1) fadeT0 = null;
+      return { list, op };
+    },
+  };
+}
+
 const TRAIL = 14;          // points kept behind each particle's head
 const TRAIL_MS = 85;       // time between kept points: about 1.2 s of travel
 const STREAK = [0.95, 0.97, 0.98];
@@ -185,6 +334,104 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     mesh = { buf, n: (ROWS + 1) * 2, cx, cy, wt, key: `${cfg.name}/${fr.w}x${fr.h}/${waterVersion()}` };
   }
 
+  // ---------- the wash on the High tier (Stage 4, switch 'wash') ----------
+  // Its own program and picture; the Standard way's hours, blend and
+  // textures are kept as they were, side by side, so a step down draws the
+  // Standard way at its next frame. A failure here (the shader, the float
+  // picture) falls back to the Standard way for the rest of the visit.
+  // The blend: the Standard way's A, B and mix under reduced motion (its
+  // straight 420 ms and its snap); else each hour left fades out, eased,
+  // over MIX_MS from what is on screen, and after an hour with no picture
+  // the next one fades in over MIX_MS.
+  let hiP = null, hiGl = null, hiFail = false, hiVao = null, hiTex = null, hiSize = '', hiBuf = null, hiLast = null;
+  let hiGapCfg = null, hiUsed = 'standard', hiShown = [], hiOp = 1;
+  const HI_MAX = 12;   // hours fading out at once (see washBlend)
+  const hb = washBlend(MIX_MS, HI_MAX, list => {
+    const n = B.w * B.h, out = washCompose(list, cfg.field, cfg.vmax, n, new Float32Array(2 * n)), v = new Float32Array(n), a = new Float32Array(n);
+    for (let i = 0; i < n; i++) { v[i] = out[2 * i]; a[i] = out[2 * i + 1]; }
+    return { blend: true, v, a };
+  });
+  const hiOn = () => !!gl && !hiFail && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext && fx('wash');
+  const hiBusy = () => hiOn() && !reducedNow() && hb.busy();
+  function hiReset() { hb.reset(); hiLast = null; if (hiTex && gl && hiGl === gl) gl.deleteTexture(hiTex); hiTex = null; hiSize = ''; }
+  // A new hour, before the Standard way takes it (B is still the old one;
+  // none after setLayer). Under reduced motion the Standard way's hours are
+  // drawn, so none are kept here.
+  function hiFrame(fr) {
+    const gap = !B && hiGapCfg === cfg;
+    if (!B) { hb.reset(); hiGapCfg = null; }
+    if (!hiOn() || reducedNow()) { hb.reset(); return; }
+    const now = performance.now();
+    if (B && hb.newest == null) hb.add(B, now);
+    hb.add(fr, now, gap);
+  }
+  // The hours on screen now with their shares; hiOp, the fade-in's strength.
+  function hiMix(now) {
+    if (reducedNow()) { hiOp = 1; return A === B ? [[B, 1]] : [[A, 1 - mix], [B, mix]]; }
+    if (hb.newest == null) hb.add(B, now);
+    const { list, op } = hb.at(now);
+    hiOp = op;
+    return list;
+  }
+  // Draws the wash the High way; false to draw it the Standard way.
+  function hiDraw(M, at, wtex) {
+    if (!hiOn()) { if (hiTex) hiReset(); hiUsed = 'standard'; return false; }
+    try {
+      if (!hiP || hiGl !== gl) {
+        hiP = null; hiTex = null; hiSize = '';
+        const P = program(HI_WASH_VS, HI_WASH_FS);
+        P.loc.a_pos = gl.getAttribLocation(P.p, 'a_pos'); P.loc.a_uv = gl.getAttribLocation(P.p, 'a_uv');
+        hiVao = gl.createVertexArray(); hiP = P; hiGl = gl;
+      }
+      const fr = B, n = fr.w * fr.h, size = `${cfg.name}/${fr.w}x${fr.h}`;
+      if (!lutTex) buildLut();
+      if (!mesh || mesh.key !== `${size}/${waterVersion()}`) buildMesh(fr);
+      if (!hiTex || hiSize !== size) {
+        if (hiTex) gl.deleteTexture(hiTex);
+        for (let i = 0; i < 8 && gl.getError(); i++);
+        hiTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, hiTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, fr.w, fr.h, 0, gl.RG, gl.FLOAT, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (gl.getError()) throw new Error('no float picture');
+        hiSize = size; hiBuf = new Float32Array(2 * n); hiLast = null;
+      }
+      const list = hiMix(performance.now());
+      // Made again only while the hours on screen or their shares change.
+      const same = hiLast && hiLast.length === list.length && list.every(([s, w], i) => hiLast[i][0] === s && Math.abs(hiLast[i][1] - w) < 1e-7);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hiTex);
+      if (!same) {
+        washCompose(list, cfg.field, cfg.vmax, n, hiBuf);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, fr.w, fr.h, gl.RG, gl.FLOAT, hiBuf);
+        hiLast = list;
+      }
+      hiShown = list;
+      const L = hiP.loc;
+      gl.useProgram(hiP.p); gl.bindVertexArray(hiVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+      gl.enableVertexAttribArray(L.a_pos); gl.vertexAttribPointer(L.a_pos, 2, gl.FLOAT, false, 16, 0);
+      gl.enableVertexAttribArray(L.a_uv); gl.vertexAttribPointer(L.a_uv, 2, gl.FLOAT, false, 16, 8);
+      gl.uniformMatrix4fv(L.u_m, false, M); gl.uniform4fv(L.u_c, at(mesh.cx, mesh.cy)); gl.uniform4fv(L.u_wt, mesh.wt);
+      gl.uniform1i(L.u_f, 0);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lutTex); gl.uniform1i(L.u_lut, 2);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(L.u_w, 3);
+      gl.uniform1f(L.u_alpha, cfg.alpha); gl.uniform1f(L.u_op, hiOp);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, mesh.n);
+      gl.activeTexture(gl.TEXTURE0);
+      hiUsed = 'high';
+      return true;
+    } catch (e) {
+      hiFail = true; hiUsed = 'standard'; console.warn('forecast wash, High:', e.message);
+      return false;
+    }
+  }
+  // For the tests: the way the wash was last drawn ('high' or 'standard'),
+  // the hours on screen with their shares (newest last), the fade-in's
+  // strength, the hours still going out, and the Standard way's two hours.
+  const hiStats = () => ({ wash: hiUsed, washShares: hiShown.map(([s, w]) => [s?.k ?? null, Math.round(w * 1e4) / 1e4]), washOp: hiOp, washGoing: hb.going, hour: B?.k ?? null, from: A?.k ?? null });
+
   const layer = {
     id: 'fc-gl', type: 'custom', renderingMode: '2d',
     onAdd(map, context) {
@@ -217,24 +464,27 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
 
       // ---- the wash ----
-      if (!lutTex) buildLut();
-      if (!mesh || mesh.key !== `${cfg.name}/${B.w}x${B.h}/${waterVersion()}`) buildMesh(B);
-      const ta = fieldTex(A), tb = fieldTex(B);
-      gl.useProgram(washP.p);
-      if (vao) inst.bind(vao.wash);
-      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
-      gl.enableVertexAttribArray(washP.loc.a_pos); gl.vertexAttribPointer(washP.loc.a_pos, 2, gl.FLOAT, false, 16, 0);
-      gl.enableVertexAttribArray(washP.loc.a_uv); gl.vertexAttribPointer(washP.loc.a_uv, 2, gl.FLOAT, false, 16, 8);
-      gl.uniformMatrix4fv(washP.loc.u_m, false, M); gl.uniform4fv(washP.loc.u_c, at(mesh.cx, mesh.cy));
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ta); gl.uniform1i(washP.loc.u_a, 0);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tb); gl.uniform1i(washP.loc.u_b, 1);
-      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lutTex); gl.uniform1i(washP.loc.u_lut, 2);
-      gl.uniform1f(washP.loc.u_mix, mix); gl.uniform1f(washP.loc.u_alpha, cfg.alpha);
       const wtex = water();
-      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(washP.loc.u_w, 3);
-      gl.uniform4fv(washP.loc.u_wt, mesh.wt); gl.uniform1f(washP.loc.u_wo, wtex ? 1 : 0);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, mesh.n);
-      gl.activeTexture(gl.TEXTURE0);
+      // The High way (Stage 4), else the Standard way as it was.
+      if (!hiDraw(M, at, wtex)) {
+        if (!lutTex) buildLut();
+        if (!mesh || mesh.key !== `${cfg.name}/${B.w}x${B.h}/${waterVersion()}`) buildMesh(B);
+        const ta = fieldTex(A), tb = fieldTex(B);
+        gl.useProgram(washP.p);
+        if (vao) inst.bind(vao.wash);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+        gl.enableVertexAttribArray(washP.loc.a_pos); gl.vertexAttribPointer(washP.loc.a_pos, 2, gl.FLOAT, false, 16, 0);
+        gl.enableVertexAttribArray(washP.loc.a_uv); gl.vertexAttribPointer(washP.loc.a_uv, 2, gl.FLOAT, false, 16, 8);
+        gl.uniformMatrix4fv(washP.loc.u_m, false, M); gl.uniform4fv(washP.loc.u_c, at(mesh.cx, mesh.cy));
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ta); gl.uniform1i(washP.loc.u_a, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tb); gl.uniform1i(washP.loc.u_b, 1);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lutTex); gl.uniform1i(washP.loc.u_lut, 2);
+        gl.uniform1f(washP.loc.u_mix, mix); gl.uniform1f(washP.loc.u_alpha, cfg.alpha);
+        gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(washP.loc.u_w, 3);
+        gl.uniform4fv(washP.loc.u_wt, mesh.wt); gl.uniform1f(washP.loc.u_wo, wtex ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, mesh.n);
+        gl.activeTexture(gl.TEXTURE0);
+      }
 
       // ---- streaks or arrows ----
       if (inst && vec && !highMarks(map, M, at, now, dt, wtex)) {
@@ -553,7 +803,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       held: !!hi, hiSlow, hiOff, slow, fades: fadesStarted, sum, heads };
   }
 
-  const transitioning = () => A && B && A !== B;
+  const transitioning = () => (A && B && A !== B) || hiBusy();
   const running = () => !!(cfg && B && canRun() && !document.hidden && (!still || transitioning() || fading()));
   // The layer asks the map to redraw about 30 times a second: enough for
   // smooth streaks, and half the work of redrawing on every screen refresh.
@@ -577,6 +827,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     setLayer(c) {
       if (gl) { for (const t of texOf.values()) gl.deleteTexture(t); if (lutTex) gl.deleteTexture(lutTex); }
       texOf.clear(); lutTex = null; cfg = c; A = B = null; vec = null; mix = 0; simT = 0; slow = 0; frameMs.length = 0;
+      hiReset();
       if (px) for (let i = 0; i < N; i++) life[i] = 0;
       // High: the streaks go with the old layer, and the pace starts true.
       vrefSnap = true; hiSlow = 0; drewGpu = false; latNow = latPrev = 0; latT0 = stillT0 = -1e9; stillFrom = lastMoving = fadeB = null;
@@ -587,10 +838,14 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     // nothing is cleared in between.
     setFrame(fr, v) {
       if (!cfg || fr.name !== cfg.name) return;
+      hiFrame(fr);
       if (!B) { A = B = fr; mix = 0; } else if (fr !== B) { if (A !== B && mix > 0.5) A = B; B = fr; mix = 0; mixT0 = performance.now(); }
       vec = v; simT = 0;
       kick();
     },
+    // The hour on screen went because the bar's hour has no picture (or it
+    // could not be loaded): on High the next hour fades in (Stage 4).
+    afterGap() { hiGapCfg = cfg; },
     setStill(on) {
       // High: a layer that goes still fades from what was moving to the still arrows.
       if (!on) stillFrom = null;
@@ -600,7 +855,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     moved() { simT = 0; kick(); },
     kick,
     stop() { if (raf) cancelAnimationFrame(raf); raf = null; lastT = 0; },
-    stats() { const a = frameMs.slice(); return { frames: drawn, n: a.length, avg: a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, max: a.length ? Math.max(...a) : null, marks: lastCount, particles: drewGpu && hi ? hi.n : N, cpu: cpuMs.length ? cpuMs.reduce((x, y) => x + y, 0) / cpuMs.length : null, still, mix, ok, inst: !!inst, ...highStats() }; },
+    stats() { const a = frameMs.slice(); return { frames: drawn, n: a.length, avg: a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, max: a.length ? Math.max(...a) : null, marks: lastCount, particles: drewGpu && hi ? hi.n : N, cpu: cpuMs.length ? cpuMs.reduce((x, y) => x + y, 0) / cpuMs.length : null, still, mix, ok, inst: !!inst, ...highStats(), ...hiStats() }; },
     // For measuring only: keep animating however slowly this machine draws.
     holdMoving(on) { hold = on; },
     resetStats() { frameMs.length = 0; cpuMs.length = 0; drawn = 0; },
