@@ -309,7 +309,7 @@ test('High fixed in the address and too slow: half as many, then today\'s rules 
 });
 
 test('a High phone too slow for the wave arrows over the High wash: the page steps down to Standard and the arrows keep moving', async () => {
-  const ctx = await context({ store: { ...at(POTOMAC), 'nvr-hot-quality': { tier: 'high', v: 1, at: Date.parse(AT) - 864e5 } } });
+  const ctx = await context({ store: { ...at(POTOMAC), 'nvr-hot-quality': { tier: 'high', v: 2, at: Date.parse(AT) - 864e5 } } });
   try {
     const page = await open(ctx, '', { hold: false });
     assert.deepEqual([(await quality(page)).tier, (await quality(page)).source], ['high', 'saved']);
