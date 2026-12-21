@@ -19,45 +19,39 @@
 // square must still reach them, so a note drawn over them still fails.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { serveFixtures, DATA, AT } from '../tools/visual/page.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SITE = path.join(ROOT, 'site');
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = createRequire(process.cwd() + '/')('playwright')); }
 
-if (!fs.existsSync(path.join(SITE, 'map/ratings/index.json'))) execFileSync('node', ['src/run.mjs', '--rebuild-map'], { cwd: ROOT, stdio: 'ignore' });
-
-// A static server like GitHub Pages: compressed text files, byte ranges for the map tiles.
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.pmtiles': 'application/octet-stream' };
-const server = http.createServer((req, res) => {
-  let f = path.join(SITE, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
-  if (!f.startsWith(SITE) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
-  const size = fs.statSync(f).size, type = TYPES[path.extname(f)] || 'application/octet-stream';
-  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
-  if (m) { const a = +m[1], b = m[2] ? +m[2] : size - 1; res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 }); return fs.createReadStream(f, { start: a, end: b }).pipe(res); }
-  if (/\.(html|js|css|json)$/.test(f)) { const z = zlib.gzipSync(fs.readFileSync(f)); res.writeHead(200, { 'content-type': type, 'content-encoding': 'gzip' }); return res.end(z); }
-  res.writeHead(200, { 'content-type': type, 'content-length': size }); fs.createReadStream(f).pipe(res);
-});
-await new Promise(r => server.listen(0, r));
-const URL_ = `http://localhost:${server.address().port}/map/`;
+// The Bay data and the clock are frozen, so the controls checked are the
+// same on every computer and every day (Corey, 20 Dec 2026). The setup is the
+// visual tests' (tools/visual/page.mjs): the report and ratings of update
+// 2026-12-19T12:30, the saved forecast (tests/fixtures/forecast-2026-12-19),
+// served as Pages serves them, with the clock at 9:40 pm Fri 18 Dec, Maryland
+// time, where that forecast is current and the forecast table draws in full.
+// Striped bass, for a page with no fish stored, is from the same update
+// (tests/fixtures/signup-bay-2026-12-19). Before, these tests read the
+// repository's latest report and whatever forecast a computer had built, and
+// without a current forecast the table's controls were never checked.
+const fixtures = await serveFixtures(ROOT, { snap: [DATA, path.join(ROOT, 'tests/fixtures/signup-bay-2026-12-19')] });
+const URL_ = `${fixtures.url}/map/`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-after(async () => { await browser.close(); server.close(); });
+after(async () => { await browser.close(); await fixtures.close(); });
 
 async function open({ w, h }) {
   const phone = w < 768;
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
-  await ctx.route('**/map/spots.json', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ open: 796, updated: new Date(Date.now() - 600e3).toISOString() }) }));
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: phone, hasTouch: phone, serviceWorkers: 'block', timezoneId: 'America/New_York' });
+  await ctx.route('**/map/spots.json', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ open: 796, updated: new Date(Date.parse(AT) - 600e3).toISOString() }) }));
   await ctx.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('nvr-hot-tour', '6'); localStorage.setItem('nvr-hot-species', '"white-perch"'); sessionStorage.setItem('seeded', '1'); } });
   const page = await ctx.newPage();
+  await page.clock.install({ time: new Date(AT) });
   await page.goto(URL_ + '?waves=0&tour=0', { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForSelector('body[data-map-ready]', { timeout: 90000 });
   await page.waitForTimeout(800);
@@ -129,7 +123,8 @@ const STATES = [
   ['About', async page => { if (await page.$eval('#panel', p => getComputedStyle(p).position === 'absolute')) await sheetTo(page, 'full'); await tap(page, '#tab-about'); }],
   ['the time bar explained', async page => { await tap(page, '#time-info-btn'); }],
   ['the fish menu', async page => { await tap(page, '#species-btn'); }],
-  ['the forecast table', async page => { await tap(page, '#fc-open'); await page.waitForTimeout(800); }],
+  // Gooses Reef's buoy, which the saved forecast has a table for, opened with the page's own link.
+  ['the forecast table', async page => { await tap(page, '#fc-open'); await page.evaluate(() => { location.hash = 'fc=buoy:44062'; }); await page.waitForSelector('#ctx .fcs-wrap', { timeout: 20000 }); await page.waitForTimeout(400); }],
   ['the warnings screen', async page => { if (await page.isVisible('#warn-bar')) await tap(page, '#warn-bar'); }],
 ];
 
