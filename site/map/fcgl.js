@@ -299,6 +299,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // when the layer went still, and what was moving then.
   let latNow = 0, latPrev = 0, latT0 = -1e9, stillT0 = -1e9, stillFrom = null, fadesStarted = 0, fadeB = null;
   const FADE = { lattice: 250, still: 400 };
+  // How far each fade was in the frame drawn last (1: over), for the tests.
+  const drawnFade = { spacing: 1, still: 1 };
   const bs = [0, 0, 0];
 
   function program(vs, fs) {
@@ -672,6 +674,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     const g = stillFrom ? ease((now - stillT0) / FADE.still) : 1;
     const op = hiUsed === 'high' && !reducedNow() ? hiOp : 1;
     if (g >= 1) stillFrom = null;
+    drawnFade.still = g;
     if (stillFrom === 'gpu' && hi) {
       try { n += hiDraw(map, M, at, dt, cx, cy, wtex, (1 - g) * op); } catch (e) { hiFailed(e); }
     } else if (stillFrom === 'cpu') {
@@ -783,6 +786,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       latPrev = latNow; latNow = step; fadesStarted++; kick();
     }
     const f = ease((now - latT0) / FADE.lattice);
+    drawnFade.spacing = f;
     const hours = marksHours();
     if (hours.length > 1 && fadeB !== B) { fadeB = B; fadesStarted++; }
     const steps = f < 1 ? [[latPrev, 1 - f], [latNow, f]] : [[latNow, 1]];
@@ -826,8 +830,9 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   }
   // For the tests and the measuring tools: which way the streaks were drawn
   // ('gpu' on High, else 'cpu'), how many particles are alive, how far back
-  // a trail reaches (ms), the arrow fades started, a sum of the arrows last
-  // drawn (to compare two drawings), the hours the High marks last followed
+  // a trail reaches (ms), the arrow fades started and how far each was in
+  // the frame drawn last, a sum of the arrows last drawn (to compare two
+  // drawings), the hours the High marks last followed
   // with their shares, and heads(): the particles' places and ages, asked
   // for only by the tests (a function, so it is not copied into the
   // measuring tools' records).
@@ -840,7 +845,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       return out;
     };
     return { path: drewGpu ? 'gpu' : 'cpu', live: drewGpu && hi ? hi.live : live, trail: drewGpu ? TRAILS.showMs : TRAIL * TRAIL_MS,
-      held: !!hi, hiSlow, hiOff, slow, fades: fadesStarted, sum, heads,
+      held: !!hi, hiSlow, hiOff, slow, fades: fadesStarted, fading: { ...drawnFade, from: stillFrom }, sum, heads,
       marksHours: marksShown.map(([k, w]) => [k, Math.round(w * 1e4) / 1e4]) };
   }
 
@@ -850,11 +855,15 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // smooth streaks, and half the work of redrawing on every screen refresh.
   // While a finger moves the map, the map redraws itself and the layer
   // draws with it.
-  let lastAsk = 0;
+  // An arrow fade (High) is timed by the clock, so the frame drawn last may
+  // come just before its end: when one was running, one more frame is asked
+  // for as the loop stops, and that frame draws the end of the fade.
+  let lastAsk = 0, hadFade = false;
   function loop(t) {
     raf = null;
-    const map = getMap();
-    if (!map || !running()) { lastT = 0; return; }
+    const map = getMap(), f = fading();
+    if (!map || !running()) { if (map && hadFade) map.triggerRepaint(); hadFade = false; lastT = 0; return; }
+    hadFade = f;
     if (!(t - lastAsk < 30)) { lastAsk = t; map.triggerRepaint(); }
     raf = requestAnimationFrame(loop);
   }
