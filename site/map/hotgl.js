@@ -437,6 +437,16 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
     if (hFbo) hFreeTarget();
     hKey = null; hSeen = -1; fading = false; hE = 1; meshKey = null;
   }
+  // A step down for good (both switches off): the High way's programs and
+  // buffers go too, as it is never drawn again in this visit. Not when
+  // reduced motion turns the fade off: the High way may come back then.
+  const hDone = () => !fx('heathd') && !fx('heatfade');
+  function hDrop() {
+    if (!hP) return;
+    for (const x of [hP.heat, hP.comp, hP.glow]) { for (const s of gl.getAttachedShaders(x.p) || []) gl.deleteShader(s); gl.deleteProgram(x.p); }
+    for (const b of [hHeatBuf, hGlowBuf, hCompBuf]) gl.deleteBuffer(b);
+    hP = hHeatBuf = hGlowBuf = hCompBuf = null;
+  }
   // A new context (the layer added again): nothing of the old one is kept.
   function hReset() {
     hP = null; hFailed = false; hFmts = null; hFbo = hTex = null; hW = hH = 0; hFmt = null;
@@ -579,6 +589,7 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
       framePath = highWanted() && hInit(); ticked = false;
       if (framePath) { lastPath = 'high'; hdPrerender(args); if (!hFailed) return; framePath = ticked = false; }
       if (hFbo || hKey !== null) hLeave();
+      if (hP && hDone()) hDrop();
       lastPath = 'standard';
       if (dirty) build();
       if (!heatShown()) return;
@@ -673,18 +684,20 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
     setVisible(v) { if (v && !on) cutNext = true; on = v; getMap()?.triggerRepaint(); },
     // The tier changed: the Standard way from the next frame, and the High
     // way's picture freed (at once, or at the next frame if this comes in
-    // the middle of one).
-    tierChanged() { if (gl && !ticked && !highWanted()) hLeave(); getMap()?.triggerRepaint(); },
+    // the middle of one), with its programs and buffers once both its
+    // switches are off.
+    tierChanged() { if (gl && !ticked && !highWanted()) { hLeave(); if (hDone()) hDrop(); } getMap()?.triggerRepaint(); },
     supported: () => ok,
     // For the tests: what was drawn last.
-    // The rest is the High tier's (Stage 4): the way drawn last, the summed
-    // picture's size and format, the sums made (the High way keeps its sum
-    // while nothing changes), the fade, the glow's share by zoom (big places,
-    // all), the shore's edge and the dither.
+    // The rest is the High tier's (Stage 4): the way drawn last, whether its
+    // picture and its programs are kept, the summed picture's size and
+    // format, the sums made (the High way keeps its sum while nothing
+    // changes), the fade, the glow's share by zoom (big places, all), the
+    // shore's edge and the dither.
     stats: () => {
       const high = lastPath === 'high';
       return { ok, on, points: pts.length, top, partial: pts.filter(p => p.pa).length, heat: high ? hCounts[0] : nHeat, glow: high ? hCounts[1] : nGlow, zoom: zoom(), fbo: !!(fbo || hFbo), pre: npre, drawn: ndraw,
-        path: lastPath, highFailed: hFailed, highTarget: !!hFbo,
+        path: lastPath, highFailed: hFailed, highTarget: !!hFbo, highPrograms: !!hP,
         target: high ? (hFbo ? { w: hW, h: hH, format: hFmt.id, full: hFull } : null) : (fbo ? { w: fboW, h: fboH, format: 'rgba8-half', full: false } : null),
         buffer: gl ? [gl.drawingBufferWidth, gl.drawingBufferHeight] : null, highp: hHighp,
         sums: nsum, fade: { running: fading, e: hE, changes: nchange, fades: nfade, retargets: nretarget, cuts: ncut, ms: FADE_MS }, glowZoom: hZr.slice(), glowRamp: GLOW_RAMP,

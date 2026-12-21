@@ -347,13 +347,36 @@ test('a step down mid-visit goes back to the half-size target at the next frame,
     await ready(page);
     const s0 = await hot(page);
     assert.ok(s0.highTarget && s0.target.full);
+    assert.equal(s0.highPrograms, true);
     await page.evaluate(() => window.nvrQuality.stepDown('test'));
     await frames(page, 3); await settle(page);
     const s1 = await hot(page);
     assert.equal(s1.path, 'standard');
     assert.equal(s1.highTarget, false, 'the full-size picture is freed');
+    assert.equal(s1.highPrograms, false, 'the High way\'s programs and buffers are freed');
     assert.deepEqual([s1.target.w, s1.target.h, s1.target.format], [Math.ceil(s1.buffer[0] / 2), Math.ceil(s1.buffer[1] / 2), 'rgba8-half']);
     assert.ok(s1.drawn > s0.drawn && s1.heat > 0, 'the heat is still drawn');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('reduced motion turned on with only the fade switched on keeps the High way\'s programs, and it draws again when turned off', async () => {
+  const ctx = await context({ dpr: 1, store: at(MID.center, MID.zoom) });
+  try {
+    const page = await open(ctx, 'quality=high&fx=-heathd');
+    await ready(page);
+    const redraw = async () => { await page.evaluate(() => window.__nvrMap().triggerRepaint()); await frames(page, 3); await settle(page); };
+    const s0 = await hot(page);
+    assert.deepEqual([s0.path, s0.highPrograms], ['high', true]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await redraw();
+    const s1 = await hot(page);
+    assert.deepEqual([s1.path, s1.highTarget, s1.highPrograms], ['standard', false, true], 'the Standard way, its picture freed, its programs kept');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await redraw();
+    const s2 = await hot(page);
+    assert.deepEqual([s2.path, s2.highPrograms, s2.highFailed], ['high', true, false], 'the High way again');
+    assert.ok(s2.drawn > s1.drawn && s2.heat > 0, 'the heat is still drawn');
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
 });
