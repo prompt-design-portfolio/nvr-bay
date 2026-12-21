@@ -380,7 +380,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     return list;
   }
   // Draws the wash the High way; false to draw it the Standard way.
-  function hiDraw(M, at, wtex) {
+  function washHiDraw(M, at, wtex) {
     if (!hiOn()) { if (hiTex) hiReset(); hiUsed = 'standard'; return false; }
     try {
       if (!hiP || hiGl !== gl) {
@@ -472,7 +472,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       // ---- the wash ----
       const wtex = water();
       // The High way (Stage 4), else the Standard way as it was.
-      if (!hiDraw(M, at, wtex)) {
+      if (!washHiDraw(M, at, wtex)) {
         if (!lutTex) buildLut();
         if (!mesh || mesh.key !== `${cfg.name}/${B.w}x${B.h}/${waterVersion()}`) buildMesh(B);
         const ta = fieldTex(A), tb = fieldTex(B);
