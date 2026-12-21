@@ -1,11 +1,13 @@
 // The forecast layer's arithmetic that needs no browser (site/map/fcgl.js and
 // site/map/fctrails.js, Stage 4): the High streaks' quick blend gives the
-// same numbers as the Standard one, the High particle count, and the wave
-// arrows' brightness on High. The drawing itself is checked in a real
-// browser by tests/streaks.browser.mjs.
+// same numbers as the Standard one, the High particle count, the wave
+// arrows' brightness on High, and when the layer counts as too slow on
+// each tier. The drawing itself is checked in a real browser by
+// tests/streaks.browser.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blend } from '../site/map/fcgl.js';
+import { blend, slowWindow } from '../site/map/fcgl.js';
+import { MOVING } from '../site/map/quality.js';
 import { blendInto, hiCount, pulse, overAlpha, TRAILS } from '../site/map/fctrails.js';
 
 // A small random generator with a seed, so a failure can be repeated.
@@ -76,4 +78,30 @@ test('arrows drawn over one another during a fade keep their brightness where th
     // An arrow in one set only fades with that set's weight.
     assert.ok(Math.abs(overAlpha(a, 0.25, 0) - a * 0.25) < 1e-12);
   }
+});
+
+test('too slow: as before Stage 4 on Standard (under 20 a second), and the page\'s own line when drawn the High way', () => {
+  const win = (pairs) => pairs.flatMap(([ms, n]) => Array(n).fill(ms));
+  const all = (x, n = 90) => Array(n).fill(x);
+  assert.equal(MOVING.med, 35);
+  for (const costly of [null, all(false), win([[true, 45], [false, 45]])]) {
+    // Standard: the average, over 50 ms, as before.
+    assert.equal(slowWindow(all(50), costly).slow, false, 'a steady 20 a second holds');
+    assert.equal(slowWindow(all(50.5), costly).slow, true, 'under 20 a second is slow');
+    assert.equal(slowWindow(win([[33.3, 40], [50, 50]]), costly).slow, false, 'between 20 and 30 a second holds on Standard');
+    assert.equal(slowWindow(all(36), costly).high, false);
+  }
+  const hi = all(true);
+  assert.equal(slowWindow(all(36), hi).high, true);
+  // High: a median over 35 ms.
+  assert.equal(slowWindow(all(33.3), hi).slow, false, 'a steady 30 a second holds');
+  assert.equal(slowWindow(all(36), hi).slow, true, 'a steady 28 a second is slow');
+  assert.equal(slowWindow(win([[33.3, 50], [50, 40]]), hi).slow, false, 'mostly 30 a second holds');
+  assert.equal(slowWindow(win([[33.3, 40], [50, 50]]), hi).slow, true, 'mostly 20 a second is slow on High');
+  // And still under 20 a second on average, even with a fast median.
+  assert.equal(slowWindow(win([[16.7, 60], [120, 30]]), hi).slow, true);
+  // Drawn mostly the High way: more than half of the frames.
+  assert.equal(slowWindow(all(40), win([[true, 46], [false, 44]])).slow, true);
+  assert.equal(slowWindow(all(40), win([[true, 45], [false, 45]])).slow, false);
+  assert.ok(Math.abs(slowWindow(win([[20, 45], [60, 45]]), hi).avg - 40) < 1e-9);
 });

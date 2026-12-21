@@ -18,6 +18,7 @@
 
 import { waterTexture, waterVersion, waterBox, isWater, GLSL_WATER, WBOX } from './watermask.js';
 import { createHiStreaks, hiCount, blendInto, pulse, overAlpha, TRAILS } from './fctrails.js';
+import { MOVING, quantile } from './quality.js';
 
 const merX = lon => (lon + 180) / 360;
 const merY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
@@ -249,6 +250,19 @@ export function marksFrom(list) {
   return [[old[0], old[1] / t], [nw[0], nw[1] / t]];
 }
 
+// Is the layer drawing too slowly? ms: the last frame times (90 of them,
+// oldest first); costly: for each, whether the frame before it drew a
+// costly High path (the High streaks or the High wash), or null to judge
+// them as before Stage 4. { high: drawn mostly the High way, avg, slow }.
+// Slow, as before Stage 4: under 20 frames a second on average (over
+// 50 ms). Drawn the High way, also the page's own line while the map moves
+// (quality.js MOVING): a median frame over 35 ms.
+export function slowWindow(ms, costly) {
+  const avg = ms.reduce((a, b) => a + b, 0) / ms.length;
+  const high = !!costly && costly.filter(Boolean).length * 2 > costly.length;
+  return { high, avg, slow: avg > 50 || (high && quantile(ms, 0.5) > MOVING.med) };
+}
+
 const TRAIL = 14;          // points kept behind each particle's head
 const TRAIL_MS = 85;       // time between kept points: about 1.2 s of travel
 const STREAK = [0.95, 0.97, 0.98];
@@ -289,6 +303,12 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   let N = 0, px = null, py = null, tx = null, ty = null, age = null, life = null, spd = null;
   let segData = new Float32Array(0), vref = 1, vrefTo = 1, slow = 0;
   const frameMs = [], cpuMs = []; let drawn = 0, lastCount = 0, hold = false;
+  // High only: whether each frame in frameMs came after a frame that drew a
+  // costly High path (kept beside it, so its last entries are frameMs's
+  // last), whether this frame did, which layer was shown when a strike
+  // asked the page to step down, and fixed: the page could not step down
+  // (the tier is fixed in the address), so the frames are judged as before.
+  const costly = []; let hiCost = false, layerN = 0, fixed = false;
   const MIX_MS = 420;
   // ---- High only (quality.js 'streaks' and 'marks'; Stage 4) ----
   // hi: the streaks drawn on the graphics chip (fctrails.js), made the first
@@ -478,7 +498,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       const map = getMap(), M = args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;
       if (!M || M.length !== 16) return;
       const now = performance.now();
-      if (lastT && now - lastT < 1000) { frameMs.push(now - lastT); if (frameMs.length > 120) frameMs.shift(); }
+      if (lastT && now - lastT < 1000) { frameMs.push(now - lastT); if (frameMs.length > 120) frameMs.shift(); costly.push(hiCost); if (costly.length > 120) costly.shift(); }
       const dt = lastT ? Math.min(60, now - lastT) : 16; lastT = now; drawn++;
       if (A !== B) { mix = Math.min(1, (now - mixT0) / MIX_MS); if (mix >= 1) { A = B; mix = 0; } }
       const at = (x, y) => [M[0] * x + M[4] * y + M[12], M[1] * x + M[5] * y + M[13], M[2] * x + M[6] * y + M[14], M[3] * x + M[7] * y + M[15]];
@@ -533,6 +553,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       lastMoving = inst && vec && !still ? (cfg.mode === 'streaks' ? (drewGpu ? 'gpu' : 'cpu') : 'waves') : null;
       if (vao) inst.bind(null);
       cpuMs.push(performance.now() - now); if (cpuMs.length > 120) cpuMs.shift();
+      // The arrows' fades cost about what the Standard arrows do: not counted.
+      hiCost = drewGpu || hiUsed === 'high';
       watchSpeed();
     },
   };
@@ -644,10 +666,17 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     return n;
   }
   // Under 20 frames a second for 3 seconds: fewer streaks, then still.
+  // Drawn mostly the High way (Stage 4): the page's own line (slowWindow);
+  // the High streaks halve, then the page steps down, and with only the High
+  // wash the page steps down at once (layerStrike).
   function watchSpeed() {
     if (hold || still || !running() || frameMs.length < 90) return;
-    const recent = frameMs.slice(-90), avg = recent.reduce((a, b) => a + b, 0) / 90;
-    if (avg > 50) { frameMs.length = 0; if (drewGpu && hiStrike()) return; slow++; if (slow >= 2) onSlow?.(); }
+    const w = slowWindow(frameMs.slice(-90), fixed ? null : costly.slice(-90));
+    if (!w.slow) return;
+    frameMs.length = 0;
+    if (w.high) { if (drewGpu) hiStrike(); else layerStrike(w.avg); return; }
+    if (drewGpu && hiStrike()) return;
+    slow++; if (slow >= 2) onSlow?.();
   }
 
   // ---------- High only (Stage 4): on Standard none of this draws ----------
@@ -747,10 +776,28 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       if (!hi) return;
       const down = onSlowHigh('slow-streaks');
       dropHi();
-      if (!down) { hiOff = 'slow'; slow = 1; }
+      if (!down) { hiOff = 'slow'; slow = 1; fixed = true; }
       kick();
     }, 0);
     return true;
+  }
+  // A slow strike while the High wash drew and the High streaks did not
+  // (the wave arrows, or the Standard streaks): the page is asked to step
+  // down, once this frame is drawn, unless the layer or the tier changed
+  // meanwhile. Where it cannot (the tier is fixed in the address), today's
+  // rules carry on from here: a strike counts only under 20 frames a second,
+  // and the second makes the layer still.
+  function layerStrike(avg) {
+    if (asking) return;
+    asking = true;
+    const n = layerN;
+    setTimeout(() => {
+      asking = false;
+      if (n !== layerN || !hiOn()) return;
+      if (onSlowHigh('slow-layer')) { frameMs.length = 0; slow = 0; kick(); return; }
+      fixed = true;
+      if (avg > 50) { slow++; if (slow >= 2) onSlow?.(); }
+    }, 0);
   }
   // Segments in segData, drawn as the Standard marks are.
   function segDraw(count, M, at, cx, cy, wtex) {
@@ -876,7 +923,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     // Start showing a layer. Old textures are dropped with the old layer.
     setLayer(c) {
       if (gl) { for (const t of texOf.values()) gl.deleteTexture(t); if (lutTex) gl.deleteTexture(lutTex); }
-      texOf.clear(); lutTex = null; cfg = c; A = B = null; vec = null; mix = 0; simT = 0; slow = 0; frameMs.length = 0;
+      texOf.clear(); lutTex = null; cfg = c; A = B = null; vec = null; mix = 0; simT = 0; slow = 0; frameMs.length = 0; layerN++;
       hiReset();
       if (px) for (let i = 0; i < N; i++) life[i] = 0;
       // High: the streaks go with the old layer, and the pace starts true.
@@ -915,6 +962,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     tierChanged() {
       if (!fx('streaks')) dropHi();
       if (!fx('marks')) { stillFrom = null; latT0 = -1e9; }
+      // The frames timed so far were the old tier's.
+      frameMs.length = 0;
       kick();
     },
   };
