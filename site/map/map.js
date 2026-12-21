@@ -322,6 +322,57 @@ function notRatedText(p, rs) {
 // (`g`: 5 Prime, 4 Very good, 3 Good, 2 Fair, 1 Poor), worked out by
 // wordOf, so the map's gold is always the same word as the lists.
 const COLORS = ['step', ['get', 'g'], '#3a3a3a', 2, '#6b5418', 3, '#b8860b', 4, '#ebb92a', 5, '#fff1b8'];
+// The spot dots on High (Stage 4, flag marks). On Standard they pop: the
+// named places (big) at zoom 8.5, the 'spot' layer's minzoom; the day's top
+// spots (spot-fc) go at 10.5, its maxzoom; the other places come in at 11.
+// (Their opacity steps at 10.5, but MapLibre works out paint that reads both
+// the zoom and the place at whole zooms only, so they show from 11.)
+// On High each fades over a quarter of a zoom instead, on the side where it
+// shows, so no dot is drawn at a zoom where Standard draws none, and at rest
+// the dots look as before. The layers' zoom range, filters and taps stay.
+// For the opacity to follow the zoom exactly, it may not read the place: a
+// partial rating's 75% goes into its colour instead (the same look, to
+// within one step of 255).
+const FADE_Z = 0.25;
+const rgba = (hex, a) => `rgba(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',')},${a})`;
+const COLORS_PA = COLORS.map(x => (typeof x === 'string' && x[0] === '#' ? rgba(x, 0.75) : x));
+const IS_PA = ['==', ['get', 'pa'], 1], CLEAR = 'rgba(0,0,0,0)';
+// The other places at 11: clear at zoom 11, full a tenth of a zoom later and
+// 99.7% at 11.25. This paint reads the place, so MapLibre works it out at
+// whole zooms and blends in between on this curve (a base this small rises
+// at once and then holds); from 12 it is the plain colour.
+const NB_BASE = 1e-10;
+const nbIn = v => ['interpolate', ['exponential', NB_BASE], ['zoom'], 11, ['case', ['==', ['get', 'big'], 1], v, CLEAR], 12, v];
+const ramp = (z0, a, z1, b) => ['interpolate', ['linear'], ['zoom'], z0, a, z1, b];
+const SPOT_HIGH = {
+  spot: {
+    'circle-color': nbIn(['case', ['==', ['get', 'rated'], 1], ['case', IS_PA, COLORS_PA, COLORS], '#000']),
+    'circle-stroke-color': nbIn(['case', ['==', ['get', 'mine'], 1], '#fff', IS_PA, '#9a9a9a', ['==', ['get', 'rated'], 1], '#000', '#6a6a6a']),
+    'circle-opacity': ramp(8.5, 0, 8.5 + FADE_Z, 1),
+    'circle-stroke-opacity': ramp(8.5, 0, 8.5 + FADE_Z, 1),
+  },
+  'spot-fc': {
+    'circle-color': ['case', IS_PA, COLORS_PA, COLORS],
+    'circle-opacity': ramp(10.5 - FADE_Z, 1, 10.5, 0),
+    'circle-stroke-opacity': ramp(10.5 - FADE_Z, 1, 10.5, 0),
+  },
+};
+// Standard's paint, read from the layers as they were added, so a step
+// down puts back exactly what was there.
+let spotStd = null, spotHigh = false;
+function spotPaint() {
+  if (!map?.getLayer?.('spot') || !map.getLayer('spot-fc')) return;
+  const on = marksFx();
+  if (on === spotHigh) return;
+  spotStd ||= Object.fromEntries(Object.entries(SPOT_HIGH).map(([id, p]) => [id, Object.fromEntries(Object.keys(p).map(k => [k, structuredClone(map.getPaintProperty(id, k))]))]));
+  spotHigh = on;
+  for (const [id, p] of Object.entries(on ? SPOT_HIGH : spotStd)) for (const [k, v] of Object.entries(p)) {
+    // At once: MapLibre's own 300 ms would hold the old paint until it ends.
+    map.setPaintProperty(id, `${k}-transition`, { duration: 0, delay: 0 });
+    map.setPaintProperty(id, k, v);
+    if (!on) map.setPaintProperty(id, `${k}-transition`, undefined);
+  }
+}
 // The top spots for the hour shown, as small dots over a forecast layer.
 const TOP_DOTS = 25;
 function spotsGeo() {
@@ -434,6 +485,16 @@ QUALITY.onChange(() => { xf.finish(); intro.finish(); sfx.finish(); sfx.sync(); 
 // Reduced motion turned on with the page open: a slide under way ends now
 // and the sheet goes back to the old way (motion.js listens for itself).
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => { sfx.finish(); sfx.sync(); });
+// Stage 4 (flag marks): on High the spot dots, the forecast numbers and the
+// station labels fade in and out instead of popping. Never on Standard or
+// under reduced motion: there they come and go exactly as before.
+// body.fx-marks switches on the label fades in map.css; the dots are below
+// (spotPaint) and the numbers in forecast.js.
+const marksFx = () => QUALITY.on('marks') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const marksSync = () => { document.body.classList.toggle('fx-marks', marksFx()); spotPaint(); };
+marksSync();
+QUALITY.onChange(marksSync);
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', marksSync);
 // A layer choice still on its way (High): its tick and the saved view show
 // it at once, though the map changes once the fade can start (id -> { on }).
 const pend = new Map();
@@ -701,6 +762,8 @@ function initMap() {
     map.addLayer({ id: 'spot-fc', type: 'circle', source: 'spots', maxzoom: 10.5, layout: { visibility: 'none' }, filter: ['all', ['==', ['get', 'rated'], 1], ['any', ['==', ['get', 'top'], 1], ['==', ['get', 'mine'], 1]]], paint: {
       'circle-color': COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 10, 5.5, 14, 8], 'circle-stroke-color': ['case', ['==', ['get', 'pa'], 1], '#9a9a9a', '#000'], 'circle-stroke-width': 1, 'circle-opacity': ['case', ['==', ['get', 'pa'], 1], 0.75, 1] } });
     map.addLayer({ id: 'spot-sel', type: 'circle', source: 'spots', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 14, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+    // On High the dots fade across their zooms (Stage 4, spotPaint).
+    spotPaint();
     // The landmark names, beside their place so they do not cover its dot.
     map.addLayer({ id: 'names-landmark', type: 'symbol', source: 'landmarks', minzoom: 8,
       layout: { 'text-field': ['get', 'name'], 'text-font': ['Open Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 8, 11, 12, 13], 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.7, 'text-padding': 2 },
@@ -3106,6 +3169,8 @@ window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), depth: () => depthShade.state(), shore: () => shore.state(), stepDown: why => QUALITY.stepDown(why) };
 // The crossfades (xfade.js): running, how many have ended, the last one.
 window.nvrXfade = { state: () => xf.state() };
+// For the tests: whether the marks fade on this visit, and whether the spot dots have High's paint (Stage 4).
+window.nvrMarks = () => ({ fx: marksFx(), spotHigh, numbers: fc.numberStats?.() || null });
 // The first load (intro.js): its mode and phase.
 window.nvrIntro = { state: () => intro.state() };
 // The bottom sheet's slides (sheetfx.js): on, running, how many have ended.
