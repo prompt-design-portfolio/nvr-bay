@@ -414,9 +414,15 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     hiOp = op;
     return list;
   }
-  // Draws the wash the High way; false to draw it the Standard way.
+  // Draws the wash the High way; false to draw it the Standard way. Off for
+  // good (a step down, ?fx=-wash, a failure), its picture, program and
+  // vertex array are given back.
   function washHiDraw(M, at, wtex) {
-    if (!hiOn()) { if (hiTex) hiReset(); hiUsed = 'standard'; return false; }
+    if (!hiOn()) {
+      if (hiTex) hiReset();
+      if (hiP) { if (gl && hiGl === gl) { gl.deleteProgram(hiP.p); gl.deleteVertexArray(hiVao); } hiP = null; hiVao = null; }
+      hiUsed = 'standard'; return false;
+    }
     try {
       if (!hiP || hiGl !== gl) {
         hiP = null; hiTex = null; hiSize = '';
@@ -470,8 +476,9 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   }
   // For the tests: the way the wash was last drawn ('high' or 'standard'),
   // the hours on screen with their shares (newest last), the fade-in's
-  // strength, the hours still going out, and the Standard way's two hours.
-  const hiStats = () => ({ wash: hiUsed, washShares: hiShown.map(([s, w]) => [s?.k ?? null, Math.round(w * 1e4) / 1e4]), washOp: hiOp, washGoing: hb.going, hour: B?.k ?? null, from: A?.k ?? null });
+  // strength, the hours still going out, whether the High way still holds
+  // graphics memory, and the Standard way's two hours.
+  const hiStats = () => ({ wash: hiUsed, washShares: hiShown.map(([s, w]) => [s?.k ?? null, Math.round(w * 1e4) / 1e4]), washOp: hiOp, washGoing: hb.going, washHeld: !!(hiP || hiTex), hour: B?.k ?? null, from: A?.k ?? null });
 
   const layer = {
     id: 'fc-gl', type: 'custom', renderingMode: '2d',
