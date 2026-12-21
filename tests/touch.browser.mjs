@@ -66,7 +66,10 @@ async function sheetTo(page, want) {
 function measure() {
   const vis = el => { const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity === 0) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const name = el => el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}${el.classList.length ? '.' + [...el.classList].join('.') : ''}${el.textContent.trim() ? ` "${el.textContent.trim().slice(0, 24)}"` : el.getAttribute('aria-label') ? ` "${el.getAttribute('aria-label')}"` : ''}`;
-  const EXEMPT = '.mk, .maplibregl-marker *, table.fcs-t th.fcs-hr button, button.term, .skip, input[type=range], input[type=checkbox], input[type=radio], p a:not(.btn-line), li > a, .dotkey a, .fcs-src a, #pane-report a:not(.btn-line), .rs a, .sub a, .row .k a';
+  // The panel's handle with a place or forecast open is 22 px tall on a phone,
+  // to give the place more room (15 Dec 2026). Corey chose to keep it so
+  // (21 Dec 2026): 44 px would move everything in the panel down.
+  const EXEMPT = '.panel.has-ctx #sheet-head, .mk, .maplibregl-marker *, table.fcs-t th.fcs-hr button, button.term, .skip, input[type=range], input[type=checkbox], input[type=radio], p a:not(.btn-line), li > a, .dotkey a, .fcs-src a, #pane-report a:not(.btn-line), .rs a, .sub a, .row .k a';
   const OVER = '#layers, #species-sheet, #tour, #gloss, #fc-tap, .maplibregl-popup, #warn-screen, #zoomhint, #panel, #fc-still';
   const out = [];
   const sel = 'button, a[href], input, select, summary, [role="switch"], [role="tab"]';
