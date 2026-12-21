@@ -293,6 +293,9 @@ test('High fixed in the address and too slow: half as many, then still arrows af
     assert.equal((await quality(page)).tier, 'high', 'fixed: the tier stays High');
     // The High streaks fade into the still arrows, then go.
     assert.ok(gaveUp.fades >= 1 && gaveUp.start?.from === 'gpu' && gaveUp.start?.held === true, `the High streaks fade into the still arrows (${JSON.stringify(gaveUp)})`);
+    // And the fade's first frame still had them to draw (not freed at once).
+    const first = await (await page.waitForFunction(() => { const s = window.nvrForecastStats.get().stillStart; return s && s.firstFromHi != null && s; }, null, { timeout: 10000 })).jsonValue();
+    assert.equal(first.firstFromHi, true, `the fade's first frame drew the High streaks (${JSON.stringify(first)})`);
     await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return !s.held && s.fading.from == null; }, null, { timeout: 10000 });
     await page.evaluate(() => { window.__warp(1); window.__count(); });
     await page.waitForTimeout(1000);

@@ -774,6 +774,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     let n = 0;
     const g = stillFrom ? ease((now - stillT0) / FADE.still) : 1;
     const op = hiUsed === 'high' && !reducedNow() ? hiOp : 1;
+    // For the tests: did the first frame of the fade still have the High streaks to fade out?
+    if (stillStart && stillStart.firstFromHi == null) stillStart.firstFromHi = stillFrom === 'gpu' && !!hi;
     if (g >= 1) stillFrom = null;
     // High given up on a page fixed on High: the streaks go once faded.
     if (!stillFrom && hi && hiOff === 'slow') freeHi();
