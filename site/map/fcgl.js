@@ -757,6 +757,9 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     // at once and the Standard ones carry on, as before Stage 4.
     if (moving && (reducedNow() || !hiReady())) { if (hi && reducedNow()) dropHi(); return false; }
     const fxMarks = fx('marks') && !reducedNow();
+    // High given up on a page fixed on High, with no fade to draw (reduced
+    // motion asked for mid-fade, or the marks flag off): the streaks go now.
+    if (!moving && !fxMarks && hi && hiOff === 'slow') freeHi();
     if (!moving && !fxMarks) return false;
     const c = map.getCenter(), cx = merX(c.lng), cy = merY(c.lat);
     if (moving) {
