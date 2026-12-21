@@ -5,7 +5,9 @@
 //
 // The tier is chosen by measuring how fast this phone draws the map, never by
 // guessing from the device. It is kept on the phone (nvr-hot-quality) and
-// measured again after QUALITY_VERSION changes or two weeks. A phone with no
+// measured again after two weeks or when QUALITY_VERSION changes (except
+// that a Standard saved under version 1 is kept until its two weeks are up:
+// version 2 only added to High's cost; startState()). A phone with no
 // saved tier starts on high and is measured once the map first goes still;
 // if it draws slowly it steps down to standard. While the map moves on high,
 // it steps down once, silently, if the frames come too slowly. It never steps

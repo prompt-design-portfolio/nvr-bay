@@ -582,7 +582,10 @@ phone draws the map, never by guessing from the device (`site/map/quality.js`):
   was cut short is never saved. If the moving watch (below) steps down while
   it measures, the watch's record stands and the probe saves nothing.
 - The result is kept on the phone (`nvr-hot-quality`) and measured again after
-  two weeks or when `QUALITY_VERSION` changes.
+  two weeks or when `QUALITY_VERSION` changes. Version 2 (Stage 4) added only
+  to High's cost, so a phone saved as High under version 1 is measured again
+  at once (and watched while it is), and one saved as Standard stays
+  Standard until its two weeks are up.
 - On High, while the map moves, the page keeps the last 60 frame times. If
   their median is over 35 ms, it steps down to Standard once, silently, and
   saves that. A steady 30 frames a second holds. On a 60 Hz screen frames come
@@ -592,7 +595,20 @@ phone draws the map, never by guessing from the device (`site/map/quality.js`):
   the next visit.
 - The existing slow-phone step-down of the forecast streaks (fewer streaks,
   then still arrows) and the reduced-motion still arrows work as before on
-  both tiers.
+  both tiers. On High the forecast layer also watches its own frames
+  (`slowWindow` in `fcgl.js`, the last 90): where most of them were drawn
+  the High way, a spell is slow if the median frame is over 35 ms, or over
+  what the screen gives at a healthy pace where that is longer (the layer
+  asks for a frame on the first screen refresh at least 30 ms after the
+  last, so a healthy frame lasts 40 ms on a 75 Hz screen; the line is then
+  2 ms over that), as well as by the old rule (under 20 frames a second on
+  average). While the High streaks move, a slow spell halves them and a
+  second steps the page down to Standard (reason `slow-streaks`); with only
+  the High wash (the wave arrows), a slow spell steps the page down at once
+  (reason `slow-layer`). Standard's streaks and arrows then carry on by the
+  old rules. With `?quality=high` in the address the page cannot step down,
+  so the old rules carry on from there: only a spell under 20 frames a second
+  counts towards fewer streaks, then still arrows.
 
 The new visuals and their flags (`FLAGS` in `quality.js`). Set a flag to
 `false` and nobody gets that visual; no rollback is needed:
@@ -611,11 +627,16 @@ The new visuals and their flags (`FLAGS` in `quality.js`). Set a flag to
 | `intro` | The first load (owners, 20 Dec 2026: the design with the outline). The page's canvas is set dark on every tier, and its first paint is black; measured in Chromium, the browser still shows its own blank page until the stylesheets arrive, as before. On High, while the map loads, a dim outline of the Bay's water shows at half strength exactly where the map will draw it (`water-outline.png` 9.0 KB for Maryland, `water-outline-va.png` 10.8 KB for Virginia, from `tools/build-outline.py`, asked for at low priority after the page's own files). The satellite and water then fade in over it (0.4 s) as soon as the first view's own tiles are in, without waiting for the rest of the map: place names still on their way come in with the map's own 0.3 s label fade, and the charts' shoreline and depth lines at once when their tiles arrive, as before Stage 3. The heat, spots, buoys and forecast layer fade in once the map has loaded (0.25 s). In any case the black lifts at most 6 s after it began, loaded or not, so a stalled tile never keeps the map and its buttons black. No gold and no spinner while loading. A spot or forecast link, a region link, or a saved view zoomed in past 9 opens on plain black with the same fades. A saved view's picture comes in as early as above, as the map stays on it; a spot, forecast or region link waits for the whole map, as the map moves to the place once loaded and an early picture would show the wrong place first: its picture fades in once that view's tiles are in, at most 3 s after the map has loaded. Under reduced motion there are no fades; the outline still shows. Not for a browser set to save data. |
 | `sheet` | The bottom sheet (Spots, Conditions, a spot's card) opens, closes and changes height by sliding with `translate`, and the map's area changes size once at the end of the move instead of every frame. Before, the sheet's height was animated, so the map was resized at in-between sizes, once for each frame drawn (measured per move at full speed on the test computer, 1x: one resize per frame drawn, 8 to 12, and 21 to 25 page layouts before; now 2 resizes and 10 to 14 layouts: the page's one, and MapLibre's own size watcher's, at the same size a frame or two later, which the page cannot reach). On both tiers the page no longer resizes the map at a size it already has (`fitMap` in `map.js`; each resize makes the map's canvas anew), unless the screen's pixel density changed or the map is wider than the browser's largest drawing surface (a desktop on a 5K screen), where it resizes as before. The time bar, the sign-up, the map's buttons and the zoom hint glide with the edge of the map, and the map keeps the same place in the middle while the size changes. Each move ends exactly as on Standard: the same sheet height, the same map size and the same centre. If another move is under way when the sheet moves (a fly to a spot, the visitor's own drag), the map only takes its new size and that move carries on; with `camera` switched off alone, a spot chosen from the open list is flown to exactly as on Standard. A sheet move that starts before the last one has ended (a double tap) starts from the end of the last one, so the centre never drifts; a drag that starts mid-move starts from the height on screen. At the end of each move the room for the zoom buttons and the sign-up bar, and the tap card's place, are measured again. 0.25 s (`--dur-2`), eased in and out. Not on a wide screen, where the sheet is a side panel, nor under reduced motion (the sheet changes at once). |
 | `motion` | The page's own parts come and go with opacity and `translate` only: a new banner or note drops in (0.25 s) and the rows below it glide to their new place instead of jumping; once they have stopped, the tap card and the room for the zoom buttons are measured again at rest; the forecast tap card fades in; the sign-up's chip and its open form fade in; a spot's card fades its contents in when the spot changes; and markers and forecast numbers that a layer change adds fade in with the crossfade (those already there do not blink). The tap card and a spot's card fade in their place, without moving, because the page measures them to lay itself out. Their look, size and place at rest are unchanged (`tests/visual/ui-boxes.json`). Off under reduced motion, also when it is turned on with the page open. Durations and easing come from the shared settings at the top of `map.css` (`--dur-2`, `--ease-out`, `--ease-in-out`). |
+| `streaks` | The wind and current streaks drawn on the graphics chip (`fctrails.js`; WebGL 2 only). About five times as many particles as Standard (one for each 300 CSS px² of map, 400 to 2,400; Standard has one for each 1,500, 90 to 420), each fainter (`TRAILS.alpha`, 0.17 at the head against Standard's 0.9), so the field is about as bright but finer. They move by Standard's own rules (the same speed scale, water, spawning and life), so speeds read the same. Each particle's last 28 positions are kept on the chip, and its trail, about 1.9 s long (Standard's about 1.4 s), is drawn as one ribbon with smooth joins, a rounded head, an edge softened over one screen pixel and a taper that glides with time instead of stepping, at Standard's widths. A layer's first particles start with their trails traced back along the flow, so the field shows whole at once; a streak born later comes in as it moves (8 px), so none starts as a little square. Across a change of hour the particles follow the hours the forecast colour shows, each at its own share (with the High wash; else the blend of the two hours, as Standard), so dragging the time bar never turns them all at once; one that reaches a square with no value fades out over 0.3 s. The speed scale starts true when a layer starts (Standard's starts too fast for about a second). On a phone too slow for them, the first slow spell halves them and the second steps the page down to Standard (reason `slow-streaks`); with `?quality=high` in the address the page cannot step down, so today's rules carry on: fewer streaks, then still arrows. On WebGL 1, after any failure of their drawing, or after a step down: the Standard streaks, already under way. Graphics memory: about 0.6 MB while a streak layer shows (the kept positions and the particle list), given back when the layer goes off or the page steps down. |
+| `wash` | The forecast colour (wind, waves, current) drawn its own way on WebGL 2 (`HI_WASH_FS` in `fcgl.js`). Between the forecast's squares the value follows a monotone cubic, so the colour turns smoothly at a square's edge instead of bending there in straight lines, and never goes outside the values of the four squares around it. Next to a square with no value it takes the Standard way's value, so no colour reaches into a gap, and colour shows where it does on Standard (less a fringe Standard draws at 1/255 strength, which cannot be seen). The water clip follows the water outline at full precision; on phones whose graphics chip works Standard's clip at half precision, Standard's own edge can sit up to about one outline square (about 120 m) off it, so there the two edges can differ by that much. Full precision, and a dither of half a level either way on the final colour, so slow ramps show no bands. The colours, their strength (0.65), the edge fade and the water clip are Standard's. A new hour blends in, eased, over 0.42 s; an hour chosen mid-blend carries on from the picture on screen (each hour left fades from its share at that moment and is gone 0.42 s after it was left), where Standard jumps. After an hour with no picture, the next fades in over 0.42 s; going into such an hour still clears the colour at once, as on Standard, so no other hour's colour shows under its label. Under reduced motion the picture is drawn this way, but the blend is Standard's (straight, and a jump when the hour changes mid-blend), with no fade-in. On WebGL 1, or if its shader or float picture fails: the Standard way. |
+| `heathd` | The gold heat summed at the screen's full size (Standard: half size) at full precision, in half floats where the phone can draw into them (R16F, else RGBA16F), else in bytes with a fine dither; a dither of half a level on the final colour. On the test computer the gold rim showed 2.4 times as many levels (178 against 75), so no bands. Its edge at the shore is a smooth curve about one screen pixel wide instead of the water outline's 120 m steps, and it never reaches a pixel that Standard's edge keeps clear (the curve is multiplied by a factor that is zero wherever Standard's edge is). The sum is kept while nothing changes (the view, the size, the places, the water outline, a fade), so a still map with a forecast layer animating does not sum the heat again on every frame, as Standard does. RAMP, its colours, the radius, strength, opacity by zoom and the glow are Standard's. If the half-float target cannot be made or fails on its first sum: bytes with dither. Graphics memory for the sum on a 390 x 844 phone at 3x: about 5.9 MB in R16F (Standard's half-size bytes: about 3.0 MB), 11.8 MB in bytes, 23.7 MB where the phone can only draw into RGBA16F. A step down for good gives back the High programs and buffers. |
+| `heatfade` | When the hour or the fish changes the gold heat and its glow fade from the old to the new over 0.42 s (the forecast colour's blend time), eased; a change that comes mid-fade starts from what is on screen. A tap that gives the same places (most taps) neither fades nor sums. The glows come in over 0.3 of a zoom level just above 8.5 and 10.5, where they used to pop: nothing shows at a zoom where Standard shows nothing, and the smaller places' glows reach full strength at 10.8 rather than 10.5. The dots and zones (MapLibre's own layers) still change at once, so for up to 0.42 s a dot can show its new word while its gold fades. Not under reduced motion. |
+| `marks` | Marks fade instead of popping; nothing changes size, colour or place, and taps are unchanged. The spot dots fade across the zooms where they used to appear or go: named places in from 8.5 to 8.75, the day's top spots out from 10.25 to 10.5, and the other places in from 11 (MapLibre works out paint that reads the place at whole zooms only, so they have always appeared at 11; nearly full by 11.1). The forecast numbers fade in and out (0.25 s, `--dur-2`) and keep their element from hour to hour, so a number changes in place; on High they also fade out (about 0.27 s) when the layer goes off or an hour has no forecast. The station readings' labels fade when the map hides or shows them to keep them apart. The wave arrows (`fcgl.js`): across a change of hour the old hour's arrows give way to the new, following the hours the forecast colour shows, each at its own share (up to eight while the time bar is dragged; an hour under 3% is let go), so no arrow jumps from one frame to the next; after an hour with no forecast they fade in with the colour; when their spacing changes with the zoom, one spacing fades into the other over 0.25 s; a moving arrow is dark at the moment it jumps back to its start, with the same average and peak brightness as Standard's; and when the layer goes still, what was moving fades into the still arrows over 0.4 s. None of it under reduced motion; on a step down every dot's paint goes back to Standard's exactly. |
 
 Switches in the address, for tests and support:
 `?quality=high` or `?quality=standard` pins a tier (no measuring and no
 step-down); `?quality=probe` measures as usual and shows a small readout in
-the bottom-left corner; `?fx=-hd,-grade` (or `-depth`, `-shore`, `-camera`, `-xfade`, `-basefade`, `-intro`, `-sheet`, `-motion`) switches
+the bottom-left corner; `?fx=-hd,-grade` (or `-depth`, `-shore`, `-camera`, `-xfade`, `-basefade`, `-intro`, `-sheet`, `-motion`, `-streaks`, `-wash`, `-heathd`, `-heatfade`, `-marks`) switches
 single visuals off for that visit. `window.nvrQuality.info()` gives the tier, how it was chosen and every
 step down.
 
@@ -740,10 +761,28 @@ the first load.
                                    # a visit to Virginia), Smith Island's dredged channels (no gap in the
                                    # water where the charts leave a channel out), a step down with no
                                    # frame missing water, and the files failing
+    npm run test:motion            # the crossfades with no blank frame, the first load, the camera and
+                                   # the sheet, and none of it on Standard or under reduced motion
+    npm run test:streaks           # the High streaks: on the graphics chip, about five times Standard's,
+                                   # as fast as Standard's, off the land, no little squares, the slow
+                                   # step down (and today's rules when High is pinned), a failure falling
+                                   # back, the loop stopping when hidden or off; the wave arrows' fades
+    npm run test:wash              # the High forecast colour: never outside the four squares' values, no
+                                   # grid squares, less banding, the eased blend with no jump, the fade-in
+                                   # after an hour with no picture, no colour off the water at any view,
+                                   # and the Standard way on Standard, WebGL 1, ?fx=-wash and a failure
+    npm run test:heat              # the High gold heat: full size and half floats, more levels at the
+                                   # rim, never past Standard's water edge, the fades and the glow ramps,
+                                   # the kept sum, a step down mid-visit (about 12 minutes)
+    npm run test:marks             # the fading dots, numbers and labels: the dots' ramps across their
+                                   # zooms, never more than Standard draws, taps unchanged, numbers kept
+                                   # from hour to hour, nothing moved, none on Standard or reduced motion
 
-`.github/workflows/map-browser.yml` runs `test:visual`, `test:quality` and
-`test:water` on any push that changes the map's code or these tests, as a
-check of its own; it publishes nothing.
+`.github/workflows/map-browser.yml` runs `test:visual`, `test:quality`,
+`test:water` and `test:motion` in one job, `test:streaks`, `test:wash` and
+`test:marks` in a second and `test:heat` in a third, side by side, on any
+push that changes the map's code or these tests, as a check of its own; it
+publishes nothing.
 
 ### The forecast files (`site/map/fc/`, data contract)
 
@@ -1084,7 +1123,13 @@ is running at the time).
     npm run test:visual            # nothing in the interface moved, and ?quality=standard draws today's map,
                                    # against tests/visual/ (frozen data, clock held, stand-in imagery)
     npm run test:quality           # the quality tiers and the High tier's picture
-    npm run test:water             # the High tier's depth and crisp shoreline (map-browser.yml runs all three)
+    npm run test:water             # the High tier's depth and crisp shoreline
+    npm run test:motion            # the High tier's crossfades, first load, camera and sheet
+    npm run test:streaks           # the High tier's streaks and wave-arrow fades
+    npm run test:wash              # the High tier's forecast colour
+    npm run test:heat              # the High tier's gold heat (about 12 minutes)
+    npm run test:marks             # the High tier's fading dots, numbers and labels
+                                   # (map-browser.yml runs test:visual and these seven)
     node tools/visual/measure.mjs --out DIR [--query quality=high]
                                    # screenshots, frame rates and first load on a phone (top of the file)
     node tools/visual/sheet.mjs --out DIR SHOTS [SHOTS2]
