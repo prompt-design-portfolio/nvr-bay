@@ -18,8 +18,9 @@
 //     their trails are traced back along the flow, so the field shows whole
 //     from the first frame; a streak born later shows only once it has moved
 //     a few pixels; so a new one is never a little square;
-//   - across a change of hour the particles follow a blend of the two hours'
-//     flow, in step with the colour wash;
+//   - across a change of hour the particles follow a blend of the hours the
+//     colour wash shows, each at its share (fcgl.js marksFrom), in step
+//     with the wash;
 //   - a particle that runs into a square with no value fades out instead of
 //     vanishing.
 // Any failure here (a shader that does not compile, a texture that cannot be
