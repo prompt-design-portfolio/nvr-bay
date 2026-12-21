@@ -6,7 +6,7 @@
 // tests/streaks.browser.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blend, slowWindow, HIGH_LINE, ASK_MS } from '../site/map/fcgl.js';
+import { blend, slowWindow, HIGH_LINE, ASK_MS, ASK_HIGH, pinnedSlow } from '../site/map/fcgl.js';
 import { blendInto, hiCount, pulse, overAlpha, TRAILS } from '../site/map/fctrails.js';
 
 // A small random generator with a seed, so a failure can be repeated.
@@ -107,26 +107,39 @@ test('too slow: as before Stage 4 on Standard (under 20 a second), and a median 
   assert.ok(Math.abs(slowWindow(win([[20, 45], [60, 45]]), hi).avg - 40) < 1e-9);
 });
 
-test('too slow on High: no healthy screen is over the line, whatever its refresh rate, and one refresh late at 60 or 90 Hz is', () => {
+test('too slow on High: no healthy screen from 48 to 240 Hz is over the line, and one refresh late at 90 Hz and below is', () => {
   const all = (x, n = 90) => Array(n).fill(x), hi = all(true);
-  for (const hz of [48, 50, 60, 72, 75, 85, 90, 100, 120, 144, 165, 240]) {
-    const tick = 1000 / hz;
-    // The layer asks for a frame on the first refresh at least 30 ms after
-    // the last (fcgl.js loop()); with the clock's jitter, maybe one more.
-    const n = Math.ceil(ASK_MS / tick - 1e-9), asked = n * tick;
-    const jitter = Math.abs(ASK_MS / tick - Math.round(ASK_MS / tick)) < 0.02 ? asked + tick : asked;
-    for (const ms of [asked, jitter]) {
-      assert.equal(slowWindow(all(ms), hi).slow, false, `${hz} Hz: a steady ${ms.toFixed(1)} ms holds`);
-      // Half the frames drawn while the map moves (one refresh each), the
-      // first of a move on the refresh the layer asked for.
-      assert.equal(slowWindow([...all(ms, 46), ...all(tick, 44)], hi).slow, false, `${hz} Hz, a pan after a still spell`);
+  // The layer asks for a frame on the first refresh at least `ask` after the
+  // last (fcgl.js loop()): n refreshes, or with the clock's jitter, where
+  // the ask falls within 0.02 of a refresh, one more.
+  const healthy = (hz, ask) => { const T = 1000 / hz, r = ask / T, n = Math.ceil(r - 1e-9); return [n * T, Math.abs(r - Math.round(r)) < 0.02 ? Math.max(n, Math.round(r) + 1) * T : n * T]; };
+  let worst = 0, at = 0, std = 0;
+  for (let c = 4800; c <= 24000; c++) {
+    const hz = c / 100, T = 1000 / hz;
+    for (const ms of healthy(hz, ASK_HIGH)) {
+      if (ms > worst) { worst = ms; at = hz; }
+      assert.equal(slowWindow(all(ms), hi).slow, false, `${hz} Hz: a steady ${ms.toFixed(2)} ms holds`);
+      // Half the frames drawn while the map moves (one refresh each).
+      assert.equal(slowWindow([...all(ms, 46), ...all(T, 44)], hi).slow, false, `${hz} Hz, a pan after a still spell`);
     }
-    assert.equal(slowWindow(all(tick), hi).slow, false, `${hz} Hz: the map moving`);
+    // At Standard's 30 ms some screens (66 to 70 Hz) would be over the line.
+    std = Math.max(std, ...healthy(hz, ASK_MS));
   }
-  // One refresh late: caught at 60 and 90 Hz (the brief's phones).
-  assert.equal(slowWindow(all(50), hi).slow, true, '60 Hz, one refresh late');
-  assert.equal(slowWindow(all(3000 / 90 + 1000 / 90), hi).slow, true, '90 Hz, one refresh late');
-  // At 120 Hz one refresh late (41.7 ms) is not over the line: only two late is.
-  assert.equal(slowWindow(all(5000 / 120), hi).slow, false);
-  assert.equal(slowWindow(all(6000 / 120), hi).slow, true);
+  assert.ok(worst < HIGH_LINE - 0.5, `the slowest healthy frame on High, ${worst.toFixed(2)} ms at ${at.toFixed(2)} Hz`);
+  assert.ok(std > HIGH_LINE, 'why High asks at 28 ms');
+  assert.equal(slowWindow(all(16.67), hi).slow, false, 'the map moving');
+  // One refresh late: caught at 90 Hz and below (60 Hz, 50 ms; 90 Hz, 44.4 ms).
+  for (const hz of [50, 60, 72, 75, 90]) { const [ms] = healthy(hz, ASK_HIGH); assert.equal(slowWindow(all(ms + 1000 / hz), hi).slow, true, `${hz} Hz, one refresh late`); }
+  // From 100 Hz up, not: only two refreshes late (or the old rule) is.
+  for (const hz of [100, 120, 144]) { const [ms] = healthy(hz, ASK_HIGH); assert.equal(slowWindow(all(ms + 1000 / hz), hi).slow, false, `${hz} Hz, one refresh late`); }
+  assert.equal(slowWindow(all(6000 / 120), hi).slow, true, '120 Hz, two refreshes late');
+});
+
+test('a page fixed on High that gave up the High streaks: the old ladder, from the spells that were also under 20 a second', () => {
+  // Today's rule counts a spell under 20 frames a second: fewer streaks
+  // after one, still arrows after two.
+  assert.equal(pinnedSlow(false, false), 0, 'neither: the Standard streaks, in full');
+  assert.equal(pinnedSlow(true, false), 1, 'the first: fewer of them');
+  assert.equal(pinnedSlow(false, true), 1, 'the second: fewer of them');
+  assert.equal(pinnedSlow(true, true), 2, 'both: still arrows at once');
 });

@@ -282,12 +282,16 @@ test('High fixed in the address and too slow: half as many, then still arrows af
     assert.equal((await stats(page)).path, 'gpu', 'first: half as many, still on the graphics chip');
     // Both slow spells were under 20 frames a second, today's rule: still
     // arrows after the second, as before Stage 4 (the halving was the
-    // first step, in place of fewer Standard streaks).
-    await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.hiOff === 'slow' && s.still === true; }, null, { timeout: 90000 });
-    assert.equal((await stats(page)).slow, 2, 'two slow spells, as before');
+    // first step, in place of fewer Standard streaks). Read in the frame
+    // the High streaks were given up: still at once, not a spell later.
+    const gaveUp = await (await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.hiOff === 'slow' && { still: s.still, slow: s.slow, held: s.held, from: s.fading.from, fades: s.fades }; }, null, { timeout: 90000, polling: 5 })).jsonValue();
+    assert.equal(gaveUp.still, true, 'still arrows in the same step as the High streaks were given up');
+    assert.equal(gaveUp.slow, 2, 'two slow spells, as before');
     assert.match(await page.textContent('#fc-still'), /keep the map smooth/);
     assert.equal((await quality(page)).tier, 'high', 'fixed: the tier stays High');
-    assert.ok((await stats(page)).fades >= 1, 'the streaks faded into the still arrows');
+    // The High streaks fade into the still arrows, then go.
+    assert.ok(gaveUp.fades >= 1 && gaveUp.from === 'gpu' && gaveUp.held === true, `the High streaks fade into the still arrows (${JSON.stringify(gaveUp)})`);
+    await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return !s.held && s.fading.from == null; }, null, { timeout: 10000 });
     await page.evaluate(() => { window.__warp(1); window.__count(); });
     await page.waitForTimeout(1000);
     let f0 = (await stats(page)).frames, a0 = await page.evaluate(() => window.__asks);

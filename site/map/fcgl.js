@@ -272,17 +272,24 @@ export function marksFrom(list, max = 13, cut = 0.03) {
 // them as before Stage 4. { high: drawn mostly the High way, avg, slow }.
 // Slow, as before Stage 4: under 20 frames a second on average (over
 // 50 ms). Drawn mostly the High way, also a median frame over HIGH_LINE.
-// The layer asks for a frame on the first screen refresh at least ASK_MS
-// after the last (loop()), so a healthy frame lasts a whole number of
-// refreshes: 33.3 ms at 60 Hz, 40 ms at 75 Hz, 30 or 40 ms at 100 Hz, and
-// at most 41.7 ms on any screen of 48 Hz or more (72 and 48 Hz); while the
-// map moves it draws on every refresh. So no healthy page is over the
-// line, whatever its screen, and a frame one refresh late is: 50 ms at
-// 60 Hz, 44.4 ms at 90 Hz. At 120 Hz one refresh late is 41.7 ms, which
-// cannot be told from a healthy 72 Hz screen without knowing the screen;
-// there the old rule, and the page's own watch while the map moves
-// (quality.js), still apply.
-export const ASK_MS = 30, HIGH_LINE = 43;
+// On High the layer asks for a frame on the first screen refresh at least
+// ASK_HIGH after the last (loop(); Standard, ASK_MS, as before), so a
+// healthy frame lasts a whole number of refreshes: 33.3 ms at 60 Hz, 40 ms
+// at 75 Hz, 41.7 ms at 72 and 48 Hz, and at most 42.4 ms on any screen of
+// 48 to 240 Hz, even with the clock's jitter (at 30 ms, as on Standard,
+// screens of 66 to 70 Hz would take 45 ms); while the map moves it draws on
+// every refresh. So no healthy page is over the line, whatever its screen,
+// and a frame one refresh late is, at 90 Hz and below: 50 ms at 60 Hz,
+// 44.4 ms at 90 Hz. From 100 Hz up one refresh late (40 ms at 100 Hz,
+// 41.7 ms at 120 and 144 Hz) cannot be told from a healthy screen without
+// knowing the screen; there the old rule, and the page's own watch while
+// the map moves (quality.js), still apply.
+export const ASK_MS = 30, ASK_HIGH = 28, HIGH_LINE = 43;
+// A page fixed on High that gave up the High streaks after two slow spells
+// (it cannot step down): the old ladder's count of slow spells, from those
+// that were also under 20 frames a second (the old rule): after none the
+// Standard streaks, after one fewer of them, after two still arrows.
+export const pinnedSlow = (first, second) => (first ? 1 : 0) + (second ? 1 : 0);
 export function slowWindow(ms, costly) {
   const avg = ms.reduce((a, b) => a + b, 0) / ms.length;
   const high = !!costly && costly.filter(Boolean).length * 2 > costly.length;
@@ -531,7 +538,10 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       const map = getMap(), M = args?.defaultProjectionData?.mainMatrix || args?.modelViewProjectionMatrix || args;
       if (!M || M.length !== 16) return;
       const now = performance.now();
-      if (lastT && now - lastT < 1000) { frameMs.push(now - lastT); if (frameMs.length > 120) frameMs.shift(); costly.push(hiCost); if (costly.length > 120) costly.shift(); }
+      // Frame times only while the layer animates: the map draws for other
+      // reasons too (the time bar playing under a full sheet), and those
+      // would be judged as soon as the layer ran again.
+      if (lastT && now - lastT < 1000 && running()) { frameMs.push(now - lastT); if (frameMs.length > 120) frameMs.shift(); costly.push(hiCost); if (costly.length > 120) costly.shift(); }
       const dt = lastT ? Math.min(60, now - lastT) : 16; lastT = now; drawn++;
       if (A !== B) { mix = Math.min(1, (now - mixT0) / MIX_MS); if (mix >= 1) { A = B; mix = 0; } }
       const at = (x, y) => [M[0] * x + M[4] * y + M[12], M[1] * x + M[5] * y + M[13], M[2] * x + M[6] * y + M[14], M[3] * x + M[7] * y + M[15]];
@@ -736,6 +746,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     const g = stillFrom ? ease((now - stillT0) / FADE.still) : 1;
     const op = hiUsed === 'high' && !reducedNow() ? hiOp : 1;
     if (g >= 1) stillFrom = null;
+    // High given up on a page fixed on High: the streaks go once faded.
+    if (!stillFrom && hi && hiOff === 'slow') freeHi();
     drawnFade.still = g;
     if (stillFrom === 'gpu' && hi) {
       try { n += hiDraw(map, M, at, dt, cx, cy, wtex, (1 - g) * op); } catch (e) { hiFailed(e); }
@@ -753,8 +765,9 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   const ease = x => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
   function fading() { const t = performance.now(); return t - latT0 < FADE.lattice || (!!stillFrom && t - stillT0 < FADE.still); }
   function hiReady() {
+    if (hiOff) return false;   // given up (still held while it fades out)
     if (hi) return true;
-    if (hiOff || !isGl2 || !gl || !fx('streaks')) return false;
+    if (!isGl2 || !gl || !fx('streaks')) return false;
     try { hi = createHiStreaks(gl, { color: STREAK }); hiSlow = 0; vrefSnap = true; return true; } catch (e) { hiOff = 'failed'; console.warn('forecast streaks:', e.message); return false; }
   }
   function hiFailed(e) { console.warn('forecast streaks:', e.message); hiOff = 'failed'; dropHi(); }
@@ -762,9 +775,12 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // (as on the first fill of a visit), so the map is never empty.
   function dropHi() {
     if (!hi) return;
-    try { hi.free(); } catch { /* the context was lost: nothing to give back */ }
-    hi = null; hiSlow = 0; drewGpu = false;
+    freeHi(); hiSlow = 0;
     N = 0; slow = 0; frameMs.length = 0;
+  }
+  function freeHi() {
+    try { hi?.free(); } catch { /* the context was lost: nothing to give back */ }
+    hi = null; drewGpu = false;
   }
   // As streaks(), on the graphics chip: the same pace and speed scale; the
   // pace starts at its target; across an hour the flow follows the wash's hours.
@@ -811,11 +827,13 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       asking = false;
       if (!hi) return;
       const down = onSlowHigh('slow-streaks');
-      dropHi();
-      // The old ladder, counting the High strikes that were also strikes
-      // by today's rule: the Standard streaks, fewer after one, and still
-      // arrows after two.
-      if (!down) { hiOff = 'slow'; slow = (hiToday ? 1 : 0) + (avg > 50 ? 1 : 0); fixed = true; if (slow >= 2) onSlow?.(); }
+      if (down || !hi) { dropHi(); kick(); return; }
+      // Fixed on High: the old ladder (pinnedSlow). With still arrows, the
+      // High streaks fade into them first and go when the fade ends
+      // (highMarks); else the Standard streaks take over at once.
+      const n = pinnedSlow(hiToday, avg > 50);
+      hiOff = 'slow'; fixed = true;
+      if (n >= 2) { slow = n; onSlow?.(); if (!stillFrom) freeHi(); } else { dropHi(); slow = n; }
       kick();
     }, 0);
     return true;
@@ -940,7 +958,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   const transitioning = () => (A && B && A !== B) || hiBusy();
   const running = () => !!(cfg && B && canRun() && !document.hidden && (!still || transitioning() || fading()));
   // The layer asks the map to redraw about 30 times a second: enough for
-  // smooth streaks, and half the work of redrawing on every screen refresh.
+  // smooth streaks, and half the work of redrawing on every screen refresh
+  // (at least ASK_MS apart; on High ASK_HIGH, see slowWindow).
   // While a finger moves the map, the map redraws itself and the layer
   // draws with it.
   // An arrow fade (High) is timed by the clock, so the frame drawn last may
@@ -952,7 +971,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     const map = getMap(), f = fading();
     if (!map || !running()) { if (map && hadFade) map.triggerRepaint(); hadFade = false; lastT = 0; return; }
     hadFade = f;
-    if (!(t - lastAsk < ASK_MS)) { lastAsk = t; map.triggerRepaint(); }
+    if (!(t - lastAsk < (fx('streaks') || fx('wash') ? ASK_HIGH : ASK_MS))) { lastAsk = t; map.triggerRepaint(); }
     raf = requestAnimationFrame(loop);
   }
   const kick = () => { const map = getMap(); if (!map) return; map.triggerRepaint(); if (!raf && running()) raf = requestAnimationFrame(loop); };
