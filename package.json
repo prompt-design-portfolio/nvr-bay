@@ -17,7 +17,11 @@
     "test:visual": "node --test tests/visual.browser.mjs",
     "test:quality": "node --test tests/quality.browser.mjs",
     "test:water": "node --test tests/water.browser.mjs",
-    "test:motion": "node --test tests/motion.browser.mjs"
+    "test:motion": "node --test tests/motion.browser.mjs",
+    "test:streaks": "node --test tests/streaks.browser.mjs",
+    "test:wash": "node --test tests/wash.browser.mjs",
+    "test:heat": "node --test --test-concurrency=1 tests/heat.browser.mjs",
+    "test:marks": "node --test tests/marks.browser.mjs"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",

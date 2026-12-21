@@ -15,6 +15,19 @@
 #                 background) with no blank frame, the first load, the camera,
 #                 and none of it on Standard or under reduced motion
 #                 (tests/motion.browser.mjs).
+# Two more jobs, run beside the first, check the High tier's layer
+# animations (Stage 4), each with none of it on Standard or under reduced
+# motion (the heat has a job of its own: it takes longest):
+#   test:streaks  the wind and current streaks drawn on the graphics chip, as
+#                 fast as Standard's, off the land, and the slow-phone step
+#                 down; the wave arrows' fades (tests/streaks.browser.mjs).
+#   test:wash     the forecast colour: smooth between squares and never
+#                 outside their values, no bands, the eased hour blend and the
+#                 fade-in after a gap (tests/wash.browser.mjs).
+#   test:heat     the gold heat at full size and precision, its soft shore
+#                 edge never past today's, and its fades (tests/heat.browser.mjs).
+#   test:marks    the spot dots, forecast numbers and station labels fading
+#                 instead of popping, with nothing moved (tests/marks.browser.mjs).
 # It runs when the map's code or these tests change, on any branch, so work
 # is checked before it reaches main. It never publishes or saves anything;
 # a failure here does not stop the Bay report or a publish.
@@ -89,5 +102,71 @@ jobs:
       - name: Crossfades, the first load and the camera
         if: ${{ !cancelled() }}
         run: npm run test:motion
+        env:
+          VISUAL_SETTLE_MS: '150000'
+  animations:
+    # The machine the baselines were taken on: Ubuntu 24.04, fonts-inter 4.0.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      # Playwright is not one of the site's packages; the version these
+      # tests were written and checked with.
+      - run: npm i --no-save --no-audit --no-fund playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      # The fallback font the boxes were measured with (tests/visual/fonts.conf).
+      # The browser's text switches are in tools/visual/page.mjs.
+      - name: The baselines' fallback font
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends fonts-inter
+          sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-nvr-visual.conf
+          fc-cache -f
+          fc-match system-ui
+          test "$(fc-match -f '%{family[0]}' system-ui)" = Inter
+      - name: The High streaks and the wave arrows' fades
+        run: npm run test:streaks
+        env:
+          VISUAL_SETTLE_MS: '150000'
+      - name: The High forecast colour
+        if: ${{ !cancelled() }}
+        run: npm run test:wash
+        env:
+          VISUAL_SETTLE_MS: '150000'
+      - name: The fading dots, numbers and labels
+        if: ${{ !cancelled() }}
+        run: npm run test:marks
+        env:
+          VISUAL_SETTLE_MS: '150000'
+  heat:
+    # The machine the baselines were taken on: Ubuntu 24.04, fonts-inter 4.0.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      # Playwright is not one of the site's packages; the version these
+      # tests were written and checked with.
+      - run: npm i --no-save --no-audit --no-fund playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      # The fallback font the boxes were measured with (tests/visual/fonts.conf).
+      # The browser's text switches are in tools/visual/page.mjs.
+      - name: The baselines' fallback font
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends fonts-inter
+          sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-nvr-visual.conf
+          fc-cache -f
+          fc-match system-ui
+          test "$(fc-match -f '%{family[0]}' system-ui)" = Inter
+      - name: The High gold heat
+        run: npm run test:heat
         env:
           VISUAL_SETTLE_MS: '150000'
