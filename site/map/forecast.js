@@ -278,13 +278,13 @@ export function createForecast(deps) {
     renderBar();
     // No forecast for this hour: the picture and its numbers go, and the bar
     // says why. Another hour's picture is never left on screen for it.
-    if (f == null) { if (cur) { cur = null; bubbleBox.replaceChildren(); bubbles = []; if (glCfg) glw.setLayer(glCfg); } return; }
+    if (f == null) { if (cur) { cur = null; clearBubbles(); if (glCfg) glw.setLayer(glCfg); } return; }
     // The hour on screen stays until the new one has loaded: no blank frame.
     const fr = await loadFrame(name, f).catch(() => null);
     if (mine !== showing || !active || LAYER_OF[active] !== name) return;
     // This hour's picture could not be loaded (no signal): the earlier hour's
     // picture and numbers go too, so they are never shown as this hour's.
-    if (!fr) { if (cur) { cur = null; bubbleBox.replaceChildren(); bubbles = []; if (glCfg) glw.setLayer(glCfg); } return; }
+    if (!fr) { if (cur) { cur = null; clearBubbles(); if (glCfg) glw.setLayer(glCfg); } return; }
     cur = fr;
     glw.setFrame(fr, vectors(fr, name));
     renderBubbles();
@@ -307,6 +307,7 @@ export function createForecast(deps) {
     return Number.isFinite(fr.cur[i]) ? `${fr.cur[i].toFixed(1)} kn` : null;
   }
   function renderBubbles() {
+    if (numFade()) return renderFading();
     bubbleBox.replaceChildren(); bubbles = [];
     if (!active || !cur || cur.name !== LAYER_OF[active]) return;
     const name = cur.name;
@@ -325,6 +326,102 @@ export function createForecast(deps) {
     }
     placeBubbles(); placeLater();
   }
+  // All the numbers go: another layer, no forecast for the hour, the layer off.
+  function clearBubbles() {
+    if (numFade()) { for (const b of bubbles) fadeAway(b); bubbles = []; return; }
+    bubbleBox.replaceChildren(); bubbles = [];
+  }
+
+  // ---------- the numbers fade on High (Stage 4, flag marks) ----------
+  // A number comes and goes with an opacity fade (map.css: .fcb-f, and
+  // .fcb-out while it is gone or going), never restarted while it runs. One
+  // that must go fades out where it is on the map and gets the hidden
+  // attribute once the fade has ended; one that must show loses the hidden
+  // attribute first, then fades in. A point keeps its element from hour to
+  // hour, so its number changes in place, without a blink. On Standard and
+  // under reduced motion the numbers come and go as before: hidden at once,
+  // and new elements each hour.
+  const numFade = () => !!deps.fx?.('marks') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let numMs = 0;
+  const fadeMs = () => (numMs ||= parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-2')) || 250);
+  const leaving = new Set();
+  let following = null;
+  const keyOf = p => `${p.buoy ? 'b' : 'p'}${p.lat},${p.lon}`;
+  const moveTo = (el, at) => { const tf = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -50%)`; if (el.style.transform !== tf) el.style.transform = tf; };
+  // renderBubbles on High: the same points and squares (keep the two alike),
+  // with each point's element kept.
+  function renderFading() {
+    const old = new Map(bubbles.map(b => [b.key, b]));
+    bubbles = [];
+    if (active && cur && cur.name === LAYER_OF[active]) {
+      const name = cur.name;
+      const pts = [...Object.values(measured?.stations || {}).filter(b => b.lat != null).map(b => ({ lat: b.lat, lon: b.lon, buoy: true })), ...POINTS.map(([lat, lon]) => ({ lat, lon }))];
+      for (const p of pts) {
+        const cands = (p.buoy ? [[0, 0]] : CAND).map(([dy, dx]) => {
+          const c = { lat: p.lat + dy, lon: p.lon + dx, off: !!(dy || dx) }, i = sample(cur, name, c.lon, c.lat), txt = i == null ? null : bubbleText(name, cur, i);
+          return txt ? { ...c, txt } : null;
+        }).filter(Boolean);
+        if (!cands.length) continue;
+        const key = keyOf(p), was = old.get(key);
+        old.delete(key);
+        // A new one waits hidden, at nothing, until it has a place.
+        const el = was?.el || h(`span.fcb.fcb-f.fcb-out${p.buoy ? '.buoy' : ''}`, { hidden: true }, cands[0].txt);
+        if (!was) bubbleBox.append(el);
+        bubbles.push({ ...p, key, cands, el, ll: was?.ll || null });
+      }
+    }
+    // A point with no number this hour.
+    for (const b of old.values()) fadeAway(b);
+    placeBubbles(); placeLater();
+  }
+  function fadeIn(b, at, txt, map) {
+    const el = b.el;
+    b.ll = map.unproject(at);
+    if (el.textContent !== txt) el.textContent = txt;
+    moveTo(el, at);
+    if (el.hidden) {
+      // Drawn once at nothing, then faded in.
+      el.hidden = false;
+      void getComputedStyle(el).opacity;
+      el.classList.remove('fcb-out');
+    } else if (el.classList.contains('fcb-out')) { clearTimeout(el._fcbT); el.classList.remove('fcb-out'); }
+  }
+  function fadeOut(b, map) {
+    const el = b.el;
+    if (el.hidden) return;
+    if (!el.classList.contains('fcb-out')) { el.classList.add('fcb-out'); el._fcbT = setTimeout(() => { el.hidden = true; }, fadeMs() + 20); }
+    if (b.ll) moveTo(el, map.project(b.ll));
+  }
+  // A number that is no longer one of the layer's: it fades out, then goes.
+  function fadeAway(b) {
+    const el = b.el;
+    clearTimeout(el._fcbT);
+    if (el.hidden) { el.remove(); return; }
+    el.classList.add('fcb-out'); leaving.add(b);
+    el._fcbT = setTimeout(() => { leaving.delete(b); el.remove(); }, fadeMs() + 20);
+    const map = getMap();
+    if (map && following !== map) { following = map; map.on('move', () => { for (const x of leaving) if (x.ll) moveTo(x.el, map.project(x.ll)); }); }
+  }
+  // A step down to Standard, or reduced motion turned on: every fade ends
+  // now, and the numbers carry on the Standard way. Reduced motion turned
+  // off again: the numbers fade from now on.
+  function marksChanged() {
+    if (numFade()) { for (const b of bubbles) b.el.classList.add('fcb-f'); return; }
+    for (const b of leaving) { clearTimeout(b.el._fcbT); b.el.remove(); }
+    leaving.clear();
+    for (const b of bubbles) {
+      const el = b.el;
+      clearTimeout(el._fcbT);
+      if (el.classList.contains('fcb-out') && !el.hidden) el.hidden = true;
+      el.classList.remove('fcb-f', 'fcb-out');
+    }
+  }
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', marksChanged);
+  // For the tests: the numbers' fades.
+  const numberStats = () => ({
+    fade: numFade(), shown: bubbles.filter(b => !b.el.hidden && !b.el.classList.contains('fcb-out')).length,
+    going: bubbles.filter(b => !b.el.hidden && b.el.classList.contains('fcb-out')).length, hidden: bubbles.filter(b => b.el.hidden).length, leaving: leaving.size,
+  });
   let laterT = null;
   function placeLater() { clearTimeout(laterT); laterT = setTimeout(() => { placeBubbles(); laterT = setTimeout(placeBubbles, 900); }, 350); }
   // Each number's size on screen, by its text (Stage 3, 20 Dec 2026). It was
@@ -376,7 +473,9 @@ export function createForecast(deps) {
       }
       plan.push([b, at, txt]); if (at) shown.push(at);
     }
+    const fade = numFade();
     for (const [b, at, txt] of plan) {
+      if (fade) { if (at) fadeIn(b, at, txt, map); else fadeOut(b, map); continue; }
       if (!at) { if (!b.el.hidden) b.el.hidden = true; continue; }
       if (b.el.textContent !== txt) b.el.textContent = txt;
       if (b.el.hidden) b.el.hidden = false;
@@ -438,7 +537,7 @@ export function createForecast(deps) {
     if (on) {
       for (const x of LAYER_IDS) if (x !== id) { const b = document.querySelector(`#layer-list [data-layer="${x}"]`); if (b) b.checked = false; }
       const name = LAYER_OF[id];
-      active = id; cur = null; bubbleBox.replaceChildren(); bubbles = [];
+      active = id; cur = null; clearBubbles();
       // The Hot Map's heat and dots stay on over the forecast (plan 3a): the
       // wash is drawn under them, and its own key sits beside theirs.
       document.body.classList.add('fc-on'); deps.barChanged?.();
@@ -460,7 +559,7 @@ export function createForecast(deps) {
       return true;
     } else if (active === id) {
       active = null; cur = null; glCfg = null; showing++; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
-      bubbleBox.replaceChildren(); bubbles = []; renderStill();
+      clearBubbles(); renderStill();
       glw.stop(); glw.setLayer(null); renderBar(); deps.barChanged?.();
     }
   }
@@ -1120,6 +1219,8 @@ export function createForecast(deps) {
     // The quality tier changed (a silent step down to Standard): the layer
     // moves to the Standard way of drawing at its next frame.
     tierChanged: () => glw.tierChanged(),
+    // The numbers' fades: whether they are on changed (Stage 4), and for the tests.
+    marksChanged, numberStats,
     // Fetches a layer's picture for the hour on the bar, so a switch to it can
     // happen in one go (the crossfade in map.js, Stage 3). Draws nothing.
     preload: async id => { await loadMeta(); const name = LAYER_OF[id], f = name && exactFrame(name, barMs); if (f != null) await loadFrame(name, f); } };

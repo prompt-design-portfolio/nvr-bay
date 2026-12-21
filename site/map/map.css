@@ -1514,3 +1514,15 @@ html { overscroll-behavior: none; }
 /* The first load (intro.js): the sign-up's running light waits for the map. */
 body[data-intro="wait"] .joinbar { animation-play-state: paused; }
 /* ===== end of visual upgrade, stage 3 ===== */
+
+/* ===== Visual upgrade, stage 4: the marks (flag marks) =====
+   Motion only, on High: nothing here changes how anything looks once it
+   has stopped, its size or its place. Durations and easing are the shared
+   ones above; reduced motion turns every transition off (near the top). */
+/* The forecast numbers fade in and out (forecast.js sets .fcb-f on High,
+   and .fcb-out while a number is gone or going). */
+.fcb.fcb-out { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .fcb.fcb-f { transition: opacity var(--dur-2) var(--ease-out); }
+}
+/* ===== end of visual upgrade, stage 4 ===== */

@@ -3003,6 +3003,8 @@ const hot = createHotGl({ getMap: () => map, fx: n => QUALITY.on(n), reducedNow:
 // A step down to Standard mid-visit: the forecast and heat layers draw the
 // Standard way from their next frame (Stage 4).
 QUALITY.onChange(() => { fc.tierChanged(); hot.tierChanged(); });
+// And the forecast numbers' fades end, or start (Stage 4, flag marks).
+QUALITY.onChange(() => fc.marksChanged());
 function applyHeatButton() {
   const b = $('#heat-btn');
   b.setAttribute('aria-checked', String(heatOn));
