@@ -262,8 +262,9 @@ export function createHiStreaks(gl, { color }) {
     get cap() { return cap; },
     // Advance the particles by dt ms and fill the list to draw.
     // v: fcgl.js viewOf(); vec: the hour shown; vecA and k: the hour it is
-    // blending from, and how far (the wash's mix); pxPerUnit and vref: the
-    // pace (fcgl.js); want: how many particles; mul: an extra fade (0 to 1).
+    // blending from, and vec's share (fcgl.js marksHours()); pxPerUnit and
+    // vref: the pace (fcgl.js); want: how many particles; mul: an extra fade
+    // (0 to 1).
     step({ v, dt, vec, vecA = null, k = 1, pxPerUnit, vref, want, mul = 1 }) {
       if (!(ox === ox)) {
         // The fixed point the trails are kept from: the middle of the grid,

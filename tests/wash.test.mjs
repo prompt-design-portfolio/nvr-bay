@@ -4,10 +4,11 @@
 // the values of the four squares around it, keeps each square's own value
 // at its centre, draws a straight ramp straight, and shows colour exactly
 // where the Standard way does. The hour to hour blend: no jump when a new
-// hour comes mid-blend, and no hour left on screen longer than the blend.
+// hour comes mid-blend, and no hour left on screen longer than the blend;
+// and the hours the High streaks and arrows follow, taken from it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mono, washAt, ease, fadeShares, washCompose, washBlend } from '../site/map/fcgl.js';
+import { mono, washAt, ease, fadeShares, washCompose, washBlend, marksFrom } from '../site/map/fcgl.js';
 
 // A small repeatable random source, so a failure can be run again.
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -196,4 +197,41 @@ test('after an hour with no picture the next one fades in; a step is never longe
   const d = washBlend(420, 12, () => null); d.add('h1', 0); d.add('h2', 800);
   assert.deepEqual(d.at(800 + 420).list, [['h2', 1]]);
   assert.deepEqual(fadeShares([{ w0: 0.8, t0: 0 }], 420, 420), [0]);
+});
+
+test('the High streaks and arrows follow the wash\'s hours: its newest and the strongest going out, two at most', () => {
+  const h = k => ({ k, vec: { k } });
+  const [h0, h1, h2, h3] = [0, 1, 2, 3].map(h);
+  // One hour on screen: that hour alone.
+  assert.deepEqual(marksFrom([[h3, 1]]), [[h3, 1]]);
+  // Two: as they are.
+  assert.deepEqual(marksFrom([[h2, 0.25], [h3, 0.75]]), [[h2, 0.25], [h3, 0.75]]);
+  // Several: the newest and the strongest of the others, their shares made to add up to one.
+  const m = marksFrom([[h0, 0.1], [h1, 0.4], [h2, 0.2], [h3, 0.3]]);
+  assert.deepEqual(m.map(x => x[0]), [h1, h3]);
+  assert.ok(Math.abs(m[0][1] - 0.4 / 0.7) < 1e-12 && Math.abs(m[1][1] - 0.3 / 0.7) < 1e-12, JSON.stringify(m));
+  // Hours joined into one (no flow of their own) are passed over.
+  assert.deepEqual(marksFrom([[{ blend: true }, 0.6], [h2, 0.1], [h3, 0.3]]).map(x => x[0]), [h2, h3]);
+  assert.deepEqual(marksFrom([[{ blend: true }, 0.6], [h3, 0.4]]), [[h3, 1]]);
+  // An hour going out with no share left: the newest alone.
+  assert.deepEqual(marksFrom([[h2, 0], [h3, 1]]), [[h3, 1]]);
+  // The newest just in (no share yet): the hour going out, in full.
+  assert.deepEqual(marksFrom([[h2, 1], [h3, 0]]), [[h2, 1], [h3, 0]]);
+});
+
+test('a dragged slider: the streaks and arrows leave the hour the drag began on, as the wash does', () => {
+  const MS = 420, b = washBlend(MS, 12, list => ({ blend: true, of: list }));
+  const hr = [];
+  for (let k = 0; k <= 12; k++) hr.push({ k, vec: { k } });
+  b.add(hr[0], 0);
+  // A new hour every 100 ms, the wash and the marks read every 16 ms.
+  for (let t = 0; t <= 1300; t += 16) {
+    b.add(hr[Math.min(12, Math.floor(t / 100))], t);
+    const { list } = b.at(t), m = marksFrom(list), on = new Set(list.map(x => x[0]));
+    assert.equal(m.at(-1)[0], list.at(-1)[0], 'the marks\' newest hour is the wash\'s');
+    for (const [s] of m) assert.ok(on.has(s), `at ${t} ms the marks follow hour ${s.k}, which the wash still shows`);
+    assert.ok(Math.abs(m.reduce((x, y) => x + y[1], 0) - 1) < 1e-9, 'their shares add up to one');
+    // No hour stays in the marks once its time on the wash has run out.
+    if (t >= 520) assert.ok(!m.some(x => x[0] === hr[0]), `the hour the drag began on is gone from the marks by ${t} ms`);
+  }
 });

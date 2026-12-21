@@ -235,6 +235,19 @@ export function washBlend(ms, max, join) {
     },
   };
 }
+// The hours the streaks and arrows follow on High, from the wash's hours on
+// screen (washBlend at(): [[hour, share], ...], the newest last): the newest,
+// and the strongest of the others that has a flow (`vec`; hours merged into
+// one have none), their shares made to add up to one. Two at most, so the
+// arrows' work stays bounded. Only the newest when no other has a share.
+export function marksFrom(list) {
+  const last = list.length - 1, nw = list[last];
+  let old = null;
+  for (let i = 0; i < last; i++) { const e = list[i]; if (e[0]?.vec && (!old || e[1] > old[1])) old = e; }
+  if (!old || !(old[1] > 0)) return [[nw[0], 1]];
+  const t = old[1] + nw[1];
+  return [[old[0], old[1] / t], [nw[0], nw[1] / t]];
+}
 
 const TRAIL = 14;          // points kept behind each particle's head
 const TRAIL_MS = 85;       // time between kept points: about 1.2 s of travel
@@ -687,16 +700,32 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     N = 0; slow = 0; frameMs.length = 0;
   }
   // As streaks(), on the graphics chip: the same pace and speed scale; the
-  // pace starts at its target; across an hour the flow follows the wash's mix.
+  // pace starts at its target; across an hour the flow follows the wash's hours.
   function hiDraw(map, M, at, dt, cx, cy, wtex, mul) {
     const v = viewOf(map); if (!(v.e > v.w && v.n > v.s)) return 0;
     if (!simT) pace(v);
     if (vrefSnap) { vref = vrefTo; vrefSnap = false; }
     vref += (vrefTo - vref) * Math.min(1, dt / 400);
     simT += dt;
-    const blending = !!(A && B && A !== B && A.vec);
-    hi.step({ v, dt, vec, vecA: blending ? A.vec : null, k: blending ? mix : 1, pxPerUnit: Math.min(160, v.W / 5) / vref, vref, want: hiCount(v.W, v.H, hiSlow > 0), mul });
+    const hrs = marksHours(), two = hrs.length > 1;
+    hi.step({ v, dt, vec, vecA: two ? hrs[0][0] : null, k: two ? hrs[1][1] : 1, pxPerUnit: Math.min(160, v.W / 5) / vref, vref, want: hiCount(v.W, v.H, hiSlow > 0), mul });
     return hi.draw({ M, uc: at(cx, cy), cx, cy, wtex, wbox: WBOX, dpr: v.dpr });
+  }
+  // The hours the High streaks and arrows follow, [[flow, share], ...] with
+  // the newest last. While the High wash draws (never under reduced motion),
+  // the wash's own hours (marksFrom), so the marks move on with the colour
+  // while the time bar is dragged. Else the Standard way's two hours and its
+  // mix, as before. marksShown: the same hours by number, for the tests.
+  let marksShown = [];
+  function marksHours() {
+    if (hiUsed === 'high' && !reducedNow() && hiShown.length) {
+      const m = marksFrom(hiShown);
+      marksShown = m.map(([s, w]) => [s?.k ?? null, w]);
+      return m.length > 1 ? [[m[0][0].vec, m[0][1]], [vec, m[1][1]]] : [[vec, 1]];
+    }
+    const two = A && B && A !== B && A.vec;
+    marksShown = two ? [[A.k, 1 - mix], [B.k, mix]] : [[B?.k ?? null, 1]];
+    return two ? [[A.vec, 1 - mix], [vec, mix]] : [[vec, 1]];
   }
   // A slow strike while the High streaks were drawn: the first halves them;
   // the second asks the page to step down to Standard. Where it cannot (the
@@ -735,7 +764,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     inst.draw(gl.TRIANGLE_STRIP, 0, 4, count);
   }
   // arrows(), with fades: the old hour's arrows give way to the new hour's
-  // over the wash's blend; when the spacing changes with the zoom, one
+  // with the wash's blend; when the spacing changes with the zoom, one
   // spacing fades into the other; moving wave arrows are dark as they jump
   // back; and moving arrows fade into still ones. Only the brightness
   // changes: places, shapes, sizes, widths and colour are arrows()'s own.
@@ -752,7 +781,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       latPrev = latNow; latNow = step; fadesStarted++; kick();
     }
     const f = ease((now - latT0) / FADE.lattice);
-    const hours = A && B && A !== B && A.vec ? [[A.vec, 1 - mix], [vec, mix]] : [[vec, 1]];
+    const hours = marksHours();
     if (hours.length > 1 && fadeB !== B) { fadeB = B; fadesStarted++; }
     const steps = f < 1 ? [[latPrev, 1 - f], [latNow, f]] : [[latNow, 1]];
     const moves = !still ? [[true, 1]] : g < 1 ? [[true, 1 - g], [false, g]] : [[false, 1]];
@@ -796,9 +825,10 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // For the tests and the measuring tools: which way the streaks were drawn
   // ('gpu' on High, else 'cpu'), how many particles are alive, how far back
   // a trail reaches (ms), the arrow fades started, a sum of the arrows last
-  // drawn (to compare two drawings), and heads(): the particles' places and
-  // ages, asked for only by the tests (a function, so it is not copied into
-  // the measuring tools' records).
+  // drawn (to compare two drawings), the hours the High marks last followed
+  // with their shares, and heads(): the particles' places and ages, asked
+  // for only by the tests (a function, so it is not copied into the
+  // measuring tools' records).
   function highStats() {
     let live = 0; if (!drewGpu && life) for (let i = 0; i < N; i++) if (life[i] > 0) live++;
     let sum = 0; if (!drewGpu) for (let j = 0; j < lastCount * 8 && j < segData.length; j++) sum += segData[j];
@@ -808,7 +838,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       return out;
     };
     return { path: drewGpu ? 'gpu' : 'cpu', live: drewGpu && hi ? hi.live : live, trail: drewGpu ? TRAILS.showMs : TRAIL * TRAIL_MS,
-      held: !!hi, hiSlow, hiOff, slow, fades: fadesStarted, sum, heads };
+      held: !!hi, hiSlow, hiOff, slow, fades: fadesStarted, sum, heads,
+      marksHours: marksShown.map(([k, w]) => [k, Math.round(w * 1e4) / 1e4]) };
   }
 
   const transitioning = () => (A && B && A !== B) || hiBusy();
