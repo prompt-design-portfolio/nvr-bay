@@ -886,10 +886,10 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // ('gpu' on High, else 'cpu'), how many particles are alive, how far back
   // a trail reaches (ms), the arrow fades started and how far each was in
   // the frame drawn last, a sum of the arrows last drawn (to compare two
-  // drawings), the hours the High marks last followed
-  // with their shares, and heads(): the particles' places and ages, asked
-  // for only by the tests (a function, so it is not copied into the
-  // measuring tools' records).
+  // drawings), the hours the High marks last followed with their shares,
+  // and heads(): the particles' places and ages, asked for only by the
+  // tests (a function, so it is not copied into the measuring tools'
+  // records).
   function highStats() {
     let live = 0; if (!drewGpu && life) for (let i = 0; i < N; i++) if (life[i] > 0) live++;
     let sum = 0; if (!drewGpu) for (let j = 0; j < lastCount * 8 && j < segData.length; j++) sum += segData[j];
