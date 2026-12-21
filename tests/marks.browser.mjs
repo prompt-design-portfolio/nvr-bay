@@ -194,7 +194,11 @@ const watch = (page, act, ms = 700) => page.evaluate(([act, ms]) => new Promise(
   step();
 }), [act, ms]);
 const fadeOf = page => page.evaluate(() => window.__tr);
-const mid = rec => rec.filter(r => r.op > 0.05 && r.op < 0.95);
+// A frame part way through a fade: at rest a number or label is at exactly 0
+// or 1, so any value between can only come from a fade. (A slow machine may
+// catch only one frame inside the 0.25 s fade, late in its strong ease-out:
+// GitHub's runner read 0.956.)
+const mid = rec => rec.filter(r => r.op > 0 && r.op < 1);
 // A number on screen, far from the edges, as window.__el.
 const pickNumber = page => page.evaluate(() => {
   const els = [...document.querySelectorAll('#fc-bubbles > .fcb:not([hidden])')].filter(e => { const r = e.getBoundingClientRect(); return r.left > 60 && r.right < innerWidth - 60 && getComputedStyle(e).opacity === '1'; });
