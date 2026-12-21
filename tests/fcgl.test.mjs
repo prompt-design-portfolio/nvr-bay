@@ -6,6 +6,7 @@
 // tests/streaks.browser.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { blend, slowWindow, HIGH_LINE, ASK_MS, ASK_HIGH, askMs, pinnedSlow } from '../site/map/fcgl.js';
 import { blendInto, hiCount, pulse, overAlpha, TRAILS } from '../site/map/fctrails.js';
 
@@ -128,6 +129,8 @@ test('too slow on High: no healthy screen from 48 to 240 Hz is over the line, an
   assert.ok(worst < HIGH_LINE - 0.5, `the slowest healthy frame on High, ${worst.toFixed(2)} ms at ${at.toFixed(2)} Hz`);
   assert.ok(std > HIGH_LINE, 'why High asks at 28 ms');
   assert.equal(askMs(true), ASK_HIGH); assert.equal(askMs(false), ASK_MS);
+  // And the layer's loop asks by it (loop() runs only in a browser).
+  assert.match(readFileSync(new URL('../site/map/fcgl.js', import.meta.url), 'utf8'), /t - lastAsk < askMs\(fx\('streaks'\) \|\| fx\('wash'\)\)/);
   assert.equal(slowWindow(all(16.67), hi).slow, false, 'the map moving');
   // One refresh late: caught at 90 Hz and below (60 Hz, 50 ms; 90 Hz, 44.4 ms),
   // but from 69.8 to 71.4 Hz (42 to 43 ms).
