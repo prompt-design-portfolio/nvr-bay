@@ -78,6 +78,23 @@ async function heatPair(page, box) {
   return { on, off };
 }
 
+// The pixels of a box (device px) under the map's own buttons and markers,
+// which sit over the map: left out of the water-clip check. The zoom-in
+// button's icon over Tangier changes by one level between two captures with
+// nothing changed, on both tiers (found on GitHub's machines and here).
+async function overMap(page, box) {
+  return page.evaluate(b => {
+    const dpr = devicePixelRatio, w = Math.round(b.width * dpr), h = Math.round(b.height * dpr), out = new Uint8Array(w * h);
+    for (const el of document.querySelectorAll('#map .maplibregl-ctrl, #map .maplibregl-marker')) {
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+      const x0 = Math.max(0, Math.floor((r.left - b.x) * dpr) - 2), x1 = Math.min(w, Math.ceil((r.right - b.x) * dpr) + 2);
+      const y0 = Math.max(0, Math.floor((r.top - b.y) * dpr) - 2), y1 = Math.min(h, Math.ceil((r.bottom - b.y) * dpr) + 2);
+      for (let j = y0; j < y1; j++) out.fill(1, j * w + x0, j * w + Math.max(x0, x1));
+    }
+    return [...out];
+  }, box);
+}
+
 // The water picture at each device pixel of a box, worked out here as the
 // graphics card reads it (blended between its pixels, clamped at the edges),
 // 0 to 255; 0 outside the picture. The Standard edge is 0 up to 0.2 (51).
@@ -181,11 +198,12 @@ for (const id of ['whole', 'lower-potomac', 'tangier', 'bay-bridge', 'baltimore'
         await ready(page); await heatOnly(page); await settle(page);
         const box = await mapBox(page);
         const { on, off } = await heatPair(page, box);
-        const wm = await waterAtPixels(page, box);
+        const wm = await waterAtPixels(page, box), over = await overMap(page, box);
         // Surely clear: the picture at most 0.15 here (a margin for the
-        // graphics card's own rounding of the blend).
+        // graphics card's own rounding of the blend). Not under a button.
         let drawn = 0, clearN = 0, bad = 0, worst = 0, where = null;
         for (let k = 0, i = 0; i < on.d.length; i += 4, k++) {
+          if (over[k]) continue;
           const dd = Math.max(Math.abs(on.d[i] - off.d[i]), Math.abs(on.d[i + 1] - off.d[i + 1]), Math.abs(on.d[i + 2] - off.d[i + 2]));
           if (dd > 0) drawn++;
           if (wm[k] <= 38) { clearN++; if (dd > 0) { bad++; if (dd > worst) { worst = dd; where = { x: k % on.w, y: Math.floor(k / on.w), water: wm[k] }; } } }
