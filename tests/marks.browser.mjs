@@ -395,6 +395,10 @@ test('nothing moves or changes size: at rest the numbers and labels sit in the s
   assert.ok(seen >= 3, `at least three numbers compared (${seen})`);
 });
 
+// The dot layers as the style lists them, and once a step down has drawn
+// its first frames, no transition of its own left on them.
+const spotStyle = page => page.evaluate(() => window.__nvrMap().getStyle().layers.filter(l => /^spot(-fc)?$/.test(l.id)).map(l => ({ id: l.id, paint: l.paint, minzoom: l.minzoom, maxzoom: l.maxzoom, filter: l.filter })));
+const paintSettled = page => page.waitForFunction(() => !JSON.stringify(window.__nvrMap().getStyle().layers.filter(l => /^spot(-fc)?$/.test(l.id)).map(l => l.paint)).includes('-transition'), null, { timeout: 10000 });
 test('a step down to Standard ends the fades at once and puts back Standard\'s dots', async () => {
   const store = WHOLE(['fc-waves', 'wind']);
   const [hi, st] = await Promise.all([open('quality=high', { store, waves: true }), open('quality=standard', { store, waves: true })]);
@@ -408,9 +412,41 @@ test('a step down to Standard ends the fades at once and puts back Standard\'s d
     assert.deepEqual({ going: m.numbers.going, leaving: m.numbers.leaving }, { going: 0, leaving: 0 }, 'no number is left part way');
     assert.equal(await hi.$$eval('.fcb-f, .fcb-out', e => e.length), 0);
     assert.equal(await hi.evaluate(() => document.body.classList.contains('fx-marks')), false);
-    const paint = page => page.evaluate(() => window.__nvrMap().getStyle().layers.filter(l => /^spot(-fc)?$/.test(l.id)).map(l => ({ id: l.id, paint: l.paint, minzoom: l.minzoom, maxzoom: l.maxzoom, filter: l.filter })));
-    assert.deepEqual(await paint(hi), await paint(st), 'the dots\' paint is Standard\'s again');
+    await paintSettled(hi);
+    assert.deepEqual(await spotStyle(hi), await spotStyle(st), 'the dots\' paint is Standard\'s again');
     assert.deepEqual(await consistent(hi), []);
     assert.deepEqual(hi.errors, []);
   } finally { await hi.ctx.close(); await st.ctx.close(); }
+});
+
+// The top spots' ring (spot-fc's stroke opacity) as MapLibre worked it out
+// for each frame it drew.
+const ringNow = page => page.evaluate(() => { const v = window.__nvrMap().style.getLayer('spot-fc').paint.get('circle-stroke-opacity'); return typeof v === 'number' ? v : v.value.value; });
+const ringWatch = page => page.evaluate(() => {
+  const m = window.__nvrMap(); window.__ring = [];
+  window.__ringF = () => { const v = m.style.getLayer('spot-fc').paint.get('circle-stroke-opacity'); window.__ring.push(typeof v === 'number' ? v : v.value.value); };
+  m.on('render', window.__ringF);
+});
+const ringSeen = page => page.evaluate(() => { window.__nvrMap().off('render', window.__ringF); return window.__ring; });
+test('at zoom 10.4 a step down, or reduced motion turned on, gives the top spots Standard\'s ring in the next frames drawn, with no fade', async () => {
+  const [down, calm, st] = await Promise.all([open('quality=high', { store: MID_BAY }), open('quality=high', { store: MID_BAY }), open('quality=standard', { store: MID_BAY })]);
+  try {
+    const spots = await pickSpots(down);
+    assert.ok(spots.top, 'a top spot to watch');
+    for (const [page, name, act] of [[down, 'a step down', () => down.evaluate(() => window.nvrQuality.stepDown('test'))], [calm, 'reduced motion', () => calm.emulateMedia({ reducedMotion: 'reduce' })]]) {
+      await jump(page, spots.top.c, 10.4);
+      const before = await ringNow(page);
+      assert.ok(near(before, 0.4, 0.02), `${name}: High's ring at 10.4 is part way out (${before})`);
+      await ringWatch(page);
+      await act();
+      await page.waitForTimeout(800);
+      const seen = await ringSeen(page);
+      assert.equal((await page.evaluate(() => window.nvrMarks())).spotHigh, false, `${name}: Standard's dots`);
+      assert.ok(seen.length >= 1, `${name}: frames drawn (${seen.length})`);
+      assert.ok(seen.every(v => v === 1), `${name}: Standard's ring (1) in every frame drawn, no fade: ${seen.map(v => v.toFixed(3))}`);
+      await paintSettled(page);
+      assert.deepEqual(await spotStyle(page), await spotStyle(st), `${name}: the dots' paint is Standard's`);
+      assert.deepEqual(page.errors, []);
+    }
+  } finally { await down.ctx.close(); await calm.ctx.close(); await st.ctx.close(); }
 });

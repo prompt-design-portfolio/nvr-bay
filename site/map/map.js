@@ -370,7 +370,21 @@ function spotPaint() {
     // At once: MapLibre's own 300 ms would hold the old paint until it ends.
     map.setPaintProperty(id, `${k}-transition`, { duration: 0, delay: 0 });
     map.setPaintProperty(id, k, v);
-    if (!on) map.setPaintProperty(id, `${k}-transition`, undefined);
+  }
+  // Back to Standard: the zero transitions are cleared once MapLibre has
+  // drawn the restore with them. Cleared at once, it read its own 300 ms
+  // instead, and the top spots' rings faded back in. A step down can come
+  // in the middle of a frame (the moving watch, the streaks), and that
+  // frame's end does not count: they are cleared at the end of the frame
+  // after it. Not if High's paint came back meanwhile.
+  if (!on) {
+    let n = 0;
+    const clear = () => {
+      if (spotHigh) return;
+      if (++n < 2) { map.once('render', clear); map.triggerRepaint(); return; }
+      for (const [id, p] of Object.entries(spotStd)) for (const k of Object.keys(p)) map.setPaintProperty(id, `${k}-transition`, undefined);
+    };
+    map.once('render', clear);
   }
 }
 // The top spots for the hour shown, as small dots over a forecast layer.
