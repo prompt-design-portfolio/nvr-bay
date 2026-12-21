@@ -261,11 +261,11 @@ export function createHiStreaks(gl, { color }) {
   return {
     get cap() { return cap; },
     // Advance the particles by dt ms and fill the list to draw.
-    // v: fcgl.js viewOf(); vec: the hour shown; vecA and k: the hour it is
-    // blending from, and vec's share (fcgl.js marksHours()); pxPerUnit and
-    // vref: the pace (fcgl.js); want: how many particles; mul: an extra fade
-    // (0 to 1).
-    step({ v, dt, vec, vecA = null, k = 1, pxPerUnit, vref, want, mul = 1 }) {
+    // v: fcgl.js viewOf(); vec: the hour shown; olds: the hours it is
+    // blending from, [[flow, share], ...], vec having the rest (fcgl.js
+    // marksHours()); pxPerUnit and vref: the pace (fcgl.js); want: how many
+    // particles; mul: an extra fade (0 to 1).
+    step({ v, dt, vec, olds = [], pxPerUnit, vref, want, mul = 1 }) {
       if (!(ox === ox)) {
         // The fixed point the trails are kept from: the middle of the grid,
         // so the positions keep their precision at the closest zoom.
@@ -286,7 +286,7 @@ export function createHiStreaks(gl, { color }) {
         if (pushed) { since -= TRAILS.pushMs; if (since >= TRAILS.pushMs) since = 0; cur = (cur + 1) % R; pushT[cur] = clock - dt; }
       }
       const padX = (v.be - v.bw) * 0.05, padY = (v.bn - v.bs) * 0.05;
-      const mixing = !!vecA && k < 1;
+      const mixing = olds.some(o => o[1] > 0);
       count = 0; live = 0;
       for (let i = 0; i < N; i++) {
         let a = 0;
@@ -304,7 +304,13 @@ export function createHiStreaks(gl, { color }) {
             if (lastA[i] > 0.003) { die[i] = TRAILS.dieMs; a = lastA[i]; } else { life[i] = 0; continue; }
           } else {
             let u = s[0], w = s[1], m = s[2];
-            if (mixing && blendInto(vecA, px[i], py[i], sa)) { u = sa[0] * (1 - k) + u * k; w = sa[1] * (1 - k) + w * k; m = sa[2] * (1 - k) + m * k; }
+            if (mixing) {
+              // Each hour going out at its share where it has a value; the
+              // hour shown has the rest.
+              let k = 1, bu = 0, bw = 0, bm = 0;
+              for (const [o, sh] of olds) if (sh > 0 && blendInto(o, px[i], py[i], sa)) { bu += sa[0] * sh; bw += sa[1] * sh; bm += sa[2] * sh; k -= sh; }
+              u = bu + u * k; w = bw + w * k; m = bm + m * k;
+            }
             // A streak that runs ashore fades out there (its tail stays on the water).
             if (age[i] < life[i] - 400 && !isWater(px[i], py[i])) age[i] = life[i] - 400;
             if (pushed) { col[2 * i] = merX(px[i]) - ox; col[2 * i + 1] = merY(py[i]) - oy; if (kept[i] < R) kept[i]++; }

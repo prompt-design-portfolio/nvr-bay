@@ -199,24 +199,58 @@ test('after an hour with no picture the next one fades in; a step is never longe
   assert.deepEqual(fadeShares([{ w0: 0.8, t0: 0 }], 420, 420), [0]);
 });
 
-test('the High streaks and arrows follow the wash\'s hours: its newest and the strongest going out, two at most', () => {
+test('the High streaks and arrows follow the wash\'s hours, each at its own share', () => {
   const h = k => ({ k, vec: { k } });
   const [h0, h1, h2, h3] = [0, 1, 2, 3].map(h);
   // One hour on screen: that hour alone.
   assert.deepEqual(marksFrom([[h3, 1]]), [[h3, 1]]);
   // Two: as they are.
   assert.deepEqual(marksFrom([[h2, 0.25], [h3, 0.75]]), [[h2, 0.25], [h3, 0.75]]);
-  // Several: the newest and the strongest of the others, their shares made to add up to one.
-  const m = marksFrom([[h0, 0.1], [h1, 0.4], [h2, 0.2], [h3, 0.3]]);
-  assert.deepEqual(m.map(x => x[0]), [h1, h3]);
-  assert.ok(Math.abs(m[0][1] - 0.4 / 0.7) < 1e-12 && Math.abs(m[1][1] - 0.3 / 0.7) < 1e-12, JSON.stringify(m));
-  // Hours joined into one (no flow of their own) are passed over.
+  // Several: each at its own share.
+  assert.deepEqual(marksFrom([[h0, 0.1], [h1, 0.4], [h2, 0.2], [h3, 0.3]]), [[h0, 0.1], [h1, 0.4], [h2, 0.2], [h3, 0.3]]);
+  // An hour going out with under 3% left is let go, and the newest has its share.
+  const m = marksFrom([[h0, 0.02], [h1, 0.4], [h2, 0.28], [h3, 0.3]]);
+  assert.deepEqual(m.map(x => x[0]), [h1, h2, h3]);
+  assert.ok(Math.abs(m[2][1] - 0.32) < 1e-12, JSON.stringify(m));
+  // Hours joined into one (no flow of their own) are passed over; the newest has their share.
   assert.deepEqual(marksFrom([[{ blend: true }, 0.6], [h2, 0.1], [h3, 0.3]]).map(x => x[0]), [h2, h3]);
-  assert.deepEqual(marksFrom([[{ blend: true }, 0.6], [h3, 0.4]]), [[h3, 1]]);
+  assert.ok(Math.abs(marksFrom([[{ blend: true }, 0.6], [h3, 0.4]])[0][1] - 1) < 1e-12);
   // An hour going out with no share left: the newest alone.
   assert.deepEqual(marksFrom([[h2, 0], [h3, 1]]), [[h3, 1]]);
   // The newest just in (no share yet): the hour going out, in full.
   assert.deepEqual(marksFrom([[h2, 1], [h3, 0]]), [[h2, 1], [h3, 0]]);
+  // Eight hours at most: the newest and the seven strongest going out, in their order.
+  const many = [];
+  for (let k = 0; k < 10; k++) many.push([h(k), k === 9 ? 0.1 : 0.1 - (k % 3) * 0.01]);
+  const tot = many.reduce((a, b) => a + b[1], 0); many.forEach(e => { e[1] /= tot; });
+  const mm = marksFrom(many), ks = mm.slice(0, -1).map(x => x[0].k);
+  assert.equal(mm.length, 8);
+  assert.equal(mm.at(-1)[0].k, 9);
+  assert.deepEqual(ks, [...ks].sort((a, b) => a - b), 'oldest first');
+  assert.ok(!ks.includes(2) || !ks.includes(5) || !ks.includes(8), 'the weakest are the ones left out');
+  assert.ok(Math.abs(mm.reduce((a, b) => a + b[1], 0) - 1) < 1e-12);
+});
+
+test('a dragged or tapped time bar: no hour\'s weight in the streaks and arrows jumps from one frame to the next', () => {
+  // A new hour every `stepMs`, read every 16.7 ms: the largest one-frame
+  // change in the hours' weights (half the sum of the changes). The wash's
+  // own shares move up to about 0.08 a frame; choosing two hours afresh
+  // each frame (the first Stage 4 fix) could move all the weight at once.
+  const tv = (p, q) => { const m = new Map(); for (const [s, w] of p) m.set(s, (m.get(s) || 0) - w); for (const [s, w] of q) m.set(s, (m.get(s) || 0) + w); let x = 0; for (const v of m.values()) x += Math.abs(v); return x / 2; };
+  for (const stepMs of [16.7, 33, 50, 100, 200, 400]) {
+    const b = washBlend(420, 12, list => ({ blend: true, of: list })), hr = [];
+    for (let k = 0; k <= 12; k++) hr.push({ k, vec: { k } });
+    b.add(hr[0], 0);
+    let prev = null, worst = 0, most = 0, last = 0;
+    for (let t = 0; t <= stepMs * 12 + 600; t += 16.67) {
+      const want = Math.min(12, Math.floor(t / stepMs)); if (want !== last) { last = want; b.add(hr[want], t); }
+      const m = marksFrom(b.at(t).list);
+      if (prev) worst = Math.max(worst, tv(prev, m));
+      prev = m; most = Math.max(most, m.length);
+    }
+    assert.ok(worst <= 0.15, `${stepMs} ms steps: the largest one-frame change is ${worst.toFixed(3)}`);
+    assert.ok(most <= 8, `${stepMs} ms steps: ${most} hours at most`);
+  }
 });
 
 test('a dragged slider: the streaks and arrows leave the hour the drag began on, as the wash does', () => {

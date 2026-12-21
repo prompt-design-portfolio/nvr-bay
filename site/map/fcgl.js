@@ -237,17 +237,22 @@ export function washBlend(ms, max, join) {
   };
 }
 // The hours the streaks and arrows follow on High, from the wash's hours on
-// screen (washBlend at(): [[hour, share], ...], the newest last): the newest,
-// and the strongest of the others that has a flow (`vec`; hours merged into
-// one have none), their shares made to add up to one. Two at most, so the
-// arrows' work stays bounded. Only the newest when no other has a share.
-export function marksFrom(list) {
-  const last = list.length - 1, nw = list[last];
-  let old = null;
-  for (let i = 0; i < last; i++) { const e = list[i]; if (e[0]?.vec && (!old || e[1] > old[1])) old = e; }
-  if (!old || !(old[1] > 0)) return [[nw[0], 1]];
-  const t = old[1] + nw[1];
-  return [[old[0], old[1] / t], [nw[0], nw[1] / t]];
+// screen (washBlend at(): [[hour, share], ...], the newest last, the shares
+// adding up to one): each hour going out that has a flow of its own (`vec`;
+// hours merged into one have none) and a share of at least `cut`, at its
+// own share, and the newest with the rest. So an hour's weight in the marks
+// changes only as the wash's share does, and an hour leaves the marks with
+// at most `cut` of it. `max` hours at most (the strongest of those going
+// out), so the arrows' work stays bounded.
+export function marksFrom(list, max = 8, cut = 0.03) {
+  const last = list.length - 1;
+  let old = [];
+  for (let i = 0; i < last; i++) { const e = list[i]; if (e[0]?.vec && e[1] >= cut) old.push(i); }
+  if (old.length > max - 1) old = old.sort((a, b) => list[b][1] - list[a][1]).slice(0, max - 1).sort((a, b) => a - b);
+  let rest = 1;
+  const out = old.map(i => { rest -= list[i][1]; return [list[i][0], list[i][1]]; });
+  out.push([list[last][0], Math.max(0, rest)]);
+  return out;
 }
 
 // Is the layer drawing too slowly? ms: the last frame times (90 of them,
@@ -757,21 +762,22 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     if (vrefSnap) { vref = vrefTo; vrefSnap = false; }
     vref += (vrefTo - vref) * Math.min(1, dt / 400);
     simT += dt;
-    const hrs = marksHours(), two = hrs.length > 1;
-    hi.step({ v, dt, vec, vecA: two ? hrs[0][0] : null, k: two ? hrs[1][1] : 1, pxPerUnit: Math.min(160, v.W / 5) / vref, vref, want: hiCount(v.W, v.H, hiSlow > 0), mul });
+    const hrs = marksHours();
+    hi.step({ v, dt, vec, olds: hrs.slice(0, -1), pxPerUnit: Math.min(160, v.W / 5) / vref, vref, want: hiCount(v.W, v.H, hiSlow > 0), mul });
     return hi.draw({ M, uc: at(cx, cy), cx, cy, wtex, wbox: WBOX, dpr: v.dpr });
   }
   // The hours the High streaks and arrows follow, [[flow, share], ...] with
   // the newest last. While the High wash draws (never under reduced motion),
-  // the wash's own hours (marksFrom), so the marks move on with the colour
-  // while the time bar is dragged. Else the Standard way's two hours and its
-  // mix, as before. marksShown: the same hours by number, for the tests.
+  // the wash's own hours at their own shares (marksFrom), so the marks move
+  // on with the colour while the time bar is dragged, and no hour's weight
+  // jumps. Else the Standard way's two hours and its mix, as before.
+  // marksShown: the same hours by number, for the tests.
   let marksShown = [];
   function marksHours() {
     if (hiUsed === 'high' && !reducedNow() && hiShown.length) {
       const m = marksFrom(hiShown);
       marksShown = m.map(([s, w]) => [s?.k ?? null, w]);
-      return m.length > 1 ? [[m[0][0].vec, m[0][1]], [vec, m[1][1]]] : [[vec, 1]];
+      return m.map(([s, w], i) => [i === m.length - 1 ? vec : s.vec, w]);
     }
     const two = A && B && A !== B && A.vec;
     marksShown = two ? [[A.k, 1 - mix], [B.k, mix]] : [[B?.k ?? null, 1]];

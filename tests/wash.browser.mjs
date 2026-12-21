@@ -431,15 +431,22 @@ test('High: through a fast run of hour changes the streaks and arrows follow the
       // The newest hour is the wash's (and the bar's).
       assert.equal(x.marks.at(-1)[0], x.hour, `${name} at ${x.t} ms: the newest hour`);
       for (const [k] of x.marks) assert.ok(ks.has(k), `${name} at ${x.t} ms: hour ${k} is on the wash (${JSON.stringify(x.wash)})`);
-      // The newest hour's share is the wash's, against the strongest hour going out.
-      const nw = x.wash.at(-1)[1], old = Math.max(0, ...x.wash.slice(0, -1).filter(w => w[0] != null).map(w => w[1]));
-      const want = old > 0 ? nw / (old + nw) : 1;
-      assert.ok(Math.abs(x.marks.at(-1)[1] - want) < 0.002, `${name} at ${x.t} ms: the newest hour's share ${x.marks.at(-1)[1]} against the wash's ${want.toFixed(4)}`);
+      // Each hour going out is at the wash's own share (those with 3% or more,
+      // eight hours at most); the newest has the rest.
+      const olds = x.marks.slice(0, -1);
+      for (const [k, sh] of olds) {
+        const w = x.wash.find(e => e[0] === k)[1];
+        assert.ok(Math.abs(sh - w) < 0.002 && w > 0.029, `${name} at ${x.t} ms: hour ${k} at ${sh}, the wash's ${w}`);
+      }
+      const big = x.wash.slice(0, -1).filter(w => w[0] != null && w[1] > 0.031).map(w => w[0]);
+      if (big.length <= 7) for (const k of big) assert.ok(olds.some(m => m[0] === k), `${name} at ${x.t} ms: hour ${k} is followed (${JSON.stringify(x.marks)})`);
+      const want = 1 - olds.reduce((a, m) => a + m[1], 0);
+      assert.ok(Math.abs(x.marks.at(-1)[1] - want) < 0.002, `${name} at ${x.t} ms: the newest hour's share ${x.marks.at(-1)[1]} against ${want.toFixed(4)}`);
       if (x.marks.length > 1) two++;
       // Once the wash has let it go, the hour the run began on is gone from the marks too.
       if (x.t >= 540) assert.ok(!x.marks.some(m => m[0] === 0), `${name} at ${x.t} ms: hour 0 is no longer followed (${JSON.stringify(x.marks)})`);
     }
-    assert.ok(two > rows.length / 2, `${name}: two hours followed through most of the run (${two} of ${rows.length})`);
+    assert.ok(two > rows.length / 2, `${name}: more than one hour followed through most of the run (${two} of ${rows.length})`);
     // The Standard blend, which the wash no longer follows on High, is still on the hour the run began on.
     assert.equal(rows.at(-1).from, 0, `${name}: the Standard blend's first hour`);
   }
