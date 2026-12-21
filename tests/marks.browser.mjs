@@ -345,6 +345,32 @@ for (const [name, query, reduced, fades] of [['High', 'quality=high', false, tru
   });
 }
 
+test('High: a burst of label and number fades sorts the labels a few times, not once for each fade', async t => {
+  // Close in at the Bay Bridge, with the numbers and the station, tide and current labels.
+  const page = await open('quality=high', { store: view([-76.42, 38.95], 11, ['fc-waves', 'wind', 'water_temperature', 'tide', 'current']), waves: true });
+  try {
+    await page.waitForFunction(() => document.querySelectorAll('button.mk:not(.hid)').length >= 4, null, { timeout: 30000 });
+    await page.waitForTimeout(1500);
+    // The fades' own ends as they reach the map's box: every one, and the
+    // labels that went (their visibility, once faded).
+    await page.evaluate(() => { window.__ends = { all: 0, gone: 0 }; document.querySelector('#mapwrap').addEventListener('transitionend', e => { if (!e.target.closest?.('.mk, .fcb')) return; window.__ends.all++; if (e.propertyName === 'visibility') window.__ends.gone++; }); });
+    const runs0 = await page.evaluate(() => window.nvrDeclutters());
+    // Out at once, to where the labels crowd: some fade out, others in, and
+    // numbers come and go.
+    await page.evaluate(() => { window.__ends = { all: 0, gone: 0 }; window.__nvrMap().jumpTo({ zoom: 9.6 }); });
+    await still(page);
+    await page.waitForTimeout(1500);
+    const ends = await page.evaluate(() => window.__ends), runs = await page.evaluate(() => window.nvrDeclutters()) - runs0;
+    t.diagnostic(`fade ends ${ends.all}, labels gone ${ends.gone}; labels sorted ${runs} times`);
+    assert.ok(ends.gone >= 2 && ends.all >= 8, `a burst of fades (${JSON.stringify(ends)})`);
+    // The move itself sorts them a few times (its end, the moment after, the
+    // map going idle); the fades' ends add none.
+    assert.ok(runs <= 6, `sorted ${runs} times for ${ends.all} fade ends`);
+    assert.deepEqual(await consistent(page), []);
+    assert.deepEqual(page.errors, []);
+  } finally { await page.ctx.close(); }
+});
+
 test('nothing moves or changes size: at rest the numbers and labels sit in the same boxes on High as on Standard', async () => {
   const boxes = page => page.evaluate(() => ({
     numbers: [...document.querySelectorAll('#fc-bubbles > .fcb:not([hidden])')].map(e => { const r = e.getBoundingClientRect(); return [e.textContent, ...[r.x, r.y, r.width, r.height].map(v => Math.round(v * 100) / 100)]; }).sort(),

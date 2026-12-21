@@ -1088,7 +1088,10 @@ function noGoRects() {
   return out;
 }
 const hits = (a, b, pad = 2) => a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+// How many times the labels have been sorted (for the tests).
+let declutters = 0;
 function declutter() {
+  declutters++;
   const rank = m => { const el = m.getElement(); return el.classList.contains('pred') ? (el.dataset.pred.includes(':') ? 3 : 2) : el.classList.contains('off') ? 1 : 0; };
   const kept = [], box = map?.getContainer().getBoundingClientRect();
   const nogo = box ? noGoRects() : [];
@@ -1150,8 +1153,13 @@ function markBoxes() {
   });
 }
 // Controls that grow, shrink, open or close move what labels must avoid.
-// And once the sheet or a control has finished sliding.
-for (const s of ['#mapwrap', '#panel', '#timebar', '.top-dock']) $(s).addEventListener('transitionend', () => requestAnimationFrame(declutter));
+// And once the sheet or a control has finished sliding. On High (Stage 4,
+// flag marks) each label's and number's own fade ends here too, twice for
+// a label that goes, which sorted every label again once per fade: a
+// finished fade moves nothing the labels must avoid, so it is let pass. On
+// Standard labels and numbers never fade, and every end counts as before.
+const ownFade = e => document.body.classList.contains('fx-marks') && (e.propertyName === 'opacity' || e.propertyName === 'visibility') && !!e.target.closest?.('.mk, .fcb');
+for (const s of ['#mapwrap', '#panel', '#timebar', '.top-dock']) $(s).addEventListener('transitionend', e => { if (!ownFade(e)) requestAnimationFrame(declutter); });
 if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => requestAnimationFrame(declutter)); for (const s of ['#timebar', '#joinbar', '.top-dock', '#panel', '#fc-tap']) ro.observe($(s)); }
 function zoomClass() {
   if (!map) return;
@@ -3182,6 +3190,8 @@ window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state()
 window.nvrXfade = { state: () => xf.state() };
 // For the tests: whether the marks fade on this visit, and whether the spot dots have High's paint (Stage 4).
 window.nvrMarks = () => ({ fx: marksFx(), spotHigh, numbers: fc.numberStats?.() || null });
+// For the tests: how many times the labels have been sorted (declutter).
+window.nvrDeclutters = () => declutters;
 // The first load (intro.js): its mode and phase.
 window.nvrIntro = { state: () => intro.state() };
 // The bottom sheet's slides (sheetfx.js): on, running, how many have ended.
