@@ -2,8 +2,9 @@
 // Playwright, software graphics): the High tier's wind and current streaks,
 // drawn on the graphics chip from each particle's kept positions
 // (site/map/fctrails.js), and the arrows' fades (site/map/fcgl.js); and how
-// each one stands down on Standard, under reduced motion, on a slow phone,
-// on a step down and when the graphics chip cannot draw them.
+// each one stands down on Standard, under reduced motion (also when asked
+// for while the page is open), on a slow phone (the page steps down), on a
+// step down and when the graphics chip cannot draw them.
 // Run: node --test tests/streaks.browser.mjs (not part of `npm test`, which
 // has no browser).
 import { test, after } from 'node:test';
@@ -302,6 +303,104 @@ test('High fixed in the address and too slow: half as many, then today\'s rules 
     await page.waitForTimeout(1200);
     assert.ok((await stats(page)).frames - f0 <= 2, 'the fade over, the map is not redrawn');
     assert.ok(await page.evaluate(() => window.__asks) - a0 <= 1, 'and the layer asks for no redraws');
+    assert.deepEqual((await stats(page)).fading, { spacing: 1, still: 1, from: null }, 'the frame drawn last shows the fades\' end: no arrows of the old spacing left');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('a High phone too slow for the wave arrows over the High wash: the page steps down to Standard and the arrows keep moving', async () => {
+  const ctx = await context({ store: { ...at(POTOMAC), 'nvr-hot-quality': { tier: 'high', v: 1, at: Date.parse(AT) - 864e5 } } });
+  try {
+    const page = await open(ctx, '', { hold: false });
+    assert.deepEqual([(await quality(page)).tier, (await quality(page)).source], ['high', 'saved']);
+    await layer(page, 'fc-waves');
+    await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.wash === 'high' && s.marks > 20; }, null, { timeout: 60000 });
+    // Every frame looks four times as long: about 8 a second.
+    await page.evaluate(() => window.__warp(4));
+    await page.waitForFunction(() => window.nvrQuality.info().tier === 'standard', null, { timeout: 90000 });
+    await page.evaluate(() => window.__warp(1));
+    const q = await quality(page);
+    assert.equal(q.steps.at(-1).why, 'slow-layer', 'the page stepped down, for the layer');
+    await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.wash === 'standard' && s.marks > 20; }, null, { timeout: 5000 });
+    const st = await stats(page);
+    assert.equal(st.still, false, 'the wave arrows still move');
+    assert.equal(await page.$eval('#fc-still', e => e.hidden), true, 'and no note');
+    assert.equal(st.washHeld, false, 'the High wash\'s graphics memory is given back');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('High fixed in the address and too slow for the wave arrows: today\'s rules, still arrows with the note, and the tier stays', async () => {
+  const ctx = await context({ store: at(POTOMAC) });
+  try {
+    const page = await open(ctx, 'quality=high', { hold: false });
+    await layer(page, 'fc-waves');
+    await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.wash === 'high' && s.marks > 20; }, null, { timeout: 60000 });
+    await page.evaluate(() => window.__warp(4));
+    await page.waitForFunction(() => window.nvrForecastStats.get().still === true, null, { timeout: 90000 });
+    await page.evaluate(() => window.__warp(1));
+    assert.match(await page.textContent('#fc-still'), /keep the map smooth/);
+    const q = await quality(page);
+    assert.equal(q.tier, 'high', 'fixed: the tier stays High');
+    assert.deepEqual(q.steps, [], 'and never stepped');
+    assert.equal((await stats(page)).slow, 2, 'two slow strikes, as before');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('reduced motion asked for while the High streaks run: the Standard streaks at once, and the High ones again when it is turned off', async () => {
+  const ctx = await context({ store: at(POTOMAC) });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await settle(page);
+    await layer(page, 'fc-wind');
+    await drawing(page, 'gpu');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const t0 = Date.now();
+    await drawing(page, 'cpu', 2000);
+    const st = await stats(page);
+    assert.ok(Date.now() - t0 <= 2000, `the Standard streaks within ${Date.now() - t0} ms`);
+    assert.equal(st.held, false, 'the High streaks\' graphics memory is given back');
+    assert.ok(st.still === false && st.marks > 20, 'the Standard streaks move on, as before Stage 4');
+    await page.waitForTimeout(800);
+    assert.equal((await stats(page)).path, 'cpu', 'and stay while reduced motion is on');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await drawing(page, 'gpu', 5000);
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('High: while the hour is stepped back fast, the wave arrows follow the wash\'s hours', async t => {
+  const ctx = await context({ store: at(POTOMAC) });
+  try {
+    const page = await open(ctx, 'quality=high');
+    await settle(page);
+    await layer(page, 'fc-waves');
+    await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.wash === 'high' && s.marks > 20 && s.hour != null; }, null, { timeout: 60000 });
+    // Every hour's picture loaded (forecast.js prefetch), so each step shows at once.
+    await page.waitForTimeout(3000);
+    const rows = await page.evaluate(() => new Promise(res => {
+      const out = [], t0 = performance.now(); let clicks = 0;
+      const step = () => {
+        const s = window.nvrForecastStats.get();
+        out.push({ t: performance.now() - t0, frames: s.frames, used: s.wash, hour: s.hour, wash: s.washShares, marks: s.marksHours });
+        if (performance.now() - t0 < 1500) requestAnimationFrame(step); else res(out);
+      };
+      const click = () => { document.querySelector('#t-prev').click(); if (++clicks < 6) setTimeout(click, 100); };
+      requestAnimationFrame(step); setTimeout(click, 50);
+    }));
+    // One record for each frame the layer drew.
+    const drawn = rows.filter((x, i) => x.used === 'high' && x.hour != null && x.frames !== rows[i - 1]?.frames);
+    t.diagnostic(drawn.filter((x, i) => i % 4 === 0).map(x => `${x.t.toFixed(0)} ms wash ${JSON.stringify(x.wash)} marks ${JSON.stringify(x.marks)}`).join('; '));
+    assert.ok(new Set(drawn.map(x => x.hour)).size >= 4, `the hour moved on (${[...new Set(drawn.map(x => x.hour))]})`);
+    let two = 0;
+    for (const x of drawn) {
+      const ks = new Set(x.wash.map(w => w[0]));
+      assert.equal(x.marks.at(-1)[0], x.wash.at(-1)[0], `at ${x.t.toFixed(0)} ms: the arrows' newest hour is the wash's`);
+      for (const [k] of x.marks) assert.ok(ks.has(k), `at ${x.t.toFixed(0)} ms: the arrows follow hour ${k}, which the wash shows (${JSON.stringify(x.wash)})`);
+      if (x.marks.length > 1) two++;
+    }
+    assert.ok(two > 0, 'two hours followed during the run');
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
 });
@@ -318,6 +417,8 @@ test('a step down mid-visit: the Standard streaks are drawn within a second, wit
     const st = await stats(page);
     assert.ok(Date.now() - t0 <= 1000 && st.marks > 20 && st.still === false, `streaks within ${Date.now() - t0} ms (${st.marks} pieces)`);
     assert.equal(st.held, false, 'the High streaks\' graphics memory is given back');
+    assert.equal(st.wash, 'standard');
+    assert.equal(st.washHeld, false, 'and the High wash\'s: its picture, program and vertex array');
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
 });
