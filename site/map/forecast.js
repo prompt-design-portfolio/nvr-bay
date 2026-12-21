@@ -278,13 +278,13 @@ export function createForecast(deps) {
     renderBar();
     // No forecast for this hour: the picture and its numbers go, and the bar
     // says why. Another hour's picture is never left on screen for it.
-    if (f == null) { if (cur) { cur = null; clearBubbles(); if (glCfg) glw.setLayer(glCfg); } return; }
+    if (f == null) { if (cur) { cur = null; clearBubbles(); if (glCfg) { glw.setLayer(glCfg); glw.afterGap(); } } return; }
     // The hour on screen stays until the new one has loaded: no blank frame.
     const fr = await loadFrame(name, f).catch(() => null);
     if (mine !== showing || !active || LAYER_OF[active] !== name) return;
     // This hour's picture could not be loaded (no signal): the earlier hour's
     // picture and numbers go too, so they are never shown as this hour's.
-    if (!fr) { if (cur) { cur = null; clearBubbles(); if (glCfg) glw.setLayer(glCfg); } return; }
+    if (!fr) { if (cur) { cur = null; clearBubbles(); if (glCfg) { glw.setLayer(glCfg); glw.afterGap(); } } return; }
     cur = fr;
     glw.setFrame(fr, vectors(fr, name));
     renderBubbles();
