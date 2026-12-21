@@ -666,19 +666,21 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       try { lastCount = hiDraw(map, M, at, dt, cx, cy, wtex, 1); drewGpu = true; return true; } catch (e) { hiFailed(e); return false; }
     }
     // Still arrows, or moving wave arrows; during a fade to still, what was
-    // moving fades out under them.
+    // moving fades out under them. After an hour with no picture they fade
+    // in with the High wash (op).
     let n = 0;
     const g = stillFrom ? ease((now - stillT0) / FADE.still) : 1;
+    const op = hiUsed === 'high' && !reducedNow() ? hiOp : 1;
     if (g >= 1) stillFrom = null;
     if (stillFrom === 'gpu' && hi) {
-      try { n += hiDraw(map, M, at, dt, cx, cy, wtex, 1 - g); } catch (e) { hiFailed(e); }
+      try { n += hiDraw(map, M, at, dt, cx, cy, wtex, (1 - g) * op); } catch (e) { hiFailed(e); }
     } else if (stillFrom === 'cpu') {
       const k = streaks(map, dt, cx, cy);
       for (let j = 0; j < k; j++) { segData[j * 8 + 4] *= 1 - g; segData[j * 8 + 5] *= 1 - g; }
       if (k) segDraw(k, M, at, cx, cy, wtex);
       n += k;
     }
-    const k = arrowsFx(map, now, cx, cy, stillFrom === 'gpu' || stillFrom === 'cpu' ? g : 1, stillFrom === 'waves' ? g : 1);
+    const k = arrowsFx(map, now, cx, cy, (stillFrom === 'gpu' || stillFrom === 'cpu' ? g : 1) * op, stillFrom === 'waves' ? g : 1);
     if (k) segDraw(k, M, at, cx, cy, wtex);
     lastCount = n + k;
     return true;
