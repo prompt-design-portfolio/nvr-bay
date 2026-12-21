@@ -246,7 +246,7 @@ test('no little squares where a streak starts: High\'s first frames against Stan
 });
 
 test('a phone too slow for High\'s streaks: half as many, then the page steps down to Standard and its streaks carry on', async () => {
-  const ctx = await context({ store: { ...at(POTOMAC), 'nvr-hot-quality': { tier: 'high', v: 1, at: Date.parse(AT) - 864e5 } } });
+  const ctx = await context({ store: { ...at(POTOMAC), 'nvr-hot-quality': { tier: 'high', v: 2, at: Date.parse(AT) - 864e5 } } });
   try {
     const page = await open(ctx, '', { hold: false });
     assert.deepEqual([(await quality(page)).tier, (await quality(page)).source], ['high', 'saved']);
