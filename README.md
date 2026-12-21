@@ -605,8 +605,11 @@ phone draws the map, never by guessing from the device (`site/map/quality.js`):
   at 75 Hz, 41.7 ms at 72 Hz, and at most 42.4 ms on any screen from 48 to
   240 Hz, even with the clock's jitter (at 30 ms, screens of 66 to 70 Hz
   would take 45 ms). While the map moves it draws on every refresh. So no
-  healthy screen is over the line (tested every 0.01 Hz), and a frame one
-  refresh late is, at 90 Hz and below: 50 ms at 60 Hz, 44.4 ms at 90 Hz.
+  healthy screen of 48 Hz or more is over the line (tested every 0.01 Hz;
+  from about 36 to 46 Hz two refreshes are, and such a screen steps down to
+  Standard), and a frame one refresh late is, at 90 Hz and below (50 ms at
+  60 Hz, 44.4 ms at 90 Hz), except from 69.8 to 71.4 Hz, where it lasts 42
+  to 43 ms.
   Limit: from 100 Hz up a frame one refresh late (40 ms at 100 Hz, 41.7 ms
   at 120 and 144 Hz) cannot be told from a healthy screen, so there only a
   frame two refreshes late, the old rule and the page's own watch while the

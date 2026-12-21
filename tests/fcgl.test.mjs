@@ -6,7 +6,7 @@
 // tests/streaks.browser.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blend, slowWindow, HIGH_LINE, ASK_MS, ASK_HIGH, pinnedSlow } from '../site/map/fcgl.js';
+import { blend, slowWindow, HIGH_LINE, ASK_MS, ASK_HIGH, askMs, pinnedSlow } from '../site/map/fcgl.js';
 import { blendInto, hiCount, pulse, overAlpha, TRAILS } from '../site/map/fctrails.js';
 
 // A small random generator with a seed, so a failure can be repeated.
@@ -107,7 +107,7 @@ test('too slow: as before Stage 4 on Standard (under 20 a second), and a median 
   assert.ok(Math.abs(slowWindow(win([[20, 45], [60, 45]]), hi).avg - 40) < 1e-9);
 });
 
-test('too slow on High: no healthy screen from 48 to 240 Hz is over the line, and one refresh late at 90 Hz and below is', () => {
+test('too slow on High: no healthy screen from 48 to 240 Hz is over the line, and one refresh late at 90 Hz and below is, but at about 70 Hz', () => {
   const all = (x, n = 90) => Array(n).fill(x), hi = all(true);
   // The layer asks for a frame on the first refresh at least `ask` after the
   // last (fcgl.js loop()): n refreshes, or with the clock's jitter, where
@@ -116,22 +116,25 @@ test('too slow on High: no healthy screen from 48 to 240 Hz is over the line, an
   let worst = 0, at = 0, std = 0;
   for (let c = 4800; c <= 24000; c++) {
     const hz = c / 100, T = 1000 / hz;
-    for (const ms of healthy(hz, ASK_HIGH)) {
+    for (const ms of healthy(hz, askMs(true))) {
       if (ms > worst) { worst = ms; at = hz; }
       assert.equal(slowWindow(all(ms), hi).slow, false, `${hz} Hz: a steady ${ms.toFixed(2)} ms holds`);
       // Half the frames drawn while the map moves (one refresh each).
       assert.equal(slowWindow([...all(ms, 46), ...all(T, 44)], hi).slow, false, `${hz} Hz, a pan after a still spell`);
     }
     // At Standard's 30 ms some screens (66 to 70 Hz) would be over the line.
-    std = Math.max(std, ...healthy(hz, ASK_MS));
+    std = Math.max(std, ...healthy(hz, askMs(false)));
   }
   assert.ok(worst < HIGH_LINE - 0.5, `the slowest healthy frame on High, ${worst.toFixed(2)} ms at ${at.toFixed(2)} Hz`);
   assert.ok(std > HIGH_LINE, 'why High asks at 28 ms');
+  assert.equal(askMs(true), ASK_HIGH); assert.equal(askMs(false), ASK_MS);
   assert.equal(slowWindow(all(16.67), hi).slow, false, 'the map moving');
-  // One refresh late: caught at 90 Hz and below (60 Hz, 50 ms; 90 Hz, 44.4 ms).
-  for (const hz of [50, 60, 72, 75, 90]) { const [ms] = healthy(hz, ASK_HIGH); assert.equal(slowWindow(all(ms + 1000 / hz), hi).slow, true, `${hz} Hz, one refresh late`); }
+  // One refresh late: caught at 90 Hz and below (60 Hz, 50 ms; 90 Hz, 44.4 ms),
+  // but from 69.8 to 71.4 Hz (42 to 43 ms).
+  for (const hz of [50, 60, 69.7, 71.5, 72, 75, 90]) { const [ms] = healthy(hz, askMs(true)); assert.equal(slowWindow(all(ms + 1000 / hz), hi).slow, true, `${hz} Hz, one refresh late`); }
+  for (const hz of [69.8, 70, 71.4]) { const [ms] = healthy(hz, askMs(true)); assert.equal(slowWindow(all(ms + 1000 / hz), hi).slow, false, `${hz} Hz, one refresh late`); }
   // From 100 Hz up, not: only two refreshes late (or the old rule) is.
-  for (const hz of [100, 120, 144]) { const [ms] = healthy(hz, ASK_HIGH); assert.equal(slowWindow(all(ms + 1000 / hz), hi).slow, false, `${hz} Hz, one refresh late`); }
+  for (const hz of [100, 120, 144]) { const [ms] = healthy(hz, askMs(true)); assert.equal(slowWindow(all(ms + 1000 / hz), hi).slow, false, `${hz} Hz, one refresh late`); }
   assert.equal(slowWindow(all(6000 / 120), hi).slow, true, '120 Hz, two refreshes late');
 });
 

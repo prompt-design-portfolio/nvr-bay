@@ -296,13 +296,18 @@ export function marksFrom(list, max = 13, cut = 0.03) {
 // at 75 Hz, 41.7 ms at 72 and 48 Hz, and at most 42.4 ms on any screen of
 // 48 to 240 Hz, even with the clock's jitter (at 30 ms, as on Standard,
 // screens of 66 to 70 Hz would take 45 ms); while the map moves it draws on
-// every refresh. So no healthy page is over the line, whatever its screen,
-// and a frame one refresh late is, at 90 Hz and below: 50 ms at 60 Hz,
-// 44.4 ms at 90 Hz. From 100 Hz up one refresh late (40 ms at 100 Hz,
+// every refresh. So no healthy page on a screen of 48 Hz or more is over the
+// line (from about 36 to 46 Hz two refreshes are, and such a screen steps
+// down to Standard), and a frame one refresh late is, at 90 Hz and below
+// (50 ms at 60 Hz, 44.4 ms at 90 Hz) except from 69.8 to 71.4 Hz, where it
+// lasts 42 to 43 ms. From 100 Hz up one refresh late (40 ms at 100 Hz,
 // 41.7 ms at 120 and 144 Hz) cannot be told from a healthy screen without
 // knowing the screen; there the old rule, and the page's own watch while
 // the map moves (quality.js), still apply.
 export const ASK_MS = 30, ASK_HIGH = 28, HIGH_LINE = 43;
+// The least time between two frames the layer asks for: on High (the High
+// streaks or the High wash) ASK_HIGH, else ASK_MS.
+export const askMs = high => (high ? ASK_HIGH : ASK_MS);
 // A page fixed on High that gave up the High streaks after two slow spells
 // (it cannot step down): the old ladder's count of slow spells, from those
 // that were also under 20 frames a second (the old rule): after none the
@@ -989,7 +994,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     const map = getMap(), f = fading();
     if (!map || !running()) { if (map && hadFade) map.triggerRepaint(); hadFade = false; lastT = 0; return; }
     hadFade = f;
-    if (!(t - lastAsk < (fx('streaks') || fx('wash') ? ASK_HIGH : ASK_MS))) { lastAsk = t; map.triggerRepaint(); }
+    if (!(t - lastAsk < askMs(fx('streaks') || fx('wash')))) { lastAsk = t; map.triggerRepaint(); }
     raf = requestAnimationFrame(loop);
   }
   const kick = () => { const map = getMap(); if (!map) return; map.triggerRepaint(); if (!raf && running()) raf = requestAnimationFrame(loop); };
