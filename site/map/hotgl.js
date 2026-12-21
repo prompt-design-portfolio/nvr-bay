@@ -110,7 +110,8 @@ void main() {
 // Drawn beside the Standard way above, which is left exactly as it was.
 // heathd: the heat summed at the screen's full size in half floats where
 // the phone can (else full size in bytes), at high precision, with a fine
-// dither on the final colour; the sum is kept while nothing changes. heatfade: an hour or fish change fades over the
+// dither on the final colour and a soft edge at the shore; the sum is kept
+// while nothing changes. heatfade: an hour or fish change fades over the
 // forecast wash's blend time, and the glow comes in by zoom just above 8.5
 // and 10.5 instead of popping. The colours, sizes and strengths are the
 // same constants as above.
@@ -142,12 +143,35 @@ void main() {
 const HD_HEAT_FS = `${HD_PREC}
 varying vec2 v_e; varying float v_w;
 void main() { gl_FragColor = vec4(v_w * ${GAUSS} * exp(-4.5 * dot(v_e, v_e)), 0.0, 0.0, 1.0); }`;
-// The water clip, as the Standard way's (smoothstep 0.2 to 0.8 of the
-// blended picture).
+// The water clip. u_soft 0: the Standard edge (smoothstep 0.2 to 0.8 of the
+// blended picture). u_soft 1: the picture read with a Catmull-Rom cubic (nine
+// blended reads, only within a pixel of the shore), which keeps every water
+// pixel at full strength, so narrow creeks keep their gold, but rounds the
+// 120 m steps into a smooth curve; its 0.5 line is drawn with an edge about
+// one screen pixel wide (u_aaw: the change in the picture over one screen
+// pixel), times a factor that is 0 wherever the Standard edge is 0, so the
+// gold never reaches a pixel the Standard edge keeps clear. u_wpx: the
+// picture's size in pixels.
 // dith(a): a fine dither of about half a level either way, for the final colour.
 const HD_FS_HEAD = `${HD_PREC}
-uniform sampler2D u_w; uniform float u_wo; uniform float u_dith;
-float water(vec2 q) { if (u_wo < 0.5) return 1.0; if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0; return smoothstep(0.2, 0.8, texture2D(u_w, q).r); }
+uniform sampler2D u_w; uniform float u_wo; uniform vec2 u_wpx; uniform float u_soft; uniform float u_aaw; uniform float u_dith;
+float cubic(vec2 q) {
+  vec2 st = q * u_wpx, t1 = floor(st - 0.5) + 0.5, f = st - t1;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
+  vec2 p0 = (t1 - 1.0) / u_wpx, p12 = (t1 + w2 / w12) / u_wpx, p3 = (t1 + 2.0) / u_wpx;
+  return (texture2D(u_w, vec2(p0.x, p0.y)).r * w0.x + texture2D(u_w, vec2(p12.x, p0.y)).r * w12.x + texture2D(u_w, vec2(p3.x, p0.y)).r * w3.x) * w0.y
+       + (texture2D(u_w, vec2(p0.x, p12.y)).r * w0.x + texture2D(u_w, p12).r * w12.x + texture2D(u_w, vec2(p3.x, p12.y)).r * w3.x) * w12.y
+       + (texture2D(u_w, vec2(p0.x, p3.y)).r * w0.x + texture2D(u_w, vec2(p12.x, p3.y)).r * w12.x + texture2D(u_w, p3).r * w3.x) * w3.y;
+}
+float water(vec2 q) {
+  if (u_wo < 0.5) return 1.0;
+  if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0;
+  float m0 = texture2D(u_w, q).r, clip = smoothstep(0.2, 0.8, m0);
+  // Four water pixels round q: the cubic is 1 or more there, so full strength.
+  if (u_soft < 0.5 || clip <= 0.0 || m0 >= 0.999) return clip;
+  return clamp((cubic(q) - 0.5) / u_aaw + 0.5, 0.0, 1.0) * smoothstep(0.2, 0.35, m0);
+}
 vec3 dith(float a) {
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   return vec3(u_dith * (n - 0.5) / 255.0 * min(1.0, a * 255.0));
@@ -468,11 +492,19 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
     meshKey = full ? key : null; meshN = strip.length / 4;
     return meshN;
   }
-  // The water clip's settings for one program, and the dither with heathd
-  // (and high precision, which it needs).
-  function hWater(p, wtex, full) {
+  // The water clip's settings for one program: the soft edge and the dither
+  // with heathd (and high precision, which they need), the Standard edge without.
+  function hWater(p, wtex, full, z) {
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, wtex); gl.uniform1i(p.loc.u_w, 3); gl.uniform1f(p.loc.u_wo, 1);
-    gl.uniform1f(p.loc.u_dith, full && hHighp ? 1 : 0);
+    const img = waterImage(), iw = img.naturalWidth || 1, ih = img.naturalHeight || 1;
+    // At a straight shore the cubic rises by about 1.25 over one of the
+    // picture's pixels, so by 1.25 / pxPerTexel over one screen pixel: that
+    // is the edge's width, one screen pixel. Zoomed out, where a screen pixel
+    // covers more than one of the picture's, the width is held at 0.5 (the
+    // cubic itself), so open water stays at full strength.
+    const pxPerTexel = 512 * 2 ** z / 360 * WBOX[2] / iw * dpr();
+    gl.uniform2f(p.loc.u_wpx, iw, ih); gl.uniform1f(p.loc.u_soft, full && hHighp ? 1 : 0);
+    gl.uniform1f(p.loc.u_aaw, Math.min(0.5, Math.max(1e-3, 1.25 / pxPerTexel))); gl.uniform1f(p.loc.u_dith, full && hHighp ? 1 : 0);
   }
   function hdRender(args, wasTicked) {
     if (!wasTicked) tick(performance.now());
@@ -492,7 +524,7 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
       gl.enableVertexAttribArray(p.loc.a_q); gl.vertexAttribPointer(p.loc.a_q, 2, gl.FLOAT, false, 16, 8);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hTex); gl.uniform1i(p.loc.u_d, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lut()); gl.uniform1i(p.loc.u_lut, 1);
-      hWater(p, wtex, full);
+      hWater(p, wtex, full, z);
       gl.uniform1f(p.loc.u_op, lerp(z, OPACITY));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, n);
       gl.disableVertexAttribArray(p.loc.a_q);
@@ -510,7 +542,7 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
       gl.uniform2f(p.loc.u_half, gl.drawingBufferWidth / 2 / dpr(), gl.drawingBufferHeight / 2 / dpr());
       gl.uniform1f(p.loc.u_r, lerp(z, GLOW_R)); gl.uniform1f(p.loc.u_degpx, 360 / (512 * 2 ** z));
       gl.uniform4fv(p.loc.u_wbox, WBOX); gl.uniform1f(p.loc.u_e, hE); gl.uniform2f(p.loc.u_zr, hZr[0], hZr[1]);
-      hWater(p, wtex, full);
+      hWater(p, wtex, full, z);
       inst.draw(gl.TRIANGLE_STRIP, 0, 4, hNG);
       for (const name of ['a_pt', 'a_c0', 'a_c1', 'a_big']) { inst.div(p.loc[name], 0); gl.disableVertexAttribArray(p.loc[name]); }
     }
@@ -645,10 +677,10 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
     tierChanged() { if (gl && !ticked && !highWanted()) hLeave(); getMap()?.triggerRepaint(); },
     supported: () => ok,
     // For the tests: what was drawn last.
-    // path, target, sums, fade, glowZoom and dither are the High tier's (Stage
-    // 4): the way drawn last, the summed picture's size and format, the sums
-    // made (the High way keeps its sum while nothing changes), the fade and
-    // the glow's share by zoom (big places, all).
+    // The rest is the High tier's (Stage 4): the way drawn last, the summed
+    // picture's size and format, the sums made (the High way keeps its sum
+    // while nothing changes), the fade, the glow's share by zoom (big places,
+    // all), the shore's edge and the dither.
     stats: () => {
       const high = lastPath === 'high';
       return { ok, on, points: pts.length, top, partial: pts.filter(p => p.pa).length, heat: high ? hCounts[0] : nHeat, glow: high ? hCounts[1] : nGlow, zoom: zoom(), fbo: !!(fbo || hFbo), pre: npre, drawn: ndraw,
@@ -656,7 +688,7 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
         target: high ? (hFbo ? { w: hW, h: hH, format: hFmt.id, full: hFull } : null) : (fbo ? { w: fboW, h: fboH, format: 'rgba8-half', full: false } : null),
         buffer: gl ? [gl.drawingBufferWidth, gl.drawingBufferHeight] : null, highp: hHighp,
         sums: nsum, fade: { running: fading, e: hE, changes: nchange, fades: nfade, retargets: nretarget, cuts: ncut, ms: FADE_MS }, glowZoom: hZr.slice(), glowRamp: GLOW_RAMP,
-        dither: high && fx('heathd') && hHighp };
+        edge: high && fx('heathd') && hHighp ? 'soft' : 'standard', dither: high && fx('heathd') && hHighp };
     },
   };
 }
