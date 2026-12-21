@@ -373,7 +373,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   let isGl2 = false, hi = null, hiOff = null, hiSlow = 0, vrefSnap = true, drewGpu = false, lastMoving = null;
   // Arrow fades: the spacing shown and the one before it, when that changed;
   // when the layer went still, and what was moving then.
-  let latNow = 0, latPrev = 0, latT0 = -1e9, stillT0 = -1e9, stillFrom = null, fadesStarted = 0, fadeB = null;
+  let latNow = 0, latPrev = 0, latT0 = -1e9, stillT0 = -1e9, stillFrom = null, fadesStarted = 0, fadeB = null, stillStart = null;
   const FADE = { lattice: 250, still: 400 };
   // How far each fade was in the frame drawn last (1: over), for the tests.
   const drawnFade = { spacing: 1, still: 1 };
@@ -977,7 +977,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       return out;
     };
     return { path: drewGpu ? 'gpu' : 'cpu', live: drewGpu && hi ? hi.live : live, trail: drewGpu ? TRAILS.showMs : TRAIL * TRAIL_MS,
-      held: !!hi, hiSlow, hiOff, slow, fades: fadesStarted, fading: { ...drawnFade, from: stillFrom }, sum, heads,
+      held: !!hi, hiSlow, hiOff, slow, fades: fadesStarted, fading: { ...drawnFade, from: stillFrom }, stillStart, sum, heads,
       marksHours: marksShown.map(([k, w]) => [k, Math.round(w * 1e4) / 1e4]) };
   }
 
@@ -1032,7 +1032,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     setStill(on) {
       // High: a layer that goes still fades from what was moving to the still arrows.
       if (!on) stillFrom = null;
-      else if (!still && lastMoving && fx('marks') && !reducedNow()) { stillFrom = lastMoving; stillT0 = performance.now(); fadesStarted++; }
+      else if (!still && lastMoving && fx('marks') && !reducedNow()) { stillFrom = lastMoving; stillT0 = performance.now(); fadesStarted++; stillStart = { from: stillFrom, held: !!hi }; }
       still = on; frameMs.length = 0; kick();
     },
     moved() { simT = 0; kick(); },

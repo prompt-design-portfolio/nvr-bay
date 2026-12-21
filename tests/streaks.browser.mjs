@@ -282,15 +282,17 @@ test('High fixed in the address and too slow: half as many, then still arrows af
     assert.equal((await stats(page)).path, 'gpu', 'first: half as many, still on the graphics chip');
     // Both slow spells were under 20 frames a second, today's rule: still
     // arrows after the second, as before Stage 4 (the halving was the
-    // first step, in place of fewer Standard streaks). Read in the frame
-    // the High streaks were given up: still at once, not a spell later.
-    const gaveUp = await (await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.hiOff === 'slow' && { still: s.still, slow: s.slow, held: s.held, from: s.fading.from, fades: s.fades }; }, null, { timeout: 90000, polling: 5 })).jsonValue();
+    // first step, in place of fewer Standard streaks): still at once, not a
+    // spell later. How the fade to still began is read from the layer's own
+    // record (stillStart), as at four times the clock it can end within a
+    // frame or two, before the test can look.
+    const gaveUp = await (await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return s.hiOff === 'slow' && { still: s.still, slow: s.slow, start: s.stillStart, fades: s.fades }; }, null, { timeout: 90000, polling: 5 })).jsonValue();
     assert.equal(gaveUp.still, true, 'still arrows in the same step as the High streaks were given up');
     assert.equal(gaveUp.slow, 2, 'two slow spells, as before');
     assert.match(await page.textContent('#fc-still'), /keep the map smooth/);
     assert.equal((await quality(page)).tier, 'high', 'fixed: the tier stays High');
     // The High streaks fade into the still arrows, then go.
-    assert.ok(gaveUp.fades >= 1 && gaveUp.from === 'gpu' && gaveUp.held === true, `the High streaks fade into the still arrows (${JSON.stringify(gaveUp)})`);
+    assert.ok(gaveUp.fades >= 1 && gaveUp.start?.from === 'gpu' && gaveUp.start?.held === true, `the High streaks fade into the still arrows (${JSON.stringify(gaveUp)})`);
     await page.waitForFunction(() => { const s = window.nvrForecastStats.get(); return !s.held && s.fading.from == null; }, null, { timeout: 10000 });
     await page.evaluate(() => { window.__warp(1); window.__count(); });
     await page.waitForTimeout(1000);
