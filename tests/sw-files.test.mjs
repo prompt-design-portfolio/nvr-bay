@@ -44,6 +44,24 @@ test('every module the map page loads at start is kept for no signal', () => {
   assert.deepEqual(missing, [], `sw.js FILES is missing: ${missing.join(', ')}`);
 });
 
+// The page asks for its code at once (index.html, modulepreload), not one
+// file after another as each names the next. A module new to map.js's
+// imports, or to theirs, is asked for there too (Stage 4 review, 20 Dec
+// 2026: fctrails.js was missing, a round trip more on a first visit).
+test('every module map.js imports, and every one they import, is asked for at once', () => {
+  const html = read('index.html');
+  const pre = new Set([...html.matchAll(/<link[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g)].map(m => path.posix.normalize(m[1])));
+  const seen = new Set(), todo = ['map.js'];
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue; seen.add(f);
+    if (f.endsWith('.js') && fs.existsSync(path.join(MAP, f))) todo.push(...imports(f));
+  }
+  assert.ok(seen.size > 10 && seen.has('fcgl.js') && seen.has('../app.js'), `the walk found map.js's imports (${[...seen].join(', ')})`);
+  const missing = [...seen].filter(f => !pre.has(f));
+  assert.deepEqual(missing, [], `index.html has no modulepreload for: ${missing.join(', ')}`);
+});
+
 test('a new list of kept files comes with a new version', () => {
   // The version names the cache, so a phone that kept an older list fetches
   // it again. v55 went live without Stage 3's five modules (the UI polish),
