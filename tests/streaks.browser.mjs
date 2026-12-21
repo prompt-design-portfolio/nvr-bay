@@ -212,8 +212,9 @@ function smallBlobs(page) {
           const q = yy * W + xx; if (d[q] >= 8 && !seen[q]) { seen[q] = 1; st.push(q); }
         }
       }
-      // Small, and clearly seen (20 levels: about half a High streak's head).
-      if (Math.max(x1 - x0 + 1, y1 - y0 + 1) <= 4 && peak >= 20) small.push([x0, y0, x1 - x0 + 1, y1 - y0 + 1, Math.round(peak)]);
+      // Small, and about as bright as a High streak's head (some 34 levels
+      // here; a Standard square is about 100).
+      if (Math.max(x1 - x0 + 1, y1 - y0 + 1) <= 4 && peak >= 25) small.push([x0, y0, x1 - x0 + 1, y1 - y0 + 1, Math.round(peak)]);
     }
     return { n, small };
   });
