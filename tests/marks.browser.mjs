@@ -278,6 +278,37 @@ for (const [name, query, reduced] of [['Standard', 'quality=standard', false], [
   });
 }
 
+// The numbers in #fc-bubbles against those the layer keeps (shown, going,
+// hidden, leaving): one not kept is never moved or taken away again.
+const tally = page => page.evaluate(() => {
+  const s = window.nvrMarks().numbers, els = [...document.querySelectorAll('#fc-bubbles > .fcb')];
+  return { ...s, children: els.length, visible: els.filter(e => !e.hidden && getComputedStyle(e).opacity !== '0').length, kept: s.shown + s.going + s.hidden + s.leaving };
+});
+test('reduced motion turned off mid-visit: at the next hour the numbers drawn the Standard way are kept or faded away, none left behind', async () => {
+  const page = await open('quality=high', { store: WHOLE(), waves: true, reduced: true });
+  try {
+    await page.waitForFunction(() => document.querySelectorAll('#fc-bubbles > .fcb:not([hidden])').length >= 3, null, { timeout: 30000 });
+    const t0 = await tally(page);
+    assert.equal(t0.fade, false, 'drawn the Standard way under reduced motion');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.waitForFunction(() => window.nvrMarks().numbers.fade && document.body.classList.contains('fx-marks'), null, { timeout: 5000 });
+    const t1 = await tally(page);
+    assert.equal(t1.children, t1.kept, `every number is the layer's: ${JSON.stringify(t1)}`);
+    // Another hour (the one before the bar's last), watched as it fades.
+    await page.evaluate(() => { const s = document.querySelector('#slider'); s.value = String(+s.value - 1); s.dispatchEvent(new Event('input', { bubbles: true })); });
+    const seen = [];
+    for (let i = 0; i < 8; i++) { await page.waitForTimeout(60); seen.push(await tally(page)); }
+    await numbersSettled(page, 1);
+    await page.waitForTimeout(300);
+    const t2 = await tally(page);
+    for (const t of [...seen, t2]) assert.equal(t.children, t.kept, `every number on the map is one the layer keeps: ${JSON.stringify(t)}`);
+    assert.ok(t2.shown >= 3, `the new hour's numbers show (${t2.shown})`);
+    assert.equal(t2.visible, t2.shown, `no number is left from the old hour: ${JSON.stringify(t2)}`);
+    assert.deepEqual(await consistent(page), []);
+    assert.deepEqual(page.errors, []);
+  } finally { await page.ctx.close(); }
+});
+
 // A station's label on screen, far from the edges, as window.__el.
 const pickLabel = page => page.evaluate(() => {
   const els = [...document.querySelectorAll('button.mk:not(.hid)')].filter(e => { const r = e.getBoundingClientRect(); return e.offsetParent && r.left > 60 && r.right < innerWidth - 60 && r.top > 150 && r.bottom < innerHeight - 250; });

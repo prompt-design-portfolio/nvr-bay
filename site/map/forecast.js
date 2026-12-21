@@ -351,7 +351,9 @@ export function createForecast(deps) {
   // renderBubbles on High: the same points and squares (keep the two alike),
   // with each point's element kept.
   function renderFading() {
-    const old = new Map(bubbles.map(b => [b.key, b]));
+    // A number drawn the Standard way has no key of its own: it is known by
+    // its point, so it is kept or faded away like any other.
+    const old = new Map(bubbles.map(b => [b.key ?? keyOf(b), b]));
     bubbles = [];
     if (active && cur && cur.name === LAYER_OF[active]) {
       const name = cur.name;
@@ -404,9 +406,14 @@ export function createForecast(deps) {
   }
   // A step down to Standard, or reduced motion turned on: every fade ends
   // now, and the numbers carry on the Standard way. Reduced motion turned
-  // off again: the numbers fade from now on.
+  // off again: the numbers fade from now on. Those drawn the Standard way
+  // meanwhile take their point as their key, so the next hour keeps their
+  // elements; one hidden waits faded out, to fade in when it shows.
   function marksChanged() {
-    if (numFade()) { for (const b of bubbles) b.el.classList.add('fcb-f'); return; }
+    if (numFade()) {
+      for (const b of bubbles) { b.key ??= keyOf(b); if (b.el.hidden) b.el.classList.add('fcb-out'); b.el.classList.add('fcb-f'); }
+      return;
+    }
     for (const b of leaving) { clearTimeout(b.el._fcbT); b.el.remove(); }
     leaving.clear();
     for (const b of bubbles) {
