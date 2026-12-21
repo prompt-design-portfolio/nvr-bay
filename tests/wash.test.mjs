@@ -208,48 +208,68 @@ test('the High streaks and arrows follow the wash\'s hours, each at its own shar
   assert.deepEqual(marksFrom([[h2, 0.25], [h3, 0.75]]), [[h2, 0.25], [h3, 0.75]]);
   // Several: each at its own share.
   assert.deepEqual(marksFrom([[h0, 0.1], [h1, 0.4], [h2, 0.2], [h3, 0.3]]), [[h0, 0.1], [h1, 0.4], [h2, 0.2], [h3, 0.3]]);
-  // An hour going out with under 3% left is let go, and the newest has its share.
+  // An hour going out with under 3% left is let go, the others' shares made to add up to one.
   const m = marksFrom([[h0, 0.02], [h1, 0.4], [h2, 0.28], [h3, 0.3]]);
   assert.deepEqual(m.map(x => x[0]), [h1, h2, h3]);
-  assert.ok(Math.abs(m[2][1] - 0.32) < 1e-12, JSON.stringify(m));
-  // Hours joined into one (no flow of their own) are passed over; the newest has their share.
-  assert.deepEqual(marksFrom([[{ blend: true }, 0.6], [h2, 0.1], [h3, 0.3]]).map(x => x[0]), [h2, h3]);
+  for (const [i, w] of [[0, 0.4], [1, 0.28], [2, 0.3]]) assert.ok(Math.abs(m[i][1] - w / 0.98) < 1e-12, JSON.stringify(m));
+  // An entry with no flow is passed over in the same way (the wash gives two
+  // hours it joins the stronger one's flow: see the next test).
+  const nb = marksFrom([[{ blend: true }, 0.6], [h2, 0.1], [h3, 0.3]]);
+  assert.deepEqual(nb.map(x => x[0]), [h2, h3]);
+  assert.ok(Math.abs(nb[0][1] - 0.25) < 1e-12 && Math.abs(nb[1][1] - 0.75) < 1e-12, JSON.stringify(nb));
   assert.ok(Math.abs(marksFrom([[{ blend: true }, 0.6], [h3, 0.4]])[0][1] - 1) < 1e-12);
   // An hour going out with no share left: the newest alone.
   assert.deepEqual(marksFrom([[h2, 0], [h3, 1]]), [[h3, 1]]);
   // The newest just in (no share yet): the hour going out, in full.
   assert.deepEqual(marksFrom([[h2, 1], [h3, 0]]), [[h2, 1], [h3, 0]]);
-  // Eight hours at most: the newest and the seven strongest going out, in their order.
+  // Nine hours going out: all kept by default (13 at most, one more than the
+  // wash keeps); with 8 at most, the newest and the seven strongest, in their order.
   const many = [];
   for (let k = 0; k < 10; k++) many.push([h(k), k === 9 ? 0.1 : 0.1 - (k % 3) * 0.01]);
   const tot = many.reduce((a, b) => a + b[1], 0); many.forEach(e => { e[1] /= tot; });
-  const mm = marksFrom(many), ks = mm.slice(0, -1).map(x => x[0].k);
+  assert.equal(marksFrom(many).length, 10);
+  const mm = marksFrom(many, 8), ks = mm.slice(0, -1).map(x => x[0].k);
   assert.equal(mm.length, 8);
   assert.equal(mm.at(-1)[0].k, 9);
   assert.deepEqual(ks, [...ks].sort((a, b) => a - b), 'oldest first');
-  assert.ok(!ks.includes(2) || !ks.includes(5) || !ks.includes(8), 'the weakest are the ones left out');
+  const out = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(k => !ks.includes(k));
+  assert.equal(out.length, 2);
+  for (const k of out) assert.ok([2, 5, 8].includes(k), `hour ${k} left out: only the weakest (2, 5, 8) are`);
   assert.ok(Math.abs(mm.reduce((a, b) => a + b[1], 0) - 1) < 1e-12);
 });
 
-test('a dragged or tapped time bar: no hour\'s weight in the streaks and arrows jumps from one frame to the next', () => {
-  // A new hour every `stepMs`, read every 16.7 ms: the largest one-frame
-  // change in the hours' weights (half the sum of the changes). The wash's
-  // own shares move up to about 0.08 a frame; choosing two hours afresh
-  // each frame (the first Stage 4 fix) could move all the weight at once.
-  const tv = (p, q) => { const m = new Map(); for (const [s, w] of p) m.set(s, (m.get(s) || 0) - w); for (const [s, w] of q) m.set(s, (m.get(s) || 0) + w); let x = 0; for (const v of m.values()) x += Math.abs(v); return x / 2; };
-  for (const stepMs of [16.7, 33, 50, 100, 200, 400]) {
-    const b = washBlend(420, 12, list => ({ blend: true, of: list })), hr = [];
-    for (let k = 0; k <= 12; k++) hr.push({ k, vec: { k } });
-    b.add(hr[0], 0);
-    let prev = null, worst = 0, most = 0, last = 0;
-    for (let t = 0; t <= stepMs * 12 + 600; t += 16.67) {
-      const want = Math.min(12, Math.floor(t / stepMs)); if (want !== last) { last = want; b.add(hr[want], t); }
-      const m = marksFrom(b.at(t).list);
-      if (prev) worst = Math.max(worst, tv(prev, m));
-      prev = m; most = Math.max(most, m.length);
+test('a dragged or tapped time bar: the streaks and arrows change hours as the colour does, never all at once', () => {
+  // The wash's own hours, read every frame, against the marks' hours: the
+  // largest one-frame change in their weights by hour (half the sum of the
+  // changes). Two hours the wash joins (past 12 going out) keep the
+  // stronger one's flow and number, as in fcgl.js. Choosing hours afresh
+  // each frame (the first Stage 4 fix) moved up to all the weight at once;
+  // dropping joined hours, up to 0.61 to 1.0 in a fast drag.
+  const join = list => { const big = list[0][1] >= list[1][1] ? list[0][0] : list[1][0]; return { blend: true, of: list, vec: big.vec, k: big.k }; };
+  const tv = (p, q) => { const m = new Map(); for (const [s, w] of p) m.set(s.k, (m.get(s.k) || 0) - w); for (const [s, w] of q) m.set(s.k, (m.get(s.k) || 0) + w); let x = 0; for (const v of m.values()) x += Math.abs(v); return x / 2; };
+  const uniform = (n, step) => Array.from({ length: n + 1 }, (_, k) => [k * step, k]);
+  const speeding = () => { let t = 0; const s = [[0, 0]]; [1, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 2].forEach((g, k) => { t += g * 16.67; s.push([t, k + 1]); }); return s; };
+  // Taps back and forth over a few hours, some returning to an hour still fading out.
+  const taps = seed => { let s = seed, t = 0, hr = 3; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, out = [[0, 3]]; for (let k = 0; k < 40; k++) { t += 30 + r() * 200; hr = Math.max(0, Math.min(6, hr + (r() < 0.5 ? -1 : 1) * (1 + Math.floor(r() * 2)))); out.push([t, hr]); } return out; };
+  const cases = [];
+  for (const frame of [16.67, 8.33]) for (const n of [12, 13, 24, 48]) for (const per of [1, 2, 6]) cases.push([`${n} hours, one every ${per} frames of ${frame} ms`, uniform(n, per * frame), frame]);
+  cases.push(['a drag that speeds up', speeding(), 16.67]);
+  for (let sd = 1; sd <= 4; sd++) cases.push([`taps ${sd}`, taps(sd), 16.67]);
+  for (const [name, seq, frame] of cases) {
+    const b = washBlend(420, 12, join), hr = new Map(), H = k => { if (!hr.has(k)) hr.set(k, { k, vec: { k } }); return hr.get(k); };
+    b.add(H(seq[0][1]), 0);
+    let i = 1, prev = null, prevWash = null, worst = 0, washWorst = 0, most = 0;
+    for (let t = 0; t <= seq.at(-1)[0] + 600; t += frame) {
+      while (i < seq.length && seq[i][0] <= t) b.add(H(seq[i++][1]), t);
+      const list = b.at(t).list, m = marksFrom(list);
+      assert.equal(m.at(-1)[0], list.at(-1)[0], `${name}: the newest is the wash's`);
+      assert.ok(Math.abs(m.reduce((x, y) => x + y[1], 0) - 1) < 1e-9, `${name}: the shares add up to one`);
+      if (prev) { worst = Math.max(worst, tv(prev, m)); washWorst = Math.max(washWorst, tv(prevWash, list)); }
+      prev = m; prevWash = list; most = Math.max(most, m.length);
     }
-    assert.ok(worst <= 0.15, `${stepMs} ms steps: the largest one-frame change is ${worst.toFixed(3)}`);
-    assert.ok(most <= 8, `${stepMs} ms steps: ${most} hours at most`);
+    assert.ok(worst <= washWorst + 0.035, `${name}: the largest one-frame change is ${worst.toFixed(3)}, the colour's own ${washWorst.toFixed(3)}`);
+    assert.ok(worst <= 0.25, `${name}: ${worst.toFixed(3)}`);
+    assert.ok(most <= 13, `${name}: ${most} hours at most`);
   }
 });
 

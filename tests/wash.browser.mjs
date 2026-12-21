@@ -431,17 +431,17 @@ test('High: through a fast run of hour changes the streaks and arrows follow the
       // The newest hour is the wash's (and the bar's).
       assert.equal(x.marks.at(-1)[0], x.hour, `${name} at ${x.t} ms: the newest hour`);
       for (const [k] of x.marks) assert.ok(ks.has(k), `${name} at ${x.t} ms: hour ${k} is on the wash (${JSON.stringify(x.wash)})`);
-      // Each hour going out is at the wash's own share (those with 3% or more,
-      // eight hours at most); the newest has the rest.
+      // Every hour going out with 3% or more of the wash is followed, and
+      // each hour (the newest too) in proportion to its share of the wash.
       const olds = x.marks.slice(0, -1);
-      for (const [k, sh] of olds) {
-        const w = x.wash.find(e => e[0] === k)[1];
-        assert.ok(Math.abs(sh - w) < 0.002 && w > 0.029, `${name} at ${x.t} ms: hour ${k} at ${sh}, the wash's ${w}`);
-      }
       const big = x.wash.slice(0, -1).filter(w => w[0] != null && w[1] > 0.031).map(w => w[0]);
-      if (big.length <= 7) for (const k of big) assert.ok(olds.some(m => m[0] === k), `${name} at ${x.t} ms: hour ${k} is followed (${JSON.stringify(x.marks)})`);
-      const want = 1 - olds.reduce((a, m) => a + m[1], 0);
-      assert.ok(Math.abs(x.marks.at(-1)[1] - want) < 0.002, `${name} at ${x.t} ms: the newest hour's share ${x.marks.at(-1)[1]} against ${want.toFixed(4)}`);
+      for (const k of big) assert.ok(olds.some(m => m[0] === k), `${name} at ${x.t} ms: hour ${k} is followed (${JSON.stringify(x.marks)})`);
+      const washOf = k => x.wash.find(e => e[0] === k)[1];
+      const tot = x.wash.at(-1)[1] + olds.reduce((a, m) => a + washOf(m[0]), 0);
+      for (const [k, sh] of [...olds, x.marks.at(-1)]) {
+        const w = k === x.marks.at(-1)[0] ? x.wash.at(-1)[1] : washOf(k);
+        assert.ok(Math.abs(sh - w / tot) < 0.003 && (k === x.marks.at(-1)[0] || w > 0.029), `${name} at ${x.t} ms: hour ${k} at ${sh}, the wash's ${w} of ${tot.toFixed(4)}`);
+      }
       if (x.marks.length > 1) two++;
       // Once the wash has let it go, the hour the run began on is gone from the marks too.
       if (x.t >= 540) assert.ok(!x.marks.some(m => m[0] === 0), `${name} at ${x.t} ms: hour 0 is no longer followed (${JSON.stringify(x.marks)})`);

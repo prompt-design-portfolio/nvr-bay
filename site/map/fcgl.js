@@ -237,22 +237,23 @@ export function washBlend(ms, max, join) {
   };
 }
 // The hours the streaks and arrows follow on High, from the wash's hours on
-// screen (washBlend at(): [[hour, share], ...], the newest last, the shares
-// adding up to one): each hour going out that has a flow of its own (`vec`;
-// hours merged into one have none) and a share of at least `cut`, at its
-// own share, and the newest with the rest. So an hour's weight in the marks
-// changes only as the wash's share does, and an hour leaves the marks with
-// at most `cut` of it. `max` hours at most (the strongest of those going
-// out), so the arrows' work stays bounded.
-export function marksFrom(list, max = 8, cut = 0.03) {
+// screen (washBlend at(): [[hour, share], ...], the newest last): the newest,
+// and each hour going out that has a flow (`vec`; two hours the wash joined
+// into one keep the stronger one's) and a share of at least `cut`, their
+// shares made to add up to one. So the marks' hours change as the wash's
+// shares do: in tests, never more than about 0.03 a frame beyond the wash's
+// own change, where choosing hours afresh moved all the weight at once.
+// `max` hours at most (the strongest going out); the default, one more than
+// the wash keeps (HI_MAX), never binds there.
+export function marksFrom(list, max = 13, cut = 0.03) {
   const last = list.length - 1;
   let old = [];
   for (let i = 0; i < last; i++) { const e = list[i]; if (e[0]?.vec && e[1] >= cut) old.push(i); }
   if (old.length > max - 1) old = old.sort((a, b) => list[b][1] - list[a][1]).slice(0, max - 1).sort((a, b) => a - b);
-  let rest = 1;
-  const out = old.map(i => { rest -= list[i][1]; return [list[i][0], list[i][1]]; });
-  out.push([list[last][0], Math.max(0, rest)]);
-  return out;
+  let tot = list[last][1];
+  for (const i of old) tot += list[i][1];
+  if (!(tot > 0)) return [[list[last][0], 1]];
+  return [...old.map(i => [list[i][0], list[i][1] / tot]), [list[last][0], list[last][1] / tot]];
 }
 
 // Is the layer drawing too slowly? ms: the last frame times (90 of them,
@@ -413,10 +414,13 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   let hiP = null, hiGl = null, hiFail = false, hiVao = null, hiTex = null, hiSize = '', hiBuf = null, hiLast = null;
   let hiGapCfg = null, hiUsed = 'standard', hiShown = [], hiOp = 1;
   const HI_MAX = 12;   // hours fading out at once (see washBlend)
+  // Two hours joined into one keep the flow (and number) of the stronger,
+  // so the streaks and arrows keep following them (marksFrom).
   const hb = washBlend(MIX_MS, HI_MAX, list => {
     const n = B.w * B.h, out = washCompose(list, cfg.field, cfg.vmax, n, new Float32Array(2 * n)), v = new Float32Array(n), a = new Float32Array(n);
     for (let i = 0; i < n; i++) { v[i] = out[2 * i]; a[i] = out[2 * i + 1]; }
-    return { blend: true, v, a };
+    const big = list[0][1] >= list[1][1] ? list[0][0] : list[1][0];
+    return { blend: true, v, a, vec: big?.vec ?? null, k: big?.k ?? null };
   });
   const hiOn = () => !!gl && !hiFail && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext && fx('wash');
   const hiBusy = () => hiOn() && !reducedNow() && hb.busy();
@@ -880,7 +884,9 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     const moves = !still ? [[true, 1]] : g < 1 ? [[true, 1 - g], [false, g]] : [[false, 1]];
     const fine = Math.min(latNow, f < 1 ? latPrev : latNow);
     const need = (Math.ceil((v.e - v.w) / fine) + 2) * (Math.ceil((v.n - v.s) / (fine * 0.78)) + 2) * 3 * 8 * hours.length * steps.length * moves.length;
-    if (segData.length < need) segData = new Float32Array(need);
+    // Grown for a fast drag (many hours at once), it is given back once it
+    // is four times what is needed.
+    if (segData.length < need || (segData.length > 4 * need && segData.length > 1 << 18)) segData = new Float32Array(need);
     let n = 0, before = 0;
     for (const [mv, wm] of moves) for (const [vx, wh] of hours) for (const [st, ws] of steps) {
       const ww = wm * wh * ws * w;
