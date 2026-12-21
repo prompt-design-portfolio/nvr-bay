@@ -8,7 +8,7 @@
 // and the hours the High streaks and arrows follow, taken from it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mono, washAt, ease, fadeShares, washCompose, washBlend, marksFrom } from '../site/map/fcgl.js';
+import { mono, washAt, ease, fadeShares, washCompose, washBlend, marksFrom, joinedFlow } from '../site/map/fcgl.js';
 
 // A small repeatable random source, so a failure can be run again.
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -239,13 +239,15 @@ test('the High streaks and arrows follow the wash\'s hours, each at its own shar
 });
 
 test('a dragged or tapped time bar: the streaks and arrows change hours as the colour does, never all at once', () => {
-  // The wash's own hours, read every frame, against the marks' hours: the
-  // largest one-frame change in their weights by hour (half the sum of the
-  // changes). Two hours the wash joins (past 12 going out) keep the
-  // stronger one's flow and number, as in fcgl.js. Choosing hours afresh
-  // each frame (the first Stage 4 fix) moved up to all the weight at once;
-  // dropping joined hours, up to 0.61 to 1.0 in a fast drag.
-  const join = list => { const big = list[0][1] >= list[1][1] ? list[0][0] : list[1][0]; return { blend: true, of: list, vec: big.vec, k: big.k }; };
+  // The largest one-frame change in the marks' weights by hour (half the sum
+  // of the changes), against the colour's own: its true mix of hours, an
+  // hour the wash joined (past 12 going out) spread over the hours in it.
+  // The join is fcgl.js's own (joinedFlow). Choosing hours afresh each
+  // frame (the first Stage 4 fix) moved up to all the weight at once;
+  // dropping joined hours, 0.61 to 1.0 in a fast drag.
+  const join = list => ({ blend: true, of: list, ...joinedFlow(list) });
+  const spread = (src, w, m) => { if (src.of) for (const [s, f] of src.of) spread(s, w * f, m); else m.set(src.k, (m.get(src.k) || 0) + w); return m; };
+  const colour = list => { const m = new Map(); for (const [s, w] of list) spread(s, w, m); return [...m].map(([k, w]) => [{ k }, w]); };
   const tv = (p, q) => { const m = new Map(); for (const [s, w] of p) m.set(s.k, (m.get(s.k) || 0) - w); for (const [s, w] of q) m.set(s.k, (m.get(s.k) || 0) + w); let x = 0; for (const v of m.values()) x += Math.abs(v); return x / 2; };
   const uniform = (n, step) => Array.from({ length: n + 1 }, (_, k) => [k * step, k]);
   const speeding = () => { let t = 0; const s = [[0, 0]]; [1, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 2].forEach((g, k) => { t += g * 16.67; s.push([t, k + 1]); }); return s; };
@@ -255,22 +257,35 @@ test('a dragged or tapped time bar: the streaks and arrows change hours as the c
   for (const frame of [16.67, 8.33]) for (const n of [12, 13, 24, 48]) for (const per of [1, 2, 6]) cases.push([`${n} hours, one every ${per} frames of ${frame} ms`, uniform(n, per * frame), frame]);
   cases.push(['a drag that speeds up', speeding(), 16.67]);
   for (let sd = 1; sd <= 4; sd++) cases.push([`taps ${sd}`, taps(sd), 16.67]);
+  let joinsSeen = 0;
   for (const [name, seq, frame] of cases) {
     const b = washBlend(420, 12, join), hr = new Map(), H = k => { if (!hr.has(k)) hr.set(k, { k, vec: { k } }); return hr.get(k); };
     b.add(H(seq[0][1]), 0);
-    let i = 1, prev = null, prevWash = null, worst = 0, washWorst = 0, most = 0;
+    let i = 1, prev = null, prevC = null, worst = 0, colourWorst = 0, most = 0, joined = false;
     for (let t = 0; t <= seq.at(-1)[0] + 600; t += frame) {
       while (i < seq.length && seq[i][0] <= t) b.add(H(seq[i++][1]), t);
-      const list = b.at(t).list, m = marksFrom(list);
+      const list = b.at(t).list, m = marksFrom(list), c = colour(list);
+      if (list.some(e => e[0].of)) joined = true;
       assert.equal(m.at(-1)[0], list.at(-1)[0], `${name}: the newest is the wash's`);
       assert.ok(Math.abs(m.reduce((x, y) => x + y[1], 0) - 1) < 1e-9, `${name}: the shares add up to one`);
-      if (prev) { worst = Math.max(worst, tv(prev, m)); washWorst = Math.max(washWorst, tv(prevWash, list)); }
-      prev = m; prevWash = list; most = Math.max(most, m.length);
+      if (prev) { worst = Math.max(worst, tv(prev, m)); colourWorst = Math.max(colourWorst, tv(prevC, c)); }
+      prev = m; prevC = c; most = Math.max(most, m.length);
     }
-    assert.ok(worst <= washWorst + 0.035, `${name}: the largest one-frame change is ${worst.toFixed(3)}, the colour's own ${washWorst.toFixed(3)}`);
-    assert.ok(worst <= 0.25, `${name}: ${worst.toFixed(3)}`);
+    if (joined) joinsSeen++;
+    if (!joined) assert.ok(worst <= colourWorst + 0.035, `${name}: the largest one-frame change is ${worst.toFixed(3)}, the colour's own ${colourWorst.toFixed(3)}`);
+    else assert.ok(worst <= 0.27, `${name}, with hours joined: the largest one-frame change is ${worst.toFixed(3)} (the colour's own ${colourWorst.toFixed(3)})`);
     assert.ok(most <= 13, `${name}: ${most} hours at most`);
   }
+  assert.ok(joinsSeen >= 6, `the wash joined hours in ${joinsSeen} of the cases`);
+});
+
+test('two hours the wash joins keep the stronger one\'s flow and number', () => {
+  const a = { k: 4, vec: { k: 4 } }, b = { k: 5, vec: { k: 5 } };
+  assert.deepEqual(joinedFlow([[a, 0.6], [b, 0.4]]), { vec: a.vec, k: 4 });
+  assert.deepEqual(joinedFlow([[a, 0.3], [b, 0.7]]), { vec: b.vec, k: 5 });
+  // A joined hour joined again: its flow carries on.
+  const ab = { blend: true, ...joinedFlow([[a, 0.6], [b, 0.4]]) };
+  assert.deepEqual(joinedFlow([[ab, 0.8], [b, 0.2]]), { vec: a.vec, k: 4 });
 });
 
 test('a dragged slider: the streaks and arrows leave the hour the drag began on, as the wash does', () => {
