@@ -253,17 +253,20 @@ export function joinParts(list) {
 // the colour shows, an hour the wash joined spread back into the hours in
 // it (joinParts) and an hour shown twice counted once, each at its share of
 // the colour. An hour going out with no flow (`vec`) is left out, and one
-// under `cut` fades out of the marks as its share falls to half of that (so
-// none leaves at once). `max` hours at most: the newest and the strongest
-// going out (the cost of the streaks grows with the hours). The shares are
-// made to add up to one. So the marks' hours change as the colour's do:
-// choosing two hours afresh each frame, as the first Stage 4 fix did, moved
-// all the weight at once. In tests (tests/wash.test.mjs) the marks' weights
-// move at most 0.05 more in a frame than the colour's own, in drags and taps
-// at 20 to 120 frames a second, except where more than 12 hours going out
-// are each 3% of the colour or more (drags faster than about 45 hours a
-// second; the slider moves at most one hour a frame): there the weakest are
-// let go, and up to about 0.13 of the weight moves at once between them.
+// under `cut` fades out of the marks as its share falls to half of that.
+// `max` hours at most: the newest and the strongest going out (the cost of
+// the streaks grows with the hours). The shares are made to add up to one.
+// So the marks' hours change as the colour's do: choosing two hours afresh
+// each frame, as the first Stage 4 fix did, moved all the weight at once.
+// In tests (tests/wash.test.mjs) the marks' weights move at most 0.05 more
+// in a frame than the colour's own, in drags and taps at 20 to 120 frames a
+// second, while no more than 12 hours going out are over half of `cut`.
+// Past that (fast drags, from about 15 hours a second when uneven) the
+// weakest are let go, and as many are at much the same share, which ones
+// can change from frame to frame: up to about 0.23 of the weight moved at
+// once between them in a wider search, between hours a few apart. A cap of
+// 24 would keep that under 0.05, at twice the streaks' work while the hour
+// changes.
 export function marksFrom(list, max = 13, cut = 0.03) {
   const last = list.length - 1, newest = list[last][0], w = new Map();
   let wn = list[last][1];

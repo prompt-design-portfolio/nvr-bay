@@ -269,6 +269,11 @@ const taps = seed => { let s = seed, t = 0, hr = 3; const r = () => (s = (s * 16
 // Frame times: steady, or a phone that sometimes misses a refresh.
 const steady = ms => () => ms;
 const missing = seed => { let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; return () => (r() < 0.4 ? 33.33 : r() < 0.1 ? 50 : 16.67); };
+// A fast screen that sometimes misses a refresh (miss: the chance), and a
+// drag that moves the hour on only some frames (q: the chance), as a thumb
+// does: hours that come at uneven gaps leave many going out at much the
+// same share.
+const uneven = (seed, ms, miss, q) => { let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; return [() => (r() < miss ? 2 * ms : ms), () => r() < q]; };
 function marksCases() {
   const cases = [];
   for (const [fname, ms] of [['8.33', 8.33], ['16.67', 16.67], ['33.33', 33.33], ['33.35', 33.35], ['50', 50]]) {
@@ -278,14 +283,18 @@ function marksCases() {
     for (let sd = 1; sd <= 40; sd++) cases.push([`taps ${sd}, frames of ${fname} ms`, taps(sd), steady(ms)]);
   }
   for (let sd = 1; sd <= 12; sd++) for (const n of [24, 48]) cases.push([`${n} hours, one a frame, missed refreshes ${sd}`, null, missing(sd), n]);
+  for (let sd = 1; sd <= 6; sd++) for (const ms of [8.33, 11.11, 16.67]) for (const miss of [0, 0.2]) for (const q of [1, 0.5, 0.25]) {
+    const [fr, adv] = uneven(sd * 7919 + Math.round(ms * 100), ms, miss, q);
+    cases.push([`48 hours on ${q * 100}% of frames of ${ms} ms, ${miss * 100}% missed, ${sd}`, null, fr, 48, adv]);
+  }
   return cases;
 }
 // Play a case: each frame, the wash's list, the marks (marksFrom) and the colour's own mix.
-function play([name, seq, frame, n]) {
+function play([name, seq, frame, n, adv]) {
   const b = washBlend(420, 12, pageJoin), hr = new Map(), H = k => { if (!hr.has(k)) hr.set(k, { k, vec: { k } }); return hr.get(k); };
   const out = [];
   let t = 0, i = 1;
-  if (!seq) { b.add(H(0), 0); for (let k = 1; k <= n; k++) { t += frame(); b.add(H(k), t); const { list } = b.at(t); out.push({ t, list }); } for (let e = t + 600; t < e;) { t += frame(); out.push({ t, list: b.at(t).list }); } }
+  if (!seq) { b.add(H(0), 0); for (let k = 1; k <= n;) { t += frame(); if (!adv || adv()) b.add(H(k++), t); out.push({ t, list: b.at(t).list }); } for (let e = t + 600; t < e;) { t += frame(); out.push({ t, list: b.at(t).list }); } }
   else { b.add(H(seq[0][1]), 0); for (; t <= seq.at(-1)[0] + 600; t += frame()) { while (i < seq.length && seq[i][0] <= t) b.add(H(seq[i++][1]), t); out.push({ t, list: b.at(t).list }); } }
   return out.map(f => ({ ...f, m: marksFrom(f.list), c: colourMix(f.list), joined: f.list.some(e => e[0].of) }));
 }
@@ -319,9 +328,14 @@ test('a dragged or tapped time bar: the streaks and arrows change hours as the c
   // sum of the changes) beyond the colour's own change in the same frame.
   // Choosing two hours afresh each frame (the first Stage 4 fix) moved up to
   // all the weight at once; following a joined hour as one, up to 0.36.
-  // Past 12 strong hours going out (capped), the weakest are let go.
+  // Where more than 12 hours going out are over 1.5% of the colour (the
+  // marks' cap: capped), the weakest are let go, and in a fast uneven drag
+  // many hours are at much the same share, so which are let go can change
+  // from one frame to the next: up to 0.23 moved at once in a wider search
+  // (1200 drags, 8 to 33 ms frames); a cap of 24 hours would keep it under
+  // 0.05 but double the streaks' work while the hour changes.
   const worst = { free: [0, ''], capped: [0, ''] };
-  const strong = f => [...f.c].filter(([x, w]) => w >= 0.03 && x !== f.list.at(-1)[0]).length > 12;
+  const strong = f => [...f.c].filter(([x, w]) => w > 0.015 && x !== f.list.at(-1)[0]).length > 12;
   for (const c of marksCases()) {
     let prev = null;
     for (const f of play(c)) {
@@ -330,9 +344,9 @@ test('a dragged or tapped time bar: the streaks and arrows change hours as the c
       prev = { m, c: f.c, cap };
     }
   }
-  t.diagnostic(`beyond the colour's own change in a frame: ${worst.free[0].toFixed(4)} (${worst.free[1]}); with more than 12 strong hours going out ${worst.capped[0].toFixed(4)} (${worst.capped[1]})`);
+  t.diagnostic(`beyond the colour's own change in a frame: ${worst.free[0].toFixed(4)} (${worst.free[1]}); with more than 12 hours over 1.5% going out ${worst.capped[0].toFixed(4)} (${worst.capped[1]})`);
   assert.ok(worst.free[0] <= 0.05, `the marks moved ${worst.free[0].toFixed(4)} more than the colour in one frame (${worst.free[1]})`);
-  assert.ok(worst.capped[0] <= 0.14, `with more than 12 strong hours going out, ${worst.capped[0].toFixed(4)} (${worst.capped[1]})`);
+  assert.ok(worst.capped[0] <= 0.25, `with more than 12 hours over 1.5% going out, ${worst.capped[0].toFixed(4)} (${worst.capped[1]})`);
 });
 
 test('two hours the wash joins: the hours in them at their shares, and the stronger one\'s number', () => {

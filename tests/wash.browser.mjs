@@ -432,15 +432,18 @@ test('High: through a fast run of hour changes the streaks and arrows follow the
       assert.equal(x.marks.at(-1)[0], x.hour, `${name} at ${x.t} ms: the newest hour`);
       for (const [k] of x.marks) assert.ok(ks.has(k), `${name} at ${x.t} ms: hour ${k} is on the wash (${JSON.stringify(x.wash)})`);
       // Every hour going out with 3% or more of the wash is followed, and
-      // each hour (the newest too) in proportion to its share of the wash.
+      // each hour (the newest too) in proportion to its share of the wash;
+      // one between 3% and 1.5% fades out of the marks as its share falls
+      // (fcgl.js marksFrom).
       const olds = x.marks.slice(0, -1);
       const big = x.wash.slice(0, -1).filter(w => w[0] != null && w[1] > 0.031).map(w => w[0]);
       for (const k of big) assert.ok(olds.some(m => m[0] === k), `${name} at ${x.t} ms: hour ${k} is followed (${JSON.stringify(x.marks)})`);
       const washOf = k => x.wash.find(e => e[0] === k)[1];
-      const tot = x.wash.at(-1)[1] + olds.reduce((a, m) => a + washOf(m[0]), 0);
+      const eff = w => (w >= 0.03 ? w : w > 0.015 ? w * (w - 0.015) / 0.015 : 0);
+      const tot = x.wash.at(-1)[1] + x.wash.slice(0, -1).reduce((a, w) => a + eff(w[1]), 0);
       for (const [k, sh] of [...olds, x.marks.at(-1)]) {
-        const w = k === x.marks.at(-1)[0] ? x.wash.at(-1)[1] : washOf(k);
-        assert.ok(Math.abs(sh - w / tot) < 0.003 && (k === x.marks.at(-1)[0] || w > 0.029), `${name} at ${x.t} ms: hour ${k} at ${sh}, the wash's ${w} of ${tot.toFixed(4)}`);
+        const w = k === x.marks.at(-1)[0] ? x.wash.at(-1)[1] : eff(washOf(k));
+        assert.ok(Math.abs(sh - w / tot) < 0.003 && (k === x.marks.at(-1)[0] || washOf(k) > 0.0149), `${name} at ${x.t} ms: hour ${k} at ${sh}, the wash's ${washOf(k)} (${w.toFixed(4)} in the marks) of ${tot.toFixed(4)}`);
       }
       if (x.marks.length > 1) two++;
       // Once the wash has let it go, the hour the run began on is gone from the marks too.
