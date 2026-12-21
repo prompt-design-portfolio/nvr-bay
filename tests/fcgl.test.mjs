@@ -6,7 +6,7 @@
 // tests/streaks.browser.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blend, slowWindow } from '../site/map/fcgl.js';
+import { blend, slowWindow, refreshFrom } from '../site/map/fcgl.js';
 import { MOVING } from '../site/map/quality.js';
 import { blendInto, hiCount, pulse, overAlpha, TRAILS } from '../site/map/fctrails.js';
 
@@ -125,4 +125,31 @@ test('too slow on High: judged against the frames the layer asks for on this scr
   assert.equal(slowWindow(all(34.9), hi, 1000 / 165).slow, false);
   assert.equal(slowWindow(all(35.1), hi, 1000 / 165).slow, true);
   assert.equal(slowWindow(all(40), hi, 1000 / 75).line, 42);
+  // Frames the map drew of its own accord (it moves, so it draws on every
+  // refresh) are judged by the page's line, 35 ms, whatever the screen.
+  const still = all(true), moving = all(false);
+  assert.equal(slowWindow(all(40), hi, 1000 / 75, still).slow, false, '75 Hz, asked frames of 40 ms hold');
+  assert.equal(slowWindow(all(40), hi, 1000 / 75, moving).slow, true, '75 Hz, 40 ms frames while the map moves are slow');
+  assert.equal(slowWindow(all(40), hi, 1000 / 75, moving).line, 35);
+  assert.equal(slowWindow(all(34), hi, 1000 / 75, moving).slow, false);
+  // Mostly: more than half of the frames.
+  assert.equal(slowWindow(all(40), hi, 1000 / 75, [...all(true, 46), ...all(false, 44)]).line, 42);
+  assert.equal(slowWindow(all(40), hi, 1000 / 75, [...all(true, 45), ...all(false, 45)]).line, 35);
+  // Standard: as before, whatever the frames.
+  assert.equal(slowWindow(all(45), null, 1000 / 75, moving).slow, false);
+});
+
+test('the screen\'s refresh time, from the layer loop\'s refreshes while the map is still', () => {
+  const all = (x, n) => Array(n).fill(x);
+  assert.equal(refreshFrom([]), 1000 / 60, '60 Hz until 8 are known');
+  assert.equal(refreshFrom(all(13.3, 7)), 1000 / 60);
+  assert.ok(Math.abs(refreshFrom(all(1000 / 75, 30)) - 1000 / 75) < 1e-9, '75 Hz');
+  assert.ok(Math.abs(refreshFrom([...all(1000 / 120, 30), ...all(1000 / 60, 30)]) - 1000 / 120) < 1e-9, '120 Hz with some slower refreshes');
+  // A slow phone: each frame the layer asks for costs 2 refreshes or more,
+  // but the refresh that asks is light, so half the times are one refresh.
+  const slowPhone = []; for (let i = 0; i < 30; i++) slowPhone.push(1000 / 60, 50);
+  assert.ok(Math.abs(refreshFrom(slowPhone) - 1000 / 60) < 1e-9, 'a slow phone at 60 Hz');
+  // Kept between 4 and 21 ms.
+  assert.equal(refreshFrom(all(41.7, 30)), 1000 / 48);
+  assert.equal(refreshFrom(all(2, 30)), 4);
 });
