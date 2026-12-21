@@ -643,7 +643,9 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
     drewGpu = false;
     if (hi && !fx('streaks')) dropHi();   // stepped down since the last frame
     const moving = !still && cfg.mode === 'streaks';
-    if (moving && !hiReady()) return false;
+    // Reduced motion, asked for while the page is open: the High streaks go
+    // at once and the Standard ones carry on, as before Stage 4.
+    if (moving && (reducedNow() || !hiReady())) { if (hi && reducedNow()) dropHi(); return false; }
     const fxMarks = fx('marks') && !reducedNow();
     if (!moving && !fxMarks) return false;
     const c = map.getCenter(), cx = merX(c.lng), cy = merY(c.lat);
