@@ -105,3 +105,24 @@ test('too slow: as before Stage 4 on Standard (under 20 a second), and the page\
   assert.equal(slowWindow(all(40), win([[true, 45], [false, 45]])).slow, false);
   assert.ok(Math.abs(slowWindow(win([[20, 45], [60, 45]]), hi).avg - 40) < 1e-9);
 });
+
+test('too slow on High: judged against the frames the layer asks for on this screen, so no fast screen is called slow', () => {
+  const all = (x, n = 90) => Array(n).fill(x), hi = all(true);
+  // The layer asks for a frame on the first refresh at least 30 ms after the
+  // last (fcgl.js loop()), so a healthy frame lasts a whole number of refreshes.
+  for (const hz of [48, 50, 60, 72, 75, 85, 90, 100, 120, 144, 165, 240]) {
+    const tick = 1000 / hz, n = Math.ceil(30 / tick - 1e-9), healthy = n * tick;
+    assert.equal(slowWindow(all(healthy), hi, tick).slow, false, `${hz} Hz: a steady ${healthy.toFixed(1)} ms holds`);
+    // At 100 Hz the clock's jitter can make it one refresh more.
+    if (hz === 100) assert.equal(slowWindow(all(healthy + tick), hi, tick).slow, false, '100 Hz: 40 ms holds');
+    // One refresh later than asked, where that is over the page's line (35 ms), is slow.
+    const late = (n + (hz === 100 ? 2 : 1)) * tick;
+    if (late > 35) assert.equal(slowWindow(all(late), hi, tick).slow, true, `${hz} Hz: a steady ${late.toFixed(1)} ms is slow`);
+    // Standard: as before, only the average over 50 ms.
+    assert.equal(slowWindow(all(healthy), null, tick).slow, false);
+  }
+  // Never below the page's own line.
+  assert.equal(slowWindow(all(34.9), hi, 1000 / 165).slow, false);
+  assert.equal(slowWindow(all(35.1), hi, 1000 / 165).slow, true);
+  assert.equal(slowWindow(all(40), hi, 1000 / 75).line, 42);
+});

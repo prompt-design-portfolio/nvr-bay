@@ -253,14 +253,23 @@ export function marksFrom(list) {
 // Is the layer drawing too slowly? ms: the last frame times (90 of them,
 // oldest first); costly: for each, whether the frame before it drew a
 // costly High path (the High streaks or the High wash), or null to judge
-// them as before Stage 4. { high: drawn mostly the High way, avg, slow }.
+// them as before Stage 4; tick: the screen's refresh time (loop()).
+// { high: drawn mostly the High way, avg, line, slow }.
 // Slow, as before Stage 4: under 20 frames a second on average (over
-// 50 ms). Drawn the High way, also the page's own line while the map moves
-// (quality.js MOVING): a median frame over 35 ms.
-export function slowWindow(ms, costly) {
+// 50 ms). Drawn the High way, also a median frame over `line`: the page's
+// own line while the map moves (quality.js MOVING, 35 ms), or, where the
+// screen makes the frames the layer asks for longer than that, 2 ms over
+// them. The layer asks for a frame on the first refresh at least ASK_MS
+// after the last (loop()), so a healthy frame lasts a whole number of
+// refreshes: 33 ms at 60 Hz, but 40 ms at 75 Hz, and 30 or 40 ms at 100 Hz
+// (the clock's jitter decides).
+export const ASK_MS = 30;
+export function slowWindow(ms, costly, tick = 1000 / 60) {
   const avg = ms.reduce((a, b) => a + b, 0) / ms.length;
   const high = !!costly && costly.filter(Boolean).length * 2 > costly.length;
-  return { high, avg, slow: avg > 50 || (high && quantile(ms, 0.5) > MOVING.med) };
+  const asked = tick * Math.ceil(ASK_MS / tick + 0.02);
+  const line = Math.max(MOVING.med, asked + 2);
+  return { high, avg, line, slow: avg > 50 || (high && quantile(ms, 0.5) > line) };
 }
 
 const TRAIL = 14;          // points kept behind each particle's head
@@ -678,11 +687,11 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // wash the page steps down at once (layerStrike).
   function watchSpeed() {
     if (hold || still || !running() || frameMs.length < 90) return;
-    const w = slowWindow(frameMs.slice(-90), fixed ? null : costly.slice(-90));
+    const w = slowWindow(frameMs.slice(-90), fixed ? null : costly.slice(-90), refresh());
     if (!w.slow) return;
     frameMs.length = 0;
-    if (w.high) { if (drewGpu) hiStrike(); else layerStrike(w.avg); return; }
-    if (drewGpu && hiStrike()) return;
+    if (w.high) { if (drewGpu) hiStrike(w.avg); else layerStrike(w.avg); return; }
+    if (drewGpu && hiStrike(w.avg)) return;
     slow++; if (slow >= 2) onSlow?.();
   }
 
@@ -774,7 +783,7 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // first strike (fewer streaks; the next strike makes them still). The page
   // is asked once this frame is drawn: a step down changes the map's style.
   let asking = false;
-  function hiStrike() {
+  function hiStrike(avg) {
     if (!hiSlow) { hiSlow = 1; return true; }
     if (asking) return true;
     asking = true;
@@ -783,7 +792,8 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
       if (!hi) return;
       const down = onSlowHigh('slow-streaks');
       dropHi();
-      if (!down) { hiOff = 'slow'; slow = 1; fixed = true; }
+      // Today's first strike only if this one was one by today's rule.
+      if (!down) { hiOff = 'slow'; slow = avg > 50 ? 1 : 0; fixed = true; }
       kick();
     }, 0);
     return true;
@@ -912,13 +922,22 @@ export function createFcGl({ getMap, canRun, onSlow, fx = () => false, reducedNo
   // An arrow fade (High) is timed by the clock, so the frame drawn last may
   // come just before its end: when one was running, one more frame is asked
   // for as the loop stops, and that frame draws the end of the fade.
-  let lastAsk = 0, hadFade = false;
+  // ticks: the times between this loop's last refreshes, for the screen's
+  // refresh time (refresh(); slowWindow()). A loop refresh that asks for a
+  // frame does little, so even on a slow phone about half of them come one
+  // refresh apart: the quarter mark finds the screen's own time. Kept
+  // between 4 and 21 ms (240 to 48 Hz; the probe chose High at 50 a second).
+  let lastAsk = 0, hadFade = false, prevT = 0;
+  const ticks = [];
+  const refresh = () => ticks.length < 8 ? 1000 / 60 : Math.min(1000 / 48, Math.max(4, quantile(ticks, 0.25)));
   function loop(t) {
     raf = null;
     const map = getMap(), f = fading();
-    if (!map || !running()) { if (map && hadFade) map.triggerRepaint(); hadFade = false; lastT = 0; return; }
+    if (!map || !running()) { if (map && hadFade) map.triggerRepaint(); hadFade = false; lastT = 0; prevT = 0; return; }
     hadFade = f;
-    if (!(t - lastAsk < 30)) { lastAsk = t; map.triggerRepaint(); }
+    if (prevT && t > prevT) { ticks.push(t - prevT); if (ticks.length > 60) ticks.shift(); }
+    prevT = t;
+    if (!(t - lastAsk < ASK_MS)) { lastAsk = t; map.triggerRepaint(); }
     raf = requestAnimationFrame(loop);
   }
   const kick = () => { const map = getMap(); if (!map) return; map.triggerRepaint(); if (!raf && running()) raf = requestAnimationFrame(loop); };
