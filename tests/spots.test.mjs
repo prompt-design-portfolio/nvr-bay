@@ -111,12 +111,12 @@ test('the owners\u2019 numbers are checked', () => {
     assert.throws(() => checkConfig(bad), JSON.stringify(bad));
 });
 
-test('the committed config: 1,000 in total, 200 by hand, nothing about a person', () => {
+test('the committed config: 1,000 in total, 459 by hand, nothing about a person', () => {
   const text = fs.readFileSync(path.join(ROOT, 'config', 'spots.json'), 'utf8');
   const j = JSON.parse(text);
   assert.deepEqual(Object.keys(j), ['_about', 'total', 'manual', 'online_by_hand']);
   assert.equal(j.total, 1000);
-  assert.equal(j.manual, 200);
+  assert.equal(j.manual, 459, 'raised from 200 by Corey on 21 Dec 2026: other manual sign-ups, to be added later');
   assert.equal(j.online_by_hand, 4, 'set by hand by Corey on 18 Dec 2026 until next month');
   assert.doesNotMatch(text, /@|\+?\d{3}[-. ]\d{3}[-. ]\d{4}/);
 });
