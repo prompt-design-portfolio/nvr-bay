@@ -138,6 +138,7 @@ plan's 16, because the Stage 1 previews the owners judged were rendered at 32.
 | `prep.stripe.interleave_blur_m` | 20: blur of the strip weight | | prep | re-prep and re-render |
 | `prep.stripe.interleave_share` | [0.04, 0.08]: [start, width]: weight `clip((min(f, 1 - f) - start) / width, 0, 1)` | | prep | re-prep and re-render |
 | `prep.stripe.interleave_density` | [0.01, 0.03]: [start, width] of the edge-density weight | | prep | re-prep and re-render |
+| `prep.stripe.measured_cut` | 1: inside interleaved areas, the cut on measured pixels as a share of the cut on interpolated ones. 1 is Stage 1's method (approved): the measured strips' own texture under the cut goes with the stripes, so the area loses about half its fine texture and meets untouched texture at its outline. 0 keeps every measured pixel exactly and leaves more stripe. Figures under the table | 0 to 1 (owners' choice) | prep | re-prep and re-render |
 | `colour` | | | | |
 | `colour.ramp_m` | [0, 1.5, 3.5, 7, 12, 20, 30, 45]: depth stops, metres | | compose | recompose |
 | `colour.ramp_hex` | Stage 1's blues, `#5fa6c4` to `#06152a` (sRGB, lower case) | | compose | recompose |
@@ -171,6 +172,23 @@ plan's 16, because the Stage 1 previews the owners judged were rendered at 32.
 | `verify.render_windows` | 2 | | verify | none |
 | `verify.max_blocks` | 72 | | verify | none |
 | `verify.probe_blocks` | 3: blocks re-rendered first on a new machine | | runner | none |
+
+**`prep.stripe.measured_cut`, measured on 2048-px centres of two real
+windows** (detail under 22 m; "stripe left" is the power left along each
+256-px block's stripe direction; texture is the rms 40 to 160 px inside the
+interleaved area's edge, against 120 and 53 mm outside it and 94 and 51 mm
+there before the step; each cell is Bay Bridge / Tangier):
+
+| `measured_cut` | Stripe left | Texture inside, mm | Detail over 0.5 m kept |
+|---|---|---|---|
+| 1 (default, Stage 1) | 0.14 / 0.05 | 46 / 26 | 0.74 / 0.71 |
+| 0.5 | 0.34 / 0.08 | 65 / 34 | 0.94 / 0.94 |
+| 0 | 0.75 / 0.62 | 86 / 47 | 1.00 / 1.02 |
+
+Whatever the value, the step works only where interpolated strips are
+interleaved with measured ones (about 30% and 40% of the water in these two
+centres, 5 to 12% in three others). Straight swath lines inside modern
+full-coverage surveys, most of the deep water, are left as they are.
 
 `status`, `under_forecast`, `guards`, `gates` and `verify` (`C.RUNTIME_KEYS`)
 do not change a tile: they are left out of the manifest's `settings` and of
@@ -355,7 +373,14 @@ layer is bit-identical every run.
 `S` = 5248 (fine) or 4288 (low). Fills, in order: `prep.fill_px` sigmas,
 then the coarse layer's `filled`, then DRVAL1. Never 0 m in place of a missing
 depth: a water pixel still without one stops the build (exit 1) with its
-position. No stripe filter below `prep.stripe.min_zoom`.
+position. No stripe filter below `prep.stripe.min_zoom`, and above it only
+where NOAA's interpolated strips (`.interpolated`, `.filled`) are interleaved
+with measured ones.
+
+`prep.windows_agree(ctx, level, z, x, y)` (for `verify`) preps the window
+with its halo and with twice the halo, and the next window east (west if that
+one stops), and returns `{"agree": true or false, ...}` with what it
+compared; it writes nothing.
 
 **Every pixel of the region, not only the core, depends on its global position
 alone**: two windows that both cover a pixel give it the same value, bit for

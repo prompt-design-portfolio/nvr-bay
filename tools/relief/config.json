@@ -73,7 +73,8 @@
    "interleave_window_m": 60.0,
    "interleave_blur_m": 20.0,
    "interleave_share": [0.04, 0.08],
-   "interleave_density": [0.01, 0.03]
+   "interleave_density": [0.01, 0.03],
+   "measured_cut": 1.0
   }
  },
  "colour": {
