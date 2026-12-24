@@ -279,7 +279,7 @@ _RENDER_READS = ('grid', 'relief', 'sun', 'sky', 'render', 'samples', 'mesh', 's
 STEPS = (
     dict(name='licence', owner='P4', module='licence', func='gate', per='once', reads=('blank_licence',), needs=(), code=('licence.py',), lock=True),
     dict(name='water', owner='P5', module='water', func='water_tile', per='water', reads=(), needs=(), code=('water.py',), lock=True),
-    dict(name='grid', owner='P5', module='water', func='grid', per='level', reads=(), needs=('water',), code=('water.py',), lock=False),
+    dict(name='grid', owner='P5', module='water', func='grid', per='level', reads=('grid',), needs=('water',), code=('water.py',), lock=False),
     dict(name='coverage', owner='P5', module='water', func='coverage', per='once', reads=('coverage',), needs=('water',), code=('water.py',), lock=False),
     dict(name='coarse', owner='P5', module='water', func='coarse', per='once', reads=('prep.coarse_cell_px', 'prep.coarse_fill_px'), needs=('licence', 'water'), code=('water.py',), lock=True),
     dict(name='prep', owner='P6', module='prep', func='prep_window', per='window', reads=('grid', 'mesh', 'prep'), needs=('licence', 'water', 'coarse'), code=('prep.py',), lock=True),
