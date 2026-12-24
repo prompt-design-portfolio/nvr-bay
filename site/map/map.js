@@ -104,6 +104,8 @@ function highOnly(flag, load, off) {
       }));
     },
     applyBase(x) { b = x; mod?.applyBase(x); },
+    // A forecast colour came on or went off (the seafloor dims under it).
+    forecast() { mod?.forecast?.(); },
     state: () => (mod ? mod.state() : { want: QUALITY.on(flag), base: b, ...off() }),
   };
 }
@@ -120,6 +122,14 @@ const shoreGroups = () => allGroups().filter(g => map?.getSource(`waterfill${SUF
   id: g.id, suf: SUF(g), tiles: g.files.tiles ? new URL(gfile('tiles', g), location.href).href : null, charts: !!(g.files.tiles && map.getSource(`bay${SUF(g)}`)) }));
 const shore = highOnly('shore', () => import('./shore.js').then(({ createShore }) => createShore({ getMap: () => map, quality: QUALITY, groups: shoreGroups })),
   () => ({ groups: {}, failed: [], settled: true, fills: Object.fromEntries(shoreGroups().map(g => [g.suf, map.getSource(`waterfill${g.suf}`).url.split('/').pop()])) }));
+// The sculpted seafloor on the high tier (seafloor.js): NOAA's BlueTopo, lit
+// in Blender and cut into our own tiles (tools/relief/build-relief.py), listed
+// in seafloor/seafloor.json. It goes over the depth shading and under the
+// contours, and dims while a forecast layer is on (the forecast tells it
+// through barChanged), so the forecast's colours still read.
+const forecastOn = () => !!fc.active();
+const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) =>
+  createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn })), () => ({ state: 'off' }));
 // What the visitor was looking at, kept on this device between visits (red
 // team P12): the hour they chose (only while it is still ahead), the open
 // spot, the layers and the Hot Map switch, and the map's position and zoom.
@@ -741,7 +751,7 @@ function initMap() {
   map.on('load', () => {
     applyBase(base);
     // Measure this phone once the map is first still, then the sharp picture (high tier).
-    QUALITY.start(map); imagery.start(); depthShade.start(); shore.start();
+    QUALITY.start(map); imagery.start(); depthShade.start(); shore.start(); seafloor.start();
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
     const sg = spotsGeo();
     map.addSource('spots', { type: 'geojson', data: sg });
@@ -2964,7 +2974,7 @@ const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => ma
   liveReading: (id, kind) => (report?.live ? report.regions.flatMap(g => g.stations).find(s => s.id === id && s.readings?.[kind]?.live)?.readings[kind] || null : null),
   timeline: () => TL,
   // A tap on a column of the forecast table moves the time bar to its hour.
-  pickTime: ms => { const i = TL.indexOf(ms); if (i < 0) return false; if (playing) play(); setTi(i); return true; }, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
+  pickTime: ms => { const i = TL.indexOf(ms); if (i < 0) return false; if (playing) play(); setTi(i); return true; }, barChanged: () => { seafloor.forecast(); if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
   // Where the landmark, city and town names are on screen, so the numbers
@@ -3007,7 +3017,7 @@ let base = ['sat', 'topo', 'chart'].includes(store.get(BASE_KEY)) ? store.get(BA
 function applyBase(b) {
   base = b; if (!map?.getLayer) return;
   const vis = (ids, on) => { for (const id of ALLG(ids)) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
-  imagery.applyBase(b); depthShade.applyBase(b); shore.applyBase(b); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
+  imagery.applyBase(b); depthShade.applyBase(b); shore.applyBase(b); seafloor.applyBase(b); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
   vis(['land4', 'land5'], b === 'chart');
   // Over the satellite, NOAA's coarse chart (band 4) is left out: it runs over
   // land that only the fine chart's land covers. The navy fill covers that water.
@@ -3199,7 +3209,7 @@ window.nvrFly = c => map?.jumpTo({ center: c });
 // For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
 window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 // The quality tier: how it was chosen and every step down (tests, ?quality=probe).
-window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), depth: () => depthShade.state(), shore: () => shore.state(), stepDown: why => QUALITY.stepDown(why) };
+window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), depth: () => depthShade.state(), shore: () => shore.state(), seafloor: () => seafloor.state(), stepDown: why => QUALITY.stepDown(why) };
 // The crossfades (xfade.js): running, how many have ended, the last one.
 window.nvrXfade = { state: () => xf.state() };
 // For the tests: whether the marks fade on this visit, and whether the spot dots have High's paint (Stage 4).

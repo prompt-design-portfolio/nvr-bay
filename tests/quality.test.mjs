@@ -140,10 +140,23 @@ test('on(): every flag is off on standard, on on high, and off when switched off
   assert.throws(() => hi.on('nope'));
 });
 
-test('on(): a visitor saving data gets no extra downloads: no sharper imagery, depth or sharp shoreline', () => {
+test('on(): a visitor saving data gets no extra downloads: no sharper imagery, depth, seafloor or sharp shoreline', () => {
   const q = createQuality({ search: '?quality=high', storage: memory(), saveData: true });
-  for (const f of ['hd', 'underlay', 'depth', 'shore']) assert.equal(q.on(f), false, f);
+  for (const f of ['hd', 'underlay', 'depth', 'seafloor', 'shore']) assert.equal(q.on(f), false, f);
   assert.equal(q.on('grade'), FLAGS.grade);
+});
+
+test('the seafloor is a High flag of its own, next to the depth: on for High, off on Standard, off with ?fx=-seafloor alone', () => {
+  const keys = Object.keys(FLAGS);
+  assert.equal(FLAGS.seafloor, true);
+  assert.equal(keys.indexOf('seafloor'), keys.indexOf('depth') + 1, 'after depth in FLAGS');
+  const hi = createQuality({ search: '?quality=high', storage: memory(), saveData: false });
+  const st = createQuality({ search: '?quality=standard', storage: memory(), saveData: false });
+  assert.equal(hi.on('seafloor'), true); assert.equal(st.on('seafloor'), false);
+  const off = createQuality({ search: '?quality=high&fx=-seafloor', storage: memory(), saveData: false });
+  assert.equal(off.on('seafloor'), false);
+  for (const f of ['depth', 'shore', 'hd']) assert.equal(off.on(f), FLAGS[f], `${f} stays on`);
+  assert.deepEqual(off.info().off, ['seafloor']);
 });
 
 test('stepDown: goes to standard once, saves it, tells listeners, never goes back up', () => {
