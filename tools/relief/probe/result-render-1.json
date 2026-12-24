@@ -1,0 +1,66 @@
+{
+ "cpu": {
+  "model name": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cpu family": "6",
+  "model": "207",
+  "avx": [
+   "avx",
+   "avx2",
+   "avx512_bf16",
+   "avx512_bitalg",
+   "avx512_fp16",
+   "avx512_vbmi2",
+   "avx512_vnni",
+   "avx512_vpopcntdq",
+   "avx512bw",
+   "avx512cd",
+   "avx512dq",
+   "avx512f",
+   "avx512ifma",
+   "avx512vbmi",
+   "avx512vl",
+   "avx_vnni"
+  ],
+  "nproc": 4,
+  "machine": "x86_64",
+  "mem_gb": 15.7
+ },
+ "setup_s": 12,
+ "runs": [
+  {
+   "wall_s": 23.3,
+   "build_s": 1.7,
+   "render_s": 20.4,
+   "px": 1183744,
+   "sha256_float": "7d07f6302b64002193d48a58d10678c1f62ee7231a814ba326affdb34e2f509e",
+   "sha256_8bit": "5cf6b830dfe32c685b6b710b3eb0a596cbbd89a05ba6d2a5f7c6d7fb27500d06",
+   "shape": [
+    1088,
+    1088,
+    3
+   ]
+  },
+  {
+   "wall_s": 23.2,
+   "build_s": 1.6,
+   "render_s": 20.9,
+   "px": 1183744,
+   "sha256_float": "7d07f6302b64002193d48a58d10678c1f62ee7231a814ba326affdb34e2f509e",
+   "sha256_8bit": "5cf6b830dfe32c685b6b710b3eb0a596cbbd89a05ba6d2a5f7c6d7fb27500d06",
+   "shape": [
+    1088,
+    1088,
+    3
+   ]
+  }
+ ],
+ "vs_reference": {
+  "identical": true,
+  "max_abs": 0.0,
+  "mean_abs": 0.0,
+  "p99_abs": 0.0,
+  "levels_8bit_max": 0,
+  "levels_8bit_mean": 0.0,
+  "share_8bit_differ": 0.0
+ }
+}
