@@ -14,9 +14,15 @@ What is checked:
 - the stripe filter takes survey stripes out and keeps scour holes, mounds,
   sand waves and channel walls; the banding filter smooths the stepped facets
   of a sparse survey and leaves a full-coverage survey untouched, bit for bit;
+- NOAA's `.filled` swath-gap fills go to the stripe step, not the banding
+  filter; `prep.stripe.measured_cut` 0 keeps every measured pixel exactly;
+- windows_agree (verify's check) finds windows that agree and ones that do not;
 - the sampler matches an exact bilinear sample, agrees between areas and
   takes the first valid value in lock order;
-- prep_window writes the file C5.7 describes.
+- prep_window writes the file C5.7 describes;
+- on real windows (RELIEF_CACHE and RELIEF_SLOW): the stripe filter leaves at
+  most 0.3 of the stripe direction's power in interleaved areas, measured_cut
+  0 keeps measured pixels, and a `.filled` swath lattice is not smoothed.
 """
 import json
 import math
@@ -54,7 +60,9 @@ IDS = {
     '2': {'coverage': '0', 'bathy_coverage': '0', 'source_survey_id': 'H00002', 'horizontal_uncert_fixed': '50'},
     '3': {'coverage': '1', 'bathy_coverage': '1', 'source_survey_id': 'H00003.interpolated', 'horizontal_uncert_fixed': '5'},
     '4': {'coverage': '1', 'bathy_coverage': '1', 'source_survey_id': 'H00003', 'horizontal_uncert_fixed': '5'},
+    '5': {'coverage': '0', 'bathy_coverage': '0', 'source_survey_id': 'H00001_4m_MLLW_1of3.filled', 'horizontal_uncert_fixed': '1'},
 }
+FILLED_OFF = 0.1   # m: the offset of the .filled strips between modern swaths (World kind 'filled')
 STRIPE = 0.12      # m: the offset of the interpolated strips
 HOLE = (200, 120, 2.5, 6.0)      # row, col, depth (m), radius (px): a scour hole in the modern survey
 MOUND = (300, 380, 2.0, 4.0)     # a mound in the striped survey
@@ -87,8 +95,9 @@ def feature(r, c, f):
 class World:
     """Inputs (the WorkInputs methods) over a synthetic Bay. Positions are
     relative to (BASE_R, BASE_C) at the fine level. kind: 'mixed' (surveys of
-    every kind), 'unsurveyed' (no BlueTopo at all), 'nodepth' (no BlueTopo, no
-    coarse layer, no DRVAL1 in one patch)."""
+    every kind), 'filled' (the same, with .filled strips between the modern
+    survey's swaths), 'unsurveyed' (no BlueTopo at all), 'nodepth' (no
+    BlueTopo, no coarse layer, no DRVAL1 in one patch)."""
 
     def __init__(self, kind='mixed', coarse_value=None):
         self.kind, self.coarse_value = kind, coarse_value
@@ -116,8 +125,11 @@ class World:
         D = np.where(sparse, np.round(D / TERRACE_M) * TERRACE_M, D)
         D = D + 0.01 * (_hash01(np.floor(r).astype(np.int64), np.floor(c).astype(np.int64)) - 0.5)
         contrib[modern] = 1; contrib[sparse] = 2; contrib[striped & interp] = 3; contrib[striped & ~interp] = 4
+        if self.kind == 'filled':   # NOAA's .filled strips between the modern survey's swaths
+            fl = modern & ((np.floor(c / 6.0) % 2) == 1)
+            D = np.where(fl, D + FILLED_OFF, D); contrib[fl] = 5
         gap = (r >= 500) & (r < 530) & (c >= 100) & (c < 140)
-        none = gap | (self.kind != 'mixed')
+        none = gap | (self.kind not in ('mixed', 'filled'))
         elev = np.where(none, np.nan, -D).astype(np.float32)
         contrib[none] = 0
         return elev, contrib, {'tiles': 1}
@@ -251,11 +263,21 @@ class Halo(unittest.TestCase):
     def test_small_halo_refused(self):
         c, w = cfg(), World()
         r0, c0, _ = region('fine', 0, 0, 256)
-        for h in (0, 192, 250, 300):
+        for h in (0, 192, 250, 300, np.int64(192), 512.0, True, '512'):
             with self.assertRaises(C.BuildStop) as e:
                 P.prep_region(w, c, 'fine', r0, c0, 256, halo=h)
             self.assertEqual(e.exception.code, C.EXIT_USAGE)
             self.assertIn('halo', e.exception.message)
+
+    def test_numpy_halo_accepted(self):
+        """The prep file stores the halo as int64: twice a stored halo must work."""
+        c, w = cfg(), World()
+        r0, c0, _ = region('fine', 0, 0, 256)
+        a = P.prep_region(w, c, 'fine', r0, c0, 256, halo=512)
+        b = P.prep_region(w, c, 'fine', r0, c0, 256, halo=np.int64(512))
+        self.assertEqual(C.array_sha256(a['depth']), C.array_sha256(b['depth']))
+        self.assertIs(type(b['halo']), int)
+        self.assertEqual(b['halo'], 512)
 
     def test_misaligned_region_refused(self):
         with self.assertRaises(C.BuildStop):
@@ -391,6 +413,131 @@ class Filters(unittest.TestCase):
         self.assertLess(after, 0.2 * before, (before, after))
         ref = smooth_depth(self.rr, self.cc)
         self.assertLess(float(np.abs(a['striped'][inner] - ref[inner]).mean()), 0.15)
+
+
+@need
+class SurveyRows(unittest.TestCase):
+    def test_filled_is_interpolated_and_not_smoothed(self):
+        p = cfg()['prep']
+        filled, modern, interp, sparse = IDS['5'], IDS['1'], IDS['3'], IDS['2']
+        self.assertTrue(P.interpolated(filled)); self.assertTrue(P.interpolated(interp))
+        self.assertFalse(P.interpolated(modern)); self.assertFalse(P.interpolated(sparse))
+        self.assertEqual(P.sigma_m(filled, p), 0.0)
+        self.assertEqual(P.sigma_m(modern, p), 0.0)
+        self.assertEqual(P.sigma_m(sparse, p), 30.0)
+        # A generalised interpolated survey (coverage 0) is still smoothed by its uncertainty.
+        self.assertEqual(P.sigma_m({'coverage': '0', 'source_survey_id': 'H1.interpolated', 'horizontal_uncert_fixed': '500'}, p), 45.0)
+        self.assertFalse(P.interpolated({'source_survey_id': None}))
+
+
+@need
+class Filled(unittest.TestCase):
+    """.filled strips between a modern survey's swaths: the stripe step, not the banding filter."""
+
+    def test_filled_strips_go_to_the_stripe_step(self):
+        c = cfg()
+        r0, c0, _ = region('fine', 0, 0, 768)
+        a = P.prep_region(World('filled'), c, 'fine', r0, c0, 768, diag=True)
+        rr = (np.arange(r0, r0 + 768)[:, None] - BASE_R) * np.ones((1, 768)); cc = (np.arange(c0, c0 + 768)[None, :] - BASE_C) * np.ones((768, 1))
+        m = (rr > 120) & (rr < 460) & (cc > 30) & (cc < 200) & (a['count'] == 16)
+        m &= ~((np.abs(rr - HOLE[0]) < 20) & (np.abs(cc - HOLE[1]) < 20))
+        self.assertEqual(float(a['smap'][m].max()), 0.0, 'the swath lattice must not reach the smoothing map')
+        self.assertGreater(float(a['inter'][m].mean()), 0.9)
+        fl = (np.floor(cc / 6.0) % 2) == 1
+
+        def offset(d):
+            e = d - smooth_depth(rr, cc) - WAVE_M * np.sin((rr + cc) / WAVE_PX)
+            return float(e[m & fl].mean() - e[m & ~fl].mean())
+        self.assertAlmostEqual(offset(a['survey']), FILLED_OFF, delta=0.01)
+        self.assertLess(abs(offset(a['striped'])), 0.3 * FILLED_OFF)
+
+
+@need
+class MeasuredCut(unittest.TestCase):
+    """prep.stripe.measured_cut: 0 keeps every measured pixel exactly, 1 is the default."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r0, cls.c0, _ = region('fine', 0, 0, 768)
+        cls.runs = {}
+        for q in (0.0, 0.5, 1.0):
+            c = cfg(); c['prep']['stripe']['measured_cut'] = q
+            cls.runs[q] = P.prep_region(World(), c, 'fine', cls.r0, cls.c0, 768, diag=True)
+
+    def test_default_is_one(self):
+        self.assertEqual(C.load_config()['prep']['stripe']['measured_cut'], 1.0)
+        a = P.prep_region(World(), cfg(), 'fine', self.r0, self.c0, 768)
+        self.assertEqual(C.array_sha256(a['depth']), C.array_sha256(self.runs[1.0]['depth']))
+
+    def test_zero_keeps_measured_pixels(self):
+        a = self.runs[0.0]
+        water = a['count'] > 0
+        meas = water & ~a['interp'] & np.isfinite(a['survey']) & (a['inter'] > 0)
+        self.assertGreater(int(meas.sum()), 10000)
+        self.assertTrue(np.array_equal(a['striped'][meas], a['smoothed'][meas]))
+        interp = water & a['interp'] & (a['inter'] > 0.5)
+        self.assertGreater(float(np.abs(a['striped'][interp] - a['smoothed'][interp]).mean()), 0.03, 'the strips are still cut')
+
+    def test_between(self):
+        """The measured strips' own fine detail (the 1 cm noise) shrinks as the cut grows."""
+        water = self.runs[1.0]['count'] > 0
+        meas = water & ~self.runs[1.0]['interp'] & (self.runs[1.0]['inter'] > 0.9)
+        ch = {q: float(np.abs(r['striped'] - r['smoothed'])[meas].mean()) for q, r in self.runs.items()}
+        self.assertEqual(ch[0.0], 0.0)
+        self.assertLess(ch[0.0], ch[0.5]); self.assertLess(ch[0.5], ch[1.0])
+
+    def test_setting_is_checked(self):
+        for bad in (-0.1, 1.5, '1'):
+            d = C.load_config(); d['prep']['stripe']['measured_cut'] = bad
+            self.assertTrue(C.validate_config(d), bad)
+
+
+class _Shifted(World):
+    """A World whose mosaic depends on where the area starts: windows cannot agree."""
+
+    def mosaic(self, lvl, r0, c0, h, w):
+        e, k, st = super().mosaic(lvl, r0, c0, h, w)
+        return e + np.float32(0.001 * ((c0 // 64) % 3)), k, st
+
+
+class _StopsAt(World):
+    """A World whose prep stops for areas starting at column c_stop."""
+
+    def __init__(self, c_stop, **kw):
+        super().__init__(**kw); self.c_stop = c_stop
+
+    def mosaic(self, lvl, r0, c0, h, w):
+        if c0 == self.c_stop: raise C.BuildStop(C.EXIT_CHECK, 'prep: stand-in stop')
+        return super().mosaic(lvl, r0, c0, h, w)
+
+
+@need
+class Agree(unittest.TestCase):
+    """regions_agree, the core of windows_agree (verify)."""
+
+    def test_agree(self):
+        c = cfg(); r0, c0, n = region('fine', 0, 0, 512)
+        res = P.regions_agree(World(), c, 'fine', r0, c0, n, [(r0 + 64, c0 + 256, n)])
+        self.assertTrue(res['agree'], res)
+        self.assertTrue(res['twice_the_halo'])
+        self.assertEqual(res['shifted']['overlap_px'], 448 * 256)
+        json.dumps(res)
+
+    def test_disagree(self):
+        c = cfg(); r0, c0, n = region('fine', 0, 0, 512)
+        res = P.regions_agree(_Shifted(), c, 'fine', r0, c0, n, [(r0, c0 + 64, n)])
+        self.assertFalse(res['agree'])
+        self.assertFalse(res['shifted']['same'])
+
+    def test_falls_back_when_the_first_neighbour_stops(self):
+        c = cfg(); r0, c0, n = region('fine', 0, 0, 512)
+        h = P.halo_px(c, 'fine')
+        res = P.regions_agree(_StopsAt(c0 + 256 - h), c, 'fine', r0, c0, n, [(r0, c0 + 256, n), (r0, c0 - 256, n)])
+        self.assertTrue(res['agree'], res)
+        self.assertEqual(res['shifted']['region'], [r0, c0 - 256, n])
+        self.assertEqual(len(res['not_used']), 1)
+        none = P.regions_agree(_StopsAt(c0 + 256 - h), c, 'fine', r0, c0, n, [(r0, c0 + 256, n)])
+        self.assertFalse(none['agree']); self.assertIsNone(none['shifted'])
 
 
 # --- The sampler on synthetic GeoTIFFs -----------------------------------------------
@@ -561,6 +708,28 @@ class PrepWindow(unittest.TestCase):
             json.dumps(res)   # JSON-able
             with self.assertRaises(C.BuildStop):
                 P.prep_window(ctx, 'fine', 12, x, y)
+
+
+@need
+@unittest.skipUnless(SLOW, 'three whole windows: set RELIEF_SLOW=1')
+class WindowsAgreeWhole(unittest.TestCase):
+    def test_windows_agree_on_a_work_folder(self):
+        """verify's check on a whole window and its neighbours, from a work folder (about 4 minutes)."""
+        c = cfg()
+        x, y = 589, 782
+        h = P.halo_px(c, 'fine')
+        with tempfile.TemporaryDirectory() as work:
+            for dx in (-1, 0, 1):
+                r0, c0, size = C.window_region(c, 'fine', x + dx, y)
+                write_work(work, 'fine', r0, c0, size, 2 * h, World('unsurveyed', coarse_value=9.0))
+            ctx = C.step_context(C.Context(work=work, cache=work, cfg=C.load_config(), lock={'tiles': []}), 'prep')
+            res = P.windows_agree(ctx, 'fine', 11, x, y)
+            self.assertTrue(res['agree'], res)
+            self.assertEqual(res['window'], [11, x, y])
+            self.assertEqual(res['shifted']['region'], list(C.window_region(c, 'fine', x + 1, y)))
+            json.dumps(res)
+            with self.assertRaises(C.BuildStop):
+                P.windows_agree(ctx, 'fine', 12, x, y)
 
 
 # --- Real windows (BlueTopo cache) -----------------------------------------------------------
@@ -740,6 +909,89 @@ class RealData(unittest.TestCase):
             r0, c0, size = C.window_region(c, 'fine', x, y)
             r0b, c0b, _ = C.window_region(c, 'fine', x + 1, y)
             self.agree('fine', r0, c0, size, [(r0b - r0, c0b - c0)])
+
+
+def stripe_power_left(before, after, water, inside, cell, win=256):
+    """Median over 256-px blocks mostly inside `inside` of the power left
+    along each block's stripe direction (the strongest 1-degree direction of
+    the 2.5 to 40 px detail before; that bin and its two neighbours), or None."""
+    from scipy import ndimage as ndi
+    s = 22.0 / cell
+
+    def detail(d):
+        x = np.where(water, np.nan_to_num(d), 0).astype(np.float64)
+        w = ndi.gaussian_filter(water.astype(np.float64), s)
+        return x - ndi.gaussian_filter(x, s) / np.maximum(w, 1e-6)
+    ky = np.fft.fftfreq(win)[:, None]; kx = np.fft.fftfreq(win)[None, :]
+    k = np.hypot(kx, ky); ang = (np.degrees(np.arctan2(ky, kx)) + 180) % 180
+    band = (k > 1 / 40) & (k < 1 / 2.5); bins = np.floor(ang).astype(int) % 180
+    w1 = np.sin(np.pi * (np.arange(win) + 0.5) / win) ** 2; w2 = np.outer(w1, w1)
+    q0, q1 = detail(before), detail(after)
+    kept = []
+    for i in range(0, water.shape[0] - win + 1, win):
+        for j in range(0, water.shape[1] - win + 1, win):
+            if inside[i:i + win, j:j + win].mean() < 0.6: continue
+            p0 = np.bincount(bins[band], (np.abs(np.fft.fft2(q0[i:i + win, j:j + win] * w2)) ** 2)[band], minlength=180)
+            p1 = np.bincount(bins[band], (np.abs(np.fft.fft2(q1[i:i + win, j:j + win] * w2)) ** 2)[band], minlength=180)
+            h = int(np.argmax(p0)); sel = [(h - 1) % 180, h, (h + 1) % 180]
+            kept.append(float(p1[sel].sum() / p0[sel].sum()))
+    return (float(np.median(kept)), len(kept)) if kept else (None, 0)
+
+
+@need
+@unittest.skipUnless(CACHE and SLOW, 'needs RELIEF_CACHE and RELIEF_SLOW=1 (eight 2048-px preps, about 3 minutes)')
+class RealFilters(unittest.TestCase):
+    """The stripe step on real BlueTopo: 2048-px centres of four windows."""
+    CENTRES = [(589, 782), (592, 789), (588, 789), (589, 783)]
+
+    @classmethod
+    def setUpClass(cls):
+        from scipy import ndimage as ndi
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.world = RealWorld(CACHE, os.environ.get('RELIEF_TEST_WORK') or cls.tmp.name)
+        cls.cell = C.cell_m(cfg(), C.level('fine'))
+        cls.res = {}
+        for x, y in cls.CENTRES:
+            r0, c0, _ = C.window_region(cfg(), 'fine', x, y)
+            runs = {}
+            for q in (1.0, 0.0):
+                c = cfg(); c['prep']['stripe']['measured_cut'] = q
+                r = P.prep_region(cls.world, c, 'fine', r0 + 1920, c0 + 1920, 2048, diag=True)
+                runs[q] = {k: r[k] for k in ('count', 'survey', 'smoothed', 'striped', 'smap', 'inter', 'interp')}
+                del r
+            a = runs[1.0]
+            water = a['count'] > 0
+            inside = ndi.binary_erosion(water & (a['inter'] > 0.5), iterations=8) & ndi.binary_erosion(water, iterations=20)
+            cls.res[(x, y)] = (runs, water, inside)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.world.inp.close(); cls.tmp.cleanup()
+
+    def test_stripes_cut_in_interleaved_areas(self):
+        measured = 0
+        for xy, (runs, water, inside) in self.res.items():
+            a = runs[1.0]
+            left, n = stripe_power_left(a['smoothed'], a['striped'], water, inside, self.cell)
+            if n < 3: continue
+            measured += 1
+            self.assertLessEqual(left, 0.3, (xy, left, n))
+        self.assertGreaterEqual(measured, 2, 'Bay Bridge and Tangier have interleaved blocks')
+
+    def test_measured_cut_zero_keeps_measured_pixels(self):
+        for xy, (runs, water, inside) in self.res.items():
+            a = runs[0.0]
+            meas = water & ~a['interp'] & np.isfinite(a['survey']) & (a['inter'] > 0)
+            self.assertTrue(np.array_equal(a['striped'][meas], a['smoothed'][meas]), xy)
+
+    def test_filled_swaths_are_not_smoothed(self):
+        """Lower Potomac: H13805's 1 m swaths with .filled strips between (38.094 N, -76.535 W)."""
+        a = self.res[(588, 789)][0][1.0]
+        blk = (slice(60, 316), slice(1300, 1556))
+        w = a['count'][blk] > 0
+        self.assertLess(float(a['smap'][blk][w].max()), 1.0)
+        self.assertGreater(float(a['interp'][blk][w].mean()), 0.3)
+        self.assertGreater(float(a['inter'][blk][w].mean()), 0.5)
 
 
 if __name__ == '__main__':

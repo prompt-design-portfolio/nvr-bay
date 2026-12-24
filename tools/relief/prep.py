@@ -33,14 +33,30 @@ The steps, ported from the Stage 1 prototype (prototype/prep.py), in order:
    single soundings between lines) and channel walls keep their height but
    lose steepness; a full-coverage survey is not changed at all, except within
    the smoothing map's blur of a sparse survey or a gap.
-4. **Survey stripes** (fine level only, `prep.stripe.min_zoom`). Where NOAA's
-   interpolated strips are interleaved with measured ones (the contributor
-   band shows it), detail smaller than a cut of 2.5 times the mean absolute
-   detail nearby (held between 0.15 and 0.4 m) is taken out across the line
-   spacing; taller detail (scour holes, channel walls, wrecks, sand waves
-   taller than the cut) is kept almost whole (a soft "garrote" threshold).
-   Sand waves lower than the cut inside interleaved strips go with the
-   stripes; outside interleaved strips nothing is changed.
+4. **Survey stripes** (fine level only, `prep.stripe.min_zoom`). Only where
+   NOAA's interpolated strips (survey ids ending `.interpolated`, and the
+   `.filled` fills of gaps between multibeam swaths) are interleaved with
+   measured ones, which the contributor band shows. There, detail smaller
+   than a cut of 2.5 times the mean absolute detail nearby (held between 0.15
+   and 0.4 m) is taken out across the line spacing; taller detail (scour
+   holes, channel walls, wrecks, sand waves taller than the cut) is kept
+   almost whole (a soft "garrote" threshold). On the measured pixels between
+   the strips the cut is `prep.stripe.measured_cut` times as high:
+   - 1 (the default, the Stage 1 method the owners approved): the measured
+     strips' own texture under the cut goes with the stripes, so inside an
+     interleaved area real seabed texture is about halved (rms, measured on
+     four real windows) and the area ends, over a few tens of metres, against
+     untouched texture outside it: a seam along the survey's outline;
+   - 0: every measured pixel keeps its value, bit for bit, and more of the
+     stripes stay (the measured strips are textured, the interpolated ones
+     smooth);
+   - between: between the two (figures in tools/relief/README.md).
+   **Stripes anywhere else are left as they are**, in particular the straight
+   swath lines inside modern full-coverage multibeam surveys, which are most of
+   the deep water: the prototype's directional destripe() was dropped (plan
+   3.3; Stage 1 dropped frequency filters for the marks they left). The info's
+   `striped_share` and `stripe_removed_rms_m` describe the interleaved areas
+   only.
 
 **Same inputs, same bytes, and windows agree** (C5.7, C11). Every value
 depends on its global position alone: the work runs over the region plus a
@@ -53,12 +69,14 @@ floats and no loop that stops early.
     python -I tools/relief/prep.py --work DIR --cache DIR fine 11 589 782
 
 prints the info of one window (the runner, build-relief.py, normally calls
-prep_window).
+prep_window; its `verify` calls windows_agree, which preps a window with its
+halo and with twice the halo, and the next window, and compares the bytes).
 """
 from __future__ import annotations
 
 import json
 import math
+import numbers
 import os
 import re
 import sys
@@ -229,9 +247,14 @@ def halo_px(cfg: dict, lvl) -> int:
     return max(up(cfg['prep']['halo_min_px']), up(reach(cfg, lvl)['total']))
 
 
-def check_halo(cfg: dict, lvl, halo: int):
+def check_halo(cfg: dict, lvl, halo):
+    """Stops the build unless halo is a whole number of pixels (a Python or
+    numpy integer: the prep file stores it as int64), a multiple of ALIGN and
+    at least the filters' total reach."""
     need = reach(cfg, lvl)['total']
-    if not isinstance(halo, int) or halo % ALIGN or halo < need:
+    if not isinstance(halo, numbers.Integral) or isinstance(halo, (bool, _np().bool_)):
+        raise C.BuildStop(C.EXIT_USAGE, f'prep: a halo of {halo!r} is refused: it must be a whole number of pixels')
+    if halo % ALIGN or halo < need:
         raise C.BuildStop(C.EXIT_USAGE, f'prep: a halo of {halo} px is refused: the filters reach {need} px at the '
                                         f'{C.level(lvl).name} level, so the halo must be a multiple of {ALIGN} of at least that')
 
@@ -473,18 +496,27 @@ def coarse_at(coarse, lvl, rows, cols):
 
 # --- Survey quality ------------------------------------------------------------------
 
+def _survey_id(row: dict) -> str:
+    return row.get('source_survey_id') or ''
+
+
 def sigma_m(row: dict, p: dict) -> float:
     """How much to smooth a survey (Gaussian sigma, metres): full coverage none;
-    sparse or generalised quality_sigma_per_uncert x its horizontal uncertainty,
-    held between quality_sigma_min_m and quality_sigma_max_m."""
-    if row.get('coverage') == '1': return 0.0
+    NOAA's `.filled` swath-gap fills none either (they lie between the swaths of
+    a modern multibeam survey, so the stripe step handles them: smoothed here,
+    they would leave the swath pattern in the blurred smoothing map); sparse or
+    generalised quality_sigma_per_uncert x its horizontal uncertainty, held
+    between quality_sigma_min_m and quality_sigma_max_m."""
+    if row.get('coverage') == '1' or _survey_id(row).endswith('.filled'): return 0.0
     try: hu = float(row.get('horizontal_uncert_fixed') or 0)
     except ValueError: hu = 0.0
     return float(min(max(hu * p['quality_sigma_per_uncert'], p['quality_sigma_min_m']), p['quality_sigma_max_m']))
 
 
 def interpolated(row: dict) -> bool:
-    return (row.get('source_survey_id') or '').endswith('.interpolated')
+    """NOAA filled this survey's cells in between measured ones: `.interpolated`
+    strips between survey lines, `.filled` gaps between multibeam swaths."""
+    return _survey_id(row).endswith(('.interpolated', '.filled'))
 
 
 # --- The region ------------------------------------------------------------------------
@@ -512,6 +544,7 @@ def prep_region(inp, cfg: dict, lvl, r0: int, c0: int, size: int, halo: int | No
     rch = reach(cfg, L)
     if halo is None: halo = halo_px(cfg, L)
     check_halo(cfg, L, halo)
+    halo = int(halo)   # a numpy integer (the file stores int64) works as a Python one from here
     A0, B0, N = r0 - halo, c0 - halo, size + 2 * halo     # the work area
     core = (slice(halo, halo + size), slice(halo, halo + size))
 
@@ -645,13 +678,18 @@ def prep_region(inp, cfg: dict, lvl, r0: int, c0: int, size: int, halo: int | No
         del wsum
         tau = np.clip(st['tau_per_mad'] * mad, st['tau_min_m'], st['tau_max_m']).astype(np.float32)
         del mad
+        # On measured pixels the cut is measured_cut times as high (1: the same).
+        q = float(st['measured_cut'])
+        if q != 1.0: tau = np.where(isi, tau, tau * np.float32(q)).astype(np.float32)
         # The garrote: detail under tau goes, detail well over it stays almost
-        # whole (a 1 m mound with tau 0.3 m keeps 0.91 m).
+        # whole (a 1 m mound with tau 0.3 m keeps 0.91 m). As a change to the
+        # depth: -r under the cut, -tau^2 / r over it, so a pixel whose cut is 0
+        # keeps its value exactly.
         with np.errstate(divide='ignore', invalid='ignore'):
-            cored = sm + np.where(np.abs(r) > tau, r - tau * tau / r, 0).astype(np.float32)
+            change = np.where(np.abs(r) > tau, -(tau * tau) / r, -r).astype(np.float32)
         del sm, tau
-        ds = np.where(water, sm_out + inter * (cored - sm_out), np.nan).astype(np.float32)
-        del cored, r
+        ds = np.where(water, sm_out + inter * change, np.nan).astype(np.float32)
+        del change, r
         striped = inter[core][wc] > 0.5
         removed = (sm_out - ds)[core][wc][striped]
         info['striped_share'] = round(float(striped.mean()) if wc.any() else 0.0, 6)
@@ -693,6 +731,52 @@ def prep_window(ctx, level, z, x, y) -> dict:
                       origin=np.array([r0, c0], np.int64), halo=np.array(res['halo'], np.int64))
     info = res['info']; info['vmhwm_mb'] = vmhwm_mb()
     return {'outputs': {rel: h}, 'info': info}
+
+
+def regions_agree(inp, cfg: dict, lvl, r0: int, c0: int, size: int, others) -> dict:
+    """Windows agree (C5.7, C11): the region [r0, r0 + size)^2 prepped with its
+    halo and with twice the halo, and each region in `others` ((r0, c0, size),
+    tried in order until one preps: one whose water has no depth stops only
+    itself), must give the same bytes wherever they overlap."""
+    a = prep_region(inp, cfg, lvl, r0, c0, size)
+    h = int(a['halo'])
+    b = prep_region(inp, cfg, lvl, r0, c0, size, halo=2 * h)
+    res = {'level': C.level(lvl).name, 'region': [r0, c0, size], 'halo': h, 'core_sha256': C.array_sha256(a['depth']),
+           'twice_the_halo': C.array_sha256(b['depth']) == C.array_sha256(a['depth']) and C.array_sha256(b['count']) == C.array_sha256(a['count'])}
+    del b
+    res['shifted'] = None
+    tried = []
+    for r1, c1, n1 in others:
+        try:
+            o = prep_region(inp, cfg, lvl, r1, c1, n1)
+        except C.BuildStop as e:
+            tried.append({'region': [r1, c1, n1], 'stopped': e.message}); continue
+        ra, rb = max(r0, r1), min(r0 + size, r1 + n1); ca, cb = max(c0, c1), min(c0 + size, c1 + n1)
+        if rb <= ra or cb <= ca: tried.append({'region': [r1, c1, n1], 'stopped': 'no overlap'}); continue
+        one = a['depth'][ra - r0:rb - r0, ca - c0:cb - c0]; two = o['depth'][ra - r1:rb - r1, ca - c1:cb - c1]
+        res['shifted'] = {'region': [r1, c1, n1], 'overlap_px': int(one.size), 'same': one.tobytes() == two.tobytes()}
+        break
+    if tried: res['not_used'] = tried
+    res['agree'] = bool(res['twice_the_halo'] and res['shifted'] is not None and res['shifted']['same'])
+    return res
+
+
+def windows_agree(ctx, level, z, x, y) -> dict:
+    """verify's check for one window (C5.7, C11; called by build-relief.py
+    verify): its region with the halo and with twice the halo, and the
+    overlap with the next window east (west if that one stops), the same
+    bit for bit. {'agree': True or False, ...}; writes nothing."""
+    L = C.level(level)
+    if z != L.zw: raise C.BuildStop(C.EXIT_USAGE, f'prep: a {L.name} window is a z{L.zw} tile, not z{z}')
+    r0, c0, size = C.window_region(ctx.cfg, L, x, y)
+    others = [C.window_region(ctx.cfg, L, x + 1, y), C.window_region(ctx.cfg, L, x - 1, y)]
+    inp = WorkInputs(ctx)
+    try:
+        res = regions_agree(inp, ctx.cfg, L, r0, c0, size, others)
+    finally:
+        inp.close()
+    res['window'] = [z, x, y]
+    return res
 
 
 def _main(argv):

@@ -185,6 +185,7 @@
     ],
     "interleave_window_m": 60.0,
     "mad_window_m": 120.0,
+    "measured_cut": 1.0,
     "min_zoom": 13,
     "sigma_m": 22.0,
     "tau_max_m": 0.4,
