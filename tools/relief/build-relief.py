@@ -1,12 +1,19 @@
 """The seafloor relief build: one command, run in slices, that carries on after any stop.
 
     python -I tools/relief/build-relief.py build [--max-hours H] [--until STEP] [--jobs N]
-                                                 [--box W,S,E,N | --rows A:B] [--offline] [--accept-host-change]
+                                                 [--box W,S,E,N | --rows A:B | --top] [--offline]
+                                                 [--accept-host-change] [--rerender]
     python -I tools/relief/build-relief.py status [--json]
-    python -I tools/relief/build-relief.py lock [--newest] | fetch [--from DIR] [--offline] | check
+    python -I tools/relief/build-relief.py lock [--newest] | fetch [--from DIR]... [--offline] | check
     python -I tools/relief/build-relief.py verify | publish | clean [--all] | shards SHARD [SHARD ...]
+    python -I tools/relief/build-relief.py join SHARD [SHARD ...]
 
 Every command takes --config, --work and --cache (tools/relief/README.md, Contracts C10).
+
+A build across machines (plan 3.3 step 9): each session builds whole bands with
+`build --rows A:B` in its own work folder; one more folder runs `build --top`
+(the low pass and the pyramid: zooms 7 to 11, low_zoom "render" only), then
+`join` with every shard's out/seafloor/ (P9's pack.join), then verify and publish.
 
 The work is cut into small units (tools/relief/contract.py STEPS): a water tile, a
 prep window, a render block and so on. Each unit runs in a worker process, writes
@@ -24,6 +31,14 @@ neighbours are finalised, so the disk holds only about one window row of them.
 A record whose files were deleted is still done; when a later unit needs those
 files again (a look change, `verify`, `clean --all`) they are made again in a
 scratch folder, checked against the record byte for byte and moved into place.
+A build that would render or prep finished blocks again this way says how many
+and about how long first, and stops (exit 2) unless --rerender is given; a prep
+made again is kept until every render that reads it has its light, so it is
+made once.
+
+`verify` passes only when every check it plans ran on units this machine made
+(C10: only like hosts compare) and none differed; its result goes into
+run/verify.json and, through pack.record_verify, into out/build.json.
 """
 from __future__ import annotations
 
@@ -54,6 +69,8 @@ PHASE_A = ('licence', 'water', 'grid', 'coverage', 'coarse')   # their units do 
 PARALLEL_STEPS = ('water', 'aux', 'finalise', 'compose')        # --jobs runs these side by side (C10)
 # Steps whose files are deleted once every unit of the listed steps that reads them is done (C4 "Kept").
 TRANSIENT = {'prep': ('render', 'aux'), 'render': ('finalise',)}
+# Made again only with --rerender: a block is 25-55 s of Blender, a window 80-105 s of prep (plan 3.3, est.).
+COSTLY_AGAIN = ('render', 'prep')
 AGGREGATE = ('pyramid', 'pack')          # in a pilot or a shard they read only the units the build selected
 # Steps no other step reads: their files must be there for the unit to count as done.
 LEAF_STEPS = tuple(s['name'] for s in C.STEPS if not any(s['name'] in t['needs'] for t in C.STEPS))
@@ -68,6 +85,8 @@ KEEP_ON_CLEAN_ALL = ('done', 'bundle', 'out', 'run', 'log', 'grid')
 WORK_ENV = 'NVR_RELIEF_WORK'   # set in every worker: a later start finds and stops any left behind
 PILOT_FILE = 'run/pilot.json'
 SHARD_FILE = 'run/shard.json'
+TOP_FILE = 'run/top.json'      # this folder builds the top file for joining shards (build --top)
+JOIN_FILE = 'run/join.json'    # what `join` made here, and from what
 LAST_FILE = 'run/last.json'
 RUNNER_LOCK = 'run/runner.lock'
 OWN_DIRS = ('done', 'run', 'log', 'tmp')   # a step never writes these
@@ -109,6 +128,16 @@ def _read_json(path, default=None):
         return default
 
 
+def _file_hash(path) -> str:
+    """A unit's output hash (C5.14): the arrays of an .npz, the bytes of anything else."""
+    return C.arrays_sha256(C.load_arrays(path)) if path.endswith('.npz') else C.sha256_file(path)
+
+
+def settings_sha256(cfg) -> str:
+    """The settings that make the tiles (C.manifest_settings: no runtime keys)."""
+    return C.sha256_bytes(C.canonical_json(C.manifest_settings(cfg)))
+
+
 def _unit_label(u) -> str: return f'{u[0]} {u[1]}'
 
 
@@ -128,19 +157,27 @@ def _out_path_ok(rel) -> bool:
 # --- Which units a build runs, and in which order ------------------------------------
 
 class Selection:
-    """The whole box, a pilot (--box) or a shard (--rows)."""
+    """The whole box, a pilot (--box), a shard (--rows) or the top file (--top: the
+    low pass and the pyramid, for joining shards)."""
 
-    def __init__(self, box=None, rows=None):
+    def __init__(self, box=None, rows=None, top=False):
         self.box = tuple(box) if box else None
         self.rows = tuple(rows) if rows else None
-        self.kind = 'pilot' if self.box else 'shard' if self.rows else 'full'
+        self.top = bool(top) and not self.box and not self.rows
+        self.kind = 'pilot' if self.box else 'shard' if self.rows else 'top' if self.top else 'full'
 
     def args(self):
+        """What pyramid and pack are told (ctx.box, ctx.rows), so what goes in their keys."""
         return {'box': list(self.box) if self.box else None, 'rows': list(self.rows) if self.rows else None}
+
+    def record(self):
+        """The selection as run/last.json keeps it."""
+        return {**self.args(), **({'top': True} if self.top else {})}
 
     def describe(self):
         if self.kind == 'pilot': return 'a pilot over the box ' + ','.join(f'{v:g}' for v in self.box)
         if self.kind == 'shard': return f'a shard of z10 rows {self.rows[0]} to {self.rows[1]}'
+        if self.kind == 'top': return 'the top file (the low pass and the pyramid, zooms 7 to 11)'
         return 'the whole box'
 
     def meets(self, level, w) -> bool:
@@ -151,6 +188,8 @@ class Selection:
             return ww < E and e > W and s < N and n > S
         if self.kind == 'shard':
             return self.rows[0] <= C.z10_row(z, y) <= self.rows[1]
+        if self.kind == 'top':
+            return level == 'low'
         return True
 
 
@@ -162,7 +201,7 @@ class Plan:
     def __init__(self, cfg, box, grids, sel: Selection, until=None):
         self.cfg, self.box, self.grids, self.sel = cfg, box, grids, sel
         levels = C.build_levels(cfg)
-        self.levels = ('fine',) if sel.kind == 'shard' else levels
+        self.levels = ('fine',) if sel.kind == 'shard' else ('low',) if sel.kind == 'top' else levels
         need = {}
 
         def needs_of(u):
@@ -212,8 +251,8 @@ class Plan:
                 for bx, by in C.blocks_of_window(w[1], w[2]):
                     if (L.zb, bx, by) in wet:
                         out += [(s, C.unit_id(lv, L.zb, bx, by)) for s in ('render', 'aux', 'finalise')]
-        if sel.kind == 'pilot': out.append(('pyramid', 'all'))
-        out.append(('pack', 'all'))
+        if sel.kind in ('pilot', 'top'): out.append(('pyramid', 'all'))
+        if sel.kind != 'top': out.append(('pack', 'all'))   # the top build's files are packed by `join`
         return out
 
     @staticmethod
@@ -432,6 +471,7 @@ class Runner:
         self.jobs = 1
         self.max_hours = None
         self.accept_host_change = bool(getattr(args, 'accept_host_change', False))
+        self.rerender = bool(getattr(args, 'rerender', False))
         self.t0 = monotonic()
         self.signalled = None
         self.workers = []
@@ -629,7 +669,7 @@ class Runner:
             needs.append([n[0], n[1], r['outputs']])
         obj = {'step': u[0], 'unit': u[1], 'settings': self.subsets[u[0]], 'code': self.code_sha[u[0]],
                'lock': self.lock_sha if step['lock'] else None, 'needs': needs}
-        if u[0] == 'pack': obj['selection'] = self.sel.args()
+        if u[0] in AGGREGATE: obj['selection'] = self.sel.args()   # they are told the box or rows (request)
         k = C.sha256_bytes(C.canonical_json(obj))
         self.keys[u] = k
         return k
@@ -659,11 +699,19 @@ class Runner:
         req = {'op': 'run', 'step': u[0], 'unit': u[1], 'work': w, 'cache': self.cache, 'cfg': self.cfg,
                'lock_path': self.lock_path, 'box': None, 'rows': None, 'offline': self.offline,
                'roots': [w, self.tmpdir]}
+        if u[0] in AGGREGATE:
+            # pyramid and pack read every window or tile of the build, so they are told the
+            # selection: a pilot's pyramid uses only the windows that meet ctx.box.
+            req.update(self.sel.args())
         if u[0] == 'pack':
-            req['box'] = list(self.sel.box) if self.sel.box else None
-            req['rows'] = list(self.sel.rows) if self.sel.rows else None
             req['records'] = [self.records.get(n) for n in plan.needs[u]]
         return req
+
+    def call_request(self, module, func, kwargs, work=None, roots=None, check_outputs=False):
+        """A request that calls module.func(ctx, **kwargs) in a worker (not a unit)."""
+        return {'op': 'call', 'module': module, 'func': func, 'kwargs': kwargs, 'work': work or self.work,
+                'cache': self.cache, 'cfg': self.cfg, 'lock_path': self.lock_path, 'box': None, 'rows': None,
+                'offline': self.offline, 'roots': roots, 'check_outputs': check_outputs}
 
     def result(self, u, msg):
         """The step's {'outputs', 'info'}, or the stop it asked for."""
@@ -823,26 +871,38 @@ class Runner:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         os.symlink(os.path.join(self.work, rel), dst)
 
-    def replay(self, u, plan, scratch, check=True):
-        """Run u again in `scratch`: what it reads is linked from the work folder, or made
-        again there first (and checked) when it was deleted. Raises Mismatch if u's bytes
-        differ from its record (check). Returns the new outputs."""
-        for n in self.file_needs(u, plan):
+    def stage(self, needs, plan, scratch, own=()):
+        """Every file of the units `needs` is in scratch: linked from the work folder, or
+        made again there first (and checked) when it was deleted. `own` are the paths the
+        caller writes there itself, never through a link into the work folder."""
+        for n in needs:
             outs = sorted(self.records.get(n)['outputs'])
             if all(os.path.lexists(os.path.join(scratch, rel)) for rel in outs): continue
             if not self.missing(self.records.get(n)):
                 for rel in outs: self.link_into(scratch, rel)
             else:
                 self.replay(n, plan, scratch)
-        for rel in sorted((self.records.get(u) or {}).get('outputs', {})):
+        for rel in sorted(own):
             p = os.path.join(scratch, rel)
-            if os.path.islink(p): os.remove(p)   # u writes it here itself, never through a link into the work folder
+            if os.path.islink(p): os.remove(p)
         for lv in ('fine', 'low'):
             if os.path.isfile(os.path.join(self.work, C.grid_path(lv))): self.link_into(scratch, C.grid_path(lv))
-        for rel in (C.HOSTS_FILE, C.VERIFY_FILE, PILOT_FILE, SHARD_FILE):
+        for rel in (C.HOSTS_FILE, C.VERIFY_FILE, PILOT_FILE, SHARD_FILE, TOP_FILE):
             if os.path.isfile(os.path.join(self.work, rel)): self.link_into(scratch, rel)
-        if u[0] == 'pack' and not os.path.lexists(os.path.join(scratch, 'done')):
-            os.symlink(os.path.join(self.work, 'done'), os.path.join(scratch, 'done'))   # pack may read the records itself
+
+    def link_records(self, scratch):
+        """scratch/done as pack saw done/ when it ran: a link to every record but pack's
+        own, which the runner removes before pack runs. (A link to the whole done/ would
+        show pack its own record when it is made again, and P9's pack counts the records.)"""
+        for s, uid in sorted(self.records.data):
+            if s != 'pack': self.link_into(scratch, C.done_path(s, uid))
+
+    def replay(self, u, plan, scratch, check=True):
+        """Run u again in `scratch`: what it reads is linked from the work folder, or made
+        again there first (and checked) when it was deleted. Raises Mismatch if u's bytes
+        differ from its record (check). Returns the new outputs."""
+        self.stage(self.file_needs(u, plan), plan, scratch, own=(self.records.get(u) or {}).get('outputs', {}))
+        if u[0] == 'pack': self.link_records(scratch)   # pack may read the records itself
         if u[0] == 'render': self.host_check(plan)
         _, msg = self.call(self.request(u, plan, work=scratch), u)
         msg = self.result(u, msg)
@@ -855,6 +915,11 @@ class Runner:
     def restore(self, u, plan):
         """Make u's deleted files again, check them against its record, move them in."""
         rec = self.records.get(u)
+        if u[0] in COSTLY_AGAIN and not self.rerender:
+            # The up-front count (check_rework) took the unit that made these files as one
+            # that would run again; it did not (what it reads gave the same bytes), so its
+            # deleted files must be made again after all: stop here and say how many.
+            raise self.rework_stop(plan, f'at {_unit_label(u)}')
         self.provide(u, plan)   # what it reads, made again here first, so units that share it make it once
         scratch = self.scratch('restore')
         self.log(f'{_unit_label(u)}: its files were deleted and are needed again: making them again')
@@ -929,24 +994,91 @@ class Runner:
                 try: os.remove(os.path.join(self.work, rel))
                 except FileNotFoundError: pass
 
+    def still_needed(self, t, plan) -> bool:
+        """Will a unit of this plan still read t's files? A consumer that has not run will.
+        So will a consumer whose own files are gone while one of its consumers has not
+        run: it would be made again from t (a prep is kept until every render that reads
+        it has its light again, so it is made again once, not once per light)."""
+        for c in plan.consumers.get(t, ()):
+            if not self.recorded(c, plan): return True
+            rc = self.records.get(c)
+            if c in plan.consumers and self.missing(rc) and self.still_needed(c, plan): return True
+        return False
+
     def sweep(self, units, plan):
-        """Delete the prep files and lights that every unit reading them has finished with."""
-        for t in units:
+        """Delete the prep files and lights that every unit reading them has finished with,
+        and then look at what those units read in turn (the prep behind a light)."""
+        stack, seen = list(units), set()
+        while stack:
+            t = stack.pop()
+            if t in seen: continue
+            seen.add(t)
             if t[0] not in TRANSIENT or t not in plan.consumers: continue
             rec = self.records.get(t)
             if rec is None or not self.recorded(t, plan): continue
-            if all(self.recorded(c, plan) for c in plan.consumers[t]):
+            if not self.still_needed(t, plan):
                 for rel in rec['outputs']:
                     try: os.remove(os.path.join(self.work, rel))
                     except FileNotFoundError: pass
+            stack.extend(n for n in self.file_needs(t, plan) if n[0] in TRANSIENT)
 
     def sweep_all(self, plan):
         self.sweep(sorted((u for u in plan.all if u[0] in TRANSIENT), key=Plan._sort_key), plan)
+
+    # -- what a plan would make again (C2's "re-render" rows, clean --all, a pilot's ring) --
+
+    def rework(self, plan):
+        """The finished units whose deleted files this plan would make again, as
+        {step: [units]}. An upper bound: a unit counts as running if it is not done, or
+        if any unit it reads would run (it may then give the same bytes)."""
+        will = set()
+        for u in plan.units:
+            if not self.satisfied(u, plan) or any(n in will for n in plan.needs[u]): will.add(u)
+        again = set()
+
+        def reads(u):
+            for n in self.file_needs(u, plan):
+                if n in will or n in again: continue
+                rec = self.records.get(n)
+                if rec is not None and self.missing(rec):
+                    again.add(n); reads(n)
+
+        for u in plan.units:
+            if u in will: reads(u)
+        out = {}
+        for u in sorted(again, key=Plan._sort_key): out.setdefault(u[0], []).append(u)
+        return out
+
+    def rework_stop(self, plan, why=None):
+        again = self.rework(plan)
+        n = {s: len(again.get(s, ())) for s in COSTLY_AGAIN}
+        secs, unknown = 0.0, []
+        for s in COSTLY_AGAIN:
+            if not n[s]: continue
+            t = [r['seconds'] for r in self.records.of_step(s) if isinstance(r.get('seconds'), (int, float))]
+            if t: secs += n[s] * sum(t) / len(t)
+            else: unknown.append(s)
+        what = ' and '.join(p for p in (f'render {_n(n["render"], "finished block")} again' if n['render'] else '',
+                                        f'prep {_n(n["prep"], "finished window")} again' if n['prep'] else '') if p)
+        if not what: what = 'make finished units again'
+        est = (f'about {_hours(secs)} est. (the mean seconds in their records, one at a time)' if secs else 'time unknown')
+        if unknown: est += f'; {", ".join(unknown)} not timed'
+        return C.BuildStop(C.EXIT_USAGE, f'this build would {what}, {est}: their lights or prep files were deleted and '
+                           f'a unit that reads them must run (a change C2 lists as a re-render, an edit of a step\'s code, '
+                           f'clean --all, or the edge of a pilot). '
+                           + (f'It stopped there ({why}). ' if why else 'Nothing was run. ')
+                           + 'Run the same command with --rerender to accept.')
+
+    def check_rework(self, plan):
+        if self.rerender: return
+        again = self.rework(plan)
+        if any(again.get(s) for s in COSTLY_AGAIN): raise self.rework_stop(plan)
 
     # -- running a plan --
 
     def run_plan(self, plan):
         self.measure_disk(plan)
+        self.check_rework(plan)
         self.sweep_all(plan)
         for batch in plan.batches():
             todo = [u for u in batch if not self.satisfied(u, plan)]
@@ -1024,7 +1156,7 @@ class Runner:
 
     def write_last(self, code=None, message=None):
         C.write_json(os.path.join(self.work, LAST_FILE), {
-            'format': 1, 'command': 'build', 'args': {**self.sel.args(), 'until': self.until},
+            'format': 1, 'command': 'build', 'args': {**self.sel.record(), 'until': self.until},
             'code': code, 'message': message if message is not None else 'running, or killed before it could say why'})
 
     def write_shard_edges(self, plan):
@@ -1039,9 +1171,69 @@ class Runner:
             r = self.records.get(u)
             if r is not None and self.recorded(u, plan):
                 edges[u[1]] = {'key': r['key'], 'outputs': r['outputs'], 'host': r.get('host')}
+        # The settings the tiles are made with (C2: the runtime keys, such as a guard lowered
+        # on a smaller machine, change no tile), as P9's join compares them.
         C.write_json(os.path.join(self.work, SHARD_FILE), {
-            'format': 1, 'rows': [a, b], 'lock_sha256': self.lock_sha, 'config_sha256': C.config_sha256(self.cfg),
+            'format': 1, 'rows': [a, b], 'lock_sha256': self.lock_sha, 'settings_sha256': settings_sha256(self.cfg),
             'edges': edges})
+
+    # -- a joined build (build --top, then join) --
+
+    def join_needs(self, plan):
+        """What `join` reads of this folder's units: what pack would (the top file's tiles,
+        the licence tally, the scenes, the prep records)."""
+        return [u for u in sorted(plan.all, key=Plan._sort_key) if u[0] in C.step('pack')['needs']]
+
+    def join_key(self, plan):
+        needs = []
+        for n in self.join_needs(plan):
+            r = self.records.get(n)
+            if r is None: return None
+            needs.append([n[0], n[1], r['outputs']])
+        return C.sha256_bytes(C.canonical_json({'step': 'join', 'settings': self.subsets['pack'], 'code': self.code_sha['pack'],
+                                                'needs': needs}))
+
+    def join_record(self, plan):
+        """(run/join.json, None) when it is the join of this folder's top file as it is
+        now, else (None, why not)."""
+        rec = _read_json(os.path.join(self.work, JOIN_FILE))
+        if not isinstance(rec, dict) or not isinstance(rec.get('outputs'), dict):
+            return None, 'there is no join here: run build-relief.py join with the shards\' folders'
+        left = [u for u in plan.units if not self.satisfied(u, plan)]
+        if left: return None, f'the top file is not finished ({len(left)} units left, such as {_unit_label(left[0])}): run build --top'
+        if rec.get('key') != self.join_key(plan):
+            return None, 'the top file\'s units, the settings or pack.py changed since the join: run join again'
+        for rel, h in sorted(rec['outputs'].items()):
+            p = os.path.join(self.work, rel)
+            if not os.path.isfile(p): return None, f'{rel} is gone since the join: run join again'
+            if rel != C.OUT_BUILD and _file_hash(p) != h:   # verify adds its result to build.json
+                return None, f'{rel} changed since the join: run join again'
+        return rec, None
+
+    def rejoin(self, plan, joined, scratch, hid, others):
+        """verify's pack check for a joined build: join the same shards again in scratch
+        and compare every output with run/join.json."""
+        r = {'unit': 'all', 'step': 'join'}
+        if joined.get('host') != hid:
+            others.add(joined.get('host'))
+            return {**r, 'result': f'not compared: joined on machine {joined.get("host")}'}
+        changed = []
+        for s in joined.get('shards') or []:
+            p = os.path.join(s['dir'], 'shard.json')
+            if not os.path.isfile(p) or C.sha256_file(p) != s['shard_sha256']: changed.append(s['dir'])
+        if changed:
+            return {**r, 'result': f'not run: the shard folder {changed[0]} is gone or changed since the join (join again, '
+                                   f'or bring it back)'}
+        skip = RECORD_ONLY.get('pack', ())
+        self.stage([n for n in self.join_needs(plan) if n[0] not in skip], plan, scratch, own=joined['outputs'])
+        self.link_records(scratch)
+        dirs = [s['dir'] for s in joined['shards']]
+        _, msg = self.call(self.call_request('pack', 'join', {'shard_dirs': dirs}, work=scratch, roots=[scratch, self.tmpdir],
+                                             check_outputs=True), ('join', 'all'))
+        got = self.result(('join', 'all'), msg)['result']['outputs']
+        if got == joined['outputs']: return {**r, 'result': 'same'}
+        want = joined['outputs']
+        return {**r, 'result': 'different', 'files': sorted(p for p in set(want) | set(got) if want.get(p) != got.get(p))}
 
 
 class Mismatch(Exception):
@@ -1114,15 +1306,20 @@ def check_rows(rows, cfg, box):
 
 def cmd_build(args, cfg):
     run = Runner(args, cfg)
-    if args.box and args.rows: raise C.BuildStop(C.EXIT_USAGE, 'use --box (a pilot) or --rows (a shard), not both')
+    if sum(bool(a) for a in (args.box, args.rows, args.top)) > 1:
+        raise C.BuildStop(C.EXIT_USAGE, 'use one of --box (a pilot), --rows (a shard) and --top (the top file), not two')
     if args.jobs < 1: raise C.BuildStop(C.EXIT_USAGE, '--jobs must be 1 or more')
     if args.max_hours is not None and args.max_hours < 0: raise C.BuildStop(C.EXIT_USAGE, '--max-hours must not be below 0')
+    if args.top and cfg['low_zoom'] != 'render':
+        raise C.BuildStop(C.EXIT_USAGE, '--top makes zooms 7 to 11 from the low pass, but low_zoom is "halve": then they are '
+                                        'made from the fine windows\' sums, which only a whole build in one work folder has. '
+                                        'Build the whole box in one folder, or set low_zoom to "render".')
     run.jobs, run.max_hours, run.until = args.jobs, args.max_hours, args.until
     box = parse_box(args.box) if args.box else None
     rows = parse_rows(args.rows) if args.rows else None
     run.take_folder()
-    run.sel = Selection(box, rows)
-    plan = None
+    run.sel = Selection(box, rows, args.top)
+    plan, started = None, False
     try:
         run.install_signals()
         stop = os.path.join(run.work, C.STOP_FILE)
@@ -1134,10 +1331,20 @@ def cmd_build(args, cfg):
             W, S, E, N = box; w, s, e, n = run.box
             if not (W < e and E > w and S < n and N > s): raise C.BuildStop(C.EXIT_USAGE, '--box does not meet the lock\'s box')
         if rows: check_rows(rows, cfg, run.box)
+        # The shards' bands are joined to the top file in a folder of its own: a shard's
+        # out/seafloor/ is what its session hands on, and join rewrites out/seafloor/.
+        if run.sel.kind == 'top' and os.path.exists(os.path.join(run.work, SHARD_FILE)):
+            raise C.BuildStop(C.EXIT_USAGE, f'{run.work} holds a shard ({SHARD_FILE}): build --top, and join the shards, in a '
+                                            f'work folder of its own')
+        if run.sel.kind == 'shard' and os.path.exists(os.path.join(run.work, TOP_FILE)):
+            raise C.BuildStop(C.EXIT_USAGE, f'{run.work} holds the top file for joining shards ({TOP_FILE}): build each shard '
+                                            f'in a work folder of its own')
         run.write_last()
+        started = True   # from here run/last.json names this build; a build refused before here leaves the last one's
         if run.sel.kind == 'pilot': C.write_json(os.path.join(run.work, PILOT_FILE), {'format': 1, 'box': list(box)})
         if run.sel.kind == 'shard' and not os.path.exists(os.path.join(run.work, SHARD_FILE)):
             C.write_json(os.path.join(run.work, SHARD_FILE), {'format': 1, 'rows': list(rows), 'edges': {}})
+        if run.sel.kind == 'top': C.write_json(os.path.join(run.work, TOP_FILE), {'format': 1})
         run.log(f'build of {run.sel.describe()} in {run.work}'
                 + (f', until {run.until}' if run.until else '') + (f', {run.jobs} jobs' if run.jobs > 1 else '')
                 + (f', at most {run.max_hours:g} h' if run.max_hours is not None else ''), echo=True)
@@ -1157,22 +1364,26 @@ def cmd_build(args, cfg):
         if run.sel.kind == 'shard': run.write_shard_edges(plan)
         pack_done = ('pack', 'all') in plan.position and run.satisfied(('pack', 'all'), plan)
         if pack_done and run.sel.kind == 'full':
-            for f in (PILOT_FILE, SHARD_FILE):
+            for f in (PILOT_FILE, SHARD_FILE, TOP_FILE, JOIN_FILE):   # out/ now holds the whole build's own pack
                 try: os.remove(os.path.join(run.work, f))
                 except FileNotFoundError: pass
+        top_done = run.sel.kind == 'top' and all(run.satisfied(u, plan) for u in plan.units)
         counts = (f'{_n(run.ran, "unit")} run, {max(0, len(plan.units) - run.ran)} already done'
                   + (f', {run.restored} made again' if run.restored else ''))
-        if run.until and not pack_done:
+        if run.until and not (pack_done or top_done):
             msg = f'done up to {run.until}, as --until asks ({counts}). Run without --until to carry on.'
         elif run.sel.kind == 'pilot':
             msg = f'pilot done ({counts}): staged in {os.path.join(run.work, "out")}. publish refuses a pilot.'
         elif run.sel.kind == 'shard':
             msg = (f'shard of z10 rows {rows[0]} to {rows[1]} done ({counts}): its bands are staged in '
-                   f'{os.path.join(run.work, "out")}. Compare its edge rows with the next shard\'s: build-relief.py shards '
-                   f'{os.path.join(run.work, SHARD_FILE)} <the other shard\'s shard.json>.')
+                   f'{os.path.join(run.work, C.OUT_SEAFLOOR)}. Compare its edge rows with the next shard\'s: build-relief.py '
+                   f'shards {os.path.join(run.work, SHARD_FILE)} <the other shard\'s shard.json>.')
+        elif run.sel.kind == 'top':
+            msg = (f'top file done ({counts}): zooms 7 to 11 are in {os.path.join(run.work, "tiles")}. Join the shards\' '
+                   f'bands to it here: build-relief.py join <each shard\'s work folder or its out/seafloor folder>.')
         else:
             msg = (f'build done ({counts}): the archives are staged in {os.path.join(run.work, "out")}. '
-                   f'Publish them with build-relief.py publish.')
+                   f'Check them with build-relief.py verify, then publish them with build-relief.py publish.')
         run.write_last(C.EXIT_OK, msg)
         run.log(msg, echo=True)
         return C.EXIT_OK
@@ -1180,7 +1391,7 @@ def cmd_build(args, cfg):
         try:
             if run.sel.kind == 'shard' and run.records is not None and plan is not None and plan.grids is not None:
                 run.write_shard_edges(plan)
-            run.write_last(e.code, e.message)
+            if started: run.write_last(e.code, e.message)
         except Exception:
             pass
         run.log(e.message)
@@ -1194,7 +1405,7 @@ def cmd_build(args, cfg):
 def last_selection(work):
     last = _read_json(os.path.join(work, LAST_FILE), {}) or {}
     a = last.get('args') or {}
-    return last, Selection(a.get('box'), a.get('rows')), a.get('until')
+    return last, Selection(a.get('box'), a.get('rows'), a.get('top')), a.get('until')
 
 
 def build_plans(run, cfg):
@@ -1245,6 +1456,9 @@ def cmd_status(args, cfg):
         out['blocks'] = {'done': r['done'], 'left': r['left'], 'total': r['total']}
     else:
         out['note'] = 'the blocks are not known until the grid step has run'
+    if pb is not None:
+        again = run.rework(pb)
+        out['again'] = {s: len(again.get(s, ())) for s in COSTLY_AGAIN}
     out['line'] = progress_line(pr)
     return _print_status(args, out)
 
@@ -1273,6 +1487,10 @@ def _print_status(args, out):
             if s is None: continue
             m = '' if s['mean_seconds'] is None else f'{s["mean_seconds"]:.1f}'
             p(f'{name:<10}{s["done"]:>7}{s["left"]:>7}{m:>9}')
+    again = out.get('again') or {}
+    if any(again.values()):
+        p(f'Made again first: {again.get("render", 0)} finished blocks rendered and {again.get("prep", 0)} windows prepped '
+          f'again, for files that were deleted (the next build needs --rerender)')
     if out['note']: p(out['note'])
     return C.EXIT_OK
 
@@ -1325,13 +1543,18 @@ def cmd_publish(args, cfg):
                                                 f'--box or --rows to the end, then publish.')
         run.load_lock()
         run.records = Records(run.work)
-        _, pb = build_plans(run, cfg)
-        if pb is None or not run.satisfied(('pack', 'all'), pb):
-            raise C.BuildStop(C.EXIT_MISSING, 'the build is not finished (pack is not done for these settings): run build first')
+        if os.path.exists(os.path.join(run.work, JOIN_FILE)):
+            # The shards' bands joined to this folder's top file (build --top, then join).
+            run.sel = Selection(top=True)
+            _, pt = build_plans(run, cfg)
+            joined, why = run.join_record(pt) if pt is not None else (None, 'the top file is not built: run build --top')
+            if joined is None: raise C.BuildStop(C.EXIT_MISSING, f'publish refuses the joined build: {why}, then publish')
+        else:
+            _, pb = build_plans(run, cfg)
+            if pb is None or not run.satisfied(('pack', 'all'), pb):
+                raise C.BuildStop(C.EXIT_MISSING, 'the build is not finished (pack is not done for these settings): run build first')
         run.install_signals()
-        _, msg = run.call({'op': 'call', 'module': 'pack', 'func': 'publish', 'kwargs': {}, 'work': run.work, 'cache': run.cache,
-                           'cfg': cfg, 'lock_path': run.lock_path, 'box': None, 'rows': None, 'offline': run.offline,
-                           'roots': None}, ('publish', 'all'))
+        _, msg = run.call(run.call_request('pack', 'publish', {}), ('publish', 'all'))
         msg = run.result(('publish', 'all'), msg)
         _print_result(msg['result'])
         return C.EXIT_OK
@@ -1346,24 +1569,24 @@ def _print_result(res):
 
 
 def cmd_inputs(args, cfg, func):
-    """lock, fetch and check: inputs.py (P4) does the work; no work folder needed."""
+    """lock, fetch and check: inputs.py (P4) does the work, called with its own
+    signatures by _inputs_call in the worker; no work folder needed."""
     run = Runner(args, cfg)
     run.echo_workers = True
     tmp = tempfile.mkdtemp(prefix='nvr-relief-')
     run.tmpdir, run.work_real = tmp, tmp
     kwargs = {}
-    if func == 'lock': kwargs = {'newest': bool(args.newest)}
-    if func == 'fetch': kwargs = {'src': os.path.abspath(os.path.expanduser(args.src)) if args.src else None}
+    if func == 'lock': kwargs = {'newest': bool(args.newest), 'out': run.lock_path}
+    if func == 'fetch': kwargs = {'sources': [os.path.abspath(os.path.expanduser(d)) for d in args.src or []]}
     try:
         run.install_signals()
         w = run.new_worker(cwd=tmp, tmpdir=tmp)
-        req = {'op': 'call', 'module': 'inputs', 'func': func, 'kwargs': kwargs, 'work': run.work, 'cache': run.cache, 'cfg': cfg,
-               'lock_path': run.lock_path, 'box': None, 'rows': None, 'offline': run.offline,
-               'roots': [tmp] if func == 'check' else None}
+        req = run.call_request('inputs', func, kwargs, roots=[tmp] if func == 'check' else None)   # check writes nothing
         w.busy = (func, 'all'); w.send(req)
         _, msg = run.wait([w])[0]
         msg = run.result((func, 'all'), msg)
-        _print_result(msg['result'])
+        res = msg['result']
+        _print_result(res.get('text') if isinstance(res, dict) and 'text' in res else res)
         return C.EXIT_OK
     finally:
         run.close_workers()
@@ -1372,6 +1595,9 @@ def cmd_inputs(args, cfg, func):
 
 
 def cmd_verify(args, cfg):
+    """Make parts of a finished build again on the machine that made them and compare
+    every byte (C10). It passes only when every planned check ran and none differed;
+    the result goes into run/verify.json and the build's out/build.json."""
     run = Runner(args, cfg)
     if not os.path.isdir(run.work): raise C.BuildStop(C.EXIT_MISSING, f'there is no work folder at {run.work}: build first')
     run.take_folder()
@@ -1385,58 +1611,84 @@ def cmd_verify(args, cfg):
         left = [u for u in plan.units if not run.satisfied(u, plan)]
         if left: raise C.BuildStop(C.EXIT_MISSING, f'the build is not finished ({len(left)} units left, such as '
                                                    f'{_unit_label(left[0])}): run build first')
+        joined = None
+        if run.sel.kind == 'top':
+            joined, why = run.join_record(plan)
+            if joined is None: raise C.BuildStop(C.EXIT_MISSING, f'verify checks the joined build in this folder: {why}')
         run.new_worker()
         hid = run.host['id']
         v = run.cfg['verify']
-        res = {'format': 1, 'host': hid, 'selection': run.sel.args(), 'pack': None, 'prep': [], 'windows_agree': [],
-               'render': [], 'passed': True}
+        res = {'format': 1, 'host': hid, 'selection': run.sel.record(), 'pack': None, 'prep': [], 'windows_agree': [],
+               'render': [], 'not_run': [], 'other_machines': [], 'compared': 0, 'passed': False}
+        others = set()   # machines that made units this one cannot compare (C10: only like hosts)
+
+        def made_on(u): return (run.records.get(u) or {}).get('host')
 
         def compare(u, scratch):
-            rec = run.records.get(u)
-            if rec.get('host') != hid:
-                return {'unit': u[1], 'step': u[0], 'result': f'not compared: made on machine {rec.get("host")}'}
+            h = made_on(u)
+            if h != hid:
+                others.add(h)
+                return {'unit': u[1], 'step': u[0], 'result': f'not compared: made on machine {h}'}
             try:
                 run.replay(u, plan, scratch)
                 return {'unit': u[1], 'step': u[0], 'result': 'same'}
             except Mismatch as e:
-                made_on = (run.records.get(e.unit) or {}).get('host')
-                if made_on != hid:
-                    return {'unit': u[1], 'step': u[0], 'result': f'not compared: {_unit_label(e.unit)} it reads was made on machine {made_on}'}
-                res['passed'] = False
+                h = made_on(e.unit)
+                if h != hid:
+                    others.add(h)
+                    return {'unit': u[1], 'step': u[0], 'result': f'not compared: {_unit_label(e.unit)} it reads was made on machine {h}'}
                 diff = sorted(p for p in set(e.want) | set(e.got) if e.want.get(p) != e.got.get(p))
                 return {'unit': e.unit[1], 'step': e.unit[0], 'result': 'different', 'files': diff}
 
+        # 1. Pack again (a joined build: join the same shards again).
         if ('pack', 'all') in plan.position:
             s = run.scratch('verify-pack')
             res['pack'] = compare(('pack', 'all'), s)
             shutil.rmtree(s, ignore_errors=True)
+        elif joined is not None:
+            s = run.scratch('verify-join')
+            res['pack'] = run.rejoin(plan, joined, s, hid, others)
+            shutil.rmtree(s, ignore_errors=True)
+        # 2. Prep windows made again, and the halo and shift check on each (only windows this machine prepped).
         windows = [u for u in plan.units if u[0] == 'prep']
-        for u in _spread(windows, v['prep_windows']):
+        want = min(v['prep_windows'], len(windows))
+        mine = [u for u in windows if made_on(u) == hid]
+        chosen = _spread(mine, want)
+        if len(chosen) < want:
+            others.update(made_on(u) for u in windows if made_on(u) != hid)
+            res['not_run'].append(f'{want - len(chosen)} of the {want} prep windows to make again: this machine prepped '
+                                  f'{len(mine)} of the {len(windows)} windows')
+        for u in chosen:
             s = run.scratch('verify-prep')
             res['prep'].append(compare(u, s))
             lv, z, x, y = C.parse_unit(u[1])
-            agree = run.call({'op': 'call', 'module': 'prep', 'func': 'windows_agree', 'optional': True,
-                              'kwargs': {'level': lv, 'z': z, 'x': x, 'y': y},
-                              'work': run.work, 'cache': run.cache, 'cfg': cfg, 'lock_path': run.lock_path, 'box': None,
-                              'rows': None, 'offline': run.offline, 'roots': [run.tmpdir]}, u)[1]
+            agree = run.call({**run.call_request('prep', 'windows_agree', {'level': lv, 'z': z, 'x': x, 'y': y},
+                                                 roots=[run.tmpdir]), 'optional': True}, u)[1]
             if agree.get('absent'):
-                res['windows_agree'].append({'unit': u[1], 'result': 'not run: prep.py has no windows_agree()'})
+                res['windows_agree'].append({'unit': u[1], 'result': 'not run: prep.py has no windows_agree(ctx, level, z, x, y)'})
             else:
                 agree = run.result(u, agree)['result']
-                ok = bool(isinstance(agree, dict) and agree.get('agree'))
-                if not ok: res['passed'] = False
+                ok = bool(isinstance(agree, dict) and agree.get('agree') is True)
                 res['windows_agree'].append({'unit': u[1], 'result': 'agree' if ok else 'differ', 'detail': agree})
             shutil.rmtree(s, ignore_errors=True)
-        budget = v['max_blocks']
-        chosen = []
+        # 3. Whole windows rendered again with their ring and recomposed (only windows wholly made here).
         composes = [u for u in plan.units if u[0] == 'compose']
-        for cu in _spread(composes, len(composes)):
-            if len(chosen) >= v['render_windows']: break
+        want = min(v['render_windows'], len(composes))
+        groups = []
+        for cu in composes:
             fins = [n for n in plan.needs[cu] if n[0] == 'finalise']
             blocks = sorted({r for f in fins for r in plan.needs[f] if r[0] == 'render'}, key=Plan._sort_key)
-            if blocks and len(blocks) <= budget:
-                chosen.append((cu, fins, blocks)); budget -= len(blocks)
-        for cu, fins, blocks in chosen:
+            units = [cu] + fins + [('aux', f[1]) for f in fins] + blocks + [p for b in blocks for p in plan.needs[b] if p[0] == 'prep']
+            if blocks and len(blocks) <= v['max_blocks'] and all(made_on(x) == hid for x in units): groups.append((cu, fins, blocks))
+        picked, budget = [], v['max_blocks']
+        for g in _spread(groups, want) + groups:
+            if len(picked) >= want: break
+            if g not in picked and len(g[2]) <= budget: picked.append(g); budget -= len(g[2])
+        if len(picked) < want:
+            others.update(h for cu in composes for h in [made_on(cu)] if h != hid)
+            res['not_run'].append(f'{want - len(picked)} of the {want} windows to render again and recompose: {len(groups)} '
+                                  f'windows were made wholly on this machine within verify.max_blocks ({v["max_blocks"]})')
+        for cu, fins, blocks in picked:
             s = run.scratch('verify-render')
             for u in blocks: res['render'].append(compare(u, s))
             for f in fins:
@@ -1444,14 +1696,95 @@ def cmd_verify(args, cfg):
                 res['render'].append(compare(('aux', f[1]), s))
             res['render'].append(compare(cu, s))
             shutil.rmtree(s, ignore_errors=True)
+        # The verdict: every planned check ran, on units this machine made, and nothing differed.
+        units = [r for r in [res['pack']] + res['prep'] + res['render'] if r]
+        bad = [r for r in units + res['windows_agree'] if r['result'] in ('different', 'differ')]
+        skipped = [r for r in units + res['windows_agree'] if r['result'].startswith(('not compared', 'not run'))]
+        res['compared'] = sum(1 for r in units if r['result'] in ('same', 'different'))
+        res['other_machines'] = sorted(h for h in others if h)
+        res['passed'] = bool(res['compared']) and not bad and not skipped and not res['not_run']
+        recorded = run.sel.kind != 'shard'   # a shard has no out/build.json: the join's has the verify of its own folder
+        if recorded:
+            msg = run.call(run.call_request('pack', 'record_verify', {'result': res}, roots=[run.work, run.tmpdir]),
+                           ('verify', 'all'))[1]
+            run.result(('verify', 'all'), msg)
         C.write_json(os.path.join(run.work, C.VERIFY_FILE), res)
-        n = sum(1 for r in [res['pack']] + res['prep'] + res['render'] if r and r['result'] == 'same')
-        if not res['passed']:
-            bad = [r for r in [res['pack']] + res['prep'] + res['render'] + res['windows_agree'] if r and r['result'] in ('different', 'differ')]
+        where = f'all in {os.path.join(run.work, C.VERIFY_FILE)}' + (f' and {C.OUT_BUILD}' if recorded else '')
+        same = sum(1 for r in units if r['result'] == 'same')
+        if bad:
             raise C.BuildStop(C.EXIT_CHECK, f'verify failed: {len(bad)} units gave different bytes when made again, such as '
-                                            f'{bad[0].get("step", "prep")} {bad[0]["unit"]} (all in {C.VERIFY_FILE})')
-        msg = f'verify passed: {n} units made again gave the same bytes (in {os.path.join(run.work, C.VERIFY_FILE)})'
+                                            f'{bad[0].get("step", "prep")} {bad[0]["unit"]} ({where})')
+        if not res['passed']:
+            why = []
+            if not res['compared']: why.append('it compared no unit')
+            if res['other_machines']:
+                why.append(f'units made on machine {", ".join(res["other_machines"])} can be compared only on that machine '
+                           f'type (this one is {hid})')
+            na = [r for r in res['windows_agree'] if r['result'].startswith('not run')]
+            if na: why.append(f'the halo and shift check did not run on {_n(len(na), "window")} ({na[0]["result"][9:]})')
+            if res['pack'] and res['pack']['result'].startswith('not run'):
+                why.append(f'{res["pack"]["step"]} again did not run ({res["pack"]["result"][9:]})')
+            why += [t for t in res['not_run'] if not res['other_machines']]
+            if not why: why = [f'{len(skipped)} planned comparisons did not run']
+            raise C.BuildStop(C.EXIT_CHECK, f'verify did not pass: {"; ".join(why)}. Of what it did compare, {same} units gave '
+                                            f'the same bytes ({where}).')
+        msg = f'verify passed: {same} units made again gave the same bytes ({where})'
         run.log(msg, echo=True)
+        return C.EXIT_OK
+    finally:
+        run.close_workers()
+        run.restore_signals()
+        run.release_folder()
+
+
+def shard_folder(path):
+    """A shard's out/seafloor/ (its shard.json and bands), from its work folder or that folder itself."""
+    p = os.path.abspath(os.path.expanduser(path))
+    for d in (os.path.join(p, C.OUT_SEAFLOOR), p):
+        if os.path.isfile(os.path.join(d, 'shard.json')): return os.path.realpath(d)
+    raise C.BuildStop(C.EXIT_USAGE, f'{p} holds no shard.json: give each shard\'s work folder or its out/seafloor folder')
+
+
+def cmd_join(args, cfg):
+    """Join the shards' bands to this folder's top file (build --top), with pack.join
+    (P9), into out/ for verify and publish."""
+    run = Runner(args, cfg)
+    if not os.path.isdir(run.work): raise C.BuildStop(C.EXIT_MISSING, f'there is no work folder at {run.work}: run build --top first')
+    run.take_folder()
+    try:
+        run.install_signals()
+        if os.path.exists(os.path.join(run.work, SHARD_FILE)):
+            raise C.BuildStop(C.EXIT_USAGE, f'{run.work} holds a shard ({SHARD_FILE}): join in the work folder where build --top ran')
+        if not os.path.exists(os.path.join(run.work, TOP_FILE)):
+            raise C.BuildStop(C.EXIT_MISSING, f'{run.work} has no top file to join the bands to: run build --top here first')
+        dirs, rows = [], {}
+        for p in args.shard:
+            d = shard_folder(p)
+            if d in dirs: raise C.BuildStop(C.EXIT_USAGE, f'{d} is given twice')
+            if (d + os.sep).startswith(os.path.realpath(run.work) + os.sep):
+                raise C.BuildStop(C.EXIT_USAGE, f'{d} is inside this work folder, whose out/ the join rewrites: give the shards\' own folders')
+            sh = _read_json(os.path.join(d, 'shard.json'))
+            if not isinstance(sh, dict): raise C.BuildStop(C.EXIT_USAGE, f'{d}/shard.json is not a shard record')
+            dirs.append(d); rows[d] = sh.get('rows') if isinstance(sh.get('rows'), list) else []
+        dirs.sort(key=lambda d: (rows[d], d))   # north to south, so the same shards always join the same way
+        run.load_lock()
+        run.records = Records(run.work)
+        run.sel = Selection(top=True)
+        _, plan = build_plans(run, cfg)
+        left = [u for u in plan.units if not run.satisfied(u, plan)] if plan is not None else ['grid']
+        if left: raise C.BuildStop(C.EXIT_MISSING, 'the top file is not finished here: run build --top first, to the end')
+        w, msg = run.call(run.call_request('pack', 'join', {'shard_dirs': dirs}, roots=[run.work, run.tmpdir],
+                                           check_outputs=True), ('join', 'all'))
+        res = run.result(('join', 'all'), msg)['result']
+        C.write_json(os.path.join(run.work, JOIN_FILE), {
+            'format': 1, 'key': run.join_key(plan), 'host': msg['host'], 'outputs': res['outputs'], 'info': res['info'],
+            'shards': [{'dir': d, 'rows': rows[d], 'shard_sha256': C.sha256_file(os.path.join(d, 'shard.json'))} for d in dirs]})
+        try: os.remove(os.path.join(run.work, PILOT_FILE))   # out/ is the joined build now, not a pilot's
+        except FileNotFoundError: pass
+        line = (f'joined {_n(len(dirs), "shard")} to the top file: the archives are staged in '
+                f'{os.path.join(run.work, C.OUT_SEAFLOOR)}. Check them with build-relief.py verify, then publish them with '
+                f'build-relief.py publish.')
+        run.log(line, echo=True)
         return C.EXIT_OK
     finally:
         run.close_workers()
@@ -1471,8 +1804,12 @@ def cmd_shards(args, cfg):
         shards.append((f, d))
     if len(shards) < 2: raise C.BuildStop(C.EXIT_USAGE, 'give two or more shards to compare')
     problems, compared = [], 0
+    for f, d in shards:
+        if not d.get('lock_sha256') or not d.get('settings_sha256'):
+            problems.append(f'{f} does not say which lock and settings its blocks were rendered with: build that shard again')
     for (fa, a), (fb, b) in ((x, y) for i, x in enumerate(shards) for y in shards[i + 1:]):
-        for k in ('lock_sha256', 'config_sha256'):
+        # The settings that make tiles only (C2): a guard or a verify count may differ between machines.
+        for k in ('lock_sha256', 'settings_sha256'):
             if a.get(k) != b.get(k):
                 problems.append(f'{fa} and {fb} were built from different {"inputs (lock)" if k[0] == "l" else "settings"}')
         for uid in sorted(set(a['edges']) & set(b['edges'])):
@@ -1590,8 +1927,39 @@ def _check_outputs(work, res):
         if not _out_path_ok(rel): raise ValueError(f'output path {rel!r} is not a path inside the work folder the step may write')
         p = os.path.join(work, rel)
         if not os.path.isfile(p): raise FileNotFoundError(f'the step returned {rel} but did not write it')
-        got = C.arrays_sha256(C.load_arrays(p)) if rel.endswith('.npz') else C.sha256_file(p)
-        if got != h: raise ValueError(f'the step returned the wrong hash for {rel}')
+        if _file_hash(p) != h: raise ValueError(f'the step returned the wrong hash for {rel}')
+
+
+def inputs_args(name, ctx, kw):
+    """The arguments of inputs.py's lock, fetch and check (P4's own signatures), as (args, kwargs)."""
+    if name == 'lock':
+        return (ctx.cache,), {'newest': bool(kw.get('newest')), 'repo': ctx.repo, 'out': kw.get('out') or C.LOCK_PATH,
+                              'log': ctx.log}
+    if ctx.lock is None:
+        raise C.BuildStop(C.EXIT_MISSING, 'there is no tools/relief/inputs.lock.json: run build-relief.py lock first')
+    if name == 'fetch':
+        return (ctx.lock, ctx.cache, list(kw.get('sources') or [])), {
+            'offline': ctx.offline, 'min_free_gb': ctx.cfg['guards']['min_free_gb'], 'log': ctx.log}
+    if name == 'check':
+        return (ctx.lock, ctx.cache, ctx.cfg['blank_licence'], ctx.repo), {}
+    raise KeyError(name)
+
+
+def _inputs_call(mod, name, ctx, kw):
+    """lock, fetch or check, and the plain lines to print (P4's own wording for check)."""
+    a, k = inputs_args(name, ctx, kw)
+    res = getattr(mod, name)(*a, **k)
+    if name == 'lock':
+        return {'text': f'wrote {k["out"]}: {len(res["tiles"])} BlueTopo tiles from {res["scheme"]["name"]}, box {res["box"]}'}
+    if name == 'fetch':
+        return {'counts': res, 'text': f'the cache {ctx.cache} holds every file the lock names, each checked: '
+                                       f'{res.get("kept", 0)} kept, {res.get("moved", 0)} moved in, {res.get("downloaded", 0)} downloaded'}
+    import licence
+    lines = [f'{res["tiles"]} BlueTopo tiles: every GeoTIFF and attribute table matches its SHA-256 in the lock; '
+             f'{res["charts"]} charts match.',
+             licence.format_tally(res['licences'], res['blank_licence']),
+             f'The licence check passes. {len(res["contributors"])} contributors, each the same in every tile.']
+    return {'text': '\n'.join(lines), 'tiles': res['tiles'], 'charts': res['charts'], 'licences': res['licences']}
 
 
 def _run_request(req, host):
@@ -1626,7 +1994,10 @@ def _run_request(req, host):
                 if req.get('optional'): return {'ok': False, 'absent': True}
                 return {'ok': False, 'stop': {'code': C.EXIT_MISSING, 'message': f'tools/relief/{req["module"]}.py or its '
                                                                                   f'{req["func"]}() cannot be loaded ({e})'}}
-            res = func(_context(req, req['func']), **(req.get('kwargs') or {}))
+            ctx = _context(req, req['func'])
+            if req['module'] == 'inputs': res = _inputs_call(mod, req['func'], ctx, req.get('kwargs') or {})
+            else: res = func(ctx, **(req.get('kwargs') or {}))
+            if req.get('check_outputs'): _check_outputs(req['work'], res)
             json.dumps(res, allow_nan=False)
         if _GUARD['blocked']:
             raise PermissionError(errno.EACCES, f'the step tried to write outside the work folder: {", ".join(_GUARD["blocked"][:3])}')
@@ -1688,7 +2059,7 @@ def parse_args(argv):
     s = sub.add_parser('lock', parents=[common], help='write inputs.lock.json')
     s.add_argument('--newest', action='store_true', help='from NOAA\'s newest tile scheme (the only network read of it)')
     s = sub.add_parser('fetch', parents=[common], help='fill the cache from the lock')
-    s.add_argument('--from', dest='src', help='move files from this folder (same disk) first')
+    s.add_argument('--from', dest='src', action='append', default=[], help='move files from this folder (same disk) first; repeatable')
     s.add_argument('--offline', action='store_true')
     sub.add_parser('check', parents=[common], help='check the cache against the lock and the licences; writes nothing')
     s = sub.add_parser('build', parents=[common], help='run every unit not yet done, through pack')
@@ -1697,9 +2068,14 @@ def parse_args(argv):
     s.add_argument('--until', choices=STEP_NAMES, help='stop when every unit of this step is done')
     s.add_argument('--rows', help='a shard: whole bands of z10 rows, first:last')
     s.add_argument('--box', help='a pilot over the windows that meet west,south,east,north')
+    s.add_argument('--top', action='store_true', help='the top file for joining shards: the low pass and the pyramid only')
     s.add_argument('--jobs', type=int, default=1, help='workers for water, aux, finalise and compose (default 1)')
     s.add_argument('--accept-host-change', action='store_true', help='carry on when this machine renders different bytes')
+    s.add_argument('--rerender', action='store_true',
+                   help='accept rendering or prepping finished blocks and windows again, for files that were deleted')
     sub.add_parser('verify', parents=[common], help='make parts again and compare every byte')
+    s = sub.add_parser('join', parents=[common], help='join the shards\' bands to the top file built here with --top')
+    s.add_argument('shard', nargs='+', help='a shard\'s work folder or its out/seafloor folder')
     s = sub.add_parser('status', parents=[common], help='blocks done and left, time left, why it last stopped')
     s.add_argument('--json', action='store_true')
     sub.add_parser('publish', parents=[common], help='copy the staged archives into site/map/seafloor')
@@ -1711,7 +2087,8 @@ def parse_args(argv):
 
 
 COMMANDS = {'build': cmd_build, 'status': cmd_status, 'clean': cmd_clean, 'publish': cmd_publish, 'verify': cmd_verify,
-            'shards': cmd_shards, 'lock': lambda a, c: cmd_inputs(a, c, 'lock'), 'fetch': lambda a, c: cmd_inputs(a, c, 'fetch'),
+            'shards': cmd_shards, 'join': cmd_join,
+            'lock': lambda a, c: cmd_inputs(a, c, 'lock'), 'fetch': lambda a, c: cmd_inputs(a, c, 'fetch'),
             'check': lambda a, c: cmd_inputs(a, c, 'check')}
 
 

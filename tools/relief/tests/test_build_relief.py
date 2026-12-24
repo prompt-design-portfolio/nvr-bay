@@ -145,6 +145,11 @@ def gate(ctx):
            C.CONTRIBUTORS_FILE: C.write_json(ctx.path(C.CONTRIBUTORS_FILE), {'format': 1, 'contributors': {'1': {'survey': 'T1'}}})}
     hook(ctx, 'licence', 'end')
     return {'outputs': out, 'info': {'tiles': n}}
+
+
+def format_tally(licences_list, blank_licence):   # P4's licence.format_tally
+    return '\n'.join([f'Licences of the BlueTopo cells (blank_licence {blank_licence}):']
+                     + [f'  {x["licence"]:<12} {x["share_of_cells"]:.6f}' for x in licences_list])
 '''
 
 FAKES['water.py'] = r'''
@@ -232,6 +237,9 @@ def prep_window(ctx, level, z, x, y):
 
 def windows_agree(ctx, level, z, x, y):
     return {'agree': True, 'level': level, 'window': [z, x, y]}
+
+
+if os.environ.get('RELIEF_TEST_NO_AGREE'): del windows_agree   # P6's prep.py has none yet
 '''
 
 FAKES['render_block.py'] = r'''
@@ -282,6 +290,9 @@ def block_aux(ctx, level, z, x, y):
 
 def finalise_block(ctx, level, z, x, y):
     hook(ctx, 'finalise', 'start')
+    if os.environ.get('RELIEF_TEST_COUNT_PREP') and os.path.realpath(ctx.work) == os.environ['RELIEF_TEST_COUNT_WORK']:
+        n = sum(len(fs) for _, _, fs in os.walk(ctx.path('prep')))   # prep files on disk now, in the real work folder
+        with open(ctx.path(os.path.join(C.TMP_DIR, 'prep-count')), 'a') as f: f.write(f'{n}\n')   # the worker writes only in the work folder
     wet = _wet(ctx, level)
     lights = [read(ctx, C.light_path(level, z, bx, by)) for bx, by in [(x, y)] + C.neighbours(x, y) if (z, bx, by) in wet]
     d = digest('finalise', level, z, x, y, ctx.cfg['bundle'], ctx.cfg['mesh'], read(ctx, C.scene_path(level)), *lights)
@@ -315,9 +326,14 @@ def compose_window(ctx, level, z, x, y):
 def pyramid(ctx):
     hook(ctx, 'pyramid', 'start')
     src = 'low' if ctx.cfg['low_zoom'] == 'render' else 'fine'
-    L = C.level(src)
-    sums = [read(ctx, C.sums_path(src, *w)) for w in C.load_grid(ctx.work, src)['windows']
-            if os.path.exists(ctx.path(C.sums_path(src, *w)))]
+    sums = []
+    for w in C.load_grid(ctx.work, src)['windows']:   # as P8's: every wet window of the grid, a missing one stops it ...
+        if ctx.box is not None:                        # ... but a pilot's pyramid reads only the windows that meet its box
+            W, S, E, N = ctx.box; ww, s, e, n = C.tile_bounds_lonlat(*w)
+            if not (ww < E and e > W and s < N and n > S): continue
+        rel = C.sums_path(src, *w)
+        if not os.path.exists(ctx.path(rel)): raise C.BuildStop(C.EXIT_MISSING, f'{rel} is missing (ctx.box {ctx.box})')
+        sums.append(read(ctx, rel))
     t = (7, 36, 49)
     rel = C.tile_path(*t)
     hook(ctx, 'pyramid', 'mid', rel)
@@ -327,22 +343,109 @@ def pyramid(ctx):
 '''
 
 FAKES['pack.py'] = r'''
+# Like P9's pack.py: a top file (zooms 7 to 11) and one band per pinned band (else per
+# z10 row), each named after its bytes. A shard packs only its bands, with a shard.json;
+# join puts the shards' bands, unchanged, beside a top file packed from this folder's
+# tiles. build.json counts every record in done/ by host, as P9's _all_records and
+# _hosts did (s2/P9 7fabaa2), so a pack made again must see the done/ it first saw.
 from fakecommon import *
+
+
+def _zxy(rel):
+    z, x, y = rel[len('tiles/'):-len('.webp')].split('/')
+    return int(z), int(x), int(y)
+
+
+def _band_list(ctx):
+    b = ctx.cfg['pack']['bands']
+    if b != 'auto': return [list(r) for r in b]
+    _, y0, _, y1 = C.box_tiles(ctx.lock_box(), C.BAND_ZOOM)
+    return [[r, r] for r in range(y0, y1)]
+
+
+def _archive(ctx, part, tiles):
+    d = digest('archive', part, *(v for t, rel in tiles for v in (list(t), read(ctx, rel))))
+    return f'{part}-{d[:8]}.pmtiles', d.encode()
+
+
+def _put(ctx, out, name, data):
+    rel = f'{C.OUT_SEAFLOOR}/{name}'
+    out[rel] = C.write_bytes(ctx.path(rel), data)
+
+
+def _keep_only(ctx, keep):
+    d = ctx.path(C.OUT_SEAFLOOR)
+    for f in sorted(os.listdir(d)):
+        if f not in keep: os.remove(os.path.join(d, f))
+
+
+def _records_on_disk(ctx):
+    out = []
+    for dirpath, dirs, files in os.walk(ctx.path('done')):
+        dirs.sort()
+        for f in sorted(files):
+            with open(os.path.join(dirpath, f), encoding='utf-8') as fh: out.append(json.load(fh))
+    return out
+
+
+def _finish(ctx, out, names, extra=None):
+    out[f'{C.OUT_SEAFLOOR}/seafloor.json'] = C.write_json(ctx.path(f'{C.OUT_SEAFLOOR}/seafloor.json'), {'files': names, **(extra or {})})
+    _keep_only(ctx, set(names) | {'seafloor.json'})
+    recs = _records_on_disk(ctx)
+    hosts = {}
+    for r in recs: hosts[r.get('host')] = hosts.get(r.get('host'), 0) + 1
+    out[C.OUT_BUILD] = C.write_json(ctx.path(C.OUT_BUILD), {'files': names, 'records': len(recs), 'hosts': hosts, 'verify': None})
+    return out
 
 
 def pack(ctx, records):
     hook(ctx, 'pack', 'start')
-    tiles = sorted(p for r in records if r['step'] in ('compose', 'pyramid') for p in r['outputs'] if p.startswith('tiles/'))
-    d = digest('pack', [r['unit'] for r in records], [r['step'] for r in records], *(read(ctx, p) for p in tiles))
-    sel = {'box': list(ctx.box) if ctx.box else None, 'rows': list(ctx.rows) if ctx.rows else None}
-    name = ('b-rows' if ctx.rows else 'top') + f'-{d[:8]}.pmtiles'
-    out = {}
-    hook(ctx, 'pack', 'mid', f'out/seafloor/{name}')
-    out[f'out/seafloor/{name}'] = C.write_bytes(ctx.path(f'out/seafloor/{name}'), d.encode())
-    out['out/seafloor/seafloor.json'] = C.write_json(ctx.path('out/seafloor/seafloor.json'), {'files': [name], 'selection': sel})
-    out[C.OUT_BUILD] = C.write_json(ctx.path(C.OUT_BUILD), {'tiles': len(tiles), 'units': len(records)})
+    tiles = sorted((_zxy(p), p) for p in {p for r in records if r['step'] in ('compose', 'pyramid')
+                                          for p in r['outputs'] if p.startswith('tiles/')})
+    out, names, files = {}, [], []
+    hook(ctx, 'pack', 'mid', f'{C.OUT_SEAFLOOR}/top.part-test')
+    if ctx.rows is None:
+        name, data = _archive(ctx, 'top', [t for t in tiles if t[0][0] <= 11])
+        _put(ctx, out, name, data); names.append(name)
+    for i, b in enumerate(_band_list(ctx), 1):
+        if ctx.rows is not None and not (ctx.rows[0] <= b[0] and b[1] <= ctx.rows[1]): continue
+        name, data = _archive(ctx, f'b{i}', [t for t in tiles if t[0][0] >= 12 and b[0] <= C.z10_row(t[0][0], t[0][2]) <= b[1]])
+        _put(ctx, out, name, data); names.append(name); files.append({'name': name, 'rows': b, 'sha256': C.sha256_bytes(data)})
+    if ctx.rows is not None:
+        rel = f'{C.OUT_SEAFLOOR}/shard.json'
+        out[rel] = C.write_json(ctx.path(rel), {'rows': list(ctx.rows), 'files': files, 'settings': C.manifest_settings(ctx.cfg)})
+        _keep_only(ctx, set(names) | {'shard.json'})
+        if os.path.exists(ctx.path(C.OUT_BUILD)): os.remove(ctx.path(C.OUT_BUILD))
+    else:
+        _finish(ctx, out, names, {'selection': {'box': list(ctx.box)}} if ctx.box else None)
     hook(ctx, 'pack', 'end')
-    return {'outputs': out, 'info': {'tiles': len(tiles)}}
+    return {'outputs': out, 'info': {'tiles': len(tiles), 'files': names}}
+
+
+def join(ctx, shard_dirs):
+    out, names, bands = {}, [], {}
+    for d in shard_dirs:
+        with open(os.path.join(d, 'shard.json'), encoding='utf-8') as f: sh = json.load(f)
+        if sh['settings'] != C.manifest_settings(ctx.cfg): raise C.BuildStop(C.EXIT_CHECK, f'{d} was made with other settings')
+        for f in sh['files']:
+            with open(os.path.join(d, f['name']), 'rb') as fh: bands[f['name']] = fh.read()
+    tiles = []
+    for dirpath, dirs, files in os.walk(ctx.path('tiles')):
+        dirs.sort()
+        for f in sorted(files):
+            rel = os.path.relpath(os.path.join(dirpath, f), ctx.work)
+            if _zxy(rel)[0] <= 11: tiles.append((_zxy(rel), rel))
+    name, data = _archive(ctx, 'top', sorted(tiles))
+    _put(ctx, out, name, data); names.append(name)
+    for n in sorted(bands, key=lambda n: int(n.split('-')[0][1:])):
+        _put(ctx, out, n, bands[n]); names.append(n)
+    return {'outputs': _finish(ctx, out, names), 'info': {'shards': len(shard_dirs)}}
+
+
+def record_verify(ctx, result):
+    with open(ctx.path(C.OUT_BUILD), encoding='utf-8') as f: rec = json.load(f)
+    rec['verify'] = result
+    return C.write_json(ctx.path(C.OUT_BUILD), rec)
 
 
 def publish(ctx):
@@ -367,6 +470,39 @@ if os.environ.get('RELIEF_TEST_PACK_READS_DONE'):   # README C6's pack(ctx), rea
         return _pack(ctx, recs)
 
 if os.environ.get('RELIEF_TEST_NO_PACK'): del pack
+'''
+
+FAKES['inputs.py'] = r'''
+# P4's inputs.py (s2/P4 3fa3df1) as far as the runner sees it: the same signatures.
+import json, os
+import contract as C
+
+
+def lock(cache: str, newest: bool = False, scheme: str = None, repo: str = C.REPO, out: str = C.LOCK_PATH,
+         log=C.default_log) -> dict:
+    lk = {'format': 1, 'box': json.loads(os.environ['RELIEF_TEST_LOCK_BOX']), 'scheme': {'name': 'scheme.gpkg', 'sha256': '0' * 64},
+          'tiles': [{'tile': 'T1'}, {'tile': 'T2'}], 'charts': {}, 'newest': newest, 'repo': repo == C.REPO}
+    C.write_json(out, lk)
+    log(f'lock: {len(lk["tiles"])} tiles')
+    return lk
+
+
+def fetch(lk: dict, cache: str, sources=(), offline: bool = False, download=None, tries: int = 3,
+          min_free_gb: float = None, sleep=None, log=C.default_log) -> dict:
+    moved = 0
+    for d in sources:
+        for f in sorted(os.listdir(d)):
+            os.replace(os.path.join(d, f), os.path.join(cache, f)); moved += 1
+    have = sorted(os.listdir(cache))
+    if offline and len(have) < len(lk['tiles']):
+        raise C.BuildStop(C.EXIT_MISSING, f'{len(lk["tiles"]) - len(have)} files are not in {cache}. Run fetch without --offline')
+    return {'kept': len(have) - moved, 'moved': moved, 'downloaded': 0, 'min_free_gb': min_free_gb}
+
+
+def check(lk: dict, cache: str, blank_licence: str, repo: str = C.REPO) -> dict:
+    return {'tiles': len(lk['tiles']), 'charts': 2, 'blank_licence': blank_licence,
+            'licences': [{'licence': 'cc0-1.0', 'share_of_cells': 0.992775, 'providers': []}],
+            'contributors': {'1': {'survey': 'T1'}, '2': {'survey': 'T2'}}}
 '''
 
 # The test box: z12 tiles x 1166-1167, y 1552-1559 (z10 rows 388 and 389).
@@ -461,7 +597,7 @@ class Runner(unittest.TestCase):
         return os.path.join(cls.tmp.name, f'{name}{cls.n}')
 
     @classmethod
-    def run_cmd(cls, *args, work=None, config=None, plan=None, patch=None, env=None, timeout=300, popen=False):
+    def run_cmd(cls, *args, work=None, config=None, plan=None, patch=None, env=None, timeout=300, popen=False, cache=None):
         e = {k: v for k, v in os.environ.items() if not k.startswith('RELIEF_TEST')}
         e.update(C.DETERMINISTIC_ENV)
         e['RELIEF_TEST_PATCH'] = json.dumps({'lock': cls.lock, 'recycle': [], 'nofsync': True, **(patch or {})})
@@ -472,7 +608,7 @@ class Runner(unittest.TestCase):
             e['RELIEF_TEST_PLAN'] = p
         e.update(env or {})
         cmd = [sys.executable, '-I', cls.wrapper, HERE, cls.fakes, *args, '--config', config or cls.config,
-               '--work', work or cls.new_work(), '--cache', cls.cache]
+               '--work', work or cls.new_work(), '--cache', cache or cls.cache]
         if popen:
             return subprocess.Popen(cmd, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         return subprocess.run(cmd, env=e, capture_output=True, text=True, timeout=timeout)
@@ -719,27 +855,48 @@ class Runner(unittest.TestCase):
         ref2 = self.make_ref(config2)
         w = self.new_work()
         shutil.copytree(self.ref[0], w)
-        r = self.build(w, config=config2)
+        # It says first what it would render and prep again, and how long that takes, and runs nothing.
+        r = self.build(w, code=2, config=config2)
+        n_blocks = len(records(w, 'render')); n_windows = len(records(w, 'prep'))
+        self.assertIn(f'render {n_blocks} finished blocks again and prep {n_windows} finished windows again', r.stderr)
+        self.assertIn('est. (the mean seconds in their records', r.stderr)
+        self.assertIn('--rerender', r.stderr)
+        self.assertEqual(snapshot(w), self.ref[1], 'nothing was run')
+        st = self.run_cmd('status', '--json', work=w, config=config2)
+        self.assertEqual(json.loads(st.stdout)['again'], {'render': n_blocks, 'prep': n_windows})
+        count = os.path.join(w, C.TMP_DIR, 'prep-count')
+        r = self.build(w, '--rerender', config=config2,
+                       env={'RELIEF_TEST_COUNT_PREP': '1', 'RELIEF_TEST_COUNT_WORK': os.path.realpath(w)})
         self.assertIn('made again', r.stderr)
         self.assertSameAsRef(w, ref2)
         self.assertEqual(files_under(w, 'light'), [])
+        self.assertEqual(files_under(w, 'prep'), [])
         # The renders were not redone as units: their records are the old ones.
         for rel, rec in self.ref[1].items():
             if rel.startswith('done/render/'): self.assertEqual(snapshot(w)[rel], rec)
+        # Each window was prepped again once, and about one window row of prep was on disk at a time.
+        log = text(w, 'log', 'build.log')
+        again = [l.split(': its files')[0].split('prep ', 1)[1] for l in log.splitlines() if 'prep ' in l and 'its files were deleted' in l]
+        self.assertEqual(sorted(again), sorted(set(again)), 'a window prepped again twice')
+        self.assertEqual(sorted(again), sorted(records(w, 'prep')))
+        self.assertTrue(os.path.exists(count), 'the fake finalise counted the prep files')
+        counts = [int(x) for x in text(count).split()]
+        self.assertLessEqual(max(counts), 2, f'prep files on disk at each finalise: {counts}')
 
     def test_files_made_again_with_other_bytes_stop_the_build(self):
         cfg2 = copy.deepcopy(self.cfg); cfg2['bundle']['shade_gamma'] = 2.4
         config2 = self.write_config('gamma2', cfg2)
         w = self.new_work()
         shutil.copytree(self.ref[0], w)
-        r = self.build(w, code=1, config=config2, env={'RELIEF_TEST_SALT': 'other machine'})
+        self.build(w, code=2, config=config2, env={'RELIEF_TEST_SALT': 'other machine'})
+        r = self.build(w, '--rerender', code=1, config=config2, env={'RELIEF_TEST_SALT': 'other machine'})
         self.assertIn('does not match the bytes it was first made with', r.stderr)
         self.assertIn('--accept-host-change', r.stderr)
         snap = snapshot(w)
         for rel, rec in self.ref[1].items():   # no render or finalise record changed, no shade file either
             if rel.startswith(('done/render/', 'done/finalise/')) or rel.endswith('.shade.webp'): self.assertEqual(snap[rel], rec, rel)
         self.assertEqual(files_under(w, 'light'), [], 'the light made again is not moved in')
-        r = self.build(w, '--accept-host-change', config=config2, env={'RELIEF_TEST_SALT': 'other machine'})
+        r = self.build(w, '--accept-host-change', '--rerender', config=config2, env={'RELIEF_TEST_SALT': 'other machine'})
         hosts = load(w, C.HOSTS_FILE)
         self.assertTrue(hosts['host_change'])
         snap = snapshot(w)
@@ -768,7 +925,9 @@ class Runner(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(sorted(set(os.listdir(w)) - {'done', 'bundle', 'out', 'run', 'log', 'grid', 'tmp'}), [])
         self.assertTrue(records(w, 'render'))
-        r = self.build(w)
+        r = self.build(w, code=2)
+        self.assertIn('prep', r.stderr); self.assertIn('--rerender', r.stderr)
+        r = self.build(w, '--rerender')
         self.assertIn('made again', r.stderr)
         tops = ('done', 'bundle', 'tiles', 'sums', 'out')
         self.assertEqual(snapshot(w, tops=tops), snapshot(self.ref[0], tops=tops))
@@ -789,7 +948,11 @@ class Runner(unittest.TestCase):
         hosts = load(os.path.join(w, C.HOSTS_FILE))
         self.assertEqual(hosts['hosts']['b' * 16]['probe'], 'passed')
         self.assertEqual(hosts['host_change'], [])
-        self.assertSameAsRef(w)
+        # The same bytes, but for the machines that made them, which build.json counts (as P9's does).
+        got, want = snapshot(w), self.ref[1]
+        by_host = (C.OUT_BUILD, 'done/pack/all.json')
+        self.assertEqual({k: v for k, v in got.items() if k not in by_host}, {k: v for k, v in want.items() if k not in by_host})
+        self.assertEqual(len(load(w, C.OUT_BUILD)['hosts']), 2)
         w = self.new_work()
         self.build(w, code=75, plan={'actions': [{'step': 'render', 'n': 3, 'at': 'end', 'do': 'stop_file'}]})
         r = self.build(w, code=1, patch={'host': 'c' * 16}, env={'RELIEF_TEST_SALT': 'other cpu'})
@@ -844,13 +1007,123 @@ class Runner(unittest.TestCase):
                        plan={'actions': [{'step': 'coverage', 'n': 1, 'at': 'start', 'do': 'write_outside', 'path': outside}]})
         self.assertIn('only inside the work folder', r.stderr)
         self.assertFalse(os.path.exists(outside))
-        # The whole build in the same folder uses the pilot's units, then publish works.
-        r = self.build(w)
+        # The whole build in the same folder uses the pilot's units, then publish works. The ring
+        # past the pilot's windows was rendered for their edges and its lights deleted, so it asks.
+        r = self.build(w, code=2)
+        self.assertIn('finished blocks again', r.stderr)
+        r = self.build(w, '--rerender')
         self.assertFalse(os.path.exists(os.path.join(w, 'run', 'pilot.json')))
         self.assertSameAsRef(w)
         r = self.run_cmd('publish', work=w, env={'RELIEF_TEST_PUBLISH': pub})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(os.listdir(pub))
+
+    def test_a_pilot_s_pyramid_and_pack_are_told_its_box(self):
+        cfg = copy.deepcopy(self.cfg); cfg['low_zoom'] = 'halve'
+        config = self.write_config('halve', cfg)
+        w0, n0 = C.tile_to_lonlat(583, 776, 11)
+        e0, s0 = C.tile_to_lonlat(584, 777, 11)
+        box = [w0 + 1e-6, s0 + 1e-6, e0 - 1e-6, n0 - 1e-6]
+        w = self.new_work('pilot')
+        # The fake pyramid, like P8's, stops on a missing window of the grid unless the box leaves it out.
+        r = self.build(w, '--box', ','.join(map(str, box)), config=config)
+        self.assertIn('pilot done', r.stderr)
+        self.assertEqual(records(w, 'compose'), ['fine/11-583-776'])
+        self.assertEqual(load(w, 'done', 'pyramid', 'all.json')['info'], {'windows': 1})
+        self.assertEqual(records(w, 'pack'), ['all'])
+        # The box is in pyramid's key: another box makes the pyramid again.
+        s1 = C.tile_to_lonlat(584, 778, 11)[1]
+        key = load(w, 'done', 'pyramid', 'all.json')['key']
+        self.build(w, '--box', f'{box[0]},{s1 + 1e-6},{box[2]},{box[3]}', '--rerender', config=config)
+        self.assertNotEqual(load(w, 'done', 'pyramid', 'all.json')['key'], key)
+        self.assertEqual(load(w, 'done', 'pyramid', 'all.json')['info'], {'windows': 2})
+
+    def test_shards_and_the_top_file_join_into_the_whole_build(self):
+        cfg = copy.deepcopy(self.cfg); cfg['pack']['bands'] = [[388, 388], [389, 389]]
+        config = self.write_config('bands-join', cfg)
+        cfg_g = copy.deepcopy(cfg); cfg_g['guards']['min_free_gb'] = 0.01   # a runtime key: changes no tile (C2)
+        config_g = self.write_config('bands-guard', cfg_g)
+        whole = self.new_work('whole')
+        self.build(whole, config=config)
+        wa, wb, top = self.new_work('shardA'), self.new_work('shardB'), self.new_work('top')
+        self.build(wa, '--rows', '388:388', config=config)
+        self.build(wb, '--rows', '389:389', config=config_g)
+        r = self.run_cmd('shards', os.path.join(wa, 'run', 'shard.json'), os.path.join(wb, 'run', 'shard.json'))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('the shards agree', r.stdout)
+        # The top file: the low pass and the pyramid, nothing of the fine level, no pack.
+        r = self.build(top, '--top', config=config)
+        self.assertIn('top file done', r.stderr)
+        self.assertIn('build-relief.py join', r.stderr)
+        self.assertEqual(records(top, 'compose'), ['low/8-72-97'])
+        self.assertEqual(records(top, 'pyramid'), ['all'])
+        self.assertEqual(records(top, 'pack'), [])
+        self.assertFalse([u for u in records(top, 'render') if u.startswith('fine/')])
+        self.assertEqual(self.build(top, '--top', config=config).stderr.count('0 units run'), 1)
+        self.assertEqual(self.run_cmd('publish', work=top, config=config).returncode, C.EXIT_MISSING, 'nothing joined yet')
+        self.assertEqual(self.run_cmd('build', '--rows', '388:388', work=top, config=config).returncode, C.EXIT_USAGE)
+        self.assertEqual(self.run_cmd('build', '--top', work=wa, config=config).returncode, C.EXIT_USAGE)
+        self.assertEqual(self.run_cmd('join', top, work=wa, config=config).returncode, C.EXIT_USAGE, 'join in a shard folder')
+        r = self.run_cmd('join', wb, os.path.join(wa, 'out', 'seafloor'), work=top, config=config)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('joined 2 shards', r.stderr)
+        # The same archives as the whole build made in one folder.
+        seafloor = lambda w: {k: v for k, v in snapshot(w, tops=('out',)).items() if k.startswith(C.OUT_SEAFLOOR + '/')}
+        self.assertEqual(seafloor(top), seafloor(whole))
+        j = load(top, 'run', 'join.json')
+        self.assertEqual([x['rows'] for x in j['shards']], [[388, 388], [389, 389]])
+        # verify joins the same shards again in scratch and compares; the result goes in build.json.
+        r = self.run_cmd('verify', work=top, config=config)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        v = load(top, C.VERIFY_FILE)
+        self.assertEqual(v['pack'], {'unit': 'all', 'step': 'join', 'result': 'same'})
+        self.assertEqual(load(top, C.OUT_BUILD)['verify'], v)
+        pub = os.path.join(self.tmp.name, f'published-join-{self.n}'); os.makedirs(pub)
+        r = self.run_cmd('publish', work=top, config=config, env={'RELIEF_TEST_PUBLISH': pub})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(os.listdir(pub)), sorted(os.listdir(os.path.join(top, C.OUT_SEAFLOOR))))
+        # A shard changed after the join: verify cannot join it again, and publish refuses a stale join.
+        sh = os.path.join(wa, C.OUT_SEAFLOOR, 'shard.json')
+        with open(sh, 'a', encoding='utf-8') as f: f.write(' ')
+        r = self.run_cmd('verify', work=top, config=config)
+        self.assertEqual(r.returncode, C.EXIT_CHECK, r.stderr)
+        self.assertIn('did not run', r.stderr)
+        os.remove(os.path.join(top, C.OUT_SEAFLOOR, sorted(os.listdir(os.path.join(top, C.OUT_SEAFLOOR)))[-1]))
+        r = self.run_cmd('publish', work=top, config=config, env={'RELIEF_TEST_PUBLISH': pub})
+        self.assertEqual(r.returncode, C.EXIT_MISSING, r.stderr)
+        self.assertIn('run join again', r.stderr)
+        # With low_zoom "halve" zooms 7 to 11 come from the fine sums: --top refuses.
+        cfg_h = copy.deepcopy(cfg); cfg_h['low_zoom'] = 'halve'
+        r = self.run_cmd('build', '--top', config=self.write_config('bands-halve', cfg_h))
+        self.assertEqual(r.returncode, C.EXIT_USAGE)
+        self.assertIn('low_zoom is "halve"', r.stderr)
+
+    def test_lock_fetch_and_check_call_inputs_py_with_its_own_signatures(self):
+        lock = os.path.join(self.tmp.name, f'lock-{self.n}.json')
+        cache = os.path.join(self.tmp.name, f'cache-{self.n}'); os.makedirs(cache)
+        env = {'RELIEF_TEST_LOCK_BOX': json.dumps(BOX)}
+        r = self.run_cmd('fetch', '--offline', patch={'lock': lock}, cache=cache, env=env)
+        self.assertEqual(r.returncode, C.EXIT_MISSING, r.stderr)
+        self.assertIn('run build-relief.py lock first', r.stderr)
+        r = self.run_cmd('lock', patch={'lock': lock}, cache=cache, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(load(lock)['box'], BOX)
+        self.assertIn('2 BlueTopo tiles', r.stdout)
+        r = self.run_cmd('fetch', '--offline', patch={'lock': lock}, cache=cache, env=env)
+        self.assertEqual(r.returncode, C.EXIT_MISSING, r.stderr)
+        self.assertIn('Run fetch without --offline', r.stderr)
+        src = os.path.join(self.tmp.name, f'src-{self.n}'); os.makedirs(src)
+        for f in ('T1.tiff', 'T2.tiff'): open(os.path.join(src, f), 'w').close()
+        r = self.run_cmd('fetch', '--offline', '--from', src, patch={'lock': lock}, cache=cache, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('0 kept, 2 moved in, 0 downloaded', r.stdout)
+        self.assertEqual(sorted(os.listdir(cache)), ['T1.tiff', 'T2.tiff'])
+        r = self.run_cmd('check', patch={'lock': lock}, cache=cache, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('2 BlueTopo tiles: every GeoTIFF and attribute table matches its SHA-256 in the lock; 2 charts match.', r.stdout)
+        self.assertIn('cc0-1.0', r.stdout)
+        self.assertIn('The licence check passes. 2 contributors', r.stdout)
+        self.assertNotIn('{', r.stdout, 'the tally, not the result as JSON')
 
     def test_shards_build_their_rows_and_agree_on_the_rows_they_share(self):
         cfg = copy.deepcopy(self.cfg); cfg['pack']['bands'] = [[388, 388], [389, 389]]
@@ -868,7 +1141,8 @@ class Runner(unittest.TestCase):
             block_rows = {C.parse_unit(u)[3] for u in records(w, 'render')}
             inside = {y for y in block_rows if rows[0] <= y >> 3 <= rows[1]}
             self.assertEqual(len(block_rows - inside), 1, 'one block row past the shard\'s edge is rendered')
-            self.assertEqual(load(os.path.join(w, 'out', 'seafloor', 'seafloor.json'))['selection']['rows'], list(rows))
+            self.assertEqual(load(os.path.join(w, 'out', 'seafloor', 'shard.json'))['rows'], list(rows))
+            self.assertFalse(os.path.exists(os.path.join(w, C.OUT_BUILD)), 'a shard has no build.json')
             for rel, h in snapshot(w, tops=('bundle',)).items():   # the shards' bundles are the whole build's
                 self.assertEqual(h, self.ref[1][rel], rel)
         r = self.run_cmd('shards', wa, wb)
@@ -907,12 +1181,48 @@ class Runner(unittest.TestCase):
         self.assertTrue(any(x['step'] == 'render' for x in v['render']))
         self.assertTrue(any(x['step'] == 'compose' for x in v['render']))
         self.assertTrue(all(x['result'] == 'same' for x in v['render']))
+        self.assertGreater(v['compared'], 3)
+        self.assertIn('verify passed', r.stderr)
+        # Pack made again saw the done/ it first saw (P9's pack counts every record in it, by host).
+        self.assertEqual(load(w, C.OUT_BUILD)['records'], sum(1 for k in self.ref[1] if k.startswith('done/')) - 1)
+        # The result is in out/build.json too, which publish carries into site/.
+        self.assertEqual(load(w, C.OUT_BUILD)['verify'], v)
         tops = ('done', 'bundle', 'tiles', 'sums', 'out')
-        self.assertEqual(snapshot(w, tops=tops), snapshot(self.ref[0], tops=tops), 'verify changes nothing')
+        got, want = snapshot(w, tops=tops), snapshot(self.ref[0], tops=tops)
+        self.assertEqual({k: x for k, x in got.items() if k != C.OUT_BUILD}, {k: x for k, x in want.items() if k != C.OUT_BUILD},
+                         'verify changes nothing but the verify field of build.json')
+        r = self.build(w)
+        self.assertIn('0 units run', r.stderr, 'pack still counts as done')
         r = self.run_cmd('verify', work=w, env={'RELIEF_TEST_SALT': 'drift'})
         self.assertEqual(r.returncode, 1)
         self.assertIn('verify failed', r.stderr)
+        self.assertNotIn('verify passed', r.stderr)
         self.assertFalse(load(os.path.join(w, C.VERIFY_FILE))['passed'])
+        self.assertEqual(load(w, C.OUT_BUILD)['verify'], load(w, C.VERIFY_FILE))
+
+    def test_verify_does_not_pass_when_a_check_could_not_run(self):
+        w = self.new_work()
+        shutil.copytree(self.ref[0], w)
+        made_on = load(w, 'done', 'pack', 'all.json')['host']
+        # On another machine type nothing can be compared (C10: only like hosts).
+        r = self.run_cmd('verify', work=w, patch={'host': 'b' * 16})
+        self.assertEqual(r.returncode, C.EXIT_CHECK, r.stderr)
+        self.assertIn('verify did not pass', r.stderr)
+        self.assertNotIn('verify passed', r.stderr)
+        self.assertIn(f'made on machine {made_on}', r.stderr)
+        self.assertIn('b' * 16, r.stderr)
+        v = load(w, C.VERIFY_FILE)
+        self.assertFalse(v['passed']); self.assertEqual(v['compared'], 0); self.assertEqual(v['other_machines'], [made_on])
+        self.assertEqual(load(w, C.OUT_BUILD)['verify'], v)
+        # Without prep.windows_agree the halo and shift check does not run, so verify does not pass.
+        r = self.run_cmd('verify', work=w, env={'RELIEF_TEST_NO_AGREE': '1'})
+        self.assertEqual(r.returncode, C.EXIT_CHECK, r.stderr)
+        self.assertIn('the halo and shift check did not run on 2 windows', r.stderr)
+        self.assertNotIn('verify passed', r.stderr)
+        v = load(w, C.VERIFY_FILE)
+        self.assertFalse(v['passed'])
+        self.assertTrue(all(x['result'] == 'same' for x in v['render']), 'the rest still ran')
+        self.assertEqual(self.run_cmd('verify', work=w).returncode, 0)
 
     # --- exit codes -----------------------------------------------------------------------------------------
 
@@ -975,6 +1285,42 @@ class Plain(unittest.TestCase):
             peak = max(peak, len(alive))
         self.assertLessEqual(peak, 2 * 4 * 4 + 8, 'lights alive at once')
         self.assertEqual([u[0] for u in plan.units[:1]], ['licence'])
+
+    def test_lock_fetch_and_check_bind_to_inputs_py_s_signatures(self):
+        # P4's real inputs.py once the parts are merged, and the stand-in above: the runner's
+        # arguments must bind to each function as written (names, order, required ones).
+        import ast, inspect
+        br = self.load()
+        srcs = [('the stand-in', textwrap.dedent(FAKES['inputs.py']))]
+        real = os.path.join(HERE, 'inputs.py')
+        if os.path.exists(real):
+            with open(real, encoding='utf-8') as f: srcs.append(('tools/relief/inputs.py', f.read()))
+        cfg = C.load_config()
+
+        def context(lock):
+            return C.Context(work='/w', cache='/c', cfg=cfg, lock=lock, box=None, rows=None, offline=True, repo=C.REPO,
+                             log=lambda *a: None)
+        ctx = context({'tiles': []})
+        for label, src in srcs:
+            fns = {n.name: n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef)}
+            for name, kw in (('lock', {'newest': True, 'out': '/l.json'}), ('fetch', {'sources': ['/s']}), ('check', {})):
+                a = fns[name].args
+                for x in a.posonlyargs + a.args + a.kwonlyargs: x.annotation = None
+                a.defaults = [ast.Constant(None) for _ in a.defaults]
+                a.kw_defaults = [None if d is None else ast.Constant(None) for d in a.kw_defaults]
+                stub = ast.Module(body=[ast.FunctionDef(name='f', args=a, body=[ast.Pass()], decorator_list=[], returns=None,
+                                                        type_params=[])], type_ignores=[])
+                ns = {}
+                exec(compile(ast.fix_missing_locations(stub), label, 'exec'), ns)
+                args, kwargs = br.inputs_args(name, ctx, kw)
+                try:
+                    inspect.signature(ns['f']).bind(*args, **kwargs)
+                except TypeError as e:
+                    self.fail(f'{label} {name}(): {e}')
+            self.assertEqual(br.inputs_args('check', ctx, {})[0][2], cfg['blank_licence'])
+        with self.assertRaises(C.BuildStop) as e:
+            br.inputs_args('fetch', context(None), {})   # no lock yet
+        self.assertEqual(e.exception.code, C.EXIT_MISSING)
 
     def test_spread_picks_first_last_and_between(self):
         br = self.load()
