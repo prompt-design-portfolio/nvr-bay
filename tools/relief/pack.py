@@ -16,10 +16,14 @@ tools/relief/README.md (Contracts, C7) is the contract this follows.
         file's name, hash and header, and every tile in it.
     python -I tools/relief/pack.py join --work DIR --shard DIR [--shard DIR ...]
         Joins the bands that shards (--rows) packed with the top file packed
-        here, into one manifest and its records in <work>/out/.
+        here, into one manifest and its records in <work>/out/, and names the
+        shards in <work>/out/join.json (pack_again joins them again from it).
 
 The build runs pack(ctx) as its last step and publish(ctx) for the `publish`
-command, through build-relief.py.
+command, through build-relief.py. For `verify`, pack_again(ctx) makes the
+staged build again (packed, or joined) and compares it byte for byte, and
+record_verify(ctx, result) writes the result to run/verify.json with the build
+it checked; publish copies it into the build.json it publishes.
 
 What the archives hold, and why:
 - `top` holds zooms 7 to 11 for the whole box; bands `b1..bN` hold zooms 12 to
@@ -81,23 +85,41 @@ FIXTURE_VIEWS = (
     ('MOUTH', -76.02, 37.03, 12.0),
 )
 FIXTURE_GAP = 'GAP'              # the view whose middle z14 tile is left out
-FIXTURE_MARGIN = 1.5             # tiles over the screen times this, each way
-FIXTURE_WHOLE_MAX_Z = 9          # zooms 7 to 9 are kept whole: a first view of the whole Bay
+# What a fixture keeps, sized for real tiles: at Stage 1's recommended look
+# re-encoded at config.json webp, tiles average about 11 to 21 KB (z14 to z9),
+# and this selection holds about 140 water tiles, about 2.0 MB est. (the cap is
+# 3 MB; tests/test_pack.py packs it with tiles 1.3 times those sizes). The
+# browser tests open each view at its own map zoom, so the fixture holds that
+# screen; a test that moves the map off it sees the empty tile (depth) there.
+FIXTURE_MARGIN = 1.25            # tiles over the screen times this, each way
+FIXTURE_STEPS = (0,)             # map zooms kept around each view's: its own only
+FIXTURE_WHOLE_MAX_Z = 8          # zooms 7 and 8 are kept whole: the map's first view of the whole Bay
 FIXTURE_CAP_BYTES = 3_000_000    # a fixture's archives and manifest together
+# Stage 1's recommended-look tiles (Aevensoft) re-encoded at config.json webp:
+# mean bytes per tile at each zoom, measured (z7 is z8's and z11 z10's). The
+# fixture size test packs tiles of 1.3 times these (an allowance for tiles
+# bigger than Stage 1's: an estimate, not a measurement of Stage 2's tiles).
+STAGE1_TILE_BYTES = {7: 19559, 8: 19559, 9: 21229, 10: 18876, 11: 18876, 12: 17007, 13: 14852, 14: 11381}
 STUB_BANDS = [[388, 391], [392, 395], [396, 399]]   # three bands, so the router's choice is tested
 STUB_DIR = os.path.join(C.REPO, 'tests', 'fixtures', 'seafloor-stub')
 DEPTH_PMTILES = os.path.join(C.REPO, 'site', 'map', 'depth.pmtiles')
 
 # --- Info keys pack reads from other steps' done records (C5.14 `info`) -----------
-# Each is optional: a missing value is written as null, never guessed.
+# Each is optional: a missing value is written as null, never guessed or bounded.
+# The finalise and compose keys are compose.py's (P8): finalise gives clip_px and
+# core_px (core pixels clipped at bundle.shade_max, and all core pixels) and seams
+# ({'east'|'south': {'p999', 'max', 'px'} or null}); compose and pyramid give
+# checks.alpha_mismatch_px.
 INFO_PREP_HALO = ('halo_px', 'halo')               # prep: the halo used, pixels
 INFO_PREP_VMHWM = ('vmhwm_mb', 'max_vmhwm_mb')     # prep: the worker's peak memory, MB
 INFO_PREP_AGREE = ('windows_agree',)               # prep: 'passed' when checked
 INFO_RENDER_PAST = ('past_ring2', 'reaches_past_ring2')   # render: true when a shadow reaches past ring 2
-INFO_FINALISE_CLIP = ('shade_clip_share',)         # finalise: share of water pixels clipped at shade_max
-INFO_FINALISE_PX = ('water_px', 'shade_px')        # finalise: pixels that share is of (weights)
-INFO_FINALISE_SEAM = ('seam_p999_de', 'seam_max_de')   # finalise: CIEDE2000 figures over its shared bands
-INFO_COMPOSE_ALPHA = ('alpha_mismatch_px',)        # compose: alpha pixels that differ after the WebP round trip
+INFO_FINALISE_CLIP_PX = ('clip_px',)               # finalise: core pixels clipped at shade_max
+INFO_FINALISE_CORE_PX = ('core_px',)               # finalise: the core pixels those are of
+INFO_FINALISE_CLIP = ('shade_clip_share',)         # finalise, if it gives a share instead: the share ...
+INFO_FINALISE_PX = ('core_px', 'water_px', 'shade_px')   # ... and the pixels it is of (its weight)
+INFO_ALPHA = ('alpha_mismatch_px',)                # compose, pyramid: alpha pixels that differ after the WebP round trip
+JOIN_FILE = 'out/join.json'                        # a joined build: the shard folders and their shard.json SHA-256
 
 
 def _info(info, keys):
@@ -609,8 +631,11 @@ def _records_on_disk(work):
 
 
 def _all_records(work, records):
-    """The done records: those the runner passed, then every one in <work>/done
-    (the runner's take precedence), keyed by (step, unit)."""
+    """The done records of the steps before pack: those the runner passed, then
+    every one in <work>/done (the runner's take precedence), keyed by (step,
+    unit). Pack's own record is left out: it is not there at the first pack but
+    is when the pack is made again (verify), and the records must be the same
+    both times for the bytes to be."""
     got = {}
     for r in _records_on_disk(work):
         if isinstance(r, dict) and 'step' in r and 'unit' in r: got[(r['step'], r['unit'])] = r
@@ -618,7 +643,13 @@ def _all_records(work, records):
         items = records.values() if isinstance(records, dict) else records
         for r in items:
             if isinstance(r, dict) and 'step' in r and 'unit' in r: got[(r['step'], r['unit'])] = r
-    return [got[k] for k in sorted(got)]
+    return [got[k] for k in sorted(got) if k[0] != 'pack']
+
+
+def _shard_extra(ctx, records):
+    """What a shard's shard.json carries for the join's build.json: the records of
+    every unit before pack, with no seconds (no times in outputs)."""
+    return {'records': [{k: v for k, v in r.items() if k != 'seconds'} for r in _all_records(ctx.work, records)]}
 
 
 def _read_json(path, default=None):
@@ -648,6 +679,76 @@ def _hosts(work, recs):
 
 def _sum_or_none(values):
     return None if not values or any(v is None for v in values) else sum(values)
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def clip_share(fin) -> float | None:
+    """The share of finalised core pixels clipped at bundle.shade_max, over every
+    finalise record: the sum of clip_px over the sum of core_px; or, if the
+    records give a share each, their mean weighted by the pixels each is of.
+    null when any record lacks what it needs: a missing count is never filled
+    in, and the largest share of one block is never written as the share."""
+    if not fin: return None
+    infos = [r.get('info') for r in fin]
+    clip = [_info(i, INFO_FINALISE_CLIP_PX) for i in infos]
+    core = [_info(i, INFO_FINALISE_CORE_PX) for i in infos]
+    if all(_num(c) for c in clip) and all(_num(n) for n in core) and sum(core) > 0:
+        return sum(clip) / sum(core)
+    share = [_info(i, INFO_FINALISE_CLIP) for i in infos]
+    weight = [_info(i, INFO_FINALISE_PX) for i in infos]
+    if all(_num(s) for s in share) and all(_num(w) for w in weight) and sum(weight) > 0:
+        return sum(s * w for s, w in zip(share, weight)) / sum(weight)
+    return None
+
+
+def _seam_pairs(info):
+    """A finalise record's seam figures as [(p999, max), ...] (one per wet east or
+    south neighbour; none when it has neither), or None when it records none."""
+    s = info.get('seams') if isinstance(info, dict) else None
+    if not isinstance(s, dict): return None
+    out = []
+    for k in sorted(s):
+        f = s[k]
+        if f is None: continue
+        if not isinstance(f, dict) or not _num(f.get('p999')) or not _num(f.get('max')): return None
+        out.append((f['p999'], f['max']))
+    return out
+
+
+def seam_summary(fin, gates) -> dict | None:
+    """The seam figures over every pair of neighbouring finalised blocks, with
+    the gates; null when any finalise record lacks them."""
+    if not fin: return None
+    pairs = [_seam_pairs(r.get('info')) for r in fin]
+    if any(p is None for p in pairs): return None
+    flat = [f for p in pairs for f in p]
+    return {'blocks': len(fin), 'pairs': len(flat),
+            'p999_de_max': max(p for p, _ in flat) if flat else None, 'max_de': max(m for _, m in flat) if flat else None,
+            'gate_p999_de': gates['seam_p999_de'], 'gate_max_de': gates['seam_max_de']}
+
+
+def windows_agree(prep) -> str:
+    """'passed' when every prep record that checked its window says so; else the
+    first answer that is not 'passed'; 'not run' when no record checked."""
+    agree = [a for a in (_info(r.get('info'), INFO_PREP_AGREE) for r in prep) if a is not None]
+    bad = [a for a in agree if a != 'passed']
+    if bad: return bad[0]
+    return 'passed' if agree else 'not run'
+
+
+def alpha_mismatch(recs) -> int | None:
+    """Alpha pixels that differ after the WebP round trip, summed over every unit
+    that writes tiles (compose and pyramid); null when any of them lacks it."""
+    units = [r for r in recs if r['step'] in ('compose', 'pyramid')]
+    vals = []
+    for r in units:
+        i = r.get('info') if isinstance(r.get('info'), dict) else {}
+        v = _info(i.get('checks'), INFO_ALPHA)
+        vals.append(v if v is not None else _info(i, INFO_ALPHA))
+    return _sum_or_none(vals)
 
 
 def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
@@ -680,21 +781,6 @@ def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
         if v is not None: vmhwm.append(v)
     grids = {lv: _read_json(os.path.join(work, C.grid_path(lv))) for lv in levels}
     fin = by_step.get('finalise', [])
-    clip = [(_info(r.get('info'), INFO_FINALISE_CLIP), _info(r.get('info'), INFO_FINALISE_PX)) for r in fin]
-    if not clip or any(c is None for c, _ in clip): clip_share = None
-    elif all(w is not None for _, w in clip) and sum(w for _, w in clip) > 0:
-        clip_share = sum(c * w for c, w in clip) / sum(w for _, w in clip)
-    else:
-        clip_share = max(c for c, _ in clip)   # no weights: the largest share of any block, an upper bound
-    seam = [r.get('info') for r in fin]
-    p999 = [_info(i, ('seam_p999_de',)) for i in seam]
-    smax = [_info(i, ('seam_max_de',)) for i in seam]
-    seams = None if not fin or any(v is None for v in p999 + smax) else {
-        'blocks': len(fin), 'p999_de_max': max(p999), 'max_de': max(smax),
-        'gate_p999_de': cfg['gates']['seam_p999_de'], 'gate_max_de': cfg['gates']['seam_max_de']}
-    agree = [_info(r.get('info'), INFO_PREP_AGREE) for r in by_step.get('prep', [])]
-    agree = [a for a in agree if a is not None]
-    comp = by_step.get('compose', [])
     rec = {
         'format': C.FORMAT, 'build': C.build_id([f['name'] for f in files]), 'contract_version': C.CONTRACT_VERSION,
         'lock_sha256': C.sha256_file(lock_path) if os.path.exists(lock_path) else None,
@@ -709,13 +795,16 @@ def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
             'tiles': {z: v['tiles'] for z, v in figures.zooms.items()},
         },
         'bytes': {'zooms': {z: v['bytes'] for z, v in figures.zooms.items()}, 'files': {f['name']: f['bytes'] for f in files}},
-        'shade_clip_share': clip_share,
+        'shade_clip_share': clip_share(fin),
         'palette': figures.palette(),
         'checks': {'gold_px': figures.gold_px, 'grey_px': figures.grey_px,
-                   'alpha_mismatch_px': _sum_or_none([_info(r.get('info'), INFO_COMPOSE_ALPHA) for r in comp]),
+                   'alpha_mismatch_px': alpha_mismatch(recs),
                    'read_back': 'passed',
-                   'windows_agree': ('passed' if agree and all(a == 'passed' for a in agree) else (agree[0] if agree else 'not run')),
-                   'seams': seams},
+                   'windows_agree': windows_agree(by_step.get('prep', [])),
+                   'seams': seam_summary(fin, cfg['gates'])},
+        # Always null here, so the same tiles and records give the same build.json
+        # (verify makes it again and compares): publish copies in run/verify.json's
+        # result when it is for this build (verify_result).
         'verify': None,
         'files': files,
     }
@@ -743,14 +832,20 @@ def _out_paths(ctx):
 def pack(ctx, records=None) -> dict:
     """The `pack` step (unit 'all'): every tile in <work>/tiles into the
     archives, seafloor.json, sources.json and build.json under <work>/out/.
-    A shard (ctx.rows) packs only its whole bands and a shard record."""
+    A shard (ctx.rows) packs only its whole bands and a shard record. A work
+    folder that holds a joined build (out/join.json) is not packed over: its
+    own tiles have only the top zooms, so a pack would replace the joined bands
+    with empty ones."""
     cfg = ctx.cfg
     box = ctx.lock_box()
     out_dir, src_path, build_path = _out_paths(ctx)
+    if ctx.rows is None and os.path.exists(ctx.path(JOIN_FILE)):
+        raise C.BuildStop(C.EXIT_USAGE, f'{ctx.path(JOIN_FILE)} says out/ holds shards joined together: packing this folder\'s own '
+                                        'tiles would replace their bands. Run pack.py join again to remake it, or remove '
+                                        f'{JOIN_FILE} to pack this folder alone.')
     settings = C.manifest_settings(cfg)
-    extra = None
-    if ctx.rows is not None:   # the join's build.json is made from every shard's records (no seconds: no times in outputs)
-        extra = {'records': [{k: v for k, v in r.items() if k != 'seconds'} for r in _all_records(ctx.work, records)]}
+    # The join's build.json is made from every shard's records.
+    extra = _shard_extra(ctx, records) if ctx.rows is not None else None
     res = pack_tiles(tiles_from_work(ctx.work), settings=settings, under_forecast=cfg['under_forecast'], box=box,
                      out_dir=out_dir, rows=ctx.rows, shard_extra=extra, log=ctx.log)
     outputs = {f'{C.OUT_SEAFLOOR}/{f["name"]}': f['sha256'] for f in res['files']}
@@ -763,42 +858,95 @@ def pack(ctx, records=None) -> dict:
     return _finish(ctx, res, settings, box, outputs, records)
 
 
+def _records_bytes(ctx, res, settings, box, records):
+    """sources.json and build.json for a packed (or joined) build, as bytes."""
+    recs = _all_records(ctx.work, records)
+    return (C.json_bytes(sources(ctx, res['figures'], res['files'], settings, box)),
+            C.json_bytes(provenance(ctx, recs, res['figures'], res['files'], settings)))
+
+
 def _finish(ctx, res, settings, box, outputs, records):
     out_dir, src_path, build_path = _out_paths(ctx)
     files = res['files']
     outputs[f'{C.OUT_SEAFLOOR}/{C.MANIFEST_NAME}'] = C.sha256_file(os.path.join(out_dir, C.MANIFEST_NAME))
-    outputs[C.OUT_SOURCES] = C.write_json(src_path, sources(ctx, res['figures'], files, settings, box))
-    recs = _all_records(ctx.work, records)
-    outputs[C.OUT_BUILD] = C.write_json(build_path, provenance(ctx, recs, res['figures'], files, settings))
+    src, bld = _records_bytes(ctx, res, settings, box, records)
+    outputs[C.OUT_SOURCES] = C.write_bytes(src_path, src)
+    outputs[C.OUT_BUILD] = C.write_bytes(build_path, bld)
     return {'outputs': outputs, 'info': {'build': res['manifest']['build'], 'files': [f['name'] for f in files],
                                          'bytes': res['bytes'], 'bands': res['bands']}}
 
 
-def pack_again(ctx) -> dict:
-    """verify's first check: pack the same tiles again into tmp/ and compare every
-    file with out/seafloor/ byte for byte. Returns {'same': bool, 'files': {...}}."""
+def _staged(folder):
+    """The files a pack or join stages in out/seafloor/: archives, manifest, shard record."""
+    if not os.path.isdir(folder): return set()
+    return {fn for fn in os.listdir(folder) if C.FILE_NAME.match(fn) or fn in (C.MANIFEST_NAME, 'shard.json')}
+
+
+def pack_again(ctx, records=None) -> dict:
+    """verify's first check: make the staged build again in tmp/repack and compare
+    it with out/ byte for byte: every archive, seafloor.json or shard.json, and
+    (unless a shard) sources.json and build.json. A whole build or a shard is
+    packed again from <work>/tiles with the same records; a joined build
+    (out/join.json) is joined again from the same shard folders, after checking
+    each shard.json is the one it was joined from. Returns {'same': bool,
+    'files': {path in the work folder: bool}, 'build', 'why': [...]}; writes
+    nothing outside tmp/."""
     cfg = ctx.cfg
     tmp = ctx.path(os.path.join(C.TMP_DIR, 'repack'))
     if os.path.isdir(tmp): shutil.rmtree(tmp)
-    res = pack_tiles(tiles_from_work(ctx.work), settings=C.manifest_settings(cfg), under_forecast=cfg['under_forecast'],
-                     box=ctx.lock_box(), out_dir=tmp, rows=ctx.rows, log=ctx.log)
+    settings, box = C.manifest_settings(cfg), ctx.lock_box()
     out_dir = ctx.path(C.OUT_SEAFLOOR)
-    names = sorted(os.listdir(tmp))
-    result = {}
-    for fn in sorted(set(names) | {fn for fn in os.listdir(out_dir) if C.FILE_NAME.match(fn) or fn in (C.MANIFEST_NAME, 'shard.json')}):
-        a, b = os.path.join(tmp, fn), os.path.join(out_dir, fn)
-        result[fn] = (os.path.exists(a) and os.path.exists(b) and C.sha256_file(a) == C.sha256_file(b))
-    shutil.rmtree(tmp)
-    return {'same': all(result.values()), 'files': result, 'build': (res['manifest'] or {}).get('build')}
+    why = []
+    joined = ctx.rows is None and os.path.exists(ctx.path(JOIN_FILE))
+    try:
+        if joined:
+            jr = _read_json(ctx.path(JOIN_FILE))
+            if not isinstance(jr, dict) or not isinstance(jr.get('shards'), list) or not jr['shards']:
+                raise C.BuildStop(C.EXIT_CHECK, f'{ctx.path(JOIN_FILE)} cannot be read: run pack.py join again.')
+            for s in jr['shards']:
+                p = os.path.join(s['dir'], 'shard.json')
+                got = C.sha256_file(p) if os.path.exists(p) else None
+                if got != s['shard_sha256']:
+                    why.append(f'{p} is {"missing" if got is None else "not the shard.json the build was joined from"}')
+            if why:
+                return {'same': False, 'files': {}, 'build': None, 'why': why}
+            res, recs = _join_files(ctx, [s['dir'] for s in jr['shards']], tmp)
+        else:
+            extra = _shard_extra(ctx, records) if ctx.rows is not None else None
+            res = pack_tiles(tiles_from_work(ctx.work), settings=settings, under_forecast=cfg['under_forecast'], box=box,
+                             out_dir=tmp, rows=ctx.rows, shard_extra=extra, log=ctx.log)
+            recs = records
+        result = {}
+        for fn in sorted(_staged(tmp) | _staged(out_dir)):
+            a, b = os.path.join(tmp, fn), os.path.join(out_dir, fn)
+            result[f'{C.OUT_SEAFLOOR}/{fn}'] = (os.path.exists(a) and os.path.exists(b) and C.sha256_file(a) == C.sha256_file(b))
+        if ctx.rows is None:
+            for rel, data in zip((C.OUT_SOURCES, C.OUT_BUILD), _records_bytes(ctx, res, settings, box, recs)):
+                p = ctx.path(rel)
+                result[rel] = os.path.exists(p) and C.sha256_file(p) == C.sha256_bytes(data)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    why += [f'{p} differs' for p, ok in result.items() if not ok]
+    return {'same': bool(result) and all(result.values()), 'files': result,
+            'build': (res['manifest'] or {}).get('build'), 'why': why}
 
 
 def record_verify(ctx, result) -> str:
-    """Puts verify's result (JSON) into <work>/out/build.json; returns its SHA-256."""
-    p = ctx.path(C.OUT_BUILD)
-    rec = _read_json(p)
-    if not isinstance(rec, dict): raise C.BuildStop(C.EXIT_MISSING, f'no {p}: run pack first.')
-    rec['verify'] = result
-    return C.write_json(p, rec)
+    """Writes verify's result (JSON) to <work>/run/verify.json with the build it
+    checked (out/seafloor/seafloor.json's `build`), and returns its SHA-256.
+    out/build.json is left as pack wrote it (its hash is in pack's record);
+    publish copies the result into the build.json it publishes."""
+    m = read_manifest(ctx.path(C.OUT_SEAFLOOR))
+    return C.write_json(ctx.path(C.VERIFY_FILE), {**result, 'build': m['build']})
+
+
+def verify_result(work, build):
+    """run/verify.json's result if it names this build (without its format and
+    build keys), else None: a result for another build, or one that does not say
+    which build it checked, is not this build's."""
+    v = _read_json(os.path.join(work, C.VERIFY_FILE))
+    if not isinstance(v, dict) or v.get('build') != build: return None
+    return {k: v[k] for k in sorted(v) if k not in ('format', 'build')}
 
 
 # --- Publish ------------------------------------------------------------------------------
@@ -848,10 +996,16 @@ def publish(ctx) -> dict:
             if isinstance(n, str) and C.FILE_NAME.match(n) and n not in new and os.path.exists(os.path.join(dest, n)):
                 os.remove(os.path.join(dest, n)); removed.append(n)
     rel = os.path.join(ctx.repo, 'tools', 'relief')
-    for name, p in (('sources.json', src_path), ('build.json', build_path)):
-        with open(p, 'rb') as fh: outputs[f'tools/relief/{name}'] = C.write_bytes(os.path.join(rel, name), fh.read())
+    with open(src_path, 'rb') as fh: outputs['tools/relief/sources.json'] = C.write_bytes(os.path.join(rel, 'sources.json'), fh.read())
+    # build.json as pack wrote it, with verify's result for this build (run/verify.json), or null.
+    rec['verify'] = verify_result(ctx.work, m['build'])
+    outputs['tools/relief/build.json'] = C.write_json(os.path.join(rel, 'build.json'), rec)
+    if rec['verify'] is None:
+        ctx.log(f'publish: build.json records verify as null: {ctx.path(C.VERIFY_FILE)} holds no result for build {m["build"]} '
+                '(run build-relief.py verify first to record one)')
     ctx.log(f'publish: build {m["build"]}, {len(new)} files into site/map/seafloor/' + (f'; removed {", ".join(removed)}' if removed else ''))
-    return {'outputs': outputs, 'info': {'build': m['build'], 'removed': removed}}
+    return {'outputs': outputs, 'info': {'build': m['build'], 'removed': removed,
+                                         'verify': None if rec['verify'] is None else rec['verify'].get('passed')}}
 
 
 # --- Joining shards -----------------------------------------------------------------------------
@@ -860,14 +1014,36 @@ def join(ctx, shard_dirs) -> dict:
     """Joins shards: each shard folder (a shard's out/seafloor/, with its
     shard.json and band archives) gives its bands, unchanged; the top file is
     packed here from <work>/tiles (zooms 7 to 11). Writes <work>/out/ as pack
-    does. Every band is read back, and together they must be exactly the
-    pinned pack.bands."""
+    does, and out/join.json: each shard folder and the SHA-256 of its
+    shard.json, so verify (pack_again) can join the same shards again and a
+    later pack here refuses to pack over the join. Every band is read back,
+    and together they must be exactly the pinned pack.bands."""
+    dirs = [os.path.abspath(d) for d in shard_dirs]
+    out_dir = ctx.path(C.OUT_SEAFLOOR)
+    if os.path.realpath(out_dir) in {os.path.realpath(d) for d in dirs}:
+        raise C.BuildStop(C.EXIT_USAGE, f'{out_dir} is a shard given to join and the folder the join writes: the join would '
+                                        'delete its shard.json. Join in a work folder of its own (--work), or copy that shard\'s '
+                                        'out/seafloor/ somewhere else first.')
+    shards = []
+    for d in dirs:   # read before the join, which checks them all again
+        rec = _read_json(os.path.join(d, 'shard.json'))
+        if not isinstance(rec, dict): raise C.BuildStop(C.EXIT_MISSING, f'no shard.json in {d}')
+        shards.append({'dir': d, 'rows': rec.get('rows'), 'shard_sha256': C.sha256_file(os.path.join(d, 'shard.json'))})
+    res, recs = _join_files(ctx, dirs, out_dir)
+    C.write_json(ctx.path(JOIN_FILE), {'format': C.FORMAT, 'build': res['manifest']['build'], 'shards': shards})
+    settings = C.manifest_settings(ctx.cfg)
+    outputs = {f'{C.OUT_SEAFLOOR}/{f["name"]}': f['sha256'] for f in res['files']}
+    return _finish(ctx, res, settings, ctx.lock_box(), outputs, recs)
+
+
+def _join_files(ctx, shard_dirs, out_dir):
+    """The joined archives and seafloor.json in out_dir (stale ones there removed).
+    Returns (the result as pack_tiles gives it, the shards' records)."""
     cfg = ctx.cfg
     settings = C.manifest_settings(cfg)
     box = ctx.lock_box()
     bands = settings['pack']['bands']
     if bands == 'auto': raise C.BuildStop(C.EXIT_USAGE, 'joining shards needs pack.bands pinned in config.json, as the shards had.')
-    out_dir = ctx.path(C.OUT_SEAFLOOR)
     os.makedirs(out_dir, exist_ok=True)
     got, figs, recs = {}, TileFigures(settings['option']), []
     for d in shard_dirs:
@@ -900,10 +1076,10 @@ def join(ctx, shard_dirs) -> dict:
     files = [{'name': C.file_name('top', sha), 'kind': 'top', 'zooms': list(C.TOP_ZOOMS), 'rows': None, 'bounds': list(box),
               'bytes': len(data), 'sha256': sha}]
     C.write_bytes(os.path.join(out_dir, files[0]['name']), data)
+    from pmtiles.reader import MemorySource, all_tiles
     for k in sorted(got):
         f, bdata = got[k]
         meta = metadata(settings, 'band', C.BAND_ZOOMS, f['rows'])
-        from pmtiles.reader import MemorySource, all_tiles
         expect = {t: C.sha256_bytes(bytes(b)) for t, b in all_tiles(MemorySource(bdata))}
         read_back(bdata, expect, zooms=C.BAND_ZOOMS, bounds=band_bounds(box, f['rows']), meta=meta, label=f'band {f["rows"]}')
         C.write_bytes(os.path.join(out_dir, f['name']), bdata)
@@ -919,8 +1095,7 @@ def join(ctx, shard_dirs) -> dict:
     C.write_json(os.path.join(out_dir, C.MANIFEST_NAME), m)
     _remove_stale(out_dir, set(names) | {C.MANIFEST_NAME})
     res = {'files': files, 'bands': [got[k][0]['rows'] for k in sorted(got)], 'figures': figs, 'bytes': total, 'manifest': m}
-    outputs = {f'{C.OUT_SEAFLOOR}/{f["name"]}': f['sha256'] for f in files}
-    return _finish(ctx, res, settings, box, outputs, recs)
+    return res, recs
 
 
 # --- Test fixtures ------------------------------------------------------------------------------
@@ -928,16 +1103,17 @@ def join(ctx, shard_dirs) -> dict:
 def _half_up(v): return int(math.floor(v + 0.5))
 
 
-def view_tiles(lon, lat, zoom, zooms=(C.MIN_ZOOM, C.MAX_ZOOM), margin=FIXTURE_MARGIN):
-    """The tiles a phone-sized view asks for at map zooms zoom - 1 to zoom + 1
-    (a 256-px raster source asks for round(map zoom + 1), MapLibre's rule),
-    with the zoom below each as placeholders, over the screen times margin."""
+def view_tiles(lon, lat, zoom, zooms=(C.MIN_ZOOM, C.MAX_ZOOM), margin=FIXTURE_MARGIN, steps=FIXTURE_STEPS):
+    """The tiles a phone-sized view asks for at map zoom zoom + each step (a
+    256-px raster source asks for round(map zoom + 1), MapLibre's rule), with
+    the zoom below as placeholders, over the screen times margin."""
     cx, cy = C.lonlat_to_tile(lon, lat, 0)
     out = set()
-    for zm in (zoom - 1, zoom - 0.5, zoom, zoom + 0.5, zoom + 1):
+    for zm in (zoom + s for s in steps):
         tz = min(max(_half_up(zm + 1), zooms[0]), zooms[1])
-        hx = PHONE_CSS[0] / 2 * margin / (C.TILE * 2 ** zm)
-        hy = PHONE_CSS[1] / 2 * margin / (C.TILE * 2 ** zm)
+        # Half the screen as a share of the world, which MapLibre draws 512 CSS px wide at map zoom 0.
+        hx = PHONE_CSS[0] / 2 * margin / (512 * 2 ** zm)
+        hy = PHONE_CSS[1] / 2 * margin / (512 * 2 ** zm)
         for z in (tz - 1, tz):
             if z < zooms[0]: continue
             n = 2 ** z
@@ -948,8 +1124,8 @@ def view_tiles(lon, lat, zoom, zooms=(C.MIN_ZOOM, C.MAX_ZOOM), margin=FIXTURE_MA
 
 
 def fixture_selection(box, views=FIXTURE_VIEWS):
-    """The tiles a fixture keeps: zooms 7 to 9 over the whole box, and around
-    each view every zoom its tests ask for."""
+    """The tiles a fixture keeps: zooms 7 to FIXTURE_WHOLE_MAX_Z over the whole
+    box, and each view's screen (view_tiles)."""
     keep = set()
     for z in range(C.MIN_ZOOM, FIXTURE_WHOLE_MAX_Z + 1):
         x0, y0, x1, y1 = C.box_tiles(box, z)
@@ -996,6 +1172,24 @@ def _sizes_text(res, folder):
     return '\n'.join(lines)
 
 
+def _selection_text():
+    """fixture_selection() in words, for a fixture's README."""
+    if tuple(FIXTURE_STEPS) == (0,): at = 'at its own map zoom'
+    else: at = 'at map zooms ' + ', '.join(f'{s:+g}' for s in FIXTURE_STEPS) + " from the view's"
+    return (f'- zooms 7 to {FIXTURE_WHOLE_MAX_Z} over the whole box (the map\'s first view of the whole Bay), and\n'
+            f'  each test view\'s screen {at}: a phone screen, {PHONE_CSS[0]} x {PHONE_CSS[1]} CSS\n'
+            f'  pixels, times {FIXTURE_MARGIN:g} each way, in the zoom of tiles the map asks for there\n'
+            f'  (round(map zoom + 1), at most {C.MAX_ZOOM}) and the zoom below, which it shows while\n'
+            f'  they load. A test that moves the map off a view\'s screen finds no tile there\n'
+            f'  (the map then shows the depth)')
+
+
+def _work_note(src_dir):
+    if _label(src_dir).startswith('site/'): return ''
+    return ('\nIt was cut from a work folder\'s staged build (a pilot\'s, or one not yet\npublished), not from '
+            '`site/map/seafloor/`: once the seafloor is published,\ncut it again from there.')
+
+
 def _check_fixture_size(res, folder):
     total = res['bytes'] + os.path.getsize(os.path.join(folder, C.MANIFEST_NAME))
     if total > FIXTURE_CAP_BYTES:
@@ -1005,8 +1199,20 @@ def _check_fixture_size(res, folder):
 
 
 def _rel(p):
+    """A folder's path for a log line: from the repository's top when it is inside it."""
     a = os.path.abspath(p)
     return os.path.relpath(a, C.REPO) if a.startswith(C.REPO + os.sep) else a
+
+
+def _label(p):
+    """A folder's name for a file that may be committed: its path from the
+    repository's top when it is inside it, else `<work>/out/seafloor` for a work
+    folder's staged build and `<outside the repository>` for anything else.
+    Never a local absolute path (it would name the machine's folders)."""
+    a = os.path.abspath(p)
+    if a.startswith(C.REPO + os.sep): return os.path.relpath(a, C.REPO).replace(os.sep, '/')
+    if a.replace(os.sep, '/').endswith('/' + C.OUT_SEAFLOOR): return '<work>/' + C.OUT_SEAFLOOR
+    return '<outside the repository>'
 
 
 def stub_palette(colour: dict):
@@ -1105,9 +1311,7 @@ shore and of the lit colours skip on it and run on a real cut
 (`pack.py fixture`). Relative depth only; not for navigation.
 
 Made by `python -I tools/relief/pack.py stub` from `site/map/depth.pmtiles`:
-- zooms 7 to 9 over the whole box, and zooms 10 to 14 around each test view
-  (a phone screen, {PHONE_CSS[0]} x {PHONE_CSS[1]} CSS pixels, times {FIXTURE_MARGIN} each
-  way, at map zooms from one below the view's to one above);
+{_selection_text()};
 - zooms 7 to 12 are the depth tiles' own pictures; z13 and z14 are cut from
   the z12 picture and scaled up 2 and 4 times (nearest pixel);
 - a pixel is drawn (alpha 255) where the depth tile draws it (red 1 to 240),
@@ -1151,7 +1355,7 @@ def cut_fixture(src_dir, out_dir, views=FIXTURE_VIEWS, left_out=None, log=C.defa
         p = os.path.join(src_dir, f['name'])
         if not os.path.exists(p) or C.sha256_file(p) != f['sha256']:
             raise C.BuildStop(C.EXIT_CHECK, f'{p} is missing or does not match the manifest.')
-        src_rows.append((f'{_rel(src_dir)}/{f["name"]}'.replace(os.sep, '/'), f['sha256']))
+        src_rows.append((f'{_label(src_dir)}/{f["name"]}', f['sha256']))
     every = tiles_from_archives(src_dir, m)
     left = tuple(left_out) if left_out else gap_tile(views)
     if left not in every:
@@ -1163,7 +1367,7 @@ def cut_fixture(src_dir, out_dir, views=FIXTURE_VIEWS, left_out=None, log=C.defa
         if t in every: tiles.add(t, every.src[t])
     bands = [f['rows'] for f in m['files'] if f['rows'] is not None]
     settings = _fixture_settings(m['settings'], bands)
-    fixture = {'kind': 'cut', 'from': f'build {m["build"]} ({_rel(src_dir)})', 'left_out': list(left)}
+    fixture = {'kind': 'cut', 'from': f'build {m["build"]} ({_label(src_dir)})', 'left_out': list(left)}
     os.makedirs(out_dir, exist_ok=True)
     res = pack_tiles(tiles, settings=settings, under_forecast=m['under_forecast'], box=m['bounds'], out_dir=out_dir,
                      fixture=fixture, name=NAME + ' (test fixture)', log=log)
@@ -1174,11 +1378,10 @@ A cut of the seafloor for the browser tests (`npm run test:seafloor`), served
 at `/map/seafloor/`. It has the shape of `site/map/seafloor/`: `seafloor.json`
 and the archives it lists. Relative depth only; not for navigation.
 
-Made by `python -I tools/relief/pack.py fixture --from {_rel(src_dir)} --out {_rel(out_dir)}`
+Made by `python -I tools/relief/pack.py fixture --from {_label(src_dir)} --out {_label(out_dir)}`
 from build `{m['build']}`:
-- the build's own tiles, byte for byte: zooms 7 to 9 over the whole box, and
-  zooms 10 to 14 around each test view (a phone screen, {PHONE_CSS[0]} x {PHONE_CSS[1]} CSS
-  pixels, times {FIXTURE_MARGIN} each way, at map zooms from one below the view's to one above);
+- the build's own tiles, byte for byte, where the build drew water:
+{_selection_text()};
 - packed into the build's own band rows, so a tile is in the same band;
 - **one water tile is left out on purpose**: `{'/'.join(map(str, left))}`
   (`fixture.left_out` in `seafloor.json`). The map must answer it with the
@@ -1194,7 +1397,7 @@ Files:
 
 The files it was cut from. The unit tests check that they are the files in
 `site/map/seafloor/` (`tests/seafloor-files.test.mjs`), so after a rebuild
-this fixture must be cut again.
+this fixture must be cut again.{_work_note(src_dir)}
 
 Build: `{m['build']}`
 

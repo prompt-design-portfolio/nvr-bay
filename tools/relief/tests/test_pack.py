@@ -331,6 +331,53 @@ class Tiles(unittest.TestCase):
 
 
 @need
+class Figures(unittest.TestCase):
+    """build.json's figures are measured or null, never a guess or a bound shown as the figure."""
+
+    def fin(self, *infos):
+        return [{'step': 'finalise', 'unit': f'fine/13-{i}-1', 'info': inf} for i, inf in enumerate(infos)]
+
+    def test_windows_agree(self):
+        prep = lambda *a: [{'step': 'prep', 'unit': f'fine/11-{i}-1', 'info': {} if v is None else {'windows_agree': v}}
+                           for i, v in enumerate(a)]
+        self.assertEqual(P.windows_agree(prep('passed', 'failed')), 'failed')
+        self.assertEqual(P.windows_agree(prep('passed', 'not run')), 'not run')
+        self.assertEqual(P.windows_agree(prep('failed', 'passed')), 'failed')
+        self.assertEqual(P.windows_agree(prep('passed', 'passed', None)), 'passed')
+        self.assertEqual(P.windows_agree(prep(None)), 'not run')
+        self.assertEqual(P.windows_agree([]), 'not run')
+
+    def test_the_shade_clip_share(self):
+        # From the pixel counts: exact.
+        self.assertEqual(P.clip_share(self.fin({'clip_px': 3, 'core_px': 100}, {'clip_px': 0, 'core_px': 300})), 3 / 400)
+        # Shares with the pixels each is of: their weighted mean.
+        self.assertAlmostEqual(P.clip_share(self.fin({'shade_clip_share': 0.3, 'core_px': 100},
+                                                     {'shade_clip_share': 0.0001, 'core_px': 900})), (30 + 0.09) / 1000)
+        # Shares with no pixel counts: null, never the largest block's share.
+        self.assertIsNone(P.clip_share(self.fin({'shade_clip_share': 0.3}, {'shade_clip_share': 0.0001})))
+        self.assertIsNone(P.clip_share(self.fin({'clip_px': 3, 'core_px': 100}, {})))
+        self.assertIsNone(P.clip_share([]))
+        with tempfile.TemporaryDirectory() as d:
+            ctx = make_ctx(d)
+            b = P.provenance(ctx, self.fin({'shade_clip_share': 0.3}, {'shade_clip_share': 0.0001}), P.TileFigures('A'), [],
+                             C.manifest_settings(ctx.cfg))
+            self.assertIsNone(b['shade_clip_share'])
+
+    def test_seams(self):
+        gates = {'seam_p999_de': None, 'seam_max_de': None}
+        f = lambda p, m: {'p999': p, 'max': m, 'px': 10}
+        s = P.seam_summary(self.fin({'seams': {'east': f(1.0, 2.0), 'south': f(1.5, 1.8)}}, {'seams': {'east': None, 'south': None}}), gates)
+        self.assertEqual((s['blocks'], s['pairs'], s['p999_de_max'], s['max_de']), (2, 2, 1.5, 2.0))
+        self.assertIsNone(P.seam_summary(self.fin({'seams': {'east': f(1.0, 2.0)}}, {}), gates))   # one block has none recorded
+        self.assertIsNone(P.seam_summary([], gates))
+
+    def test_alpha_mismatch(self):
+        rec = lambda step, v: {'step': step, 'unit': 'x', 'info': {'checks': {'alpha_mismatch_px': v}}}
+        self.assertEqual(P.alpha_mismatch([rec('compose', 0), rec('pyramid', 2), {'step': 'prep', 'unit': 'y', 'info': {}}]), 2)
+        self.assertIsNone(P.alpha_mismatch([rec('compose', 0), {'step': 'pyramid', 'unit': 'all', 'info': {}}]))
+
+
+@need
 class Step(unittest.TestCase):
     def work_with_records(self, d, tiles, cfg):
         write_work(d, tiles)
@@ -342,11 +389,13 @@ class Step(unittest.TestCase):
                                                              'deepest_m': 30.0, 'l_max_m': 3000.0, 'ring3_px': 900})
         recs = [{'format': 1, 'step': 'prep', 'unit': f'{lv}/11-1-1', 'host': 'a' * 16, 'info': {'halo_px': 256, 'vmhwm_mb': 2100},
                  'outputs': {}, 'key': '0' * 64, 'seconds': 80.0} for lv in C.build_levels(cfg)]
+        # finalise and compose info as compose.py (P8) gives it.
         recs += [{'format': 1, 'step': 'finalise', 'unit': f'fine/13-{i}-1', 'host': 'b' * 16, 'outputs': {}, 'key': '0' * 64,
-                  'info': {'shade_clip_share': s, 'water_px': w, 'seam_p999_de': 1.0 + i, 'seam_max_de': 3.0 + i}, 'seconds': 2.0}
-                 for i, (s, w) in enumerate(((0.01, 100), (0.03, 300)))]
+                  'info': {'clip_px': c, 'core_px': n, 'neighbours': [],
+                           'seams': {'east': {'p999': 1.0 + i, 'max': 3.0 + i, 'px': 4096}, 'south': None}}, 'seconds': 2.0}
+                 for i, (c, n) in enumerate(((1, 100), (9, 300)))]
         recs += [{'format': 1, 'step': 'compose', 'unit': 'fine/11-1-1', 'host': 'b' * 16, 'outputs': {}, 'key': '0' * 64,
-                  'info': {'alpha_mismatch_px': 0}, 'seconds': 9.0}]
+                  'info': {'checks': {'gold_px': 0, 'grey_px': 0, 'alpha_mismatch_px': 0}}, 'seconds': 9.0}]
         for r in recs[:2]: C.write_json(os.path.join(d, C.done_path(r['step'], r['unit'])), r)
         C.write_json(os.path.join(d, C.HOSTS_FILE), {'a' * 16: {'id': 'a' * 16, 'cpu': 'test CPU', 'flags_sha256': 'f' * 64}})
         return recs[2:]
@@ -381,7 +430,9 @@ class Step(unittest.TestCase):
             self.assertEqual(bld['checks']['gold_px'], 0); self.assertEqual(bld['checks']['read_back'], 'passed')
             self.assertEqual(bld['checks']['alpha_mismatch_px'], 0)
             self.assertEqual(bld['checks']['seams']['p999_de_max'], 2.0); self.assertEqual(bld['checks']['seams']['max_de'], 4.0)
-            self.assertAlmostEqual(bld['shade_clip_share'], (0.01 * 100 + 0.03 * 300) / 400)
+            self.assertEqual((bld['checks']['seams']['blocks'], bld['checks']['seams']['pairs']), (2, 2))
+            self.assertEqual(bld['shade_clip_share'], (1 + 9) / (100 + 300))
+            self.assertEqual(bld['checks']['windows_agree'], 'not run')
             self.assertEqual(bld['prep'], {'halo_px': {lv: 256 for lv in C.build_levels(cfg)}, 'max_vmhwm_mb': 2100})
             self.assertEqual(bld['hosts'], [{'id': 'a' * 16, 'cpu': 'test CPU', 'flags_sha256': 'f' * 64, 'units': 2},
                                             {'id': 'b' * 16, 'cpu': None, 'flags_sha256': None, 'units': 3}])
@@ -392,11 +443,28 @@ class Step(unittest.TestCase):
             dark, light = bld['palette']['extremes']
             self.assertTrue(dark[2] >= dark[1] >= dark[0] and light[2] >= light[1] >= light[0])
             self.assertIsNone(P.DEPTH_FIGURE.search(json.dumps(m['settings'])))
-            # Pack again: the same bytes. verify's result goes into build.json.
-            again = P.pack_again(C.step_context(ctx, 'pack'))
+            # Pack again: the same bytes, also once the runner has recorded the pack unit
+            # (verify makes it again with that record in done/).
+            again = P.pack_again(C.step_context(ctx, 'pack'), passed)
             self.assertTrue(again['same'], again)
-            P.record_verify(ctx, {'pack_again': 'passed'})
-            self.assertEqual(read_json(ctx.path(C.OUT_BUILD))['verify'], {'pack_again': 'passed'})
+            self.assertIn(C.OUT_BUILD, again['files']); self.assertIn(C.OUT_SOURCES, again['files'])
+            self.assertIn(f'{C.OUT_SEAFLOOR}/{C.MANIFEST_NAME}', again['files'])
+            C.write_json(ctx.path(C.done_path('pack', 'all')), {'format': 1, 'step': 'pack', 'unit': 'all', 'key': '0' * 64,
+                                                                 'outputs': r['outputs'], 'info': r['info'], 'host': 'c' * 16, 'seconds': 5.0})
+            self.assertTrue(P.pack_again(C.step_context(ctx, 'pack'), passed)['same'])
+            # verify's result goes to run/verify.json with the build it checked; out/build.json
+            # stays as pack wrote it (its hash is in pack's record).
+            P.record_verify(ctx, {'pack': {'result': 'same'}, 'passed': True})
+            self.assertEqual(read_json(ctx.path(C.VERIFY_FILE))['build'], m['build'])
+            self.assertEqual(C.sha256_file(ctx.path(C.OUT_BUILD)), r['outputs'][C.OUT_BUILD])
+            self.assertEqual(P.verify_result(d, m['build']), {'pack': {'result': 'same'}, 'passed': True})
+            self.assertIsNone(P.verify_result(d, '0' * 16))
+            self.assertTrue(P.pack_again(C.step_context(ctx, 'pack'), passed)['same'])
+            # A tile changed since the pack: not the same.
+            t = sorted(tiles)[-1]
+            C.write_bytes(os.path.join(d, C.tile_path(*t)), encode(997))
+            again = P.pack_again(C.step_context(ctx, 'pack'), passed)
+            self.assertFalse(again['same']); self.assertTrue(again['why'])
 
     def test_a_new_pack_removes_the_files_the_old_one_listed(self):
         tiles = some_tiles()
@@ -427,13 +495,30 @@ class Step(unittest.TestCase):
             m = read_json(os.path.join(site, C.MANIFEST_NAME))
             self.assertEqual(m, read_json(ctx.path(f'{C.OUT_SEAFLOOR}/{C.MANIFEST_NAME}')))
             for f in m['files']: self.assertEqual(C.sha256_file(os.path.join(site, f['name'])), f['sha256'])
-            self.assertEqual(read_json(os.path.join(repo, 'tools', 'relief', 'build.json'))['build'], m['build'])
+            bld = os.path.join(repo, 'tools', 'relief', 'build.json')
+            self.assertEqual(read_json(bld)['build'], m['build'])
             self.assertEqual(read_json(os.path.join(repo, 'tools', 'relief', 'sources.json'))['files'], m['files'])
-            # A rebuild: new files in, the old manifest's other files out.
+            # Not verified yet: verify is null, and the file is pack's own.
+            self.assertIsNone(read_json(bld)['verify'])
+            self.assertEqual(read_bytes(bld), read_bytes(ctx.path(C.OUT_BUILD)))
+            # Verified: publish records verify's result for this build.
+            P.record_verify(ctx, {'passed': True, 'pack': {'result': 'same'}})
+            r = P.publish(ctx)
+            self.assertEqual(read_json(bld)['verify'], {'passed': True, 'pack': {'result': 'same'}})
+            self.assertTrue(r['info']['verify'])
+            self.assertEqual({k: v for k, v in read_json(bld).items() if k != 'verify'},
+                             {k: v for k, v in read_json(ctx.path(C.OUT_BUILD)).items() if k != 'verify'})
+            # A rebuild: new files in, the old manifest's other files out; the old build's verify is not this one's.
             C.write_bytes(os.path.join(work, C.tile_path(*sorted(tiles)[-1])), encode(998))
             P.pack(ctx); P.publish(ctx)
             m2 = read_json(os.path.join(site, C.MANIFEST_NAME))
             self.assertEqual(set(os.listdir(site)), {f['name'] for f in m2['files']} | {C.MANIFEST_NAME})
+            self.assertNotEqual(m2['build'], m['build'])
+            self.assertIsNone(read_json(bld)['verify'])
+            # A result that does not say which build it checked is no build's.
+            C.write_json(ctx.path(C.VERIFY_FILE), {'format': 1, 'passed': True})
+            P.publish(ctx)
+            self.assertIsNone(read_json(bld)['verify'])
             # A pilot is never published.
             C.write_json(os.path.join(work, 'run', 'pilot.json'), {'box': BOX})
             with self.assertRaises(C.BuildStop) as e: P.publish(ctx)
@@ -469,6 +554,58 @@ class Step(unittest.TestCase):
             with self.assertRaises(C.BuildStop):   # a band missing
                 P.join(make_ctx(j, cfg=cfg), shards[:1])
 
+    def test_pack_again_holds_for_a_shard_and_a_joined_build(self):
+        """verify packs again: a shard (its shard.json carries the records) and a
+        joined build (its bands came from the shards) must come out the same."""
+        tiles = some_tiles()
+        cfg = C.load_config()
+        cfg['pack']['bands'] = [[388, 393], [394, 396], [397, 399]]
+        with tempfile.TemporaryDirectory() as d:
+            shards = []
+            for i, rows in enumerate(((388, 396), (397, 399))):
+                w = os.path.join(d, f's{i}')
+                passed = self.work_with_records(w, tiles, cfg)
+                ctx = make_ctx(w, cfg=cfg, rows=rows)
+                r = P.pack(C.step_context(ctx, 'pack'), passed)
+                self.assertTrue(read_json(os.path.join(w, C.OUT_SEAFLOOR, 'shard.json'))['records'])
+                again = P.pack_again(C.step_context(ctx, 'pack'), passed)
+                self.assertTrue(again['same'], again)
+                self.assertIn(f'{C.OUT_SEAFLOOR}/shard.json', again['files'])
+                # The runner records the pack unit; packing again after that still matches.
+                C.write_json(os.path.join(w, C.done_path('pack', 'all')), {'format': 1, 'step': 'pack', 'unit': 'all', 'key': '0' * 64,
+                                                                           'outputs': r['outputs'], 'info': r['info'], 'host': 'c' * 16, 'seconds': 1.0})
+                self.assertTrue(P.pack_again(C.step_context(ctx, 'pack'), passed)['same'])
+                shards.append(os.path.join(w, C.OUT_SEAFLOOR))
+            # Joining into a shard's own work folder would delete its shard.json: refused, nothing changed.
+            before = sorted(os.listdir(shards[0]))
+            with self.assertRaises(C.BuildStop) as e: P.join(make_ctx(os.path.join(d, 's0'), cfg=cfg), shards)
+            self.assertIn('folder of its own', e.exception.message)
+            self.assertEqual(sorted(os.listdir(shards[0])), before)
+            j = os.path.join(d, 'join')
+            self.work_with_records(j, {t: b for t, b in tiles.items() if t[0] <= 11}, cfg)
+            jctx = make_ctx(j, cfg=cfg)
+            P.join(jctx, shards)
+            jr = read_json(jctx.path(P.JOIN_FILE))
+            self.assertEqual([s['dir'] for s in jr['shards']], [os.path.abspath(s) for s in shards])
+            self.assertEqual(jr['build'], read_json(jctx.path(f'{C.OUT_SEAFLOOR}/{C.MANIFEST_NAME}'))['build'])
+            again = P.pack_again(jctx)
+            self.assertTrue(again['same'], again)
+            self.assertEqual(len([k for k in again['files'] if k.endswith('.pmtiles')]), 4)
+            # A pack here would replace the joined bands with this folder's empty ones: refused.
+            with self.assertRaises(C.BuildStop) as e: P.pack(jctx)
+            self.assertIn('join', e.exception.message)
+            # The joined build publishes.
+            repo = os.path.join(d, 'repo')
+            P.publish(make_ctx(j, cfg=cfg, repo=repo))
+            self.assertTrue(os.path.exists(os.path.join(repo, 'site', 'map', 'seafloor', C.MANIFEST_NAME)))
+            # A shard that changed after the join: pack again says so.
+            sj = os.path.join(shards[1], 'shard.json')
+            rec = read_json(sj); rec['records'] = rec['records'][:1]; C.write_json(sj, rec)
+            again = P.pack_again(jctx)
+            self.assertFalse(again['same']); self.assertIn('not the shard.json', again['why'][0])
+            os.remove(sj)
+            self.assertIn('missing', P.pack_again(jctx)['why'][0])
+
 
 @need
 class Fixtures(unittest.TestCase):
@@ -477,8 +614,15 @@ class Fixtures(unittest.TestCase):
         x, y = C.lonlat_to_tile(-75.94, 38.17, 14)
         self.assertIn((14, int(x), int(y)), t)
         self.assertEqual({z for z, _, _ in t}, {13, 14})
-        self.assertEqual({z for z, _, _ in P.view_tiles(-76.42, 38.62, 9.0)}, {8, 9, 10, 11})
-        self.assertLess(len(t), 60)
+        # Map zoom 9 asks for z10 tiles (round(9 + 1)); z9 shows while they load.
+        self.assertEqual({z for z, _, _ in P.view_tiles(-76.42, 38.62, 9.0)}, {9, 10})
+        self.assertEqual({z for z, _, _ in P.view_tiles(-76.385, 38.99, 12.5)}, {13, 14})
+        # The screen at margin 1: a 390 x 844 CSS px phone at map zoom 13 shows z14 tiles drawn
+        # 256 px wide, so about 1.5 x 3.3 of them: 2 to 3 columns and 4 to 5 rows.
+        s = {(x, y) for z, x, y in P.view_tiles(-76.38, 38.45, 13.0, margin=1.0) if z == 14}
+        self.assertIn(len({x for x, _ in s}), (2, 3)); self.assertIn(len({y for _, y in s}), (4, 5))
+        self.assertLess(len(t), 40)
+        self.assertEqual(len(P.view_tiles(-75.94, 38.17, 14.0, steps=(-0.5, 0, 0.5))) > len(t), True)
 
     def test_the_stub_palette_is_blue_and_never_gold(self):
         pal = P.stub_palette(C.load_config()['colour'])
@@ -526,6 +670,22 @@ class Fixtures(unittest.TestCase):
             self.assertEqual(sorted(h for _, h in rows), sorted(f['sha256'] for f in srcm['files']))
             self.assertIn('/'.join(map(str, left)), readme)
             self.assertIn(srcm['build'], readme)
+            # No local path of this machine in what may be committed.
+            for text in (readme, json.dumps(m)):
+                self.assertNotIn(d, text); self.assertNotIn(os.path.expanduser('~'), text)
+            self.assertTrue(all(p.startswith('<outside the repository>/') for p, _ in rows), rows)
+            # A cut from a work folder's staged build names it as such.
+            work_out = os.path.join(d, 'work', C.OUT_SEAFLOOR)
+            os.makedirs(os.path.dirname(work_out)); os.rename(src, work_out)
+            P.cut_fixture(work_out, os.path.join(d, 'fx5'), log=quiet)
+            m5 = read_json(os.path.join(d, 'fx5', C.MANIFEST_NAME))
+            readme5 = read_bytes(os.path.join(d, 'fx5', 'README.md')).decode()
+            self.assertEqual(m5['fixture']['from'], f'build {srcm["build"]} (<work>/out/seafloor)')
+            self.assertTrue(all(p.startswith('<work>/out/seafloor/') for p, _ in re.findall(r'^\| `([^`]+)` \| `([0-9a-f]{64})` \|$', readme5, re.M)))
+            self.assertIn('cut it again from there', readme5)
+            self.assertNotIn(d, readme5); self.assertNotIn(d, json.dumps(m5))
+            os.rename(work_out, src)
+            self.assertEqual(P._label(os.path.join(C.REPO, 'site', 'map', 'seafloor')), 'site/map/seafloor')
             # The tile left out must be one the build made.
             with self.assertRaises(C.BuildStop): P.cut_fixture(src, os.path.join(d, 'fx2'), left_out=(14, 1, 1), log=quiet)
             # The cap stops a fixture that grows too big.
@@ -533,6 +693,51 @@ class Fixtures(unittest.TestCase):
                 P.cut_fixture(src, os.path.join(d, 'fx3'), log=quiet)
             # A fixture is never published, nor cut again from.
             with self.assertRaises(C.BuildStop): P.cut_fixture(out, os.path.join(d, 'fx4'), log=quiet)
+
+
+def sized_tiles(positions, target):
+    """Distinct WebP tiles (no two the same, so the Writer stores each) of about
+    target[z] bytes each: blue noise whose strength is found for each zoom."""
+    def pic(seed, amp):
+        rng = np.random.default_rng(seed)
+        n = np.repeat(np.repeat(rng.integers(-amp, amp + 1, size=(C.TILE // 2, C.TILE // 2)), 2, 0), 2, 1)
+        a = np.empty((C.TILE, C.TILE, 4), np.uint8)
+        a[..., 0] = 30 + n // 3; a[..., 1] = 90 + n // 2; a[..., 2] = 170 + n; a[..., 3] = 255
+        return a
+    amps = {}
+    for z in sorted({t[0] for t in positions}):
+        lo, hi = 1, 60
+        while lo < hi:   # the smallest strength that reaches the target
+            mid = (lo + hi) // 2
+            if len(C.encode_tile(pic(0, mid), FAST_WEBP)) >= target[z]: hi = mid
+            else: lo = mid + 1
+        amps[z] = lo
+    return {t: C.encode_tile(pic(i + 1, amps[t[0]]), FAST_WEBP) for i, t in enumerate(sorted(positions))}
+
+
+@need
+class FixtureSize(unittest.TestCase):
+    def test_a_cut_of_tiles_the_size_of_real_ones_fits_the_cap(self):
+        """The fixture's tiles (the stub's water tiles, and the one left out), each
+        1.3 times the size of Stage 1's recommended-look tiles at that zoom, cut
+        as a real fixture is: at most 3 MB."""
+        if not os.path.isdir(P.STUB_DIR): self.skipTest('no tests/fixtures/seafloor-stub/ yet')
+        m = read_json(os.path.join(P.STUB_DIR, C.MANIFEST_NAME))
+        positions = set(P.tiles_from_archives(P.STUB_DIR, m).keys()) | {tuple(m['fixture']['left_out'])}
+        target = {z: int(1.3 * b) for z, b in P.STAGE1_TILE_BYTES.items()}
+        tiles = sized_tiles(positions, target)
+        want = sum(target[t[0]] for t in positions)
+        got = sum(len(b) for b in tiles.values())
+        self.assertGreaterEqual(got, want, 'the test tiles are smaller than asked')
+        self.assertLess(got, 1.1 * want)
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, 'src')
+            P.pack_tiles(store(tiles), settings=m['settings'], under_forecast=0.35, box=m['bounds'], out_dir=src, log=quiet)
+            res = P.cut_fixture(src, os.path.join(d, 'fx'), log=quiet)
+            total = res['bytes'] + os.path.getsize(os.path.join(d, 'fx', C.MANIFEST_NAME))
+            self.assertLessEqual(total, P.FIXTURE_CAP_BYTES)
+            fx = os.path.join(d, 'fx')
+            self.assertEqual(len(P.tiles_from_archives(fx, read_json(os.path.join(fx, C.MANIFEST_NAME)))), len(positions) - 1)
 
 
 @need
@@ -555,6 +760,14 @@ class CommittedStub(unittest.TestCase):
         for k in ('option', 'colour', 'webp'):
             self.assertEqual(m['settings'][k], cfg[k], f'config.json {k} changed: make the stub again (python -I tools/relief/pack.py stub)')
         self.assertEqual(m['settings']['pack']['bands'], P.STUB_BANDS)
+        # It holds the tiles of today's selection (make it again after changing FIXTURE_*).
+        tiles = set(P.tiles_from_archives(P.STUB_DIR, m).keys())
+        self.assertLessEqual(tiles, P.fixture_selection(m['bounds']))
+        left = tuple(m['fixture']['left_out'])
+        self.assertIn(P._selection_text(), readme, 'the fixture selection changed: make the stub again (python -I tools/relief/pack.py stub)')
+        self.assertIn(P._views_text(P.FIXTURE_VIEWS, left), readme, 'FIXTURE_VIEWS changed: make the stub again')
+        for z in range(C.MIN_ZOOM, P.FIXTURE_WHOLE_MAX_Z + 1):
+            self.assertTrue(any(t[0] == z for t in tiles), z)
 
 
 if __name__ == '__main__':

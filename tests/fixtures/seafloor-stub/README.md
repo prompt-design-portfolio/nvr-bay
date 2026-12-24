@@ -11,9 +11,12 @@ shore and of the lit colours skip on it and run on a real cut
 (`pack.py fixture`). Relative depth only; not for navigation.
 
 Made by `python -I tools/relief/pack.py stub` from `site/map/depth.pmtiles`:
-- zooms 7 to 9 over the whole box, and zooms 10 to 14 around each test view
-  (a phone screen, 390 x 844 CSS pixels, times 1.5 each
-  way, at map zooms from one below the view's to one above);
+- zooms 7 to 8 over the whole box (the map's first view of the whole Bay), and
+  each test view's screen at its own map zoom: a phone screen, 390 x 844 CSS
+  pixels, times 1.25 each way, in the zoom of tiles the map asks for there
+  (round(map zoom + 1), at most 14) and the zoom below, which it shows while
+  they load. A test that moves the map off a view's screen finds no tile there
+  (the map then shows the depth);
 - zooms 7 to 12 are the depth tiles' own pictures; z13 and z14 are cut from
   the z12 picture and scaled up 2 and 4 times (nearest pixel);
 - a pixel is drawn (alpha 255) where the depth tile draws it (red 1 to 240),
@@ -36,12 +39,12 @@ Views:
 - MOUTH: -76.02, 37.03 at map zoom 12
 
 Files:
-- `top-2fdd754e.pmtiles`: 879610 bytes, zooms 7 to 11
-- `b1-b155493a.pmtiles`: 331248 bytes, zooms 12 to 14, z10 rows 388 to 391
-- `b2-11938519.pmtiles`: 518359 bytes, zooms 12 to 14, z10 rows 392 to 395
-- `b3-f96440f7.pmtiles`: 277390 bytes, zooms 12 to 14, z10 rows 396 to 399
-- `seafloor.json`: 3943 bytes
-- in all: 2010550 bytes (the cap for a fixture is 3000000)
+- `top-8a543867.pmtiles`: 305634 bytes, zooms 7 to 11
+- `b1-cb404820.pmtiles`: 114585 bytes, zooms 12 to 14, z10 rows 388 to 391
+- `b2-69bb41b1.pmtiles`: 147251 bytes, zooms 12 to 14, z10 rows 392 to 395
+- `b3-9c663596.pmtiles`: 73038 bytes, zooms 12 to 14, z10 rows 396 to 399
+- `seafloor.json`: 3942 bytes
+- in all: 644450 bytes (the cap for a fixture is 3000000)
 
 ## Sources
 
