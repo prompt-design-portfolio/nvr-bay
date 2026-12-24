@@ -1,5 +1,5 @@
 // A stand-in for a MapLibre map's style, for the high tier's layer modules
-// (site/map/depth.js, shore.js): layers in order, sources, events. Like
+// (site/map/depth.js, shore.js, seafloor.js): layers in order, sources, events. Like
 // MapLibre, getStyle() leaves custom layers (the forecast colour, fc-gl) out
 // and getLayersOrder() has them.
 export function fakeStyle(order, { custom = ['fc-gl'] } = {}) {
@@ -32,7 +32,8 @@ export function fakeStyle(order, { custom = ['fc-gl'] } = {}) {
     },
     setPaintProperty(id, k, v) { layers.get(id).paint[k] = v; },
     setLayoutProperty(id, k, v) { layers.get(id).layout[k] = v; },
-    isSourceLoaded: id => m.loadedSources.has(id) || sources.get(id)?.type !== 'vector' && sources.get(id)?.type !== 'raster-dem',
+    // Tiled sources (vector, raster-dem, raster) are loaded only once a test says so.
+    isSourceLoaded: id => m.loadedSources.has(id) || !['vector', 'raster-dem', 'raster'].includes(sources.get(id)?.type),
     on(t, f) { if (!ev.has(t)) ev.set(t, new Set()); ev.get(t).add(f); },
     off(t, f) { ev.get(t)?.delete(f); },
     once(t, f) { const g = e => { m.off(t, g); f(e); }; m.on(t, g); },
