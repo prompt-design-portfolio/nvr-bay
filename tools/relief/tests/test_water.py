@@ -1,10 +1,16 @@
 """P5: tools/relief/water.py, the chart water, the grid, the Bay coverage and
 the coarse layer (tools/relief/README.md, Contracts C3 to C6).
 
-Synthetic data in a temporary folder, plus the real charts and depth.pmtiles
-in site/map (they are in the repository). RELIEF_CACHE (the BlueTopo cache)
-adds a coarse layer from real BlueTopo; RELIEF_SLOW=1 adds the whole box (the
-wet counts over today's charts, about 10 minutes on 2 processes).
+Synthetic data in a temporary folder, plus the real charts in site/map (they
+are in the repository). RELIEF_CACHE (the BlueTopo cache) adds a coarse layer
+from real BlueTopo. RELIEF_STAGE1 (the Stage 1 output folder, relief/out) adds
+the check that Stage 1's tile counts are where site/map/depth.pmtiles draws.
+
+The whole box (the wet counts over today's charts) takes about 14 minutes on 2
+processes, longer than npm test gives a file (10 minutes), so it needs both
+RELIEF_SLOW=1 and RELIEF_WHOLE_BOX=1 and is run on its own, from the
+repository's top folder:
+    RELIEF_SLOW=1 RELIEF_WHOLE_BOX=1 <python> -I -m unittest discover -s tools/relief/tests -t tools/relief -p test_water.py -k WholeBox
 """
 import ast
 import json
@@ -30,18 +36,19 @@ if HAVE:
 
 need = unittest.skipUnless(HAVE, 'numpy, scipy, rasterio, pmtiles or mapbox-vector-tile is not installed')
 CACHE = os.environ.get('RELIEF_CACHE')
-SLOW = os.environ.get('RELIEF_SLOW') == '1'
+STAGE1 = os.environ.get('RELIEF_STAGE1')
+WHOLE_BOX = os.environ.get('RELIEF_SLOW') == '1' and os.environ.get('RELIEF_WHOLE_BOX') == '1'
 FINE, LOW = (C.LEVELS['fine'], C.LEVELS['low']) if HAVE else (None, None)
 CFG = C.load_config()
 
-# Stage 1's tile counts (scratch out/tile_counts.json, which the plan quotes:
-# 2,004 wet zoom-13 blocks in 183 zoom-11 windows) are the tiles where
-# site/map/depth.pmtiles draws a depth. depth.pmtiles draws only pixels that
-# are wholly water with wholly-water neighbours, so it leaves out the shore and
-# creeks under about 60 m. The seafloor must reach the shore, so wet here is
-# the contract's (C3): any pixel of the chart water with a count above 0. Over
-# today's charts that is a few more tiles, and every Stage 1 tile is among them.
-STAGE1_DEPTH_DRAWN = {14: 6792, 13: 2004, 12: 616, 11: 183}
+# Stage 1's tile counts (out/tile_counts.json, which the plan quotes: 2,004
+# wet zoom-13 blocks in 183 zoom-11 windows) are the tiles where
+# site/map/depth.pmtiles draws a depth (Stage1Counts checks it). depth.pmtiles
+# draws only pixels that are wholly water with wholly-water neighbours, so it
+# leaves out the shore and creeks under about 60 m. The seafloor must reach the
+# shore, so wet here is the contract's (C3): any pixel of the chart water with a
+# count above 0. Over today's charts that is a few more tiles, and every tile
+# where depth.pmtiles draws is among them (WholeBox checks both).
 CHART_WATER_WET = {14: 7165, 13: 2093, 12: 640, 11: 192}
 
 
@@ -515,8 +522,8 @@ class Coarse(unittest.TestCase):
             self.assertEqual(sorted(a), ['cell', 'depth', 'filled', 'origin', 'water'])
             self.assertEqual([a[k].dtype.name for k in ('depth', 'filled', 'water', 'origin', 'cell')],
                              ['float32', 'float32', 'uint16', 'int64', 'int64'])
-            # C.save_arrays writes a single number as shape (1,) (np.ascontiguousarray), as C5.6 says.
-            self.assertEqual(int(a['cell']), 16); self.assertEqual(a['cell'].shape, (1,))
+            # The cell is stored as shape (1,), as C5.6 says; read its one element.
+            self.assertEqual(a['cell'].shape, (1,)); self.assertEqual(int(a['cell'][0]), 16)
             self.assertEqual(a['origin'].tolist(), [self.Y * 2048, self.X * 2048])
             self.assertEqual(a['depth'].shape, (128, 128))
             # Water: the sum of the fine counts in each 16 x 16 cell.
@@ -633,11 +640,16 @@ def depth_drawn_tiles():
 
 
 @need
+@unittest.skipUnless(STAGE1, 'RELIEF_STAGE1 is not set (the Stage 1 output folder, relief/out)')
 class Stage1Counts(unittest.TestCase):
     def test_stage_1_counted_the_tiles_depth_pmtiles_draws(self):
-        """Why the plan's 2,004 and 183 are not this step's counts (see CHART_WATER_WET)."""
-        got = depth_drawn_tiles()
-        self.assertEqual({z: len(v) for z, v in got.items()}, STAGE1_DEPTH_DRAWN)
+        """Why the plan's 2,004 and 183 are not this step's counts (see CHART_WATER_WET):
+        Stage 1's tile_counts.json at zooms 11 to 14 are the tiles where depth.pmtiles draws.
+        (If depth.pmtiles is rebuilt this no longer holds, and the test has done its job.)"""
+        with open(os.path.join(STAGE1, 'tile_counts.json'), encoding='utf-8') as f: stage1 = json.load(f)
+        got = {z: len(v) for z, v in depth_drawn_tiles().items()}
+        self.assertEqual(got, {z: stage1[str(z)] for z in got},
+                         'depth.pmtiles no longer draws where Stage 1 counted: has it been rebuilt since Stage 1?')
 
 
 def _wet_flags(t):
@@ -653,11 +665,13 @@ _WORKER_CTX = None
 
 
 @need
-@unittest.skipUnless(SLOW, 'RELIEF_SLOW=1 not set (the whole box: about 10 minutes on 2 processes)')
+@unittest.skipUnless(WHOLE_BOX, 'RELIEF_SLOW=1 and RELIEF_WHOLE_BOX=1 are not both set (the whole box: about 14 minutes '
+                                'on 2 processes, run on its own; see the notes at the top of this file)')
 class WholeBox(unittest.TestCase):
     def test_wet_counts_over_todays_charts(self):
         """Every water tile of today's box (1,170 zoom-12 tiles): the wet tiles at
-        zooms 14 to 11, and every tile where depth.pmtiles draws is among them."""
+        zooms 14 to 11, and every tile where depth.pmtiles draws is among them.
+        Measured: 805 s on 2 processes, too long for npm test's 10 minutes a file."""
         import multiprocessing as mp
         global _WORKER_CTX
         bd = C.load_build_depth(C.REPO)

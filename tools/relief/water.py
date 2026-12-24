@@ -546,7 +546,8 @@ def coarse(ctx) -> dict:
     del dsum
     wet = water > 0
     filled, passes = coarse_fill(depth, wet, sigmas)
-    arrays = dict(depth=depth, filled=filled, water=water.astype(np.uint16), origin=origin, cell=np.array(cell, np.int64))
+    # cell is shape (1,), as C5.6 has it (C.save_arrays would store a single number that way anyway).
+    arrays = dict(depth=depth, filled=filled, water=water.astype(np.uint16), origin=origin, cell=np.array([cell], np.int64))
     rel = C.COARSE_FILE
     h = C.save_arrays(ctx.path(rel), **arrays)
     fin = filled[wet & np.isfinite(filled)]

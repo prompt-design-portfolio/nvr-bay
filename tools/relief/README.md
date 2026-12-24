@@ -338,7 +338,7 @@ anchored at global fine pixel 0, over the box.
 | `filled` | float32 | same | `depth`, its wet NaN cells filled by the wide fills (`prep.coarse_fill_px`, in fine pixels); NaN where still nothing |
 | `water` | uint16 | same | sum of the fine `count` in the cell (0 to 4096) |
 | `origin` | int64 | (2,) | first cell's global **fine** pixel (multiples of 16) |
-| `cell` | int64 | (1,) | 16 (`C.save_arrays` stores a single number as shape (1,); read it with `int()`) |
+| `cell` | int64 | (1,) | 16 (`C.save_arrays` stores a single number as shape (1,); read it with `int(a['cell'][0])`, not `int(a['cell'])`, which numpy deprecates) |
 
 A cell is wet when `water > 0`. Sums are explicit, in a fixed order, so the
 layer is bit-identical every run.
