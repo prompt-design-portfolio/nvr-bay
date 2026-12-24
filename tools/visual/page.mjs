@@ -160,7 +160,9 @@ const HIGH_DONE = () => {
   const done = {
     imagery: !i || (i.wantHd ? i.hd === 'shown' : i.hd === 'off'),
     depth: !d || (d.want ? d.state === 'shown' || d.state === 'failed' : d.state === 'off'),
-    shore: !s || (s.want ? s.settled && g.length > 0 && g.every(x => /^shown/.test(x)) : g.length === 0),
+    // A group whose shore file failed leaves `groups` (its fill comes back
+    // whole) and is listed in `failed`: done too, once nothing is left adding.
+    shore: !s || (s.want ? s.settled && g.every(x => /^shown/.test(x)) && (g.length > 0 || (s.failed || []).length > 0) : g.length === 0),
     seafloor: !f || (f.want ? f.state === 'shown' || f.state === 'failed' : f.state === 'off'),
   };
   return { done, states: { imagery: i?.hd ?? null, depth: d?.state ?? null, shore: s ? (s.settled ? g.join(',') || 'none' : 'unsettled') : null, seafloor: f?.state ?? null } };

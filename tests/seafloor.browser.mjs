@@ -517,7 +517,7 @@ test('step-down: no water lost in any frame from 30 to 1500 ms; the layer and so
 });
 
 // 9. Files that fail: the depth under the seafloor is the map.
-test('failures: a missing list or band gives failed over the depth; tiles that fail leave their squares to the depth; the tile left out draws nothing; land reaches idle', async t => {
+test('failures: a missing list or band gives failed over the depth; tiles that fail leave their squares to the depth; a missing shore file still settles; the tile left out draws nothing; land reaches idle', async t => {
   const cases = [
     ['the list missing (404)', BRIDGE, c => c.route('**/map/seafloor/seafloor.json', r => r.fulfill({ status: 404, body: '' })), 'failed'],
     ['a band missing (404)', BRIDGE, c => c.route(/\/map\/seafloor\/b\d+-[0-9a-f]{8}\.pmtiles$/, r => r.fulfill({ status: 404, body: '' })), 'failed'],
@@ -560,6 +560,23 @@ test('failures: a missing list or band gives failed over the depth; tiles that f
     assert.ok(same >= 0.995 * n, `the failed squares show the depth: ${pct(same, n)}% the same`);
     assert.deepEqual(page.errors, []);
   } finally { await bad.close(); }
+
+  // The crisp shoreline's own file missing (404): shore.js gives the group
+  // its whole fill back and lists it as failed. The seafloor is not touched,
+  // and the harness counts a failed shore as done, so highSettled (in
+  // shown) does not wait out its limit.
+  const noShore = await context({ view: BRIDGE, route: c => c.route(/\/map\/shore[^/]*\.pmtiles$/, r => r.fulfill({ status: 404, body: '' })) });
+  try {
+    const page = await open(noShore);
+    await page.waitForFunction(() => window.nvrQuality.shore().failed.length > 0, null, { timeout: SETTLE_MS });
+    const t0 = Date.now();
+    await shown(page);
+    const sh = await page.evaluate(() => window.nvrQuality.shore());
+    t.diagnostic(`the shore file missing: shore failed [${sh.failed.map(x => x || 'md').join(' ')}], groups ${JSON.stringify(sh.groups)}; all in after ${Date.now() - t0} ms`);
+    assert.deepEqual(sh.groups, {}, 'no shore group left on the map');
+    assert.equal((await sea(page)).state, 'shown', 'the seafloor is shown');
+    assert.deepEqual(page.errors, []);
+  } finally { await noShore.close(); }
 
   // The tile the fixture leaves out on purpose: the empty picture, nothing drawn there, still shown.
   const left = M.fixture?.left_out;
