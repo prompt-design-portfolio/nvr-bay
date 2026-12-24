@@ -1,0 +1,255 @@
+{
+ "bounds": [
+  -77.4749999,
+  36.6,
+  -75.3,
+  39.675
+ ],
+ "build": "03104cc3a8a35b34",
+ "files": [
+  {
+   "bounds": [
+    -77.4749999,
+    36.6,
+    -75.3,
+    39.675
+   ],
+   "bytes": 305634,
+   "kind": "top",
+   "name": "top-8a543867.pmtiles",
+   "rows": null,
+   "sha256": "8a5438677d5d2606340bf0926fe33835bc80fced0b9110b5c6915182a21bfeb1",
+   "zooms": [
+    7,
+    11
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    38.822591,
+    -75.3,
+    39.675
+   ],
+   "bytes": 114585,
+   "kind": "band",
+   "name": "b1-cb404820.pmtiles",
+   "rows": [
+    388,
+    391
+   ],
+   "sha256": "cb404820df19f2b9a7e1210781101cb3396adb47d8ce0113988ee0e335440fe3",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    37.7185903,
+    -75.3,
+    38.822591
+   ],
+   "bytes": 147251,
+   "kind": "band",
+   "name": "b2-69bb41b1.pmtiles",
+   "rows": [
+    392,
+    395
+   ],
+   "sha256": "69bb41b1607c1fb53d22ed2929123d19c08e645696e86ee11cb695e3a6870d52",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    36.6,
+    -75.3,
+    37.7185903
+   ],
+   "bytes": 73038,
+   "kind": "band",
+   "name": "b3-9c663596.pmtiles",
+   "rows": [
+    396,
+    399
+   ],
+   "sha256": "9c66359653841f8cf5e85d6d96a61259e7506ee16d5c7890c084cefb346b48c4",
+   "zooms": [
+    12,
+    14
+   ]
+  }
+ ],
+ "fixture": {
+  "from": "site/map/depth.pmtiles (SHA-256 23ddc0518e849406...): its depths through the seafloor ramp, no light; z13 and z14 are its z12 scaled up. A stand-in for the browser tests, not the seafloor.",
+  "kind": "stub",
+  "left_out": [
+   14,
+   4715,
+   6293
+  ]
+ },
+ "format": 1,
+ "maxzoom": 14,
+ "minzoom": 7,
+ "option": "A",
+ "settings": {
+  "blank_licence": "ocs_only",
+  "bundle": {
+   "depth_max_m": 60.0,
+   "shade_gamma": 2.2,
+   "shade_max": 2.0
+  },
+  "colour": {
+   "b_highlight": 0.55,
+   "b_shadow": 0.85,
+   "ramp_hex": [
+    "#5fa6c4",
+    "#3f86ab",
+    "#2c6890",
+    "#1d4c72",
+    "#143a5c",
+    "#0e2a47",
+    "#0a1f38",
+    "#06152a"
+   ],
+   "ramp_m": [
+    0,
+    1.5,
+    3.5,
+    7,
+    12,
+    20,
+    30,
+    45
+   ],
+   "shoulder": 0.6
+  },
+  "coverage": "all",
+  "format": 1,
+  "grid": {
+   "ref_lat": 38.1375
+  },
+  "low_zoom": "render",
+  "mesh": {
+   "feather_px": 32,
+   "fine_min_px": 64,
+   "fine_nw_m": 600.0,
+   "fine_se_m": 240.0,
+   "ring2_k": 4,
+   "ring2_nw_m": 3300.0,
+   "ring2_se_m": 800.0
+  },
+  "option": "A",
+  "pack": {
+   "band_target_bytes": 40000000,
+   "bands": [
+    [
+     388,
+     391
+    ],
+    [
+     392,
+     395
+    ],
+    [
+     396,
+     399
+    ]
+   ],
+   "file_cap_bytes": 45000000,
+   "total_cap_bytes": 200000000
+  },
+  "prep": {
+   "coarse_cell_px": 16,
+   "coarse_fill_px": [
+    64,
+    128
+   ],
+   "fill_px": [
+    2,
+    4,
+    8,
+    16
+   ],
+   "gap_sigma_m": 40.0,
+   "halo_min_px": 256,
+   "quality_levels_m": [
+    0,
+    6,
+    15,
+    30,
+    60
+   ],
+   "quality_sigma_max_m": 45.0,
+   "quality_sigma_min_m": 25.0,
+   "quality_sigma_per_uncert": 0.6,
+   "smap_blur_m": 30.0,
+   "stripe": {
+    "interleave_blur_m": 20.0,
+    "interleave_density": [
+     0.01,
+     0.03
+    ],
+    "interleave_share": [
+     0.04,
+     0.08
+    ],
+    "interleave_window_m": 60.0,
+    "mad_window_m": 120.0,
+    "min_zoom": 13,
+    "sigma_m": 22.0,
+    "tau_max_m": 0.4,
+    "tau_min_m": 0.15,
+    "tau_per_mad": 2.5
+   }
+  },
+  "relief": {
+   "bank_m": 12.0,
+   "exag": 60.0,
+   "plateau_m": 2.0,
+   "rim_mean_px": 5,
+   "rim_px": 2
+  },
+  "render": {
+   "albedo": 0.8,
+   "bounces": 2,
+   "denoise": true,
+   "seed": 1,
+   "threads": 4
+  },
+  "samples": 32,
+  "shore": {
+   "floor": 0.25,
+   "keep": 0.55,
+   "mode": "even"
+  },
+  "sky": {
+   "colour": [
+    0.35,
+    0.5,
+    0.75
+   ],
+   "strength": 0.3
+  },
+  "sun": {
+   "angle": 7.0,
+   "azimuth": 315.0,
+   "elevation": 32.0,
+   "energy": 3.0
+  },
+  "webp": {
+   "alpha_quality": 100,
+   "exact": false,
+   "method": 6,
+   "quality": 85
+  }
+ },
+ "tileSize": 256,
+ "under_forecast": 0.35
+}

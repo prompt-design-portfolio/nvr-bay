@@ -6,7 +6,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { serveFixtures, phoneContext, openMap, settle, tick, REPO, launchChromium } from '../tools/visual/page.mjs';
+import { serveFixtures, phoneContext, openMap, settle, tick, fxOff, REPO, launchChromium } from '../tools/visual/page.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -34,7 +34,9 @@ async function context({ store = {}, reduced = false, record = false, latency = 
   }, record);
   return ctx;
 }
-const open = (ctx, query, hash = '') => openMap(ctx, `${server.url}/map/?${query}&tour=0${hash}`);
+// Without the seafloor (?fx=-seafloor): it fades in over the water after the
+// first view, and has its own suite (tests/seafloor.browser.mjs).
+const open = (ctx, query, hash = '') => openMap(ctx, `${server.url}/map/?${fxOff(query, 'seafloor')}&tour=0${hash}`);
 const ready = async page => { await page.waitForFunction(() => !document.body.dataset.intro || document.body.dataset.intro === 'done', null, { timeout: 60000 }); await settle(page); };
 const xstate = page => page.evaluate(() => window.nvrXfade.state());
 const ended = (page, n) => page.waitForFunction(k => window.nvrXfade.state().done >= k && !window.nvrXfade.state().running, n, { timeout: 20000 });
@@ -243,7 +245,7 @@ test('first load on High: a map that never finishes loading is shown after 6 s a
     const page = await ctx.newPage();
     page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
     const t0 = Date.now();
-    await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${server.url}/map/?quality=high&fx=-seafloor&tour=0`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.body.dataset.intro === 'done', null, { timeout: 15000 });
     const took = Date.now() - t0;
     assert.ok(took < 8000, `the black lifted ${took} ms after the page started (cap 6 s, 0.4 s fade)`);
@@ -263,7 +265,7 @@ test('first load on High: the outline where the map draws the water, then the pi
     const page = await ctx.newPage();
     page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
     // Not waiting for the load event: it waits for the held-back library.
-    await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${server.url}/map/?quality=high&fx=-seafloor&tour=0`, { waitUntil: 'domcontentloaded' });
     // The page's own background is black before the stylesheets (its first paint is black).
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(0, 0, 0)');
     await page.waitForFunction(() => document.querySelector('#map-intro img')?.isConnected && +getComputedStyle(document.querySelector('#map-intro img')).opacity > 0, null, { timeout: 30000 });
@@ -333,7 +335,7 @@ test('first load on High: the picture comes in once its own tiles are in, not wh
     try {
       const page = await ctx.newPage();
       page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
-      await page.goto(`${server.url}/map/?quality=high&tour=0`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${server.url}/map/?quality=high&fx=-seafloor&tour=0`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => window.__t.load && document.body.dataset.intro === 'done', null, { timeout: 60000 });
       const t = await page.evaluate(() => window.__t);
       assert.equal(await page.evaluate(() => window.nvrIntro.state().mode), mode, name);
