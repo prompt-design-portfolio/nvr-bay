@@ -5,7 +5,11 @@ import sys, os, json, math, time, subprocess, numpy as np
 from scipy import ndimage as ndi
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = os.path.join(HERE, '..', 'venv', 'bin', 'python')
+import os
 EXAG = 60.0; PLATEAU = 2.0; BANK_M = 12.0
+# RELIEF_LAND=none: no step; land continues the nearest seafloor, so land casts no shadow
+# (the shore shadow is then added in composition, as if cast on the water surface).
+LAND = os.environ.get('RELIEF_LAND', 'step')
 C = 1024; B = 32; K = 4
 def log(*a): print(time.strftime('%H:%M:%S'), *a, flush=True)
 
@@ -19,6 +23,7 @@ def heights(wf, depth, cell):
     t = np.clip((dist - 0.5) / max(BANK_M / cell, 1.0), 0, 1)
     g = np.where(land, t * t * (3 - 2 * t), 0)
     h = (1 - g) * (-ext) + g * PLATEAU
+    if LAND == 'none': h = -ext
     h = np.where(water, -dep, h)
     return (h * EXAG).astype(np.float32)
 
@@ -111,7 +116,7 @@ def main():
     light = acc / np.maximum(ws, 1e-6)[..., None]
     np.save(os.path.join(outdir, 'light.npy'), light.astype(np.float16))
     json.dump({'prep': prep, 'down': down, 'core': [R0, R1, C0, C1], 'flat': flat.tolist(), 'cell': cell, 'chunks': len(chunks),
-               'seconds': round(sum(times), 1), 'exag': EXAG, 'plateau_m': PLATEAU, 'bank_m': BANK_M, 'cfg': json.load(open(cfg_path))},
+               'seconds': round(sum(times), 1), 'exag': EXAG, 'plateau_m': PLATEAU, 'land': LAND, 'bank_m': BANK_M, 'cfg': json.load(open(cfg_path))},
               open(os.path.join(outdir, 'meta.json'), 'w'), indent=1)
     log('done', round(sum(times)), 's')
 main()

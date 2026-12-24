@@ -58,3 +58,40 @@ def option_a_soft(light, flat, depth, water, mask, keep=0.55):
     rgb = lin_to_srgb(lin)
     a = np.clip(water, 0, 1)
     return np.concatenate([np.clip(rgb * 255 + 0.5, 0, 255), a[..., None] * 255 + 0.5], -1).astype(np.uint8)
+def even_shore_shadow(water_full, cell, core, plateau_m=2.0, exag=60.0, el=32.0, angle=7.0, bank_m=12.0):
+    """Share of the sun (0..1) a point on the water surface sees past the land step: the
+    step is plateau_m*exag tall, rising over bank_m inland, the sun a disk `angle` wide at
+    elevation `el` from the north-west. The same soft band at every shore, whatever the
+    depth beside it."""
+    import math
+    from scipy import ndimage as ndi
+    H = plateau_m * exag; r = angle / 2
+    far = H / math.tan(math.radians(el - r))
+    r0, r1, c0, c1 = core
+    K = int(far / (cell * math.sqrt(2))) + 2
+    a0, b0 = max(r0 - K, 0), max(c0 - K, 0)
+    land = np.clip(water_full[a0:r1, b0:c1].astype(np.float32), 0, 1) < 0.5
+    dist = ndi.distance_transform_edt(land) * cell
+    t = np.clip((dist - 0.5 * cell) / bank_m, 0, 1)
+    hl = np.where(land, t * t * (3 - 2 * t), 0).astype(np.float32) * H
+    T = np.zeros_like(hl)
+    for k in range(1, K + 1):
+        d = k * cell * math.sqrt(2)
+        np.maximum(T[k:, k:], hl[:-k, :-k] / d, out=T[k:, k:])
+    a = np.degrees(np.arctan(T))
+    x = np.clip((a - el) / r, -1, 1)
+    vis = (np.arccos(x) - x * np.sqrt(1 - x * x)) / math.pi  # share of the disk above the occluder
+    return vis[r0 - a0:, c0 - b0:].astype(np.float32)
+def option_a_even(light_noland, flat, depth, water, vis, floor, keep=1.0):
+    """Option A from a render with no land shadows, times an even shore shadow: in full
+    shadow the light falls to `floor` (sky only, measured from the renders); `keep` < 1
+    lightens it."""
+    S = shade(light_noland, flat)
+    f = 1 - keep * (1 - vis) * (1 - floor)
+    S = S * f[..., None]
+    base = srgb_to_lin(ramp(depth))
+    lin = base * S
+    lin = np.where(lin > 0.6, 0.6 + (1 - 0.6) * (1 - np.exp(-(lin - 0.6) / (1 - 0.6))), lin)
+    rgb = lin_to_srgb(lin)
+    a = np.clip(water, 0, 1)
+    return np.concatenate([np.clip(rgb * 255 + 0.5, 0, 255), a[..., None] * 255 + 0.5], -1).astype(np.uint8)

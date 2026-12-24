@@ -4,7 +4,7 @@ out/tiles/<view>-sizes.json. Usage: tiles.py <view> [qA] [qB] [alphaQ]"""
 import sys, os, io, json, math, numpy as np
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from compose import option_a, option_b, option_a_soft, shore_shadow_mask
+from compose import option_a, option_b, option_a_soft, shore_shadow_mask, even_shore_shadow, option_a_even
 D = '/tmp/claude-0/s/032171818459/scratchpad/relief/'
 def encode(rgba, q, aq):
     b = io.BytesIO(); Image.fromarray(rgba, 'RGBA').save(b, 'WEBP', quality=q, alpha_quality=aq, method=6, exact=False); return b.getvalue()
@@ -18,7 +18,7 @@ def unpremul(pm):
 def main():
     view = sys.argv[1]; qa = int(sys.argv[2]) if len(sys.argv) > 2 else 78; qb = int(sys.argv[3]) if len(sys.argv) > 3 else 78
     aq = int(sys.argv[4]) if len(sys.argv) > 4 else 85
-    job = json.load(open(D + f'out/job-{view}.json')); od = D + f'out/{view}/'
+    job = json.load(open(D + f'out/job-{view}.json')); od = D + f"out/{job.get('render', view)}/"
     meta = json.load(open(od + 'meta.json')); L = np.load(od + 'light.npy')
     r0, r1, c0, c1 = meta['core']
     wf = np.load(od + 'water.npy')[r0:r1, c0:c1].astype(np.float32); dep = np.load(od + 'depth.npy')[r0:r1, c0:c1]
@@ -31,14 +31,23 @@ def main():
     opts = os.environ.get('OPTS', 'A,B').split(',')
     if os.path.exists(D + f'out/tiles/{view}-sizes.json'): sizes = json.load(open(D + f'out/tiles/{view}-sizes.json'))
     for opt in opts:
-        if opt == 'Asoft':
+        if opt in ('Aeven', 'Aevensoft'):
+            # Even shore shadow: the no-land render, times the step's shadow worked out on the water surface.
+            on = D + f"out/{job.get('render', view)}-noland/"; mn = json.load(open(on + 'meta.json')); assert mn['core'] == meta['core']
+            Ln = np.load(on + 'light.npy'); wn = np.load(on + 'water.npy')
+            vis = even_shore_shadow(wn, mn['cell'], mn['core'])
+            rgba = option_a_even(Ln, mn['flat'], dep, wf, vis, float(os.environ.get('FLOOR', '0.25')), 1.0 if opt == 'Aeven' else 0.55)
+            del Ln, wn, vis
+        elif opt == 'Asoft':
             mask = shore_shadow_mask(np.load(od + 'water.npy'), meta['cell'] * (meta.get('down', 1) if meta.get('cell_is_prep', False) else 1), meta['core'])
             rgba = option_a_soft(L, meta['flat'], dep, wf, mask)
         else:
             rgba = option_a(L, meta['flat'], dep, wf) if opt == 'A' else option_b(L, meta['flat'], wf)
         can = np.zeros((FH, FW, 4), np.float32)
         a = rgba[..., 3:4].astype(np.float32) / 255
-        can[fr0:fr0 + rgba.shape[0], fc0:fc0 + rgba.shape[1]] = np.concatenate([rgba[..., :3] * a, a], -1)
+        src = np.concatenate([rgba[..., :3] * a, a], -1)
+        ya, xa = max(fr0, 0), max(fc0, 0); yb, xb = min(fr0 + src.shape[0], FH), min(fc0 + src.shape[1], FW)
+        can[ya:yb, xa:xb] = src[ya - fr0:yb - fr0, xa - fc0:xb - fc0]
         z = zr; pm = can; total = 0; n = 0
         while True:
             img = unpremul(pm); s = 2 ** (z - zd)

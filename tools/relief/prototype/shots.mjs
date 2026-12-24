@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 const REPO = '/home/user/nvr-bay';
 const D = '/tmp/claude-0/s/032171818459/scratchpad/relief/';
 const TC = '/tmp/claude-0/s/032171818459/scratchpad/harness/tilecache';
-const { VIEWS, STATES, phoneContext, serveFixtures, launchChromium, openMap, goView, settle, setState } = await import(REPO + '/tools/visual/page.mjs');
+const { VIEWS, STATES, phoneContext, serveFixtures, launchChromium, openMap, goView, settle, setState, setBase } = await import(REPO + '/tools/visual/page.mjs');
 const { chromium } = createRequire(REPO + '/')('playwright');
 const want = process.argv[2] === 'all' ? VIEWS.map(v => v.id) : process.argv[2].split(',');
 const dpr = +(process.argv[3] || 3);
@@ -33,11 +33,14 @@ if (state.layer) {
   const on = await page.$eval(`#layer-list input[data-layer="${state.layer}"]`, e => e.checked);
   if (!on) await setState(page, state);
 } else await setState(page, state);
+if (process.env.BASE) { await setBase(page, process.env.BASE); }
 await settle(page);
 const out = {};
-for (const v of VIEWS.filter(v => want.includes(v.id))) {
+const EXTRA = [{ id: 'mouth', name: 'Bay mouth', center: [-76.0, 37.1], zoom: 9.2 }];
+for (const v of [...VIEWS, ...EXTRA].filter(v => want.includes(v.id))) {
   await goView(page, v, first); await settle(page); await waitDepth(); await settle(page);
-  const tag = `${v.id}-${stateId}-${dpr}x`;
+  await page.waitForTimeout(1500); // the bottom bar names its area a moment after the move
+  const tag = `${v.id}-${stateId}-${dpr}x` + (process.env.BASE ? "-" + process.env.BASE : "");
   await page.screenshot({ path: path.join(D, 'shots', `${tag}-today.png`) });
   out[v.id] = {};
   for (const opt of (process.env.OPTS || 'A,B').split(',')) {
