@@ -16,9 +16,13 @@
   disk, no copy); else it is downloaded from the lock's link to <file>.part,
   checked, then moved into place. A file whose download does not match the lock,
   or that NOAA no longer serves, has been replaced by NOAA: the build stops with
-  "run lock". With --offline nothing is downloaded.
-- `check`: every SHA-256 the lock holds and the licence rules (licence.py);
-  prints the tally; writes nothing.
+  "run lock". A file that still cannot be downloaded after 3 tries stops fetch
+  at once (the network or the bucket host is down, so the next file would fail
+  too); the files already in place are kept, and fetch run again carries on.
+  With --offline nothing is downloaded.
+- `check`: every GeoTIFF, attribute table and chart SHA-256 in the lock (the
+  scheme's is a record for `lock`, which reads the scheme; the build does not)
+  and the licence rules (licence.py); prints the tally; writes nothing.
 
     python -I tools/relief/inputs.py lock [--newest | --scheme FILE.gpkg] [--cache DIR]
     python -I tools/relief/inputs.py fetch [--from DIR ...] [--offline] [--cache DIR]
@@ -48,7 +52,7 @@ import licence as L  # noqa: E402
 
 RUN = L.RUN
 GONE = (403, 404, 410)    # NOAA's bucket answers these for a file it no longer serves
-TRIES = 3                 # downloads of one file before it counts as replaced (or the network as down)
+TRIES = 3                 # downloads of one file before it counts as replaced (or the network as down: fetch stops)
 TIMEOUT_S = 300
 _HEX64 = re.compile(r'^[0-9a-fA-F]{64}$')
 _SCHEME_COLUMNS = ('tile', 'geom', 'GeoTIFF_Link', 'RAT_Link', 'Delivered_Date', 'Resolution', 'UTM',
@@ -156,7 +160,11 @@ def lock(cache: str, newest: bool = False, scheme: str = None, repo: str = C.REP
             old = None
     C.write_json(out, lk)
     log(f'lock: {len(lk["tiles"])} BlueTopo tiles from {lk["scheme"]["name"]}, {len(lk["charts"])} charts, box {lk["box"]}')
-    if old and isinstance(old.get('tiles'), list):
+    was_scheme = old.get('scheme') if isinstance(old, dict) else None
+    if isinstance(was_scheme, dict) and was_scheme.get('name') == lk['scheme']['name'] and was_scheme.get('sha256') != lk['scheme']['sha256']:
+        log(f'lock: {lk["scheme"]["name"]} is not the file the old lock was made from (same name, another SHA-256); '
+            f'the lock now pins this one')
+    if isinstance(old, dict) and isinstance(old.get('tiles'), list):
         was = {t.get('tile'): t for t in old['tiles'] if isinstance(t, dict)}
         now = {t['tile']: t for t in lk['tiles']}
         changed = sorted(k for k in now if k in was and (was[k].get('tiff_sha256'), was[k].get('rat_sha256')) != (now[k]['tiff_sha256'], now[k]['rat_sha256']))
@@ -214,25 +222,37 @@ def _move(src: str, dst: str, sha: str):
     os.remove(src)
 
 
+def _n(n, word): return f'{n} {word}' + ('' if n == 1 else 's')
+
+
 def _free_gb(path):
     return shutil.disk_usage(path).free / 1e9
 
 
 def fetch(lk: dict, cache: str, sources=(), offline: bool = False, download=None, tries: int = TRIES,
-          min_free_gb: float = None, sleep=time.sleep, log=C.default_log) -> dict:
+          min_free_gb: float = None, sleep=None, log=C.default_log) -> dict:
     """Make the cache hold every file the lock names, each matching its SHA-256.
     Returns counts {'kept', 'moved', 'downloaded'}. Stops (BuildStop) when a file
-    NOAA has replaced (exit 1, "run lock"), a file is missing with offline or could
-    not be downloaded (exit 3), or the disk is short of min_free_gb (exit 74)."""
+    NOAA has replaced (exit 1, "run lock"), a file is missing with offline (exit 3),
+    or the disk is short of min_free_gb (exit 74). The first file that still
+    cannot be downloaded after `tries` tries stops it at once (exit 3): with the
+    network or the bucket host down every file would fail, and trying each of the
+    lock's files in turn would take hours before the one line that says so."""
     problems = validate_lock(lk)
     if problems: raise C.BuildStop(C.EXIT_USAGE, 'inputs.lock.json is not right: ' + '; '.join(problems[:5]) + f'. Run `{RUN} lock`')
-    download = download or urllib_download
+    download, sleep = download or urllib_download, sleep or time.sleep
     os.makedirs(cache, exist_ok=True)
     counts = {'kept': 0, 'moved': 0, 'downloaded': 0}
-    missing, wrong, replaced, failed = [], [], [], []
+    missing, wrong, replaced = [], [], []
     files = list(_files(lk))
     for name, _, _ in files:                      # a .part left by a stopped fetch
         if os.path.exists(os.path.join(cache, name + '.part')): os.remove(os.path.join(cache, name + '.part'))
+    lock_scheme = lk['scheme']                    # first, so a stop below still leaves it moved in
+    if not os.path.isfile(os.path.join(cache, lock_scheme['name'])):  # the scheme is only kept for `lock`
+        for d in sources:
+            p = os.path.join(d, lock_scheme['name'])
+            if os.path.isfile(p) and L.sha256_file(p) == lock_scheme['sha256']:
+                _move(p, os.path.join(cache, lock_scheme['name']), lock_scheme['sha256']); break
     for i, (name, sha, url) in enumerate(files):
         dst = os.path.join(cache, name)
         if os.path.isfile(dst) and L.sha256_file(dst) == sha:
@@ -248,14 +268,14 @@ def fetch(lk: dict, cache: str, sources=(), offline: bool = False, download=None
             raise C.BuildStop(C.EXIT_GUARD, f'only {_free_gb(cache):.1f} GB free on the disk of {cache} '
                                             f'(the build keeps {min_free_gb} GB free): make room, then run `{RUN} fetch` again')
         part = dst + '.part'
-        outcome = None
+        outcome, err = None, None
         for k in range(tries):
             try:
                 download(url, part)
-            except Gone as e:
-                outcome = f'gone ({e})'; break
+            except Gone:
+                outcome = 'gone'; break
             except (OSError, urllib.error.URLError, http.client.HTTPException) as e:   # a network hiccup: try again, then give up
-                outcome = f'failed ({e})'
+                outcome, err = 'failed', e
                 if os.path.exists(part): os.remove(part)
                 if k < tries - 1: sleep(3 * (k + 1))
                 continue
@@ -266,16 +286,15 @@ def fetch(lk: dict, cache: str, sources=(), offline: bool = False, download=None
         if outcome == 'ok':
             counts['downloaded'] += 1
             log(f'fetch {i + 1}/{len(files)}: {name}')
-        elif outcome.startswith('failed'):
-            failed.append(f'{name} {outcome}')
+        elif outcome == 'failed':   # the network or the host is down: every next file would wait out its tries too
+            n = counts['downloaded']
+            before = f'the {_n(n, "file")} downloaded before it {"is" if n == 1 else "are"} kept' if n else 'nothing was downloaded before it'
+            also = (f'; NOAA has also replaced {_n(len(replaced), "file")} since the lock was made ({L._example(replaced)}), '
+                    f'so once the network is back run `{RUN} lock --newest` and check what changed' if replaced else '')
+            raise C.BuildStop(C.EXIT_MISSING, f'{name} could not be downloaded after {tries} tries ({err}), and {before}. '
+                                              f'Check the network (is the NOAA bucket host allowed?), then run `{RUN} fetch` again{also}')
         else:
-            replaced.append(f'{name} ({"no longer served" if outcome.startswith("gone") else "different from the lock"})')
-    lock_scheme = lk['scheme']
-    if not os.path.isfile(os.path.join(cache, lock_scheme['name'])):  # the scheme is only kept for `lock`
-        for d in sources:
-            p = os.path.join(d, lock_scheme['name'])
-            if os.path.isfile(p) and L.sha256_file(p) == lock_scheme['sha256']:
-                _move(p, os.path.join(cache, lock_scheme['name']), lock_scheme['sha256']); break
+            replaced.append(f'{name} ({"no longer served" if outcome == "gone" else "different from the lock"})')
     if replaced:
         raise C.BuildStop(C.EXIT_CHECK, f'{len(replaced)} BlueTopo files have been replaced by NOAA since the lock was made: '
                                         f'{L._example(replaced)}. Run `{RUN} lock --newest`, check what changed, then fetch again')
@@ -285,9 +304,6 @@ def fetch(lk: dict, cache: str, sources=(), offline: bool = False, download=None
     if missing:
         raise C.BuildStop(C.EXIT_MISSING, f'{len(missing)} files are not in {cache}: {L._example(missing)}. '
                                           f'Run `{RUN} fetch` without --offline to download them')
-    if failed:
-        raise C.BuildStop(C.EXIT_MISSING, f'{len(failed)} files could not be downloaded: {L._example(failed)}. '
-                                          f'Check the network, then run `{RUN} fetch` again')
     log(f'fetch: {len(files)} files in {cache}: {counts["kept"]} kept, {counts["moved"]} moved in, {counts["downloaded"]} downloaded')
     return counts
 
@@ -295,7 +311,8 @@ def fetch(lk: dict, cache: str, sources=(), offline: bool = False, download=None
 # --- check -----------------------------------------------------------------------------
 
 def check(lk: dict, cache: str, blank_licence: str, repo: str = C.REPO) -> dict:
-    """Every SHA-256 the lock holds, then the licence rules (licence.check). Writes nothing."""
+    """Every GeoTIFF, attribute table and chart SHA-256 in the lock, then the licence
+    rules (licence.check). Writes nothing."""
     return L.check(lk, cache, blank_licence, repo)
 
 
@@ -315,7 +332,7 @@ def main(argv=None) -> int:
     p = sub.add_parser('fetch', help='put every locked file in the cache, checked')
     p.add_argument('--from', dest='sources', action='append', default=[], help='a folder on the same disk to move files from (repeatable)')
     p.add_argument('--offline', action='store_true', help='download nothing')
-    p = sub.add_parser('check', help='check every SHA-256 and the licences; write nothing')
+    p = sub.add_parser('check', help='check every GeoTIFF, attribute table and chart SHA-256 and the licences; write nothing')
     p.add_argument('--json', action='store_true')
     try:
         a = ap.parse_args(argv)

@@ -24,8 +24,10 @@ a shell, with no packages (the Node tests use this):
     python3 -I tools/relief/licence.py check --lock tools/relief/inputs.lock.json --cache ~/nvr-depth-cache
     python3 -I tools/relief/licence.py tally [--blank-licence never] A.aux.xml B.aux.xml ...
 
-`check` verifies every SHA-256 and applies the rules; `tally` applies the rules
-to the RATs given, with no lock. Both write nothing. Add --json for a result
+`check` verifies every GeoTIFF, attribute table and chart SHA-256 in the lock
+(not the scheme's: the build never reads the scheme, and `inputs.py lock`
+hashes whatever scheme it reads) and applies the rules; `tally` applies the
+rules to the RATs given, with no lock. Both write nothing. Add --json for a result
 object on stdout. Exit 0 passes, 1 a check stopped it, 2 a bad option or lock,
 3 a file is missing.
 """
@@ -281,8 +283,9 @@ def assess(tables, blank_licence: str) -> dict:
 # --- The check and the build step -----------------------------------------------------------
 
 def check(lock: dict, cache: str, blank_licence: str, repo: str = C.REPO) -> dict:
-    """Every SHA-256 the lock holds, then the rules over every tile's RAT in lock
-    order. Writes nothing. Returns what the gate would record."""
+    """Every GeoTIFF, attribute table and chart SHA-256 in the lock (the scheme's
+    is a record for `lock`, not checked here), then the rules over every tile's RAT
+    in lock order. Writes nothing. Returns what the gate would record."""
     problems = validate_lock(lock)
     if problems: raise stop(C.EXIT_USAGE, 'inputs.lock.json is not right: ' + '; '.join(problems[:5]) + f'. Run `{RUN} lock` to write it again')
     rats = verify_files(lock, cache, repo)
@@ -328,7 +331,7 @@ def _blank_from(a):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog='licence.py', description='The seafloor build\'s licence stop and input check.')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for name, about in (('check', 'check every SHA-256 in the lock, then the licence rules over every RAT'),
+    for name, about in (('check', 'check every GeoTIFF, attribute table and chart SHA-256 in the lock, then the licence rules over every RAT'),
                         ('tally', 'the licence rules over the RATs given (no lock, no SHA-256)')):
         p = sub.add_parser(name, help=about)
         p.add_argument('--blank-licence', choices=BLANK_LICENCE, help='default: blank_licence in --config')

@@ -2,7 +2,7 @@
 
 Made-up attribute tables, tile schemes and caches in temporary folders. With
 RELIEF_CACHE (a folder holding the lock's 630 GeoTIFFs and their .aux.xml) the
-real-data tests also run: every SHA-256 matches, the tally equals the depth
+real-data tests also run: every GeoTIFF and RAT SHA-256 matches, the tally equals the depth
 tiles' tools/depth/sources.json, licence.py equals build-depth.py licences() on
 every real table, and the gate's files are made. The lock is rebuilt from the
 tile scheme and compared byte for byte when the scheme is found: RELIEF_SCHEME,
@@ -19,6 +19,7 @@ import sqlite3
 import struct
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 import contract as C
@@ -421,6 +422,14 @@ class Lock(unittest.TestCase):
             sch2 = make_scheme(os.path.join(tmp, 'BlueTopo_Tile_Scheme_20270101_000000.gpkg'), feats)
             I.lock(cache, scheme=sch2, out=out, log=logs.append)
             self.assertIn('0 tiles re-delivered, 1 new, 0 gone (TZ000002)', logs[-1])
+            self.assertFalse(any('is not the file the old lock was made from' in m for m in logs))
+            # The same scheme name with other bytes (a damaged or re-issued file) is said, not passed over.
+            os.remove(sch2); make_scheme(sch2, feats[:1])
+            logs.clear()
+            lk3 = I.lock(cache, scheme=sch2, out=out, log=logs.append)
+            self.assertEqual(lk3['scheme'], {'name': os.path.basename(sch2), 'sha256': L.sha256_file(sch2)})
+            self.assertTrue(any(os.path.basename(sch2) + ' is not the file the old lock was made from' in m for m in logs), logs)
+            self.assertIn('0 tiles re-delivered, 0 new, 1 gone (TZ000002)', logs[-1])
 
 
 # --- fetch --------------------------------------------------------------------------------------------
@@ -428,7 +437,7 @@ class Lock(unittest.TestCase):
 class Server:
     """A stand-in for NOAA's bucket: answers the lock's links from a dict."""
 
-    def __init__(self, s, replaced=(), gone=(), flaky=0):
+    def __init__(self, s, replaced=(), gone=(), flaky=0, down=()):
         self.by_url = {}
         for t in s.lock['tiles']:
             self.by_url[t['tiff_url']] = s.files[t['file']]
@@ -437,10 +446,14 @@ class Server:
             for u in self.by_url:
                 if u.endswith('/' + name): self.by_url[u] = b'NOAA delivered this tile again'
         self.gone = {u for u in self.by_url for n in gone if u.endswith('/' + n)}
+        self.down = {u for u in self.by_url for n in down if u.endswith('/' + n)}   # never reached: the network fails on these
         self.flaky, self.calls = flaky, []
 
     def __call__(self, url, part):
         self.calls.append(url)
+        if url in self.down:
+            with open(part, 'wb') as f: f.write(b'half')
+            raise urllib.error.URLError(OSError('Tunnel connection failed: 403 Forbidden'))
         if self.flaky:
             self.flaky -= 1
             with open(part, 'wb') as f: f.write(b'half')
@@ -450,8 +463,8 @@ class Server:
 
 
 class Fetch(unittest.TestCase):
-    def fetch(self, s, server=None, **kw):
-        return I.fetch(s.lock, s.cache, download=server or (lambda *a: self.fail('no download expected')), sleep=lambda _: None,
+    def fetch(self, s, server=None, sleep=lambda _: None, **kw):
+        return I.fetch(s.lock, s.cache, download=server or (lambda *a: self.fail('no download expected')), sleep=sleep,
                        log=lambda *a: None, **kw)
 
     def assert_cache_good(self, s):
@@ -524,9 +537,46 @@ class Fetch(unittest.TestCase):
             self.assertEqual(self.fetch(s, Server(s, flaky=2))['downloaded'], 6)
             self.assert_cache_good(s)
             s2 = Inputs(os.path.join(tmp, 'two'))
-            msg = stops(self, C.EXIT_MISSING, self.fetch, s2, Server(s2, flaky=100))
-            self.assertIn('could not be downloaded', msg)
-            self.assertEqual([f for f in os.listdir(s2.cache) if f.endswith('.part')], [])
+            srv, slept = Server(s2, flaky=100), []
+            msg = stops(self, C.EXIT_MISSING, self.fetch, s2, srv, sleep=slept.append)
+            first = s2.lock['tiles'][0]['file']
+            self.assertIn(f'{first} could not be downloaded after {I.TRIES} tries (connection reset)', msg)
+            self.assertIn('nothing was downloaded before it', msg); self.assertIn('Check the network', msg)
+            self.assertIn('fetch` again', msg); self.assertNotIn('lock --newest', msg)
+            self.assertEqual(len(srv.calls), I.TRIES, 'the network is down: fetch stops at the first file, not after every file')
+            self.assertEqual(slept, [3, 6])
+            self.assertEqual(os.listdir(s2.cache), [])
+
+    def test_a_network_that_goes_down_stops_fetch_and_keeps_what_came_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Inputs(tmp)
+            t0, t1 = s.lock['tiles'][0], s.lock['tiles'][1]
+            srv = Server(s, replaced=[t0['file']], down=[t1['file']])
+            msg = stops(self, C.EXIT_MISSING, self.fetch, s, srv)
+            self.assertEqual(srv.calls, [t0['tiff_url']] * I.TRIES + [t0['rat_url']] + [t1['tiff_url']] * I.TRIES,
+                             'nothing after the file the network failed on is tried')
+            self.assertIn(f'{t1["file"]} could not be downloaded after {I.TRIES} tries (<urlopen error Tunnel connection failed', msg)
+            self.assertIn('the 1 file downloaded before it is kept', msg)
+            self.assertIn(f'NOAA has also replaced 1 file since the lock was made ({t0["file"]} (different from the lock))', msg)
+            self.assertIn('lock --newest', msg)
+            self.assertNotIn('\n', msg, 'one plain line')
+            self.assertEqual(sorted(os.listdir(s.cache)), [t0['file'] + '.aux.xml'])
+            self.assertEqual(self.fetch(s, Server(s)), {'kept': 1, 'moved': 0, 'downloaded': 5}, 'run again, it carries on')
+            self.assert_cache_good(s)
+
+    def test_the_command_line_says_the_network_is_down_in_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Inputs(tmp)
+            p = os.path.join(tmp, 'inputs.lock.json'); C.write_json(p, s.lock)
+            srv, slept = Server(s, down=[t['file'] for t in s.lock['tiles']]), []
+            err = io.StringIO()
+            with mock.patch.object(I, 'urllib_download', srv), mock.patch.object(I.time, 'sleep', slept.append), \
+                    mock.patch.object(I, '_free_gb', lambda _: 1e6), contextlib.redirect_stderr(err):   # not this disk's guard
+                self.assertEqual(I.main(['--cache', s.cache, '--lock', p, 'fetch']), C.EXIT_MISSING)
+            lines = err.getvalue().splitlines()
+            self.assertEqual(len(lines), 1, lines)
+            self.assertTrue(lines[0].startswith(f'Stopped: {s.lock["tiles"][0]["file"]} could not be downloaded'), lines[0])
+            self.assertEqual((len(srv.calls), sum(slept)), (I.TRIES, 9))
 
     def test_offline_downloads_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
