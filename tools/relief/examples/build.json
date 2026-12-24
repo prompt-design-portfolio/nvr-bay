@@ -1,0 +1,352 @@
+{
+ "build": "40820ea3310eafe1",
+ "bytes": {
+  "files": {
+   "b1-c37a0ad0.pmtiles": 2000000,
+   "b2-468697a9.pmtiles": 3000000,
+   "b3-7e8aebdf.pmtiles": 4000000,
+   "top-576f76cd.pmtiles": 1000000
+  },
+  "zooms": {
+   "10": 1000,
+   "11": 1000,
+   "12": 1000,
+   "13": 1000,
+   "14": 1000,
+   "7": 1000,
+   "8": 1000,
+   "9": 1000
+  }
+ },
+ "checks": {
+  "alpha_mismatch_px": 0,
+  "gold_px": 0,
+  "grey_px": 0,
+  "read_back": "passed",
+  "seams": null,
+  "windows_agree": "not run"
+ },
+ "code": {
+  "tools/relief/build-relief.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tools/relief/compose.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tools/relief/contract.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tools/relief/heights.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tools/relief/licence.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tools/relief/pack.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tools/relief/prep.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tools/relief/render_block.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tools/relief/water.py": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "config_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "contract_version": 1,
+ "counts": {
+  "blocks": {
+   "fine": 1,
+   "low": 1
+  },
+  "tiles": {
+   "10": 1,
+   "11": 1,
+   "12": 1,
+   "13": 1,
+   "14": 1,
+   "7": 1,
+   "8": 1,
+   "9": 1
+  },
+  "water_tiles": 1,
+  "windows": {
+   "fine": 1,
+   "low": 1
+  }
+ },
+ "files": [
+  {
+   "bounds": [
+    -77.4749999,
+    36.6,
+    -75.3,
+    39.675
+   ],
+   "bytes": 1000000,
+   "kind": "top",
+   "name": "top-576f76cd.pmtiles",
+   "rows": null,
+   "sha256": "576f76cdaf39c64ae31a94c2fced741218e05f1b471b319c1465e071b23d90da",
+   "zooms": [
+    7,
+    11
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    38.822591,
+    -75.3,
+    39.675
+   ],
+   "bytes": 2000000,
+   "kind": "band",
+   "name": "b1-c37a0ad0.pmtiles",
+   "rows": [
+    388,
+    391
+   ],
+   "sha256": "c37a0ad030d0b49b56d8d392524ebe3a1e5b351c3f2a083edc709fa32bfa9ffb",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    37.7185903,
+    -75.3,
+    38.822591
+   ],
+   "bytes": 3000000,
+   "kind": "band",
+   "name": "b2-468697a9.pmtiles",
+   "rows": [
+    392,
+    395
+   ],
+   "sha256": "468697a96faf8c6477a133b9310f52dff8992c3c812bf38f33f6049da438bae9",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    36.6,
+    -75.3,
+    37.7185903
+   ],
+   "bytes": 4000000,
+   "kind": "band",
+   "name": "b3-7e8aebdf.pmtiles",
+   "rows": [
+    396,
+    399
+   ],
+   "sha256": "7e8aebdf4e81203ceb715ff8ea41906e33526ad4749c240b4046eb9a52395257",
+   "zooms": [
+    12,
+    14
+   ]
+  }
+ ],
+ "format": 1,
+ "hosts": [
+  {
+   "cpu": "example CPU",
+   "flags_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "id": "0000000000000000",
+   "units": 1
+  }
+ ],
+ "lock_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "note": "EXAMPLE ONLY, made up by tools/relief/contract.py to show the format: no real file, size or count.",
+ "palette": {
+  "extremes": [
+   [
+    6,
+    21,
+    42
+   ],
+   [
+    95,
+    166,
+    196
+   ]
+  ],
+  "option": "A"
+ },
+ "prep": {
+  "halo_px": {
+   "fine": 256,
+   "low": 256
+  },
+  "max_vmhwm_mb": 1
+ },
+ "scene": {
+  "fine": {
+   "cell_m": 1.0,
+   "deepest_m": 1.0,
+   "flat_rgb": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "l_max_m": 1.0,
+   "ring3_px": 1
+  },
+  "low": {
+   "cell_m": 1.0,
+   "deepest_m": 1.0,
+   "flat_rgb": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "l_max_m": 1.0,
+   "ring3_px": 1
+  }
+ },
+ "settings": {
+  "blank_licence": "ocs_only",
+  "bundle": {
+   "depth_max_m": 60.0,
+   "shade_gamma": 2.2,
+   "shade_max": 2.0
+  },
+  "colour": {
+   "b_highlight": 0.55,
+   "b_shadow": 0.85,
+   "ramp_hex": [
+    "#5fa6c4",
+    "#3f86ab",
+    "#2c6890",
+    "#1d4c72",
+    "#143a5c",
+    "#0e2a47",
+    "#0a1f38",
+    "#06152a"
+   ],
+   "ramp_m": [
+    0,
+    1.5,
+    3.5,
+    7,
+    12,
+    20,
+    30,
+    45
+   ],
+   "shoulder": 0.6
+  },
+  "coverage": "all",
+  "format": 1,
+  "grid": {
+   "ref_lat": 38.1375
+  },
+  "low_zoom": "render",
+  "mesh": {
+   "feather_px": 32,
+   "fine_min_px": 64,
+   "fine_nw_m": 600.0,
+   "fine_se_m": 240.0,
+   "ring2_k": 4,
+   "ring2_nw_m": 3300.0,
+   "ring2_se_m": 800.0
+  },
+  "option": "A",
+  "pack": {
+   "band_target_bytes": 40000000,
+   "bands": "auto",
+   "file_cap_bytes": 45000000,
+   "total_cap_bytes": 200000000
+  },
+  "prep": {
+   "coarse_cell_px": 16,
+   "coarse_fill_px": [
+    64,
+    128
+   ],
+   "fill_px": [
+    2,
+    4,
+    8,
+    16
+   ],
+   "gap_sigma_m": 40.0,
+   "halo_min_px": 256,
+   "quality_levels_m": [
+    0,
+    6,
+    15,
+    30,
+    60
+   ],
+   "quality_sigma_max_m": 45.0,
+   "quality_sigma_min_m": 25.0,
+   "quality_sigma_per_uncert": 0.6,
+   "smap_blur_m": 30.0,
+   "stripe": {
+    "interleave_blur_m": 20.0,
+    "interleave_density": [
+     0.01,
+     0.03
+    ],
+    "interleave_share": [
+     0.04,
+     0.08
+    ],
+    "interleave_window_m": 60.0,
+    "mad_window_m": 120.0,
+    "min_zoom": 13,
+    "sigma_m": 22.0,
+    "tau_max_m": 0.4,
+    "tau_min_m": 0.15,
+    "tau_per_mad": 2.5
+   }
+  },
+  "relief": {
+   "bank_m": 12.0,
+   "exag": 60.0,
+   "plateau_m": 2.0,
+   "rim_mean_px": 5,
+   "rim_px": 2
+  },
+  "render": {
+   "albedo": 0.8,
+   "bounces": 2,
+   "denoise": true,
+   "seed": 1,
+   "threads": 4
+  },
+  "samples": 32,
+  "shore": {
+   "floor": 0.25,
+   "keep": 0.55,
+   "mode": "even"
+  },
+  "sky": {
+   "colour": [
+    0.35,
+    0.5,
+    0.75
+   ],
+   "strength": 0.3
+  },
+  "sun": {
+   "angle": 7.0,
+   "azimuth": 315.0,
+   "elevation": 32.0,
+   "energy": 3.0
+  },
+  "webp": {
+   "alpha_quality": 100,
+   "exact": false,
+   "method": 6,
+   "quality": 85
+  }
+ },
+ "shade_clip_share": 0.0,
+ "verify": null,
+ "versions": {
+  "bpy": "5.0.1",
+  "mapbox-vector-tile": "2.3.0",
+  "numpy": "1.26.4",
+  "openexr": "3.5.5",
+  "pillow": "13.0.0",
+  "pmtiles": "3.8.2",
+  "python": "3.11.18",
+  "rasterio": "1.4.4",
+  "scipy": "1.17.1",
+  "shapely": "2.2.0"
+ }
+}

@@ -1,0 +1,119 @@
+{
+ "_about": "Settings of the seafloor relief build. Every key, its unit, the values it may take, which steps read it and what changing it costs are in tools/relief/README.md (Settings). Keys starting with _ are notes: the build ignores them.",
+ "format": 1,
+ "status": {
+  "owners_confirmed": false,
+  "note": "Each owner choice here (option, shore, coverage, blank_licence, under_forecast, low_zoom, samples) is the owners' recommendation from the Stage 1 report: option A, the even shore shadow with keep 0.55 and floor 0.25. They are not confirmed by the owners yet (seafloor Stage 2 plan, section 7): set owners_confirmed to true only when both owners have chosen. samples is 32, not 16, because the Stage 1 previews the owners judged were rendered at 32."
+ },
+ "option": "A",
+ "shore": {
+  "mode": "even",
+  "keep": 0.55,
+  "floor": 0.25
+ },
+ "coverage": "all",
+ "blank_licence": "ocs_only",
+ "under_forecast": 0.35,
+ "low_zoom": "render",
+ "samples": 32,
+ "grid": {
+  "ref_lat": 38.1375
+ },
+ "relief": {
+  "exag": 60.0,
+  "plateau_m": 2.0,
+  "bank_m": 12.0,
+  "rim_px": 2,
+  "rim_mean_px": 5
+ },
+ "sun": {
+  "azimuth": 315.0,
+  "elevation": 32.0,
+  "angle": 7.0,
+  "energy": 3.0
+ },
+ "sky": {
+  "colour": [0.35, 0.5, 0.75],
+  "strength": 0.3
+ },
+ "render": {
+  "albedo": 0.8,
+  "bounces": 2,
+  "denoise": true,
+  "seed": 1,
+  "threads": 4
+ },
+ "mesh": {
+  "feather_px": 32,
+  "fine_min_px": 64,
+  "fine_nw_m": 600.0,
+  "fine_se_m": 240.0,
+  "ring2_k": 4,
+  "ring2_nw_m": 3300.0,
+  "ring2_se_m": 800.0
+ },
+ "prep": {
+  "fill_px": [2, 4, 8, 16],
+  "coarse_cell_px": 16,
+  "coarse_fill_px": [64, 128],
+  "quality_levels_m": [0, 6, 15, 30, 60],
+  "quality_sigma_min_m": 25.0,
+  "quality_sigma_max_m": 45.0,
+  "quality_sigma_per_uncert": 0.6,
+  "gap_sigma_m": 40.0,
+  "smap_blur_m": 30.0,
+  "halo_min_px": 256,
+  "stripe": {
+   "min_zoom": 13,
+   "sigma_m": 22.0,
+   "tau_min_m": 0.15,
+   "tau_max_m": 0.4,
+   "tau_per_mad": 2.5,
+   "mad_window_m": 120.0,
+   "interleave_window_m": 60.0,
+   "interleave_blur_m": 20.0,
+   "interleave_share": [0.04, 0.08],
+   "interleave_density": [0.01, 0.03]
+  }
+ },
+ "colour": {
+  "ramp_m": [0, 1.5, 3.5, 7, 12, 20, 30, 45],
+  "ramp_hex": ["#5fa6c4", "#3f86ab", "#2c6890", "#1d4c72", "#143a5c", "#0e2a47", "#0a1f38", "#06152a"],
+  "shoulder": 0.6,
+  "b_shadow": 0.85,
+  "b_highlight": 0.55
+ },
+ "bundle": {
+  "shade_max": 2.0,
+  "shade_gamma": 2.2,
+  "depth_max_m": 60.0
+ },
+ "webp": {
+  "quality": 85,
+  "alpha_quality": 100,
+  "method": 6,
+  "exact": false
+ },
+ "pack": {
+  "bands": "auto",
+  "band_target_bytes": 40000000,
+  "file_cap_bytes": 45000000,
+  "total_cap_bytes": 200000000
+ },
+ "guards": {
+  "min_free_gb": 1.5,
+  "min_mem_available_gb": 4.0,
+  "max_rss_gb": 10.0
+ },
+ "gates": {
+  "seam_p999_de": null,
+  "seam_max_de": null,
+  "legibility_min_de": 8.4
+ },
+ "verify": {
+  "prep_windows": 3,
+  "render_windows": 2,
+  "max_blocks": 72,
+  "probe_blocks": 3
+ }
+}

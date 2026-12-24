@@ -1,0 +1,814 @@
+# tools/relief: the sculpted seafloor build
+
+This folder builds the **seafloor**: NOAA's BlueTopo depths, filled, smoothed,
+exaggerated 60 times, lit by one sun in Blender, coloured and cut into map
+tiles. The map shows it on the High tier only, under the contour lines and the
+forecast colours, with relative depth only and never a depth number. It is not
+for navigation.
+
+`prototype/` holds the Stage 1 scripts that made the owners' previews; the map
+does not use them. Stage 2 (this build) must match their recommended look:
+option A with the even shore shadow, keep 0.55 and floor 0.25.
+
+**State:** under construction. This file holds the **contracts** every part of
+Stage 2 is written against (part P0 of the Stage 2 plan). The run guide and the
+owners' settings table come later (part P11), below the contracts.
+
+---
+
+## Contracts
+
+Nine parts are built at the same time by people who do not talk to each other.
+Everything one part hands another is fixed here, and in code in
+[`contract.py`](contract.py), which every Python part imports. Where this file
+and `contract.py` disagree, `contract.py` is right and this file is fixed.
+
+### C1. Rules for every part
+
+- **The owners' rules.** High tier only: the Standard tier does not change at
+  all (`npm run test:visual` stays green, `tests/visual/` is untouched). No
+  change to the layout, controls, colours, fonts, sign-up bar, ratings, rules,
+  wording or update schedule. Flat, north-up, no tilt. Gold is the fishing
+  heat's alone: no seafloor pixel may have `min(r, g) > b`. The forecast colours
+  must still read over the seafloor. "Not for navigation" stays. Relative depth
+  only: no depth figure on the map, in a tile's metadata or on the About page's
+  seafloor paragraph. Free sources only: the build stops on a BlueTopo licence
+  other than CC0 1.0 or CC BY 4.0 (blank licences: `blank_licence`).
+- **No private data**: no contact details, business figures, tokens, keys or
+  passwords in any file or commit message.
+- **Python** 3.11 from the pinned [`requirements.txt`](requirements.txt), run
+  as `python -I`. `-I` leaves the script's folder off `sys.path`, so every
+  script starts with
+  `sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))` and then
+  `import contract as C`. Only the standard library and the pinned packages.
+- **Where a part may write.** A step writes only inside the work folder, and
+  only its own unit's files (C4). The exceptions: `inputs.py` writes
+  `inputs.lock.json` (`lock`) and the cache (`fetch`); `pack.py publish`
+  writes `site/map/seafloor/`, `tools/relief/sources.json` and
+  `tools/relief/build.json`. A pilot (`--box`) never writes outside the work
+  folder.
+- **Files are written whole or not at all**: `C.write_bytes`, `C.write_json`
+  and `C.save_arrays` write `<path>.part`, flush it to disk and rename it.
+- **JSON** is written with `C.json_bytes`: keys sorted, one-space indent, UTF-8,
+  a final newline, no NaN. No times in any output (the `done/` records and the
+  log may hold seconds).
+- **Settings**: a step reads only the keys its `STEPS` entry lists (C6), from
+  `ctx.cfg`, which holds only those keys. A part that needs a constant not
+  listed here keeps it as a named constant at the top of its own module and
+  lists it in its hand-over notes. It does not edit `config.json` or
+  `contract.py`: P12 moves such constants into the settings when it wires the
+  parts together.
+- **Stopping**: raise `C.BuildStop(code, message)` with a code from C10 and a
+  plain message that says what to do. Any other exception is a bug.
+
+### C2. Settings (`config.json`)
+
+Every key, its default and what it may be. `C.load_config()` checks the file
+against `C.SCHEMA` and `C.validate_config()` (unknown or missing keys stop the
+build with exit 2) and drops keys that start with `_` (notes).
+
+**The owners' choices.** Each default is the owners' recommendation from the
+Stage 1 report. **None is confirmed by the owners yet**: `status.owners_confirmed`
+stays false until both have chosen (plan section 7). `samples` is 32, not the
+plan's 16, because the Stage 1 previews the owners judged were rendered at 32.
+
+| Key | Default | Other values | Read by | Cost of a change after a full run |
+|---|---|---|---|---|
+| `format` | 1 | | all | |
+| `status` | `owners_confirmed` false, `note` | true once confirmed | nobody (record) | none |
+| `option` | `A`: full colour | `B`: grey shadow and highlight over the chart's water | compose | recompose (B: about 537 MB est., stops at the size cap) |
+| `shore` | | | | |
+| `shore.mode` | `even`: no land in the render; an even shore shadow is laid on in compose | `step`: the land step is rendered (the plan's "as specified") | render, aux, compose | full re-render |
+| `shore.keep` | 0.55 | 0 to 1 (1 = the full even shadow) | compose | recompose |
+| `shore.floor` | 0.25: the light left in full shore shadow (sky only) | 0 to 1 | compose | recompose |
+| `coverage` | `all`: all charted water | `bay`: the Bay only, cut at the mouth line | compose | recompose (alpha only) |
+| `blank_licence` | `ocs_only`: a survey with no licence is accepted only from NOAA's Office of Coast Survey | `never` (stops today's build: T00813 to T00815) | licence | licence step only |
+| `under_forecast` | 0.35: the seafloor's opacity while a forecast colour shows | 0 to 1 | the map (manifest) | rewrite the manifest only |
+| `low_zoom` | `render`: z7 to z11 from their own coarse render, as in Stage 1 | `halve`: from the fine render's sums | runner, pyramid | about 1 h |
+| `samples` | 32 | any whole number from 1 | render | full re-render (16 saves about 9 h) |
+| `grid` | | | | |
+| `grid.ref_lat` | 38.1375: one ground cell for the whole box, `4.777314 m x cos(ref_lat)` | | every step that converts metres | everything |
+| `relief` | | | | |
+| `relief.exag` | 60: heights times 60 | | render, aux, pack (metadata), About | full re-render |
+| `relief.plateau_m` | 2: land step height above the water (before `exag`) | | render, aux | full re-render |
+| `relief.bank_m` | 12: the land step rises over this width from the shore | | render, aux | full re-render |
+| `relief.rim_px` | 2: `even` mode keeps land quads within this many pixels of water | | render | full re-render |
+| `relief.rim_mean_px` | 5: the rim sits at the mean depth of the water in this odd window | | render | full re-render |
+| `sun` | | | | |
+| `sun.azimuth` | 315 (from the north-west; `even` needs exactly 315) | | render, aux | full re-render |
+| `sun.elevation` | 32 degrees | | render, aux | full re-render |
+| `sun.angle` | 7 degrees (soft shadows) | | render, aux | full re-render |
+| `sun.energy` | 3.0 | | render | full re-render |
+| `sky` | | | | |
+| `sky.colour` | [0.35, 0.5, 0.75] (linear) | | render | full re-render |
+| `sky.strength` | 0.3 | | render | full re-render |
+| `render` | | | | |
+| `render.albedo` | 0.8 | | render | full re-render |
+| `render.bounces` | 2 | | render | full re-render |
+| `render.denoise` | true (OIDN, RGB + albedo + normal, ACCURATE) | | render | full re-render |
+| `render.seed` | 1 | | render | full re-render |
+| `render.threads` | 4 (Cycles threads, FIXED). Part of the key: tests on 2 threads never mix with build blocks | | render | full re-render |
+| `mesh` | | | | |
+| `mesh.feather_px` | 32: each block is rendered 32 px past its core on every side and feathered | | prep (reach), render, finalise | full re-render |
+| `mesh.fine_min_px` | 64: the fine mesh reaches at least this far past the camera | | prep, render | full re-render |
+| `mesh.fine_nw_m` | 600: fine mesh past the camera to the north and west | | prep, render | full re-render |
+| `mesh.fine_se_m` | 240: fine mesh past the camera to the south and east | | prep, render | full re-render |
+| `mesh.ring2_k` | 4: ring 2 is means of 4 x 4 pixels, anchored at global pixel 0 (a power of two) | | prep, render | full re-render |
+| `mesh.ring2_nw_m` | 3300: ring 2 out to the north-west | | prep, render | full re-render |
+| `mesh.ring2_se_m` | 800: ring 2 out to the south-east | | prep, render | full re-render |
+| `prep` | | | | |
+| `prep.fill_px` | [2, 4, 8, 16]: gap fills, Gaussian sigma in pixels of the level | | prep | re-prep and re-render |
+| `prep.coarse_cell_px` | 16: coarse layer cell, in fine pixels (about 60 m; ring 3's cell) | | coarse, prep, render | everything from coarse on |
+| `prep.coarse_fill_px` | [64, 128]: wide fills on the coarse layer, sigma in fine pixels | | coarse | everything from coarse on |
+| `prep.quality_levels_m` | [0, 6, 15, 30, 60]: smoothing levels by survey quality | | prep | re-prep and re-render |
+| `prep.quality_sigma_min_m` | 25: least smoothing of a sparse survey | | prep | re-prep and re-render |
+| `prep.quality_sigma_max_m` | 45: most smoothing of a sparse survey | | prep | re-prep and re-render |
+| `prep.quality_sigma_per_uncert` | 0.6: sigma = this x horizontal uncertainty, between the two | | prep | re-prep and re-render |
+| `prep.gap_sigma_m` | 40: smoothing where depth was filled | | prep | re-prep and re-render |
+| `prep.smap_blur_m` | 30: the smoothing map is blurred this much (no seams between surveys) | | prep | re-prep and re-render |
+| `prep.halo_min_px` | 256: least halo read past a window's region; prep refuses less | | prep | none if the output is the same |
+| `prep.stripe` | the survey-stripe filter | | | |
+| `prep.stripe.min_zoom` | 13: only on levels at least this fine (the low level, 11, has none) | | prep | re-prep and re-render |
+| `prep.stripe.sigma_m` | 22: smoothing across the line spacing | | prep | re-prep and re-render |
+| `prep.stripe.tau_min_m` | 0.15: least cut | | prep | re-prep and re-render |
+| `prep.stripe.tau_max_m` | 0.4: most cut | | prep | re-prep and re-render |
+| `prep.stripe.tau_per_mad` | 2.5: cut = this x mean absolute detail, between the two | | prep | re-prep and re-render |
+| `prep.stripe.mad_window_m` | 120: window of that mean | | prep | re-prep and re-render |
+| `prep.stripe.interleave_window_m` | 60: window that finds interleaved strips | | prep | re-prep and re-render |
+| `prep.stripe.interleave_blur_m` | 20: blur of the strip weight | | prep | re-prep and re-render |
+| `prep.stripe.interleave_share` | [0.04, 0.08]: [start, width]: weight `clip((min(f, 1 - f) - start) / width, 0, 1)` | | prep | re-prep and re-render |
+| `prep.stripe.interleave_density` | [0.01, 0.03]: [start, width] of the edge-density weight | | prep | re-prep and re-render |
+| `colour` | | | | |
+| `colour.ramp_m` | [0, 1.5, 3.5, 7, 12, 20, 30, 45]: depth stops, metres | | compose | recompose |
+| `colour.ramp_hex` | Stage 1's blues, `#5fa6c4` to `#06152a` (sRGB, lower case) | | compose | recompose |
+| `colour.shoulder` | 0.6: option A's soft shoulder in linear light, so lit slopes never clip | | compose | recompose |
+| `colour.b_shadow` | 0.85: option B's shadow strength | | compose | recompose |
+| `colour.b_highlight` | 0.55: option B's highlight strength | | compose | recompose |
+| `bundle` | the kept 8-bit pictures of each block (C5.11) | | | |
+| `bundle.shade_max` | 2.0: shade above this is clipped (the clipped share is recorded) | | finalise, compose | re-render (bundles are made from lights, which are deleted) |
+| `bundle.shade_gamma` | 2.2: code `q = round(255 (S / shade_max)^(1/gamma))` | | finalise, compose | re-render |
+| `bundle.depth_max_m` | 60: the depth index runs to here on a square-root scale; at least the last ramp stop | | aux, compose | re-aux and recompose |
+| `webp` | map tiles | | | |
+| `webp.quality` | 85 | 0 to 100 | compose, pyramid | recompose |
+| `webp.alpha_quality` | 100: the shoreline (alpha) is lossless and checked | must be 100 | compose, pyramid | |
+| `webp.method` | 6 | 0 to 6 | compose, pyramid | recompose |
+| `webp.exact` | false: colour under alpha 0 may change | | compose, pyramid | recompose |
+| `pack` | | | | |
+| `pack.bands` | `auto`: pack z10 rows up to `band_target_bytes`, print the list to pin here | a list of [first, last] z10 rows, touching, north to south | pack | repack |
+| `pack.band_target_bytes` | 40000000 | | pack | repack |
+| `pack.file_cap_bytes` | 45000000: no file this big or bigger (GitHub warns at 50 MB) | under 50000000 | pack | |
+| `pack.total_cap_bytes` | 200000000: all files together | | pack | |
+| `guards` | stop cleanly before the machine runs out (exit 74) | | | |
+| `guards.min_free_gb` | 1.5: free disk on the work folder's disk | | runner | none |
+| `guards.min_mem_available_gb` | 4.0: MemAvailable before a unit starts | | runner | none |
+| `guards.max_rss_gb` | 10.0: a worker's peak memory (VmHWM) | | runner | none |
+| `gates` | checks that stop the build (exit 1) | | | |
+| `gates.seam_p999_de` | null: record only; set from the pilot | a number (CIEDE2000) | finalise | none |
+| `gates.seam_max_de` | null: record only; set from the pilot | a number | finalise | none |
+| `gates.legibility_min_de` | 8.4: forecast steps stay this far apart over the seafloor | | the colour test | none |
+| `verify` | what `verify` recomputes | | | |
+| `verify.prep_windows` | 3 | | verify | none |
+| `verify.render_windows` | 2 | | verify | none |
+| `verify.max_blocks` | 72 | | verify | none |
+| `verify.probe_blocks` | 3: blocks re-rendered first on a new machine | | runner | none |
+
+`status`, `under_forecast`, `guards`, `gates` and `verify` (`C.RUNTIME_KEYS`)
+do not change a tile: they are left out of the manifest's `settings` and of
+the files' metadata, so changing them makes no new file names.
+
+### C3. The grid
+
+One global Web Mercator grid of 512-pixel tiles. All positions are **global
+pixels of a level**: pixel (row, col) of zoom `pz` covers Mercator
+`x = -W/2 + col * W / 2^pz / 512` and down from `y = W/2 - row * ...`,
+`W = 2 pi 6378137`. Row 0 is north. Arrays are indexed `[row, col]`.
+
+| Level | `pz` | Mercator pixel | Ground cell (`C.cell_m`) | Water tile (`zt`, 2048 px) | Block (`zb`, 1024 px) | Window (`zw`, 4096 px) | Reach NW, SE | Region |
+|---|---|---|---|---|---|---|---|---|
+| `fine` | 14 | 4.777 m | 3.7575058 m | z12 | z13 | z11 | 896, 256 | 5248 |
+| `low` | 11 | 38.22 m | 30.060046 m | z9 | z10 | z8 | 128, 64 | 4288 |
+
+- The **box** is the lock's `box` (today `[-77.4749999, 36.6, -75.3, 39.675]`,
+  the charts' box from `tools/depth/build-depth.py chart_box`). Tiles over it:
+  `C.box_tiles(box, z)` = `(x0, y0, x1, y1)`, ends excluded (z14: x from 4666
+  up to 4766, y from 6221 up to 6400; z10 rows 388 to 399 inclusive).
+- A **block** is a tile at `zb`; its **camera** is its core plus
+  `mesh.feather_px` (32) on every side: 1088 x 1088 (`C.block_camera`).
+- A **window** is a tile at `zw`: 4 x 4 blocks. Its **region** is the core
+  plus the reach (`C.reach_px`: the furthest any block of the window's mesh
+  reaches past the core, rounded up to a multiple of 64): `C.window_region`.
+  Every window has the same shape, and every region starts on a multiple of 64.
+- The **halo** is what prep reads past the region (its own filter reaches,
+  rounded up to 64, at least `prep.halo_min_px`). It is prep's alone.
+- A pixel is **water for the mesh and the shore shadow** when its count is
+  at least 8 (`C.WATER_HALF`: half or more, as in Stage 1); its alpha comes
+  from the count itself.
+- **Wet** means at least one pixel with water count above 0 in the core.
+  Only wet blocks are rendered and only wet windows are prepped and composed.
+  Stage 1 counted 2,004 wet z13 blocks and 183 wet z11 windows.
+- `C.z10_row(z, y)` = `y >> (z - 10)`: every tile from z12 to z14 lies in one
+  z10 row, which is how bands are cut.
+- The low level is the fine level 8 x 8 times coarser; every low quantity is
+  made from fine ones on fixed pixel offsets (C5.3).
+- Coverage cells are low-level pixels (8 x 8 fine pixels, about 30 m):
+  `C.coverage_index(level, g)`.
+
+### C4. The work folder
+
+`--work` (default `~/nvr-relief-work`), outside the repository. Paths below
+are relative to it; `C.<name>_path(...)` gives each. `<level>` is `fine` or
+`low`; `<z>-<x>-<y>` is the unit's tile.
+
+| Path | What | Written by (part) | Kept |
+|---|---|---|---|
+| `inputs/licences.json`, `inputs/contributors.json` | the licence tally and the contributor table (C5.2) | licence (P4) | yes |
+| `water/<level>/<zt>-<x>-<y>.npz` | water count and DRVAL1 (C5.3) | water (P5) | yes |
+| `grid/<level>.json` | wet water tiles, windows and blocks (C5.4) | grid (P5) | yes |
+| `coverage/bay.npz` | the Bay's cells (C5.5) | coverage (P5) | yes |
+| `coarse/coarse.npz` | the coarse layer (C5.6) | coarse (P5) | yes |
+| `prep/<level>/<zw>-<x>-<y>.npz` | a window's depth and water over its region (C5.7) | prep (P6) | until its blocks are rendered and aux'd |
+| `scene/<level>.json` | flat light, L_max, ring 3 (C5.8) | scene (P7) | yes |
+| `tmp/heights/<level>/<zb>-<x>-<y>.npz` | a block's meshes (C5.9) | render (P7) | no |
+| `light/<level>/<zb>-<x>-<y>.npz` | a block's light (C5.10) | render (P7) | until it and its neighbours are finalised |
+| `bundle/<level>/<zb>-<x>-<y>.shade.webp` | the block's shade (C5.11) | finalise (P8) | yes: a look change is a recompose |
+| `bundle/<level>/<zb>-<x>-<y>.aux.webp` | the block's depth index, water, shore visibility (C5.11) | aux (P8) | yes |
+| `sums/<level>/<zw>-<x>-<y>.npz` | the window's tile at `zw` as integer sums (C5.12) | compose (P8) | yes |
+| `tiles/<z>/<x>/<y>.webp` | map tiles (C5.13) | compose, pyramid (P8) | yes |
+| `out/seafloor/`, `out/sources.json`, `out/build.json` | the staged archives, manifest and records (C7) | pack (P9) | yes |
+| `done/<step>/<unit>.json` | one record per finished unit (C5.14) | runner (P10) | yes |
+| `run/hosts.json`, `run/verify.json`, `run/pilot.json` | machines seen, verify results, pilot box | runner (P10) | yes |
+| `log/build.log` | the log | runner (P10) | yes |
+| `tmp/` | scratch (Blender files, `.part` files); emptied at every start | anyone | no |
+| `STOP` | an operator's request to stop after the unit in hand | the operator | removed at start |
+
+The BlueTopo cache (`--cache`, default `~/nvr-depth-cache`, shared with
+`tools/depth`) is flat: `<cache>/<GeoTIFF file name>` and
+`<cache>/<GeoTIFF file name>.aux.xml`, plus the tile scheme `.gpkg`.
+
+### C5. Files between steps
+
+Units: metres positive down for depth; linear light; sRGB 0 to 255 for
+colours. `origin` is always `int64 [row, col]`: the global level pixel of the
+array's `[0, 0]`. Every `.npz` is written with `C.save_arrays` and read with
+`C.load_arrays`; it holds exactly the arrays listed, no others, no pickles.
+
+#### C5.1 `tools/relief/inputs.lock.json` (P4 writes with `lock`; everyone reads)
+
+```json
+{
+ "format": 1,
+ "box": [-77.4749999, 36.6, -75.3, 39.675],
+ "scheme": {"name": "BlueTopo_Tile_Scheme_<date>.gpkg", "sha256": "<64 hex>"},
+ "charts": {"site/map/bay.pmtiles": "<64 hex>", "site/map/bay-va.pmtiles": "<64 hex>"},
+ "tiles": [
+  {"tile": "BF2HW2LN", "file": "BlueTopo_BF2HW2LN_20261029.tiff", "tiff_sha256": "<64 hex>",
+   "rat_sha256": "<64 hex>", "delivered": "<scheme's Delivered_Date>", "resolution": "8m",
+   "utm": "18", "bbox": [w, s, e, n], "tiff_url": "<GeoTIFF_Link>", "rat_url": "<RAT_Link>"}
+ ]
+}
+```
+
+`tiles` is sorted by `tile`; that is the **lock order** (the mosaic's first
+valid value wins in it). Only `lock` asks NOAA for the newest scheme.
+
+#### C5.2 `inputs/licences.json` and `inputs/contributors.json` (P4)
+
+`licences.json`: `{"format": 1, "blank_licence": "<setting>", "tiles": <n>,
+"licences": [...]}` where `licences` is exactly what
+`tools/depth/build-depth.py licences(tifs)` returns for the lock's files (the
+shape of `tools/depth/sources.json`: `licence`, `share_of_cells`, `providers`
+of `{provider, surveys}`).
+
+`contributors.json`: `{"format": 1, "contributors": {"<id>": {<RAT field>:
+"<text>", ...}}}`: every contributor id of every tile's RAT, with every RAT
+field except `value` and `count`, as the text the RAT holds. Prep reads
+`coverage`, `bathy_coverage`, `source_survey_id` and
+`horizontal_uncert_fixed` from it. Licence stops the build if one id differs
+between two tiles; prep stops it if band 3 holds an id with no row.
+
+#### C5.3 `water/<level>/<zt>-<x>-<y>.npz` (P5)
+
+| Array | dtype | Shape | Meaning |
+|---|---|---|---|
+| `count` | uint8 | 2048 x 2048 | chart water per pixel, 0 to 16 (`C.COUNT_MAX`): sub-pixels of a 4 x 4 grid inside the water rule `(d5 \| (d4 & ~cov5)) & ~(l5 \| (l4 & ~cov5))` of `bd.chart_shapes`, as `shore.pmtiles` draws it |
+| `drval1` | float32 | 2048 x 2048 | the chart's DRVAL1 (m) at the pixel centre, `where(cov5, band5, band4)`; NaN where no depth area |
+| `origin` | int64 | (2,) | `[y * 2048, x * 2048]` |
+
+- Fine (z12): computed from the charts. A dry tile (all 0) writes **no file**.
+- Low (z9): made from the 8 x 8 fine pixels under each low pixel:
+  `count = (sum of the 64 fine counts + 32) // 64`,
+  `drval1 = fine_drval1[4::8, 4::8]`. A missing fine tile counts as count 0,
+  DRVAL1 NaN.
+- Outside the box's water tiles everything is count 0 (land).
+
+#### C5.4 `grid/<level>.json` (P5)
+
+```json
+{"format": 1, "level": "fine", "pz": 14, "cell_m": 3.7575057894309207,
+ "box": [w, s, e, n],
+ "water": [[12, x, y], ...], "windows": [[11, x, y], ...], "blocks": [[13, x, y], ...],
+ "tiles": {"14": n, "13": n, "12": n, "11": n}}
+```
+
+Lists hold the wet ones only, sorted north to south then west to east
+(`(y, x)`). `tiles` counts wet tiles at `pz`, `pz - 1`, `pz - 2`, `pz - 3`.
+
+#### C5.5 `coverage/bay.npz` (P5)
+
+`keep` uint8 0 or 1 over the box at low-level pixels (one cell = 8 x 8 fine
+pixels), `origin` int64 (2,) in low-level pixels. 1 = Bay water: the
+mouth-line wall, the seed flood and the Atlantic-leak stop of
+`tools/build-water-mask.mjs`; the step stops the build if the Bay reaches the
+Atlantic. Always made (it is cheap); only `coverage: bay` uses it. A fine
+pixel `(r, c)` takes `keep[(r >> 3) - origin[0], (c >> 3) - origin[1]]`.
+
+#### C5.6 `coarse/coarse.npz` (P5)
+
+BlueTopo averaged into cells of `prep.coarse_cell_px` (16) fine pixels,
+anchored at global fine pixel 0, over the box.
+
+| Array | dtype | Shape (today's box) | Meaning |
+|---|---|---|---|
+| `depth` | float32 | 5728 x 3200 | mean BlueTopo depth (m, down, clipped at 0) of the cell's surveyed water pixels; NaN if none |
+| `filled` | float32 | same | `depth`, its wet NaN cells filled by the wide fills (`prep.coarse_fill_px`, in fine pixels); NaN where still nothing |
+| `water` | uint16 | same | sum of the fine `count` in the cell (0 to 4096) |
+| `origin` | int64 | (2,) | first cell's global **fine** pixel (multiples of 16) |
+| `cell` | int64 | () | 16 |
+
+A cell is wet when `water > 0`. Sums are explicit, in a fixed order, so the
+layer is bit-identical every run.
+
+#### C5.7 `prep/<level>/<zw>-<x>-<y>.npz` (P6)
+
+| Array | dtype | Shape | Meaning |
+|---|---|---|---|
+| `depth` | float32 | S x S | the depth the render uses (m, down, at least 0): survey, filled, smoothed by survey quality, stripes cut; finite wherever `count > 0`, NaN where `count == 0` |
+| `count` | uint8 | S x S | the water count (C5.3) over the region |
+| `origin` | int64 | (2,) | `C.window_region(...)[:2]` |
+| `halo` | int64 | () | the halo used (pixels) |
+
+`S` = 5248 (fine) or 4288 (low). Fills, in order: `prep.fill_px` sigmas,
+then the coarse layer's `filled`, then DRVAL1. Never 0 m in place of a missing
+depth: a water pixel still without one stops the build (exit 1) with its
+position. No stripe filter below `prep.stripe.min_zoom`.
+
+**Every pixel of the region, not only the core, depends on its global position
+alone**: two windows that both cover a pixel give it the same value, bit for
+bit. That is what makes neighbouring blocks agree.
+
+#### C5.8 `scene/<level>.json` (P7)
+
+```json
+{"format": 1, "level": "fine", "cell_m": 3.7575057894309207,
+ "flat_rgb": [r, g, b], "deepest_m": d, "l_max_m": l, "ring3_px": n}
+```
+
+- `flat_rgb`: mean light of a flat, unshadowed floor rendered with the same
+  settings (one render per level).
+- `deepest_m`: deepest `filled` value of the coarse layer over wet cells.
+- `l_max_m` = `(relief.plateau_m + deepest_m) x relief.exag /
+  tan(sun.elevation - sun.angle / 2)`: how far a shadow can reach.
+- `ring3_px`: ring 3's reach past the camera to the north-west, level pixels,
+  `ceil(l_max_m / cell_m)` rounded up to a coarse cell in level pixels.
+
+#### C5.9 `tmp/heights/<level>/<zb>-<x>-<y>.npz` (P7 only)
+
+What `heights.py` hands the Blender process, deleted after the render. Three
+meshes, each a height field: `fine`, `ring2`, `ring3`. For each `<m>`:
+`<m>` float32 heights (m, up, already times `relief.exag`), `<m>_drop` bool
+(H-1, W-1) quads left out, `<m>_at` float64 (2,) where vertex [0, 0] sits in
+camera pixel units from the camera's top-left corner (camera pixel (i, j) has
+its centre at (i + 0.5, j + 0.5)), `<m>_step` float64 () pixels between
+vertices (1, `mesh.ring2_k`, `prep.coarse_cell_px / scale`). Plus `camera`
+int64 (2,) = [1088, 1088] and `cell_m` float64 (). Water is `-depth x exag`; in
+`even` mode land quads further than `relief.rim_px` from water are dropped and
+the rim sits at the mean water depth in `relief.rim_mean_px`; in `step` mode
+land is the plateau rising over `relief.bank_m` (the prototype's `heights`).
+Ring 2 means are anchored at global pixel 0; ring 3 uses the coarse layer.
+
+#### C5.10 `light/<level>/<zb>-<x>-<y>.npz` (P7)
+
+| Array | dtype | Shape | Meaning |
+|---|---|---|---|
+| `light` | float16 | 1088 x 1088 x 3 | Cycles' denoised Combined pass, linear RGB, row 0 north |
+| `origin` | int64 | (2,) | `C.block_camera(...)[:2]`: the core's corner minus 32 |
+
+Blender: one process per block, CPU, `render.seed`, no animated seed, no
+adaptive sampling, threads FIXED at `render.threads`, BOX filter 1.0, OIDN at
+ACCURATE with RGB, albedo and normal, 32-bit EXR read back with OpenEXR.
+
+#### C5.11 The bundle (P8): `shade.webp` and `aux.webp`
+
+Two lossless RGB WebP pictures of a block's 1024 x 1024 **core**
+(`C.encode_lossless`, `exact` on), row 0 north. Each channel is an 8-bit code
+on a fixed curve: encode with `C.shade_encode`, `C.depth_encode`,
+`C.vis_encode`; decode with the `_decode` twins. They compare against
+thresholds made with Python's `math`, so every machine gives the same codes.
+
+| File | Channel | Holds | Code |
+|---|---|---|---|
+| `shade.webp` | R, G, B | shade `S = feathered light / flat_rgb`, per channel (1 = flat and unshadowed) | `round(255 (min(S, shade_max) / shade_max)^(1/shade_gamma))`; 0 where `count == 0` |
+| `aux.webp` | R | depth index of the prep depth | `round(255 sqrt(min(d, depth_max_m) / depth_max_m))`; 0 on land |
+| | G | water count | 0 to 16, as is |
+| | B | shore visibility `vis` (0 to 1): share of the sun's disc a point on the water surface sees past the land step (the prototype's `even_shore_shadow`, sun from 315 along exact diagonals) | `round(255 vis)`; 255 in `step` mode; 0 on land |
+
+**Feather** (finalise): `light = sum(w_b x light_b) / sum(w_b)` over the
+block and its rendered neighbours, summed in float32 in block-id order (`(y,
+x)`), with `w = clip(1 - d / (feather_px + 1), 0, 1)` and `d` the distance in
+pixels outside block b's core (`max` of the row and column distances).
+The result must not depend on the order blocks finished.
+
+#### C5.12 `sums/<level>/<zw>-<x>-<y>.npz` (P8)
+
+The window's own tile at `zw` (one 512 x 512 tile) as exact integer sums:
+`sp` int64 512 x 512 x 3 = sum of `colour x alpha` per channel, `sa` int64
+512 x 512 = sum of `alpha`, `n` int64 () = 64 (level pixels per tile pixel).
+Lower zooms add 2 x 2 sums (`C.halve_sums`); a tile is `C.sums_to_rgba(sp,
+sa, n)`: colour `round(sp / sa)`, alpha `round(sa / n)`, halves up. A missing
+window counts as zeros.
+
+#### C5.13 Map tiles `tiles/<z>/<x>/<y>.webp` (P8)
+
+512 x 512 RGBA WebP (`C.encode_tile(rgba, cfg['webp'])`). **A tile with no
+pixel above alpha 0 is not written**; the map answers it with the empty tile.
+A compose or pyramid unit deletes any tile in its footprint it no longer
+writes.
+
+- Window compose at the fine level writes z14, z13, z12; at the low level
+  z11, z10, z9. Its `pz` tiles come from the bundle; every lower zoom from the
+  integer pyramid of the `pz` RGBA (never from decoded WebP).
+- Pyramid writes from the sums: `low_zoom: render`: z8 and z7 from the low
+  windows; `halve`: z11 to z7 from the fine windows.
+- Alpha at `pz` = `C.alpha_from_count(count, keep)` (`round(255 count / 16)`,
+  times the coverage cell under `coverage: bay`).
+- **Option A**: `base = srgb_to_lin(ramp(depth))` from `colour.ramp_m` and
+  `colour.ramp_hex`; `f = 1 - keep (1 - vis)(1 - floor)` (`f = 1` in `step`
+  mode); `lin = base x S x f`, then the soft shoulder above
+  `colour.shoulder`: `s + (1 - s)(1 - exp(-(lin - s) / (1 - s)))`; then
+  `lin_to_srgb`, rounded.
+- **Option B**: `L = sum(S x [0.2126, 0.7152, 0.0722])`; shadow alpha
+  `clip(1 - L f, 0, 1) x b_shadow`, black, or highlight alpha
+  `clip(L f - 1, 0, 1) x b_highlight`, white, each times the water alpha.
+- Every curve (sRGB, ramp, shoulder, exp) is a lookup table built with
+  Python's `math` and applied by indexing or `np.interp`; their SHA-256 goes in
+  the unit's `info`.
+- **Hard checks on every tile, read back from its WebP**: option A no pixel
+  with alpha above 0 has `min(r, g) > b` (no gold); option B `r = g = b`; the
+  alpha equals the expected bytes exactly. Any failure stops the build (exit 1).
+
+#### C5.14 `done/<step>/<unit>.json` (P10 writes)
+
+```json
+{"format": 1, "step": "render", "unit": "fine/13-2333-3110", "key": "<64 hex>",
+ "outputs": {"light/fine/13-2333-3110.npz": "<64 hex>"}, "info": {...},
+ "host": "<16 hex>", "seconds": 26.4}
+```
+
+`outputs` maps each file the unit wrote to its hash: `C.arrays_sha256` for an
+`.npz` (the arrays, never the file), `sha256` of the bytes for anything else.
+`key` is the SHA-256 of `C.canonical_json` of: the step, the unit, the
+settings it reads (`C.config_subset`), `C.code_sha256(step)` (the step's own
+files and `C.CONTRACT_VERSION`, which is raised whenever a rule in
+`contract.py` changes output bytes), the lock's
+SHA-256 (steps marked `lock` in `C.STEPS`: they read BlueTopo or the charts),
+and the `outputs` of every unit in `C.unit_needs(...)`. So a redone unit that gives the same bytes does
+not make its dependants run again.
+
+### C6. Steps, units and their functions
+
+`C.STEPS` is the table the runner schedules from; `C.units(...)` lists a
+step's units and `C.unit_needs(...)` what each reads. A step function gets a
+`C.Context` made by `C.step_context(ctx, step)` (`work`, `cache`, `cfg`
+holding only the keys it reads, `lock`, `box`, `rows`, `offline`, `repo`,
+`log`; `ctx.path(rel)` is a path in the work folder; the wet lists come from
+`C.load_grid(ctx.work, level)`) and returns
+`{"outputs": {path: hash}, "info": {...}}` (JSON-able, no times). It writes
+only the paths it returns, inside its own unit's footprint, and finishes in
+one process under 2.5 GB except prep (about 2.7 GB est., watched by
+`guards.max_rss_gb`).
+
+| Step | Part | Function | Units | Reads | Writes |
+|---|---|---|---|---|---|
+| `licence` | P4 | `licence.gate(ctx)` | `all` | the lock's RATs in the cache | `inputs/licences.json`, `inputs/contributors.json` |
+| `water` | P5 | `water.water_tile(ctx, level, z, x, y)` | every water tile over the box, fine then low | charts (fine), fine water (low) | `water/...` (nothing if dry) |
+| `grid` | P5 | `water.grid(ctx, level)` | `fine`, `low` | water | `grid/<level>.json` |
+| `coverage` | P5 | `water.coverage(ctx)` | `all` | fine water | `coverage/bay.npz` |
+| `coarse` | P5 | `water.coarse(ctx)` | `all` | BlueTopo, fine water | `coarse/coarse.npz` |
+| `prep` | P6 | `prep.prep_window(ctx, level, z, x, y)` | wet windows | BlueTopo, contributors, water, coarse | `prep/...` |
+| `scene` | P7 | `render_block.scene(ctx, level)` | levels | coarse | `scene/<level>.json` |
+| `render` | P7 | `render_block.render_block(ctx, level, z, x, y)` | wet blocks | prep, coarse, scene | `light/...` |
+| `aux` | P8 | `compose.block_aux(ctx, level, z, x, y)` | wet blocks | prep | `bundle/....aux.webp` |
+| `finalise` | P8 | `compose.finalise_block(ctx, level, z, x, y)` | wet blocks | lights of the block and its wet neighbours, scene | `bundle/....shade.webp` |
+| `compose` | P8 | `compose.compose_window(ctx, level, z, x, y)` | wet windows | the 16 blocks' bundles, coverage | tiles at `pz` to `pz - 2`, `sums/...` |
+| `pyramid` | P8 | `compose.pyramid(ctx)` | `all` | sums | tiles from `zw` down to 7 |
+| `pack` | P9 | `pack.pack(ctx)` | `all` | tiles, done records | `out/...` |
+
+Levels are `fine`, plus `low` when `low_zoom` is `render`
+(`C.build_levels`). `level` is passed as its name. `info` carries what
+`build.json` needs: the licence tally, `l_max_m` and how many blocks reach past
+ring 2 (render), the shade clip share and seam figures (finalise: CIEDE2000
+p99.9 and maximum over the band each block shares with its east and south
+neighbours), the darkest and lightest colours at alpha 255 and the LUT hashes
+(compose), the halo and VmHWM (prep). `pack.publish(ctx)` is not a unit: the
+runner calls it for `publish`.
+
+Running in parallel is allowed only for units of one step that do not need
+each other; results are taken in the order the units are listed, never in the
+order they finish.
+
+### C7. Pack, the manifest and the records (P9)
+
+**Archives.** PMTiles v3: tile type WebP (4), tile compression none (1),
+clustered, tiles in tileid order, written with the pinned `pmtiles` Writer.
+`top` holds z7 to z11. Bands `b1..bN` hold z12 to z14 of fixed, touching
+ranges of z10 rows, north to south (`pack.bands`). A band of
+`pack.file_cap_bytes` or more is split at a row boundary under `auto` and
+stops the build when the rows are pinned; a total over `pack.total_cap_bytes`
+stops it. Every tile is read back and compared by SHA-256. The name is
+`<part>-<first 8 hex of the file's SHA-256>.pmtiles` (`C.file_name`), so an
+unchanged band keeps its bytes and its name.
+
+**Metadata** of every archive, built in sorted key order (the Writer keeps
+the order it is given) and with no times:
+`attribution` (`C.ATTRIBUTION`, "Seafloor: NOAA Office of Coast Survey BlueTopo,
+rendered by NVR · Not for navigation"), `changes` (gaps filled, coarse surveys
+smoothed, stripes reduced, heights exaggerated `relief.exag` times, lit in
+Blender, coloured, tiled), `description` ("Relative depth only, NAVD88 not
+chart datum; not for navigation or measurement"), `format`, `kind`,
+`licence` (BlueTopo CC0 1.0 with some surveys under CC BY 4.0; the providers
+are in `sources.json`), `name` ("NVR seafloor"), `rows`, `settings`
+(`C.manifest_settings`), `zooms`. **No build id**: the build id is made from
+the file names, which are made from the files' bytes, so no file can hold it.
+No depth figure: `/\d\s*(m|ft|metres|meters|feet)\b/i` must not match the
+metadata text.
+
+**The manifest** `site/map/seafloor/seafloor.json` (`C.validate_manifest`,
+`tests/seafloor-manifest.mjs validateManifest`; example:
+[`examples/seafloor.json`](examples/seafloor.json)):
+
+| Key | Value |
+|---|---|
+| `format` | 1 |
+| `build` | `C.build_id(names)`: 16 hex of the SHA-256 of the sorted file names joined by newlines, with a final newline |
+| `tileSize` | 256 (512-pixel tiles drawn at 256: sharp on 2x screens) |
+| `minzoom`, `maxzoom` | 7, 14 (the map's minZoom 6.5 asks for z8; z7 is the margin) |
+| `bounds` | the box, `[west, south, east, north]` |
+| `under_forecast` | from `config.json` |
+| `option` | `A` or `B`, as in `settings` |
+| `settings` | `C.manifest_settings(config)` |
+| `files` | the top file first, then `b1`, `b2`, ... Each: `name`, `kind` (`top` or `band`), `zooms` ([7, 11] or [12, 14]), `rows` (null, or [first, last] z10 rows), `bounds` (inside the manifest's), `bytes`, `sha256` |
+| `fixture` | only in a test fixture: `{"kind": "example" \| "stub" \| "cut", "from": text, "left_out": null or [z, x, y]}` |
+
+**The router** (`C.route`; `route` in `site/map/seafloor.js` must give the same
+answers, [`examples/route-cases.json`](examples/route-cases.json)): `null` if
+z is outside `minzoom..maxzoom` or x, y are outside the world; else the first
+file whose `zooms` hold z and whose `rows` are null or hold `y >> (z - 10)`;
+else `null`. Bounds are not consulted. `null` means the map answers the empty
+tile.
+
+**`sources.json`** (`tools/relief/sources.json`, example
+[`examples/sources.json`](examples/sources.json)): the shape of
+`tools/depth/sources.json` (`built_from`, `box`, `zooms` of `{tiles, bytes,
+drawn_pixels}`, `bytes`, `licences` as in C5.2) plus `files` (as the manifest)
+and `settings`. The About page names every CC BY provider in it.
+
+**`build.json`** (provenance, no times; example
+[`examples/build.json`](examples/build.json)): `format`, `build`,
+`contract_version`, `lock_sha256`, `config_sha256` (`C.config_sha256`),
+`settings`, `code` (SHA-256 of every `tools/relief` file in `C.STEPS`, plus
+`contract.py` and `build-relief.py`), `versions`, `hosts` (`id`, `cpu`,
+`flags_sha256`, `units`, sorted by id), `scene` (per level), `prep`
+(`halo_px` per level, `max_vmhwm_mb`), `counts`, `bytes` (per zoom, per file),
+`shade_clip_share`, `palette` (`option`, `extremes`: the darkest and lightest
+colours at alpha 255, sRGB), `checks` (`gold_px`, `grey_px`,
+`alpha_mismatch_px`: all 0; `read_back`; `windows_agree`; `seams`), `verify`
+(null until `verify` runs), `files`. When a new machine was accepted with
+`--accept-host-change`, a `host_change` list records it.
+
+**Publish** (`pack.publish(ctx)`, the `publish` command): copy the archives
+into `site/map/seafloor/` first, then `seafloor.json`, then remove the files
+the old manifest listed and the new one does not; then write
+`tools/relief/sources.json` and `tools/relief/build.json`. It refuses a pilot
+(`run/pilot.json`) and a shard.
+
+**Stub and fixture** (`pack.py --stub`, `pack.py fixture`): the stub is made
+from `site/map/depth.pmtiles` (depth through the ramp, no light, z12 scaled up
+to z13 and z14) into `tests/fixtures/seafloor-stub/`, with `fixture.kind`
+`stub`; the real cut (`kind` `cut`) is 3 MB or less, leaves one named water
+tile out on purpose (`left_out`), and its `README.md` records the SHA-256 of
+the files it was cut from. A fixture folder has the shape of
+`site/map/seafloor/`: `seafloor.json`, the archives it lists and a
+`README.md`; the browser suite serves it at `/map/seafloor/`.
+
+### C8. The map side
+
+**`site/map/seafloor.js`** (P1), loaded only by dynamic import. Exports:
+
+```js
+export const SEAFLOOR_SOURCE = 'seafloor';
+export const SEAFLOOR_LAYER = 'seafloor';
+export const SEAFLOOR_FADE_MS = 400;
+export const SEAFLOOR_PROTOCOL = 'nvrsea';
+export function route(manifest, z, x, y) { /* C7: a file name or null */ }
+export function createSeafloor({ getMap, quality, manifestUrl, forecastOn,
+  reduced,     // default () => matchMedia('(prefers-reduced-motion: reduce)').matches
+  fetchJson,   // default (url, init) => fetch(url, init), refused unless r.ok, then r.json()
+  PMTiles,     // default globalThis.pmtiles.PMTiles (vendor/pmtiles.js)
+  addProtocol, // default (name, fn) => maplibregl.addProtocol(name, fn)
+}) {
+  return { applyBase(b) {}, start() {}, forecast() {}, state() {} };
+}
+```
+
+The defaults are the real functions, looked up when first used, so a test
+that injects all of them needs no globals.
+
+| Argument | Is |
+|---|---|
+| `getMap` | `() => map` (MapLibre `Map`, or null before it exists) |
+| `quality` | `{ on(flag), onChange(fn), settled() }` from `quality.js`; the flag is `'seafloor'` |
+| `manifestUrl` | absolute URL of `seafloor.json`; each archive is `new URL(name, manifestUrl)` |
+| `forecastOn` | `() => boolean`: true while a forecast colour is drawn |
+| `reduced` | `() => boolean`: reduced motion |
+| `fetchJson` | `(url, { cache: 'no-cache' }) => Promise<object>` |
+| `PMTiles` | constructor: `new PMTiles(url)` with `getHeader()` and `getZxy(z, x, y, signal)` resolving `{ data }` or undefined |
+| `addProtocol` | `(name, handler)`; `handler(params, abortController)` resolves `{ data: ArrayBuffer }` |
+
+- **Protocol** `nvrsea`, URL `nvrsea://<build>/{z}/{x}/{y}` (`C.tile_url`),
+  registered once per instance at its first add. It routes with `route`, reads
+  with `getZxy(z, x, y, abortController.signal)` and answers the tile's bytes,
+  or a **fresh copy** of the 1 x 1 transparent PNG (`C.EMPTY_PNG`, base64
+  `iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=`)
+  when the route is null or the file has no such tile. **It never answers
+  null or no data** (a raster tile with no data never finishes loading). A
+  rejected read throws: a tile error, and that square shows the depth.
+- **Source** `{ type: 'raster', tiles: ['nvrsea://<build>/{z}/{x}/{y}'],
+  tileSize: 256, minzoom: 7, maxzoom: 14, bounds, attribution }` from the
+  manifest; the credit is on the About page, not on the map.
+- **Layer** `{ id: 'seafloor', type: 'raster', source: 'seafloor', layout: {
+  visibility }, paint: { 'raster-opacity': 0, 'raster-fade-duration':
+  reduced() ? 0 : 300 } }`, added before the first `fc-gl` or `/^land4(-|$)/`
+  layer of `getLayersOrder()`, then placed: above the last `/^deep[45](-|$)/`
+  layer or `depth`, whichever is higher, with every `/^contour(-|$)/` layer
+  below it moved to just above it. Bottom to top: deep4, deep5, depth,
+  seafloor, contours, fc-gl, land4/5, shore4/5, names, zones, heat, spots.
+- **Fade in** to `level()` = `forecastOn() ? manifest.under_forecast : 1` over
+  `SEAFLOOR_FADE_MS` (0 under reduced motion); `forecast()` sets it again with
+  the same transition.
+- **Background**: `applyBase('topo')` gives visibility `none`; `'sat'` and
+  `'chart'` give `visible`.
+- **Step-down**: `quality.onChange(() => { if (!want()) drop(); })`.
+- **Failure**: a manifest or top header failure, a band header failure, or a
+  source error with no `e.tile` gives `failed`: layer and source removed,
+  never tried again on this visit.
+
+**`state()`** returns:
+
+| Field | Values |
+|---|---|
+| `state` | `'off'` (nothing on the map), `'adding'` (manifest, header or tiles on their way; opacity 0 or fading in), `'shown'` (fade done: `SEAFLOOR_FADE_MS` + 50 ms after it started), `'dropping'` (fading out before removal), `'failed'` (removed; no retry) |
+| `want` | `quality.on('seafloor')` |
+| `base` | the last `applyBase` value: `'sat'` (default), `'topo'` or `'chart'` |
+| `opacity` | the `raster-opacity` last set (0 when there is no layer) |
+| `level` | `level()` now (1 before the manifest is in) |
+| `build` | the manifest's `build`, or null |
+| `files` | names of the archives whose header was opened, in the order opened, no repeats |
+
+Before the module loads, map.js's `highOnly` answers
+`{ want, base, state: 'off' }`.
+
+**Wiring** (P2): map.js
+`const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) => createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn })), () => ({ state: 'off' }))`
+after `shore`; `highOnly` gains `forecast() { mod?.forecast?.(); }`;
+`seafloor.start()` beside the others' starts, `seafloor.applyBase(b)` beside
+theirs, `seafloor.forecast()` in `barChanged`, and `seafloor` in
+`window.nvrQuality`. quality.js: `seafloor: true` after `depth` in `FLAGS`
+and `'seafloor'` in the save-data list. sw.js: `SHELL` `nvr-hot-shell-v61`,
+`FILES` unchanged (`.pmtiles` bypass the worker; `.json` is network-first).
+`?fx=-seafloor` turns it off like any flag.
+
+### C9. Python tests
+
+- One file per part in `tools/relief/tests/`: `test_contract.py` (P0),
+  `test_inputs.py` (P4: inputs and licence), `test_water.py` (P5),
+  `test_prep.py` (P6), `test_render_block.py` (P7: heights and render),
+  `test_compose.py` (P8), `test_pack.py` (P9), `test_build_relief.py` (P10).
+  (The plan's single `tools/relief/test_relief.py` is split this way so the
+  parts merge without clashes.)
+- `unittest` only, run from the repository's top folder:
+  `<python> -I -m unittest discover -s tools/relief/tests -t tools/relief -p test_<module>.py`.
+  `tools/relief` is then on `sys.path`, so tests `import contract`,
+  `import water` and so on.
+- `npm test` runs each file through
+  [`tests/relief-python.test.mjs`](../../tests/relief-python.test.mjs) with
+  `C.DETERMINISTIC_ENV`, when the Python is there: `RELIEF_PYTHON`, else
+  `.venv-relief/bin/python`. Otherwise each file is skipped with a note (CI has
+  no venv).
+- Synthetic data in a `tempfile.TemporaryDirectory()`; never write inside the
+  repository. A test that needs real BlueTopo reads the cache from
+  `RELIEF_CACHE`, Stage 1 outputs from `RELIEF_STAGE1`, and skips itself
+  (`self.skipTest` with the reason) when the variable or `bpy` is missing.
+  Tests over a minute need `RELIEF_SLOW=1`. A file finishes in 10 minutes
+  without it and stays under 2.5 GB; Blender at most 2 threads in tests.
+- Compare arrays with `C.array_sha256`, never `.npz` bytes.
+
+### C10. The command line (`build-relief.py`, P10)
+
+`python -I tools/relief/build-relief.py <command> [options]`. Every command
+takes `--config PATH` (default `tools/relief/config.json`), `--work DIR`
+(default `~/nvr-relief-work`) and `--cache DIR` (default `~/nvr-depth-cache`).
+
+| Command | Options | Does |
+|---|---|---|
+| `lock` | `--newest` | write `inputs.lock.json` from the scheme in the cache, or from NOAA's newest (`--newest`, the only network read of the scheme) |
+| `fetch` | `--from DIR`, `--offline` | move files from `DIR` (same disk) into the cache with `mv`, check each GeoTIFF and RAT against the lock, download what is missing or wrong to `.part`, check, move into place; a file NOAA has replaced stops with "run lock" |
+| `check` | | check the cache against the lock and run the licence gate; print the tally; write nothing |
+| `build` | `--offline`, `--max-hours H`, `--until STEP`, `--rows A:B`, `--box W,S,E,N`, `--jobs N`, `--accept-host-change` | run every unit not yet done, in `C.STEPS` order, through `pack` (staged in `out/`) |
+| `verify` | | pack again, prep `verify.prep_windows` windows with twice the halo and shifted by one, re-render `verify.render_windows` windows and their ring (at most `verify.max_blocks` blocks) and recompose; every byte must match; result in `run/verify.json` |
+| `status` | `--json` | blocks done, blocks left, time left, why it last stopped |
+| `publish` | | `pack.publish` (C7) |
+| `clean` | `--all` | remove `tmp/` and the lights and prep files no unit still needs; `--all` also removes everything but `done/`, `bundle/` and `out/` |
+
+- `--until STEP`: stop when every unit of STEP is done. `--rows A:B`: a shard
+  of whole bands (z10 rows A to B); it renders one block row past each edge,
+  which must match the next shard byte for byte; it packs only its bands, not
+  the top file. `--box`: a pilot over the windows that meet the box, marked in
+  `run/pilot.json`; publish refuses it. `--jobs N` (default 1): parallel workers
+  for water, aux, finalise and compose; Blender runs one block at a time.
+- `--max-hours H`: no unit starts after H hours. A `STOP` file in the work
+  folder stops after the unit in hand. SIGTERM stops the child (Blender)
+  and drops the unit in hand. Each of these exits 75; running the same command
+  again carries on.
+- Before each unit the runner checks the guards (C2 `guards`). On a machine
+  whose `C.host_fingerprint()` id has not rendered here before, it first
+  re-renders `verify.probe_blocks` finished blocks and stops (exit 1) if any
+  light differs, unless `--accept-host-change` (recorded in `build.json`).
+- Workers are started as `python -s -P` with every `PYTHON*` variable removed
+  and `C.DETERMINISTIC_ENV` set.
+
+| Exit | Name | Means |
+|---|---|---|
+| 0 | `EXIT_OK` | done |
+| 1 | `EXIT_CHECK` | a check refused the build: licence, checksum, contributor, size cap, gold, grey, alpha, seams, read-back, host probe, verify |
+| 2 | `EXIT_USAGE` | a bad option or setting |
+| 3 | `EXIT_MISSING` | an input or tool is missing: no lock, a file not in the cache with `--offline`, a package, Blender |
+| 70 | `EXIT_BUG` | a step raised an error that is not a `BuildStop`; the unit is not recorded |
+| 74 | `EXIT_GUARD` | stopped by a guard (disk, memory): make room, then run again |
+| 75 | `EXIT_STOPPED` | stopped cleanly (`STOP`, SIGTERM, `--max-hours`): run the same command again |
+
+Every stop prints one plain line: what happened and what to do.
+
+### C11. Same inputs, same bytes
+
+"Same inputs" means the same lock, `config.json`, code, pinned wheels
+(`requirements.txt`) and CPU family. Then every output is the same, byte for
+byte. The rules:
+
+- one global grid and one ground cell for the whole box (`grid.ref_lat`);
+- power-of-two coarse factors anchored at global pixel 0; windows and regions
+  on multiples of 64; every window the same shape;
+- no running-sum filters on floats (`uniform_filter`, cumulative sums);
+  block means as explicit sums of slices in a fixed order;
+- curves as lookup tables built with `math`, never `np.power`, `np.exp` or
+  `np.arccos` on arrays in an output path;
+- every list sorted; no output depends on set or hash order (the build runs
+  under `-I`, which ignores `PYTHONHASHSEED`);
+- `C.DETERMINISTIC_ENV` in every process (one thread for OpenMP, BLAS and GDAL,
+  a fixed `GDAL_CACHEMAX`, `LC_ALL=C`);
+- array bytes hashed (`C.array_sha256`), never `.npz` files.
+
+How it is checked:
+
+| Check | Where |
+|---|---|
+| a step's output twice from the same input | each part's `test_<module>.py` |
+| windows agree: a core is the same with twice the halo and from a window shifted by one | `test_prep.py`, `verify`, a build-time check |
+| the feather does not depend on the order blocks finished | `test_compose.py` |
+| one block rendered twice gives the same light | `test_render_block.py` (needs `bpy`) |
+| two packs give the same bytes; read-back catches a corrupted tile | `test_pack.py` |
+| a kill after any unit type resumes to the same outputs | `test_build_relief.py` |
+| a new machine renders the same bytes | the host probe (C10) |
+| shards agree on the block row they share | the runner, from `done/` records |
+| a finished build reproduces | `verify` (C10), recorded in `build.json` |
+
+### C12. Who owns which file
+
+| Part | Files |
+|---|---|
+| P0 contracts | this Contracts section, `config.json`, `contract.py`, `requirements.txt`, `examples/` (made by `python -I tools/relief/contract.py examples`), `tests/__init__.py`, `tests/test_contract.py`; `tests/relief-contract.test.mjs`, `tests/relief-python.test.mjs`, `tests/seafloor-manifest.mjs` |
+| P1 map module | `site/map/seafloor.js`, `site/map/depth.js` (one line), `tests/seafloor.test.mjs`, `tests/fake-style.mjs`, `tests/depth.test.mjs` |
+| P2 wiring | `site/map/map.js`, `site/map/quality.js`, `site/map/sw.js`, `site/map/about.html`, `tests/quality.test.mjs`, `tests/sw-files.test.mjs`, `tests/seafloor-about.test.mjs` (the credit tests) |
+| P3 browser suite | `tests/seafloor.browser.mjs`, `tools/visual/page.mjs`, `tools/visual/measure.mjs`, `tests/water.browser.mjs`, `tests/quality.browser.mjs`, `tests/motion.browser.mjs`, the heat suite's `ONLY_HEAT`, `package.json`, `.github/workflows/map-browser.yml` |
+| P4 inputs and licence | `inputs.py`, `licence.py` (standard library only), `inputs.lock.json`, `tests/test_inputs.py`, `tests/relief-licence.test.mjs`, `tests/fixtures/relief-licence/` |
+| P5 water | `water.py`, `tests/test_water.py` |
+| P6 prep | `prep.py`, `tests/test_prep.py` |
+| P7 render | `heights.py`, `render_block.py`, `tests/test_render_block.py` |
+| P8 compose | `compose.py`, `tests/test_compose.py`, `tests/seafloor-colour.test.mjs` (gold and forecast legibility) |
+| P9 pack | `pack.py`, `tests/test_pack.py`, `tests/fixtures/seafloor-stub/`, `tests/seafloor-files.test.mjs` (the files, fixture and settings tests), `tests/pm-header.mjs` (bytes 96 and 97) |
+| P10 runner | `build-relief.py`, `tests/test_build_relief.py` |
+| P11 docs | the top `README.md`, the run guide and owners' settings table below the contracts here, `.gitignore` (`.venv*/`) |
+| P12 integration | generated: `sources.json`, `build.json`, `site/map/seafloor/`, `tests/fixtures/seafloor-<date>/`; `config.json`'s `pack.bands` and `gates` once the pilot has measured them |
+
+Paths without a folder are in `tools/relief/`; `tests/test_*.py` are in
+`tools/relief/tests/`, `tests/*.mjs` in the top `tests/`. A part that needs a
+change in a file it does not own says so in its hand-over notes.
