@@ -1,9 +1,9 @@
 // The seafloor's colours (seafloor Stage 2, part P8; tools/relief/README.md C5.13):
 // gold stays the fishing heat's alone, and the forecast wash still reads over the
 // seafloor. Runs in CI with no Python: the colours come from tools/relief/build.json
-// once a build has written it, and until then from the settings in config.json
-// through option A's formula (tools/relief/compose.py, prototype/compose.py
-// option_a_even), worked out here in floats.
+// once a build has written it (its range), and until then from the settings in
+// config.json through option A's formula (tools/relief/compose.py,
+// prototype/compose.py option_a_even), worked out here in floats over its whole range.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
@@ -41,14 +41,38 @@ function optionA(d, S, vis) {
 }
 const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-// The darkest and lightest colours the seafloor can show at full water: from the
-// build when there is one, else the ends of option A's range (no light at all, and
-// the shallowest blue at the brightest shade the bundle keeps, bundle.shade_max).
-function extremes() {
-  if (BUILD?.palette?.extremes) return { from: 'tools/relief/build.json', colours: BUILD.palette.extremes };
-  if (CFG.option === 'B') return { from: 'config.json (option B: black and white)', colours: [[0, 0, 0], [255, 255, 255]] };
-  return { from: 'config.json (the ends of option A)', colours: [optionA(CFG.bundle.depth_max_m, 0, 0), optionA(0, CFG.bundle.shade_max, 1)] };
+// Every colour option A gives at full water, once each: depth every 0.25 m to
+// bundle.depth_max_m, shade every 0.02 to bundle.shade_max, shore visibility in quarters.
+// The hardest case for the forecast is a mid colour, not an end of the range.
+function optionAColours() {
+  const { depth_max_m, shade_max } = CFG.bundle;
+  const seen = new Map();
+  for (let i = 0; i * 0.25 <= depth_max_m + 1e-9; i++) {
+    for (let j = 0; j * 0.02 <= shade_max + 1e-9; j++) {
+      for (const v of [0, 0.25, 0.5, 0.75, 1]) { const c = optionA(i * 0.25, j * 0.02, v); seen.set(c.join(), c); }
+    }
+  }
+  return [...seen.values()];
 }
+// Luminance as compose.py extremes() ranks colours (integer Rec. 709 weights).
+const lum8 = ([r, g, b]) => 2126 * r + 7152 * g + 722 * b;
+
+// The colours the seafloor can show at full water. From the build when there is one:
+// its darkest and lightest, and every option A colour whose luminance lies between
+// them (build.json keeps only the two ends). Else every option A colour from
+// config.json. Option B draws black and white.
+function palette(build = BUILD) {
+  const option = build?.palette?.option ?? CFG.option;
+  if (option === 'B') return { from: 'option B: black and white', colours: [[0, 0, 0], [255, 255, 255]] };
+  const all = optionAColours();
+  const ends = build?.palette?.extremes;
+  if (ends) {
+    const [lo, hi] = ends.map(lum8);
+    return { from: 'tools/relief/build.json: its two ends and the option A colours between them', colours: [...ends, ...all.filter(c => lum8(c) >= lo && lum8(c) <= hi)] };
+  }
+  return { from: 'config.json: every option A colour', colours: all };
+}
+const PALETTE = palette();
 
 test('gold stays the heat\'s alone: every option A colour has b >= g >= r', () => {
   const { depth_max_m, shade_max } = CFG.bundle;
@@ -67,8 +91,8 @@ test('gold stays the heat\'s alone: every option A colour has b >= g >= r', () =
   const py = read('tools/relief/compose.py');
   assert.match(py, /g = np\.minimum\(rgb\[\.\.\., 1\], rgb\[\.\.\., 2\]\); r = np\.minimum\(rgb\[\.\.\., 0\], g\)/);
   assert.match(py, /np\.minimum\(b\[\.\.\., 0\], b\[\.\.\., 1\]\) > b\[\.\.\., 2\]/, 'every tile is read back and checked for gold');
-  for (const c of extremes().colours) assert.ok(c[2] >= c[1] && c[1] >= c[0], `${c} is no gold`);
-  if (BUILD?.palette?.option === 'B' || CFG.option === 'B') for (const c of extremes().colours) assert.ok(c[0] === c[1] && c[1] === c[2], `option B is grey: ${c}`);
+  for (const c of PALETTE.colours) assert.ok(c[2] >= c[1] && c[1] >= c[0], `${c} is no gold`);
+  if (BUILD?.palette?.option === 'B' || CFG.option === 'B') for (const c of PALETTE.colours) assert.ok(c[0] === c[1] && c[1] === c[2], `option B is grey: ${c}`);
 });
 
 test('option A at the ramp stops is Stage 1\'s look: the ramp colour where shade and shore are neutral', () => {
@@ -86,26 +110,48 @@ test('the forecast wash still reads over the seafloor at its dim (CIEDE2000)', t
   assert.ok(NAVY, 'the chart navies are in map.js');
   const backs = [[0, 0, 0], ...NAVY.slice(1).map(hex)];
   const min = CFG.gates.legibility_min_de, dim = CFG.under_forecast;
-  const { from, colours } = extremes();
+  const { from, colours } = PALETTE;
+  if (!BUILD && CFG.option !== 'B') assert.ok(colours.length > 1000, `option A sweeps its whole range (${colours.length} colours)`);
+  const labs = new Map();
+  const labOf = c => { const k = (c[0] << 16) | (c[1] << 8) | c[2]; let v = labs.get(k); if (!v) labs.set(k, v = lab(c)); return v; };
   // The map draws the seafloor at `o` over the navy, then the wash at WASH_ALPHA
-  // over that (blendFunc ONE, ONE_MINUS_SRC_ALPHA; 8 bits after each).
+  // over that (blendFunc ONE, ONE_MINUS_SRC_ALPHA; 8 bits after each). worst(o) is the
+  // pair of neighbouring wash steps that come closest, over every seafloor colour and navy.
   const worst = o => {
-    let w = Infinity;
+    const under = new Map();
     for (const bg of backs) {
       for (const sea of colours) {
-        const under = bg.map((v, k) => Math.round(o * sea[k] + (1 - o) * v));
-        const fin = WASH.map(c => c.map((v, k) => Math.round(WASH_ALPHA * v + (1 - WASH_ALPHA) * under[k])));
-        for (let i = 1; i < fin.length; i++) w = Math.min(w, ciede2000(lab(fin[i - 1]), lab(fin[i])));
+        const u = bg.map((v, k) => Math.round(o * sea[k] + (1 - o) * v)), key = u.join();
+        if (!under.has(key)) under.set(key, { u, sea, bg });
+      }
+    }
+    let w = { de: Infinity };
+    for (const { u, sea, bg } of under.values()) {
+      const fin = WASH.map(c => c.map((v, k) => Math.round(WASH_ALPHA * v + (1 - WASH_ALPHA) * u[k])));
+      for (let i = 1; i < fin.length; i++) {
+        const de = ciede2000(labOf(fin[i - 1]), labOf(fin[i]));
+        if (de < w.de) w = { de, sea, bg, step: i };
       }
     }
     return w;
   };
   let best = 0;
-  for (let o = 0; o <= 1.0001; o += 0.01) { if (worst(o) >= min) best = o; else break; }
-  t.diagnostic(`colours from ${from}: ${JSON.stringify(colours)}; at ${dim} the closest neighbouring wash steps are ${worst(dim).toFixed(2)} apart (need ${min}); the highest dim that passes is ${best.toFixed(2)}`);
-  assert.ok(worst(0) >= min, 'the wash reads over the chart today');
-  assert.ok(worst(dim) >= min, `at under_forecast ${dim} neighbouring wash steps fall to ${worst(dim).toFixed(2)} apart (need ${min})`);
+  for (let i = 0; i <= 100; i++) { if (worst(i / 100).de >= min) best = i / 100; else break; }
+  const at = worst(dim);
+  t.diagnostic(`${colours.length} seafloor colours (${from}); at ${dim} the closest neighbouring wash steps are ${at.de.toFixed(2)} apart (need ${min}), over seafloor ${at.sea} on ${at.bg}, wash steps ${at.step} and ${at.step + 1}; the highest dim that passes is ${best.toFixed(2)}`);
+  assert.ok(worst(0).de >= min, 'the wash reads over the chart today');
+  assert.ok(at.de >= min, `at under_forecast ${dim} neighbouring wash steps fall to ${at.de.toFixed(2)} apart over ${at.sea} (need ${min})`);
   assert.ok(best >= dim);
+});
+
+test('a build\'s palette is checked over its whole range, not only its two ends', () => {
+  const ends = [[6, 21, 42], [95, 166, 196]];
+  const { colours } = palette({ palette: { option: 'A', extremes: ends } });
+  assert.deepEqual(colours.slice(0, 2), ends);
+  assert.ok(colours.length > 100, `${colours.length} colours`);
+  for (const c of colours) assert.ok(lum8(c) >= lum8(ends[0]) && lum8(c) <= lum8(ends[1]), `${c} lies between the ends`);
+  assert.deepEqual(palette({ palette: { option: 'B', extremes: null } }).colours, [[0, 0, 0], [255, 255, 255]]);
+  assert.ok(palette(null).colours.length > colours.length);
 });
 
 test('the colour settings the test reads are the ones compose uses', () => {

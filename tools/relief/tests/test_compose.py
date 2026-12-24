@@ -11,6 +11,7 @@ import json
 import math
 import os
 import random
+import re
 import tempfile
 import unittest
 
@@ -452,6 +453,96 @@ class Feather(unittest.TestCase):
         with self.assertRaises(ValueError): M.feather('fine', x, y, {(x, y): L[(x, y)][:-1]}, 32)
 
 
+# --- The seam figure ----------------------------------------------------------------------------
+
+# Sharma, Wu and Dalal (2005), table 1: L1 a1 b1, L2 a2 b2, CIEDE2000.
+SHARMA = [
+    ((50.0000, 2.6772, -79.7751), (50.0000, 0.0000, -82.7485), 2.0425),
+    ((50.0000, 3.1571, -77.2803), (50.0000, 0.0000, -82.7485), 2.8615),
+    ((50.0000, 2.8361, -74.0200), (50.0000, 0.0000, -82.7485), 3.4412),
+    ((50.0000, -1.3802, -84.2814), (50.0000, 0.0000, -82.7485), 1.0000),
+    ((50.0000, -1.1848, -84.8006), (50.0000, 0.0000, -82.7485), 1.0000),
+    ((50.0000, -0.9009, -85.5211), (50.0000, 0.0000, -82.7485), 1.0000),
+    ((50.0000, 0.0000, 0.0000), (50.0000, -1.0000, 2.0000), 2.3669),
+    ((50.0000, -1.0000, 2.0000), (50.0000, 0.0000, 0.0000), 2.3669),
+    ((50.0000, 2.4900, -0.0010), (50.0000, -2.4900, 0.0009), 7.1792),
+    ((50.0000, 2.4900, -0.0010), (50.0000, -2.4900, 0.0010), 7.1792),
+    ((50.0000, 2.4900, -0.0010), (50.0000, -2.4900, 0.0011), 7.2195),
+    ((50.0000, 2.4900, -0.0010), (50.0000, -2.4900, 0.0012), 7.2195),
+    ((50.0000, -0.0010, 2.4900), (50.0000, 0.0009, -2.4900), 4.8045),
+    ((50.0000, -0.0010, 2.4900), (50.0000, 0.0010, -2.4900), 4.8045),
+    ((50.0000, -0.0010, 2.4900), (50.0000, 0.0011, -2.4900), 4.7461),
+    ((50.0000, 2.5000, 0.0000), (50.0000, 0.0000, -2.5000), 4.3065),
+    ((50.0000, 2.5000, 0.0000), (73.0000, 25.0000, -18.0000), 27.1492),
+    ((50.0000, 2.5000, 0.0000), (61.0000, -5.0000, 29.0000), 22.8977),
+    ((50.0000, 2.5000, 0.0000), (56.0000, -27.0000, -3.0000), 31.9030),
+    ((50.0000, 2.5000, 0.0000), (58.0000, 24.0000, 15.0000), 19.4535),
+    ((50.0000, 2.5000, 0.0000), (50.0000, 3.1736, 0.5854), 1.0000),
+    ((50.0000, 2.5000, 0.0000), (50.0000, 3.2972, 0.0000), 1.0000),
+    ((50.0000, 2.5000, 0.0000), (50.0000, 1.8634, 0.5757), 1.0000),
+    ((50.0000, 2.5000, 0.0000), (50.0000, 3.2592, 0.3350), 1.0000),
+    ((60.2574, -34.0099, 36.2677), (60.4626, -34.1751, 39.4387), 1.2644),
+    ((63.0109, -31.0961, -5.8663), (62.8187, -29.7946, -4.0864), 1.2630),
+    ((61.2901, 3.7196, -5.3901), (61.4292, 2.2480, -4.9620), 1.8731),
+    ((35.0831, -44.1164, 3.7933), (35.0232, -40.0716, 1.5901), 1.8645),
+    ((22.7233, 20.0904, -46.6940), (23.0331, 14.9730, -42.5619), 2.0373),
+    ((36.4612, 47.8580, 18.3852), (36.2715, 50.5065, 21.2231), 1.4146),
+    ((90.8027, -2.0831, 1.4410), (91.1528, -1.6435, 0.0447), 1.4441),
+    ((90.9257, -0.5406, -0.9208), (88.6381, -0.8985, -0.7239), 1.5381),
+    ((6.7747, -0.2908, -2.4247), (5.8714, -0.0985, -2.2286), 0.6377),
+    ((2.0776, 0.0795, -1.1350), (0.9033, -0.0636, -0.5514), 0.9082),
+]
+
+
+class Seams(unittest.TestCase):
+    def test_ciede2000_against_sharma(self):
+        """Every pair of the published test data, both ways round, including the
+        pairs whose hues lie 180 degrees apart (where an array version slipped)."""
+        for a, b, want in SHARMA:
+            self.assertAlmostEqual(M.ciede2000(a, b), want, places=4, msg=f'{a} {b}')
+            self.assertAlmostEqual(M.ciede2000(b, a), want, places=4, msg=f'{b} {a}')
+
+    def test_lab_of_codes(self):
+        for v in M.code_lab((0, 0, 0)): self.assertAlmostEqual(v, 0, places=9)
+        L, a, b = M.code_lab((255, 255, 255))
+        self.assertAlmostEqual(L, 100, places=2); self.assertLess(abs(a) + abs(b), 0.05)
+        L, a, b = M.code_lab((255, 0, 0))                      # sRGB red, D65: about (53.24, 80.09, 67.20)
+        self.assertLess(abs(L - 53.24) + abs(a - 80.09) + abs(b - 67.20), 0.1)
+
+    def test_seam_figure(self):
+        rng = np.random.default_rng(3)
+        flat = [0.4882848858833313, 0.5252583622932434, 0.5841753482818604]
+        S = 1 + 0.45 * np.sin(np.arange(64)[:, None, None] / 9.0) * np.cos(np.arange(1088)[None, :, None] / 31.0)
+        A = (S * np.asarray(flat) * (1 + 0.02 * rng.standard_normal((64, 1088, 1)))).astype(np.float16)
+        self.assertEqual(M.seam_figure(A, A, flat), {'p999': 0.0, 'max': 0.0, 'px': 64 * 1088})
+        # One pixel a third brighter: its CIEDE2000, worked out on the two 8-bit colours.
+        B = A.copy(); B[20, 500] = (B[20, 500].astype(np.float32) * 1.33).astype(np.float16)
+        ka, kb = int(M.seam_codes(A, flat)[20 * 1088 + 500]), int(M.seam_codes(B, flat)[20 * 1088 + 500])
+        self.assertNotEqual(ka, kb)
+        lab = lambda k: M.code_lab((k >> 16, (k >> 8) & 255, k & 255))
+        self.assertEqual(M.seam_figure(A, B, flat), {'p999': 0.0, 'max': round(M.ciede2000(lab(ka), lab(kb)), M.SEAM_DIGITS), 'px': 64 * 1088})
+        # Two renders: the figure is the same with the pixels in another order.
+        B = (S * np.asarray(flat) * (1 + 0.02 * rng.standard_normal((64, 1088, 1)))).astype(np.float16)
+        got = M.seam_figure(A, B, flat)
+        self.assertGreater(got['max'], got['p999']); self.assertGreater(got['p999'], 0)
+        perm = np.random.default_rng(5).permutation(64 * 1088)
+        self.assertEqual(M.seam_figure(A.reshape(-1, 3)[perm], B.reshape(-1, 3)[perm], flat), got)
+        # The 8-bit colours are the ones a tile would get: sRGB of the linear light, rounded.
+        base = [M.srgb_to_lin(v / 255) for v in M.SEAM_BASE_SRGB]
+        k = M.seam_codes(A, flat)[:2000]
+        lin = A.reshape(-1, 3)[:2000].astype(np.float64) / np.asarray(flat) * np.asarray(base)
+        want = [[min(255, max(0, math.floor(M.lin_to_srgb(min(v, 1.0)) * 255 + 0.5))) for v in px] for px in lin.tolist()]
+        self.assertEqual([[int(v >> 16), int((v >> 8) & 255), int(v & 255)] for v in k], want)
+
+    def test_no_array_maths_that_differs_between_machines(self):
+        """C11: no transcendental numpy function in compose.py. Its curves are tables
+        built with Python's math, and the seam figure runs CIEDE2000 with math."""
+        with open(os.path.join(C.HERE, 'compose.py'), encoding='utf-8') as f: src = f.read()
+        code = src[src.index('"""', 3) + 3:]                    # after the module docstring
+        bad = r'np\.(power|float_power|exp|exp2|expm1|log|log2|log10|log1p|cbrt|sin|cos|tan|arcsin|arccos|arctan|arctan2|hypot|sinh|cosh|tanh|degrees|radians|deg2rad|rad2deg)\b'
+        self.assertEqual(re.findall(bad, code), [])
+
+
 # --- The steps, in a work folder ---------------------------------------------------------------
 
 class Steps(unittest.TestCase):
@@ -593,6 +684,30 @@ class Steps(unittest.TestCase):
             self.assertEqual(sorted(pr['info']['tiles']), ['7', '8']); self.assertEqual(pr['info']['level'], 'low')
             self.assertTrue(os.path.exists(os.path.join(work, C.tile_path(8, 73, 97))))
             self.assertTrue(os.path.exists(os.path.join(work, C.tile_path(7, 36, 48))))
+
+    def test_pyramid_in_a_pilot(self):
+        """A pilot (ctx.box set) composes only the windows that meet its box, while the
+        grid lists every wet window. The pyramid counts the others as zeros and lists
+        them, as finalise does with its missing neighbours; a whole build stops."""
+        cfg = config(low_zoom='halve')
+        with tempfile.TemporaryDirectory() as work:
+            w = World(work, cfg)
+            w.build()
+            ref = M.pyramid(ctx_for(work, 'pyramid', cfg))
+            g = C.load_grid(work, 'fine')
+            for other in ((w.wx - 1, w.wy), (w.wx + 2, w.wy + 1)):    # one under the same z10 tile, one not
+                g['windows'].append([11, *other]); g['blocks'].append([13, other[0] * 4, other[1] * 4])
+            g['windows'] = C.yx_sorted(g['windows']); g['blocks'] = C.yx_sorted(g['blocks'])
+            C.write_json(os.path.join(work, C.grid_path('fine')), g)
+            with self.assertRaises(C.BuildStop) as e: M.pyramid(ctx_for(work, 'pyramid', cfg))
+            self.assertEqual(e.exception.code, C.EXIT_MISSING)
+            pr = M.pyramid(ctx_for(work, 'pyramid', cfg, box=(-76.5, 38.9, -76.4, 39.0)))
+            self.assertEqual(pr['info']['missing_windows'], [[w.wx - 1, w.wy], [w.wx + 2, w.wy + 1]])
+            self.assertEqual(sorted(pr['info']['tiles']), ['10', '11', '7', '8', '9'])
+            self.assertEqual(pr['info']['checks'], {'gold_px': 0, 'grey_px': 0, 'alpha_mismatch_px': 0})
+            self.assertEqual(pr['outputs'], ref['outputs'], 'the composed window\'s tiles, unchanged by the zeros')
+            self.assertEqual(pr['info']['cleared_tiles'], 0)
+            self.assertNotIn('missing_windows', ref['info'])
 
     def test_missing_inputs_and_wrong_units(self):
         cfg = config()

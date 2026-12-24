@@ -16,11 +16,18 @@ f = 1 - keep (1 - vis)(1 - floor), then a soft shoulder above `colour.shoulder`.
 
 Same inputs, same bytes (C11): every curve is a table built with Python's math module
 and applied by indexing or by comparing against thresholds (np.searchsorted), so no
-np.power, np.exp, np.arctan or np.arccos touches an array on the way to a tile. Sums
-are summed in a fixed order; the zoom pyramid is exact integer sums.
+np.power, np.exp, np.arctan or np.arccos touches an array on the way to a tile or to
+the seam figures (which build.json keeps). Sums are summed in a fixed order; the zoom
+pyramid is exact integer sums.
 
 Constants this module keeps for itself (hand-over: P12 may move them into config.json):
 GREY_TOLERANCE, SEAM_BASE_SRGB, SEAM_PERCENTILE, SEAM_DIGITS, LUMA.
+
+Hand-over (P12, at the pilot): webp.method 6 (config.json) encoded one 512 px tile 35
+to 40 times slower than method 4, for 1 to 3% fewer bytes (two measurements on a
+loaded, shared machine, so estimates). Measure bytes per area at methods 4 and 6;
+unless the size caps need those bytes, set method 4 and update README C2's
+webp.method row and plan 3.2's recompose cost.
 """
 from __future__ import annotations
 
@@ -40,8 +47,8 @@ LUMA = (0.2126, 0.7152, 0.0722)
 # tiles are exactly grey before they are encoded.
 GREY_TOLERANCE = 1
 # The seam figure (finalise): both renders of the 64-px band two neighbouring blocks
-# share, each turned into a colour on this blue (#1d4c72, Stage 1's 7 m colour, sRGB)
-# and compared in CIEDE2000. Finalise reads no colour settings, so the blue is fixed.
+# share, each turned into an 8-bit colour on this blue (#1d4c72, Stage 1's 7 m colour,
+# sRGB) and compared in CIEDE2000. Finalise reads no colour settings, so the blue is fixed.
 SEAM_BASE_SRGB = (29, 76, 114)
 SEAM_PERCENTILE = 99.9
 SEAM_DIGITS = 4
@@ -218,54 +225,75 @@ def feather(lvl, x: int, y: int, lights: dict, feather_px: int):
 
 # --- CIEDE2000 (the seam figure) --------------------------------------------------------
 
-def srgb01_to_lab(rgb):
-    """sRGB 0..1 (..., 3) to CIE Lab (D65), as tests/fctable.browser.mjs lab()."""
-    rgb = np.asarray(rgb, dtype=np.float64)
-    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-    R, G, B = lin[..., 0], lin[..., 1], lin[..., 2]
+def code_lab(rgb) -> tuple:
+    """An 8-bit sRGB colour (r, g, b) to CIE Lab (D65), with Python's math, as
+    tests/fctable.browser.mjs lab()."""
+    R, G, B = (srgb_to_lin(v / 255) for v in rgb)
     X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047
     Y = 0.2126 * R + 0.7152 * G + 0.0722 * B
     Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883
-    k = lambda t: np.where(t > 216 / 24389, np.cbrt(t), (24389 / 27 * t + 16) / 116)
-    return np.stack([116 * k(Y) - 16, 500 * (k(X) - k(Y)), 200 * (k(Y) - k(Z))], -1)
+    k = lambda t: math.cbrt(t) if t > 216 / 24389 else (24389 / 27 * t + 16) / 116
+    return (116 * k(Y) - 16, 500 * (k(X) - k(Y)), 200 * (k(Y) - k(Z)))
 
 
-def ciede2000(lab1, lab2):
-    """CIEDE2000 (Sharma, Wu and Dalal 2005), element by element."""
-    L1, a1, b1 = np.moveaxis(np.asarray(lab1, dtype=np.float64), -1, 0)
-    L2, a2, b2 = np.moveaxis(np.asarray(lab2, dtype=np.float64), -1, 0)
-    rad = np.pi / 180
-    C1, C2 = np.hypot(a1, b1), np.hypot(a2, b2); Cm = (C1 + C2) / 2
-    G = 0.5 * (1 - np.sqrt(Cm ** 7 / (Cm ** 7 + 25.0 ** 7)))
+def ciede2000(lab1, lab2) -> float:
+    """CIEDE2000 (Sharma, Wu and Dalal 2005) of two Lab colours, with Python's math,
+    step by step as tests/fctable.browser.mjs ciede2000()."""
+    (L1, a1, b1), (L2, a2, b2) = lab1, lab2
+    rad = math.pi / 180
+    C1, C2 = math.hypot(a1, b1), math.hypot(a2, b2); Cm = (C1 + C2) / 2
+    G = 0.5 * (1 - math.sqrt(Cm ** 7 / (Cm ** 7 + 25.0 ** 7)))
     a1p, a2p = a1 * (1 + G), a2 * (1 + G)
-    C1p, C2p = np.hypot(a1p, b1), np.hypot(a2p, b2)
-    h1 = np.where((a1p == 0) & (b1 == 0), 0, np.degrees(np.arctan2(b1, a1p)) % 360)
-    h2 = np.where((a2p == 0) & (b2 == 0), 0, np.degrees(np.arctan2(b2, a2p)) % 360)
+    C1p, C2p = math.hypot(a1p, b1), math.hypot(a2p, b2)
+
+    def hp(b, a):
+        if a == 0 and b == 0: return 0.0
+        h = math.atan2(b, a) / rad
+        return h + 360 if h < 0 else h
+    h1, h2 = hp(b1, a1p), hp(b2, a2p)
     dL, dC = L2 - L1, C2p - C1p
     both = C1p * C2p != 0
-    dh = h2 - h1; dh = np.where(dh > 180, dh - 360, np.where(dh < -180, dh + 360, dh)); dh = np.where(both, dh, 0)
-    dH = 2 * np.sqrt(C1p * C2p) * np.sin(dh / 2 * rad)
+    dh = 0.0
+    if both:
+        dh = h2 - h1
+        if dh > 180: dh -= 360
+        elif dh < -180: dh += 360
+    dH = 2 * math.sqrt(C1p * C2p) * math.sin(dh / 2 * rad)
     Lm, Cmp = (L1 + L2) / 2, (C1p + C2p) / 2
-    hs = h1 + h2
-    hm = np.where(~both, hs, np.where(np.abs(h1 - h2) > 180, np.where(hs < 360, (hs + 360) / 2, (hs - 360) / 2), hs / 2))
-    T = 1 - 0.17 * np.cos((hm - 30) * rad) + 0.24 * np.cos(2 * hm * rad) + 0.32 * np.cos((3 * hm + 6) * rad) - 0.2 * np.cos((4 * hm - 63) * rad)
-    dT = 30 * np.exp(-(((hm - 275) / 25) ** 2)); Rc = 2 * np.sqrt(Cmp ** 7 / (Cmp ** 7 + 25.0 ** 7))
-    SL = 1 + 0.015 * (Lm - 50) ** 2 / np.sqrt(20 + (Lm - 50) ** 2); SC = 1 + 0.045 * Cmp; SH = 1 + 0.015 * Cmp * T
-    RT = -np.sin(2 * dT * rad) * Rc
-    return np.sqrt((dL / SL) ** 2 + (dC / SC) ** 2 + (dH / SH) ** 2 + RT * (dC / SC) * (dH / SH))
+    hm = h1 + h2
+    if both:
+        if abs(h1 - h2) > 180: hm = (h1 + h2 + 360) / 2 if h1 + h2 < 360 else (h1 + h2 - 360) / 2
+        else: hm = (h1 + h2) / 2
+    T = 1 - 0.17 * math.cos((hm - 30) * rad) + 0.24 * math.cos(2 * hm * rad) + 0.32 * math.cos((3 * hm + 6) * rad) - 0.2 * math.cos((4 * hm - 63) * rad)
+    dT = 30 * math.exp(-(((hm - 275) / 25) ** 2)); Rc = 2 * math.sqrt(Cmp ** 7 / (Cmp ** 7 + 25.0 ** 7))
+    SL = 1 + 0.015 * (Lm - 50) ** 2 / math.sqrt(20 + (Lm - 50) ** 2); SC = 1 + 0.045 * Cmp; SH = 1 + 0.015 * Cmp * T
+    RT = -math.sin(2 * dT * rad) * Rc
+    return math.sqrt((dL / SL) ** 2 + (dC / SC) ** 2 + (dH / SH) ** 2 + RT * (dC / SC) * (dH / SH))
+
+
+def seam_codes(light, flat):
+    """A render's shade S = light / flat laid on SEAM_BASE_SRGB, as 8-bit sRGB codes
+    packed into one int64 per pixel (r << 16 | g << 8 | b): arithmetic and a threshold
+    table built with Python's math (no shoulder), as a tile's colours are made."""
+    base = np.array([srgb_to_lin(v / 255) for v in SEAM_BASE_SRGB], dtype=np.float64)
+    lin = np.clip(base * (np.asarray(light).astype(np.float64) / np.asarray(flat, dtype=np.float64)), 0, 1)
+    c = lin_to_codes(lin, np.asarray(out_thresholds(1.0), dtype=np.float64)).astype(np.int64)
+    return ((c[..., 0] << 16) | (c[..., 1] << 8) | c[..., 2]).reshape(-1)
 
 
 def seam_figure(light_a, light_b, flat):
     """CIEDE2000 between two renders of the same pixels, each shade S = light / flat
-    laid on SEAM_BASE_SRGB: {p999, max, px}, rounded to SEAM_DIGITS."""
-    base = np.array([srgb_to_lin(v / 255) for v in SEAM_BASE_SRGB], dtype=np.float64)
-    flat = np.asarray(flat, dtype=np.float64)
+    laid on SEAM_BASE_SRGB as an 8-bit colour: {p999, max, px}, rounded to SEAM_DIGITS.
+    Same on every machine (C11): the arrays meet only arithmetic, a threshold table
+    and integer sorting; CIEDE2000 runs with Python's math once for each distinct
+    pair of colours, in sorted order."""
+    pairs, inv = np.unique((seam_codes(light_a, flat) << 24) | seam_codes(light_b, flat), return_inverse=True)
+    labs = {}
 
-    def lab(light):
-        lin = np.clip(base * (light.astype(np.float64) / flat), 0, 1)
-        srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
-        return srgb01_to_lab(srgb)
-    de = ciede2000(lab(light_a), lab(light_b)).reshape(-1)
+    def lab(k):
+        if k not in labs: labs[k] = code_lab((k >> 16, (k >> 8) & 255, k & 255))
+        return labs[k]
+    de = np.array([ciede2000(lab(p >> 24), lab(p & 0xFFFFFF)) for p in pairs.tolist()], dtype=np.float64)[inv]
     return {'p999': round(float(np.percentile(de, SEAM_PERCENTILE)), SEAM_DIGITS),
             'max': round(float(de.max()), SEAM_DIGITS), 'px': int(de.size)}
 
@@ -579,7 +607,9 @@ def _read(p):
 def pyramid(ctx):
     """pyramid (C5.13): the tiles from the windows' zoom zw down to zoom 7, from the
     windows' integer sums (low_zoom 'render': the low windows, z8 and z7; 'halve':
-    the fine windows, z11 to z7). A missing window counts as zeros."""
+    the fine windows, z11 to z7). A missing window counts as zeros: a dry one always,
+    and in a pilot (ctx.box set) also a wet one the pilot did not compose, which the
+    info lists as missing_windows. In a whole build a wet window's missing sums stop it."""
     cfg = ctx.cfg
     L = C.level('low' if cfg['low_zoom'] == 'render' else 'fine')
     zw = L.zw
@@ -588,13 +618,17 @@ def pyramid(ctx):
     tw = TileWriter(ctx, cfg['webp'])
     outputs = {}
     ext = [None]
+    missing = []
     T = C.TILE
 
     def node(zz, X, Y):
         if (X, Y) not in have[zz]: return None
         if zz == zw:
             p = ctx.path(C.sums_path(L, zw, X, Y))
-            if not os.path.exists(p): raise C.BuildStop(C.EXIT_MISSING, f'{p} is missing: run build again (compose comes before pyramid)')
+            if not os.path.exists(p):
+                if ctx.box is not None:
+                    missing.append([X, Y]); return None       # a pilot: a wet window outside the box counts as zeros
+                raise C.BuildStop(C.EXIT_MISSING, f'{p} is missing: run build again (compose comes before pyramid)')
             s = C.load_arrays(p)
             # n is written as a 0-d array; C.save_arrays (np.ascontiguousarray) stores it as shape (1,).
             if s['n'].size != 1 or s['n'].item() != 64 or s['sa'].shape != (T, T): raise ValueError(f'sums of window {X},{Y} are not a 512 px tile of n 64')
@@ -626,5 +660,7 @@ def pyramid(ctx):
                     stale.append((zz, int(xs), int(fn[:-5])))
     cleared = tw.clear(stale)
     outputs.update(tw.outputs)
-    return {'outputs': outputs, 'info': {'level': L.name, 'zooms': [C.MIN_ZOOM, zw], 'windows': len(wins),
-                                         'extremes': ext[0], 'cleared_tiles': cleared, **tw.info()}}
+    info = {'level': L.name, 'zooms': [C.MIN_ZOOM, zw], 'windows': len(wins),
+            'extremes': ext[0], 'cleared_tiles': cleared, **tw.info()}
+    if missing: info['missing_windows'] = C.yx_sorted(missing)
+    return {'outputs': outputs, 'info': info}
