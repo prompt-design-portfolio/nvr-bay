@@ -9,6 +9,7 @@
 // the repository's own from update 2026-12-19T12:30, kept frozen in
 // tests/fixtures/visual-2026-12-19 (made by freeze.mjs), so a later update
 // does not move a line of text and fail the comparison.
+import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +50,45 @@ export const TEXT_ARGS = ['--font-render-hinting=none', '--disable-lcd-text', '-
 export const launchChromium = (chromium, { args = [] } = {}) => chromium.launch({ args: [...GL_ARGS, ...TEXT_ARGS, ...args] });
 
 // The server with the frozen data and the saved forecast over a working tree's site/.
-export const serveFixtures = (root = REPO, extra = {}) => startServer({ root, snap: DATA, overlays: [{ prefix: '/map/fc/', dir: FC }], ...extra });
+// seafloor: a folder shaped like site/map/seafloor/ (a test fixture, or a
+// build's staged out/ folder) served at /map/seafloor/ in its place.
+export const serveFixtures = (root = REPO, { seafloor = null, ...extra } = {}) => {
+  const o = { root, snap: DATA, overlays: [{ prefix: '/map/fc/', dir: FC }], ...extra };
+  if (seafloor) o.overlays = [...o.overlays, { prefix: '/map/seafloor/', dir: seafloor }];
+  return startServer(o);
+};
+
+// ---------- the seafloor's test fixture (tools/relief/pack.py) ----------
+// The folder the seafloor tests serve at /map/seafloor/: SEAFLOOR_FIXTURE
+// (a folder, or 'site' for the site's own site/map/seafloor/), else the newest
+// real cut (tests/fixtures/seafloor-<date>/, pack.py fixture), else the stub
+// (tests/fixtures/seafloor-stub/, pack.py stub: the depth tiles through the
+// seafloor's colours, no light, so the shore and colour pictures are not the
+// seafloor's). { dir (null for 'site'), label, manifest, kind: 'stub' | 'cut' | 'site' | ... }.
+export const SEAFLOOR_FIXTURES = path.join(REPO, 'tests', 'fixtures');
+export function seafloorFixture(want = process.env.SEAFLOOR_FIXTURE || '') {
+  const read = dir => JSON.parse(fs.readFileSync(path.join(dir, 'seafloor.json'), 'utf8'));
+  if (want === 'site') {
+    const dir = path.join(REPO, 'site', 'map', 'seafloor');
+    return { dir: null, label: 'site/map/seafloor', manifest: read(dir), kind: 'site' };
+  }
+  let dir = want ? path.resolve(want) : null;
+  if (!dir) {
+    const cuts = fs.readdirSync(SEAFLOOR_FIXTURES).filter(n => /^seafloor-\d{4}-\d{2}-\d{2}$/.test(n) && fs.existsSync(path.join(SEAFLOOR_FIXTURES, n, 'seafloor.json'))).sort();
+    dir = path.join(SEAFLOOR_FIXTURES, cuts.at(-1) || 'seafloor-stub');
+  }
+  const manifest = read(dir);
+  return { dir, label: path.relative(REPO, dir) || dir, manifest, kind: manifest.fixture?.kind || 'build' };
+}
+
+// A query with quality flags switched off (?fx=-a,-b), kept in one fx
+// parameter (quality.js reads only the first): fxOff('quality=high&fx=-camera', 'seafloor').
+export function fxOff(query, ...flags) {
+  const q = new URLSearchParams(query), have = (q.get('fx') || '').split(',').map(s => s.trim()).filter(Boolean);
+  for (const f of flags) if (!have.includes(`-${f}`)) have.push(`-${f}`);
+  q.set('fx', have.join(','));
+  return q.toString().replace(/%2C/g, ',');
+}
 
 // A phone's browser context. clock: 'install' is Playwright's clock (as the
 // forecast tests use it), 'shim' moves only Date (the page's own animation
@@ -104,6 +143,46 @@ export async function settle(page, { quiet = 600, max = SETTLE_MS } = {}) {
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.waitForTimeout(250);
   return ms;
+}
+
+// ---------- the High tier's extras ----------
+// The pictures the High tier adds after the first view, each loaded and
+// faded in on its own time: the sharp satellite copy (imagery.js), the depth
+// shading (depth.js), the crisp shoreline (shore.js) and the sculpted
+// seafloor (seafloor.js). Each is done when it is shown, has failed, or is
+// off because this visit does not want it (Standard, ?fx=-flag, save-data, a
+// step down, a 1x screen for the sharp copy). An extra this page does not
+// have (an older working tree) counts as done.
+export const HIGH_EXTRAS = ['imagery', 'depth', 'shore', 'seafloor'];
+const HIGH_DONE = () => {
+  const q = window.nvrQuality, i = q?.imagery?.(), d = q?.depth?.(), s = q?.shore?.(), f = q?.seafloor?.();
+  const g = s ? Object.values(s.groups || {}) : [];
+  const done = {
+    imagery: !i || (i.wantHd ? i.hd === 'shown' : i.hd === 'off'),
+    depth: !d || (d.want ? d.state === 'shown' || d.state === 'failed' : d.state === 'off'),
+    shore: !s || (s.want ? s.settled && g.length > 0 && g.every(x => /^shown/.test(x)) : g.length === 0),
+    seafloor: !f || (f.want ? f.state === 'shown' || f.state === 'failed' : f.state === 'off'),
+  };
+  return { done, states: { imagery: i?.hd ?? null, depth: d?.state ?? null, shore: s ? (s.settled ? g.join(',') || 'none' : 'unsettled') : null, seafloor: f?.state ?? null } };
+};
+// Each extra's state now: { done: { imagery: true, ... }, states: { imagery: 'shown', ... } }.
+export const highState = page => page.evaluate(HIGH_DONE);
+// Until every extra is done and the map is still again (settle), so a
+// picture of the map is not taken in the middle of a fade-in. The time it
+// took in ms, or -1 if an extra was not done within `max` (page.highPending
+// then names it and its state).
+export async function highSettled(page, { max = SETTLE_MS, quiet = 600 } = {}) {
+  const t0 = Date.now();
+  page.highPending = [];
+  while (true) {
+    const { done, states } = await page.evaluate(HIGH_DONE);
+    page.highPending = Object.keys(done).filter(k => !done[k]).map(k => `${k} ${states[k]}`);
+    if (!page.highPending.length) break;
+    if (Date.now() - t0 >= max) return -1;
+    await page.waitForTimeout(100);
+  }
+  const left = Math.max(1000, max - (Date.now() - t0));
+  return (await settle(page, { quiet, max: left })) < 0 ? -1 : Date.now() - t0;
 }
 
 // The page's own ways to the views, layers and backgrounds.
