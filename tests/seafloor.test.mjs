@@ -10,7 +10,7 @@
 // tests/depth.test.mjs. Needs no Python and no browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib';
+import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import v8 from 'node:v8'; import vm from 'node:vm';
 import {
   createSeafloor, route, SEAFLOOR_SOURCE, SEAFLOOR_LAYER, SEAFLOOR_FADE_MS, SEAFLOOR_PROTOCOL, SEAFLOOR_ATTRIBUTION, SEAFLOOR_EMPTY_PNG,
 } from '../site/map/seafloor.js';
@@ -241,6 +241,55 @@ test('a step-down while the list or the top file\'s header is on its way adds no
   const c = await started({ fetchJson: () => late.promise });
   c.q.set({}); late.reject(new Error('offline')); await tick();
   assert.equal(c.s.state().state, 'off');
+});
+
+// A full garbage collection, for the test below: node --test runs without
+// --expose-gc, so the flag is set here and gc() taken from a fresh context.
+const fullGc = (() => {
+  try { v8.setFlagsFromString('--expose-gc'); return vm.runInNewContext('gc'); } catch { return null; }
+})();
+
+test('taken away by a step-down or a failure, it lets go of every file it opened, while a tile read on its way still finishes', { skip: !fullGc && 'no gc() in this Node' }, async () => {
+  const mf = example(), [top, b1, b2] = mf.files.map(f => f.name);
+  // Stand-in files, each watched with a WeakRef; a z13 read waits on `slow`,
+  // so one can be on its way when the seafloor goes.
+  const watched = opts => {
+    const files = fakeFiles(opts), refs = [], slow = deferred();
+    class Watched extends files.PMTiles {
+      constructor(url) { super(url); refs.push(new WeakRef(this)); }
+      async getZxy(z, x, y, signal) { if (z === 13) await slow.promise; return super.getZxy(z, x, y, signal); }
+    }
+    return { files: { ...files, PMTiles: Watched }, refs, slow };
+  };
+  const alive = async refs => { for (let i = 0; i < 4; i++) { fullGc(); await tick(10); } return refs.filter(r => r.deref()).length; };
+
+  // A step-down once shown, with the top file and two bands open.
+  {
+    const { files, refs, slow } = watched({ tiles: new Map([['8/72/97', [1]], ['12/1150/1554', [2]], ['13/2300/3150', [3, 4]]]) });
+    const { m, q, s, ask } = await started({ files });
+    tilesIn(m); await tick(100); assert.equal(s.state().state, 'shown');
+    await ask(tileUrl(8, 72, 97)); await ask(tileUrl(12, 1150, 1554));
+    const onItsWay = ask(tileUrl(13, 2300, 3150)); await tick();
+    assert.deepEqual(files.opened(), [top, b1, b2]);
+    assert.equal(await alive(refs), 3, 'while shown, each opened file is kept for the next tile');
+    q.set({}); await tick(100);
+    assert.equal(s.state().state, 'off'); assert.equal(m.getSource(SRC), undefined);
+    slow.resolve();
+    assert.deepEqual([...new Uint8Array((await onItsWay).data)], [3, 4], 'the read on its way still answers');
+    assert.equal(await alive(refs), 0, 'after the step-down no opened file is held');
+    assert.deepEqual(s.state().files, [top, b1, b2], 'state() still lists the files that were opened');
+  }
+  // A band whose header fails: the top file and that band are let go too.
+  {
+    const { files, refs } = watched({ tiles: new Map([['8/72/97', [1]]]), badHeader: new Set([b2]) });
+    const { m, s, ask } = await started({ files });
+    tilesIn(m); await tick(100);
+    await ask(tileUrl(8, 72, 97));
+    await assert.rejects(ask(tileUrl(13, 2300, 3150)), /404/);
+    assert.equal(s.state().state, 'failed');
+    assert.deepEqual(files.opened(), [top, b2]);
+    assert.equal(await alive(refs), 0, 'after a failure no opened file is held');
+  }
 });
 
 // ---------- backgrounds ----------

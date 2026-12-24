@@ -117,10 +117,16 @@ export function createSeafloor({
     m.setPaintProperty(SEAFLOOR_LAYER, 'raster-opacity', v);
     opacity = v;
   }
+  // Taken away, it is not added again on this visit, but the protocol stays
+  // registered for the page's life: let go of the opened files, their headers
+  // and their directories, so a step-down really lightens the phone. A tile
+  // read still on its way keeps its own file; with the source gone the map
+  // asks for no more.
   function remove(m) {
     if (m?.getLayer(SEAFLOOR_LAYER)) m.removeLayer(SEAFLOOR_LAYER);
     if (m?.getSource(SEAFLOOR_SOURCE)) m.removeSource(SEAFLOOR_SOURCE);
     opacity = 0; faded = false;
+    opened.clear();
   }
 
   // A file of the list, opened once: its header read, then its tiles.
