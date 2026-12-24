@@ -256,7 +256,7 @@ are relative to it; `C.<name>_path(...)` gives each. `<level>` is `fine` or
 | `tiles/<z>/<x>/<y>.webp` | map tiles (C5.13) | compose, pyramid (P8) | yes |
 | `out/seafloor/`, `out/sources.json`, `out/build.json` | the staged archives, manifest and records (C7) | pack (P9) | yes |
 | `done/<step>/<unit>.json` | one record per finished unit (C5.14) | runner (P10) | yes |
-| `run/hosts.json`, `run/verify.json`, `run/pilot.json` | machines seen, verify results, pilot box | runner (P10) | yes |
+| `run/hosts.json`, `run/verify.json`, `run/pilot.json`, `run/shard.json`, `run/last.json`, `run/runner.lock` | machines seen (and `host_change`), verify results, pilot box, a shard's rows and edge renders, how the last build ended, one runner at a time | runner (P10) | yes |
 | `log/build.log` | the log | runner (P10) | yes |
 | `tmp/` | scratch (Blender files, `.part` files); emptied at every start | anyone | no |
 | `STOP` | an operator's request to stop after the unit in hand | the operator | removed at start |
@@ -754,10 +754,11 @@ takes `--config PATH` (default `tools/relief/config.json`), `--work DIR`
 | `fetch` | `--from DIR`, `--offline` | move files from `DIR` (same disk) into the cache with `mv`, check each GeoTIFF and RAT against the lock, download what is missing or wrong to `.part`, check, move into place; a file NOAA has replaced stops with "run lock" |
 | `check` | | check the cache against the lock and run the licence gate; print the tally; write nothing |
 | `build` | `--offline`, `--max-hours H`, `--until STEP`, `--rows A:B`, `--box W,S,E,N`, `--jobs N`, `--accept-host-change` | run every unit not yet done, in `C.STEPS` order, through `pack` (staged in `out/`) |
-| `verify` | | pack again, prep `verify.prep_windows` windows with twice the halo and shifted by one, re-render `verify.render_windows` windows and their ring (at most `verify.max_blocks` blocks) and recompose; every byte must match; result in `run/verify.json` |
+| `verify` | | pack again, prep `verify.prep_windows` windows with twice the halo and shifted by one, re-render `verify.render_windows` windows and their ring (at most `verify.max_blocks` blocks) and recompose; every byte must match; result in `run/verify.json`. The halo and shift check is `prep.windows_agree(ctx, level, z, x, y)`, returning `{"agree": true or false, ...}` (P6; noted as not run while prep.py has none) |
 | `status` | `--json` | blocks done, blocks left, time left, why it last stopped |
 | `publish` | | `pack.publish` (C7) |
-| `clean` | `--all` | remove `tmp/` and the lights and prep files no unit still needs; `--all` also removes everything but `done/`, `bundle/` and `out/` |
+| `clean` | `--all` | remove `tmp/` and the lights and prep files no unit still needs; `--all` also removes everything but `done/`, `bundle/`, `out/`, `run/`, `log/` and `grid/` |
+| `shards` | `SHARD...` | compare the edge block rows of shards (each a work folder or its `run/shard.json`): exit 0 if every block two shards rendered is the same, 1 if not |
 
 - `--until STEP`: stop when every unit of STEP is done. `--rows A:B`: a shard
   of whole bands (z10 rows A to B); it renders one block row past each edge,
