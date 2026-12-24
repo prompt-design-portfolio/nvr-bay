@@ -157,11 +157,28 @@ test('a step down takes it away (the module listens to the tier map.js passes it
 });
 
 test('map.js starts it, passes it each background and each forecast change, and gives its state to the tests', () => {
-  assert.match(JS, /map\.on\('load', \(\) => \{\s*applyBase\(base\);[^\n]*\n[^\n]*\n\s*QUALITY\.start\(map\); imagery\.start\(\); depthShade\.start\(\); shore\.start\(\); seafloor\.start\(\);/);
+  // The order matters, not the lines between: comments may come and go.
+  const onLoad = piece("map.on('load', () => {", '\n  });\n');
+  assert.match(onLoad, /^map\.on\('load', \(\) => \{\s*applyBase\(base\);/);
+  assert.match(onLoad, /QUALITY\.start\(map\); imagery\.start\(\); depthShade\.start\(\); shore\.start\(\); seafloor\.start\(\);/);
+  assert.ok(onLoad.indexOf('applyBase(base);') < onLoad.indexOf('seafloor.start();'), 'the background is set before the seafloor starts');
   const applyBase = piece('function applyBase(b) {', '\n}\n');
   assert.match(applyBase, /depthShade\.applyBase\(b\); shore\.applyBase\(b\); seafloor\.applyBase\(b\);/);
-  // forecast.js calls barChanged once a layer is on and once it is off (setLayer).
+  // forecast.js calls barChanged once a layer is on and once it is off
+  // (setLayer), each time after `active` is set, so fc.active() is current.
   assert.match(JS, /barChanged: \(\) => \{ seafloor\.forecast\(\);/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'site/map/forecast.js'), 'utf8'), /active = id; [^\n]*\n[^\n]*\n[^\n]*\n\s*document\.body\.classList\.add\('fc-on'\); deps\.barChanged\?\.\(\);/);
+  const FC = fs.readFileSync(path.join(ROOT, 'site/map/forecast.js'), 'utf8');
+  const s = FC.indexOf('async function setLayer(id, on) {'), e = FC.indexOf('\n  function ', s + 1);
+  assert.ok(s >= 0 && e > s, 'forecast.js has setLayer');
+  const setLayer = FC.slice(s, e), split = setLayer.indexOf('} else if (active === id) {');
+  assert.ok(split > 0, 'setLayer has its on and off branches');
+  const onBranch = setLayer.slice(0, split), offBranch = setLayer.slice(split);
+  const inOrder = (src, ...parts) => {
+    let at = -1;
+    for (const p of parts) { const i = src.indexOf(p, at + 1); if (i < 0) return false; at = i; }
+    return true;
+  };
+  assert.ok(inOrder(onBranch, 'active = id;', 'deps.barChanged?.();', 'await loadMeta()'), 'on: active is set, then barChanged, before the forecast loads');
+  assert.ok(inOrder(offBranch, 'active = null;', 'deps.barChanged?.();'), 'off: active is cleared, then barChanged');
   assert.match(JS, /window\.nvrQuality = \{[^\n]*seafloor: \(\) => seafloor\.state\(\)/);
 });
