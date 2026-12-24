@@ -9,7 +9,10 @@ import importlib.util
 import json
 import math
 import os
+import stat
+import sys
 import tempfile
+import time
 import unittest
 
 import contract as C
@@ -147,11 +150,63 @@ class Layout(unittest.TestCase):
         core = lay['core']
         # The low prep reaches 64 px south-east; the 5 x 5 rim needs 2 of them.
         self.assertEqual((core[0] - lay['fine'][0], lay['fine'][2] - core[2]), (64, 62))
+        # The trim is recorded: the layout, each block's info and the scene's info carry the reach.
+        cfg = config()
+        self.assertEqual(lay['fine_reach_px'], [64, 62])
+        self.assertEqual(H.fine_reach_px(cfg, 'low'), (64, 62))
+        self.assertEqual(H.fine_reach_px(cfg, 'fine'), (160, 64))
+        for lvl, xy in (('fine', FINE_BLOCK), ('low', LOW_BLOCK)):
+            prep = synth_prep(cfg, lvl, *C.window_of_block(*xy), kind='flat')
+            _, info = H.block_meshes(cfg, lvl, *xy, prep, synth_coarse(cfg, lvl, *xy), 256)
+            self.assertEqual(info['fine_reach_px'], list(H.fine_reach_px(cfg, lvl)))
 
     def test_too_small_a_reach_is_refused(self):
         cfg = config(); cfg['mesh']['fine_min_px'] = 64; cfg['mesh']['feather_px'] = 70
         with self.assertRaises(C.BuildStop) as e: H.layout(cfg, 'low', *LOW_BLOCK, 192)
         self.assertEqual(e.exception.code, C.EXIT_USAGE)
+
+
+@need_numpy
+class Settings(unittest.TestCase):
+    """Settings the schema accepts but that would give wrong geometry stop the build (exit 2)."""
+
+    def refused(self, cfg, *calls):
+        self.assertEqual(C.validate_config(dict(C.load_config(), relief=cfg['relief'], sun=cfg['sun'])), [],
+                         'the schema accepts it (else this test checks nothing)')
+        msgs = []
+        for call in calls:
+            with self.assertRaises(C.BuildStop) as e: call()
+            self.assertEqual(e.exception.code, C.EXIT_USAGE)
+            msgs.append(e.exception.message)
+        self.assertEqual(len(set(msgs)), 1)
+        return msgs[0]
+
+    def test_a_rim_wider_than_its_mean_window_is_refused(self):
+        coarse = synth_coarse(config(), 'fine', *FINE_BLOCK)
+        cfg = config(); cfg['relief']['rim_px'] = 3                # rim_mean_px 5 reaches 2 px
+        msg = self.refused(cfg, lambda: H.layout(cfg, 'fine', *FINE_BLOCK, 256),
+                           lambda: H.scene_numbers(cfg, 'fine', coarse), lambda: H.check_settings(cfg))
+        self.assertIn('relief.rim_px', msg)
+        # Why: a land pixel 3 px from water has no water in its 5 x 5 square, so it would be left out.
+        depth = np.full((11, 16), np.nan, np.float32); count = np.zeros((11, 16), np.uint8)
+        depth[:, :8] = 4.0; count[:, :8] = 16                       # water in columns 0 to 7
+        h, kept, water = H.pixel_heights(cfg, depth, count, 3, 3.7575, 'even')
+        self.assertEqual([int(c) + 3 - 7 for c in np.nonzero(kept[2] & ~water[2])[0]], [1, 2])   # not [1, 2, 3]
+        # rim_px = rim_mean_px // 2 is fine, and so is any rim in step mode (it has none).
+        cfg['relief']['rim_mean_px'] = 7; H.check_settings(cfg)
+        h, kept, water = H.pixel_heights(cfg, depth, count, 3, 3.7575, 'even')
+        self.assertEqual([int(c) + 3 - 7 for c in np.nonzero(kept[2] & ~water[2])[0]], [1, 2, 3])
+        step = config(mode='step'); step['relief']['rim_px'] = 3; H.check_settings(step)
+
+    def test_a_sun_at_the_horizon_is_refused(self):
+        coarse = synth_coarse(config(), 'fine', *FINE_BLOCK)
+        for elevation, angle in ((10.0, 30.0), (3.5, 7.0)):         # the disc's lowest edge at -5 and at 0 degrees
+            cfg = config(); cfg['sun']['elevation'] = elevation; cfg['sun']['angle'] = angle
+            msg = self.refused(cfg, lambda: H.scene_numbers(cfg, 'fine', coarse), lambda: H.sun_tan_low(cfg),
+                               lambda: H.layout(cfg, 'fine', *FINE_BLOCK, 256))
+            self.assertIn('sun.elevation', msg)
+        cfg = config(); cfg['sun']['elevation'] = 4.0; cfg['sun']['angle'] = 7.0
+        self.assertGreater(H.scene_numbers(cfg, 'fine', coarse)['l_max_m'], 0)
 
 
 @need_numpy
@@ -333,8 +388,9 @@ class Scene(unittest.TestCase):
         """scene() writes C5.8 exactly and records L_max and the host (Blender stubbed)."""
         cfg = C.config_subset(C.load_config(), C.step('scene')['reads'])
         extra = {'blender': 'test', 'oidn': 'test'}
-        saved = RB.flat_light
+        saved = RB.flat_light, RB.need_tools
         RB.flat_light = lambda ctx, level, cell: ([0.5, 0.52, 0.58], {'extra': extra})
+        RB.need_tools = lambda: dict(extra)
         try:
             with tempfile.TemporaryDirectory() as work:
                 ctx = C.Context(work=work, cache=work, cfg=cfg, log=lambda *a: None)
@@ -348,12 +404,15 @@ class Scene(unittest.TestCase):
                 self.assertEqual(res['outputs'], {rel: C.sha256_bytes(raw.encode())})
                 self.assertEqual(rec['l_max_m'], res['info']['l_max_m'])
                 self.assertAlmostEqual(rec['l_max_m'], 22 * 60 / math.tan(math.radians(28.5)), places=6)
-                self.assertEqual(res['info']['host']['libraries']['blender'], 'test')
+                # One id per machine: the runner's (C.host_fingerprint() with no extra); Blender's details beside it.
+                self.assertEqual(res['info']['host'], C.host_fingerprint())
                 self.assertRegex(res['info']['host']['id'], r'^[0-9a-f]{16}$')
+                self.assertEqual(res['info']['blender'], extra)
+                self.assertEqual(res['info']['fine_reach_px'], [160, 64])
                 json.dumps(res['info'], allow_nan=False)
                 self.assertEqual(RB.load_scene(ctx, 'fine'), rec)
         finally:
-            RB.flat_light = saved
+            RB.flat_light, RB.need_tools = saved
 
 
 @need_numpy
@@ -431,12 +490,14 @@ class Light(unittest.TestCase):
         np.testing.assert_array_equal(out[1, 1], np.float32(flat).astype(np.float16))
         np.testing.assert_allclose(out[0, 1].astype(np.float32), [0.35, 0.36, 0.39], atol=1e-3)
 
-    def test_fingerprint_holds_blender(self):
-        a = RB.fingerprint({'blender': '5.0.1', 'oidn': '2.3.3'})
-        b = RB.fingerprint({'blender': '5.0.1', 'oidn': '2.3.4'})
+    def test_host_is_the_runners_id(self):
+        """The id the runner's worker records (C.host_fingerprint() with no extra), so
+        a unit's info['host'] and its done/ record's `host` name one machine."""
+        a = RB.host()
+        self.assertEqual(a, C.host_fingerprint())
         self.assertRegex(a['id'], r'^[0-9a-f]{16}$')
-        self.assertNotEqual(a['id'], b['id'])
-        self.assertEqual(a['libraries']['oidn'], '2.3.3')
+        self.assertNotIn('blender', a['libraries'])
+        self.assertIn('bpy', a['versions'])                 # Blender's version is in the id all the same
 
     def test_settings_are_the_render_keys_only(self):
         cfg = config(threads=3, samples=7)
@@ -447,6 +508,78 @@ class Light(unittest.TestCase):
         self.assertEqual((s['sky_colour'], s['sky_strength']), ([0.35, 0.5, 0.75], 0.3))
         for k in C.step('render')['reads']: self.assertIn(k.split('.')[0], cfg)
         self.assertEqual(C.step('scene')['reads'], C.step('render')['reads'])
+
+
+@need_numpy
+class Stops(unittest.TestCase):
+    """No Blender or OpenEXR is exit 3 before any work; a hung or killed Blender is
+    exit 74; a Blender that starts and then fails is a bug. A stand-in script
+    plays Blender, so these need no bpy."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.ctx = C.Context(work=self.tmp.name, cache=self.tmp.name, cfg=config(), log=lambda *a: None)
+        saved = (RB.BLENDER_PYTHON, RB.BLENDER_TIMEOUT_S, RB.NEEDS_HERE, dict(RB._EXTRA))
+
+        def restore():
+            RB.BLENDER_PYTHON, RB.BLENDER_TIMEOUT_S, RB.NEEDS_HERE = saved[:3]
+            RB._EXTRA.clear(); RB._EXTRA.update(saved[3])
+        self.addCleanup(restore)
+        RB._EXTRA.clear()
+
+    def stand_in(self, body):
+        """A 'Python' that ignores its arguments and runs `body` (sh)."""
+        path = os.path.join(self.tmp.name, f'python-{len(os.listdir(self.tmp.name))}')
+        with open(path, 'w', encoding='utf-8') as f: f.write('#!/bin/sh\n' + body + '\n')
+        os.chmod(path, stat.S_IRWXU)
+        return path
+
+    def stop(self, call):
+        with self.assertRaises(C.BuildStop) as e: call()
+        return e.exception
+
+    def test_no_blender_stops_scene_and_render_with_exit_3(self):
+        C.save_arrays(self.ctx.path(C.COARSE_FILE), **synth_coarse(self.ctx.cfg, 'fine', *FINE_BLOCK))
+        for py in (self.stand_in('echo "No module named bpy" >&2; exit 1'), os.path.join(self.tmp.name, 'no-such-python')):
+            RB.BLENDER_PYTHON = py; RB._EXTRA.clear()
+            for call in (lambda: RB.scene(self.ctx, 'fine'), lambda: RB.render_block(self.ctx, 'fine', 13, *FINE_BLOCK)):
+                e = self.stop(call)
+                self.assertEqual(e.code, C.EXIT_MISSING, e.message)
+                self.assertIn('Blender (bpy)', e.message)
+            self.assertFalse(os.path.exists(self.ctx.path(C.scene_path('fine'))))
+
+    def test_no_openexr_stops_with_exit_3_before_blender_runs(self):
+        self.assertIn('OpenEXR', RB.NEEDS_HERE)               # it reads the render back
+        RB.NEEDS_HERE = ('numpy', 'no_such_module_for_this_test')
+        RB.BLENDER_PYTHON = self.stand_in('exit 99')          # never reached
+        e = self.stop(RB.need_tools)
+        self.assertEqual(e.code, C.EXIT_MISSING)
+        self.assertIn('no_such_module_for_this_test', e.message)
+        self.assertNotIn('v', RB._EXTRA)
+
+    def test_a_hung_blender_is_stopped_with_exit_74(self):
+        self.assertEqual(RB.BLENDER_TIMEOUT_S, 20 * 60)       # the build's limit: well inside a 2 h slice
+        RB.BLENDER_PYTHON = self.stand_in('exec sleep 60'); RB.BLENDER_TIMEOUT_S = 1
+        t0 = time.monotonic()
+        e = self.stop(lambda: RB.run_blender(self.ctx, RB.flat_arrays(3.7575), RB.blender_settings(self.ctx.cfg), 'fine/hung'))
+        self.assertLess(time.monotonic() - t0, 30)
+        self.assertEqual(e.code, C.EXIT_GUARD)
+        self.assertIn('fine/hung', e.message)
+        self.assertEqual([f for _, _, fs in os.walk(self.ctx.path(C.TMP_DIR)) for f in fs], [])
+
+    def test_a_killed_blender_stops_with_exit_74(self):
+        RB.BLENDER_PYTHON = self.stand_in('kill -9 $$')
+        e = self.stop(lambda: RB.run_blender(self.ctx, RB.flat_arrays(3.7575), RB.blender_settings(self.ctx.cfg), 'fine/killed'))
+        self.assertEqual(e.code, C.EXIT_GUARD)
+        self.assertIn('memory', e.message)
+
+    def test_a_blender_that_starts_and_fails_is_a_bug(self):
+        RB.BLENDER_PYTHON = self.stand_in('echo "Traceback: something broke" >&2; exit 1')
+        with self.assertRaises(RuntimeError) as e:
+            RB.run_blender(self.ctx, RB.flat_arrays(3.7575), RB.blender_settings(self.ctx.cfg), 'fine/broken')
+        self.assertNotIsInstance(e.exception, C.BuildStop)
+        self.assertIn('something broke', str(e.exception))
+        self.assertEqual([f for _, _, fs in os.walk(self.ctx.path(C.TMP_DIR)) for f in fs], [])
 
 
 @need_bpy
@@ -498,11 +631,14 @@ class Render(unittest.TestCase):
             json.dumps(info, allow_nan=False)
             host = info['host']
             self.assertRegex(host['id'], r'^[0-9a-f]{16}$')
-            self.assertEqual(host['id'], C.host_fingerprint(extra=info['blender'])['id'])
+            # The runner's id for this machine (its worker calls C.host_fingerprint() with no extra) ...
+            self.assertEqual(host, C.host_fingerprint())
+            self.assertTrue(host['cpu']); self.assertEqual(host['versions']['bpy'], '5.0.1')
+            # ... and Blender's own details beside it, the same as the probe's.
             for k in ('blender', 'blender_build', 'cycles_cpu', 'oidn', 'embree_sha16'):
-                self.assertTrue(host['libraries'][k], k)
-            self.assertTrue(host['cpu'])
-            self.assertEqual(host['id'], RB.fingerprint(RB.blender_extra())['id'])
+                self.assertTrue(info['blender'][k], k)
+            self.assertEqual(info['blender'], RB.blender_extra())
+        self.assertEqual(self.runs[0]['info']['fine_reach_px'], [160, 64])
         self.assertEqual(self.runs[0]['info']['l_max_m'], self.scene['info']['l_max_m'])
         with open(self.ctx.path(C.scene_path('fine')), encoding='utf-8') as f: rec = json.load(f)
         self.assertEqual(rec['l_max_m'], self.scene['info']['l_max_m'])

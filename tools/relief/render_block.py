@@ -24,12 +24,42 @@ is filled with the flat light (`light = rgb + (1 - alpha) x flat_rgb`), so a
 pixel with no floor reads as flat, unshadowed ground (shade 1), as Stage 1's
 no-land render had it, never as the sky.
 
-    python -I tools/relief/render_block.py probe   # what Blender adds to the host fingerprint
+    python -I tools/relief/render_block.py probe   # Blender's own details (info['blender'])
+
+Stops (C10): no Blender (bpy) or no OpenEXR is exit 3 before any work; a
+Blender run over BLENDER_TIMEOUT_S, or one the system kills, is exit 74 (run
+the same command again); a Blender that starts and then fails is a bug.
+
+Hand-over notes (P10, P11, P12):
+- One host id per machine: each unit's info['host'] is C.host_fingerprint()
+  with no extra, the same id the runner's worker puts in done/<step>/<unit>.json
+  `host` and uses for the host-change probe. Blender's own details (version,
+  build, Cycles' CPU kernel, OIDN, Embree's hash) are in info['blender'], for
+  build.json `hosts` if P12 wants them; the id already holds the bpy and
+  OpenEXR versions and the CPU flags, and OIDN and Embree come inside the
+  pinned bpy wheel. If P12 wants Blender's details in the id itself, the
+  worker should pass render_block.blender_extra() to C.host_fingerprint(),
+  and host() here must change with it.
+- BLENDER_TIMEOUT_S (20 minutes; a block takes about a minute) is a constant
+  here for P12 to move into the settings if wanted. Its stop is exit 74; P11
+  may add "time" to the C10 row for EXIT_GUARD.
+- At the low level the fine mesh reaches 62 px south-east of the core, not
+  mesh.fine_min_px (64): the prep reach there is 64 px and the rim's windows
+  need 2 of them (heights.fine_reach_px; recorded as info['fine_reach_px']).
+  P0 or P12 can make contract.reach_px add heights.pixel_margin so the full
+  64 px fit. mesh.fine_* are measured from the block's core, as
+  contract.reach_px measures them; P11 should say "past the core", not "past
+  the camera", in the C2 rows mesh.fine_min_px, fine_nw_m and fine_se_m.
+- heights.check_settings stops two settings the schema accepts (exit 2):
+  relief.rim_px above relief.rim_mean_px // 2 in even mode, and
+  sun.elevation - sun.angle / 2 at or below 0. P0 may add both to
+  contract.validate_config.
 """
 from __future__ import annotations
 
 import glob
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -43,7 +73,10 @@ import heights  # noqa: E402
 
 FLAT_CAMERA = 64        # the flat reference: a 64 x 64 camera ...
 FLAT_PAD = 16           # ... over a flat floor 16 px wider on every side (as Stage 1)
-BLENDER_TIMEOUT_S = 3 * 3600  # one block takes about a minute; this only catches a hung process
+BLENDER_TIMEOUT_S = 20 * 60   # one block takes about a minute; this catches a hung Blender well inside a 2 h slice
+PROBE_TIMEOUT_S = 300         # the probe takes about a second
+BLENDER_PYTHON = None         # the Python that runs Blender: None is this one (sys.executable); tests point it elsewhere
+NEEDS_HERE = ('numpy', 'OpenEXR')  # what this process needs besides Blender (OpenEXR reads the render back)
 INFO_TAG = 'NVRBLENDER '
 COVERED = 1 - 1e-6      # alpha at or above this: the floor covers the pixel
 
@@ -86,10 +119,15 @@ def read_exr(path: str):
     raise C.BuildStop(C.EXIT_CHECK, f'no RGBA Combined pass in {path}')
 
 
+def _python() -> str:
+    return BLENDER_PYTHON or sys.executable
+
+
 def run_blender(ctx, arrays: dict, settings: dict, tag: str):
     """Render one heights file (C5.9) in its own Blender process. Returns
     (rgba float32 H x W x 4, what Blender reported). Its files in tmp/ are
-    removed whatever happens."""
+    removed whatever happens. A run over BLENDER_TIMEOUT_S, or one the system
+    kills, stops the build (exit 74); a Blender that fails on its own is a bug."""
     import numpy as np  # noqa: F401
     base = ctx.path(f'{C.TMP_DIR}/render/{tag}')
     hpath = ctx.path(arrays.pop('_path')) if '_path' in arrays else base + '.npz'
@@ -99,13 +137,25 @@ def run_blender(ctx, arrays: dict, settings: dict, tag: str):
     try:
         C.save_arrays(hpath, **arrays)
         C.write_json(spath, settings)
-        cmd = [sys.executable, '-I', os.path.abspath(__file__), 'blender', hpath, spath, exr]
-        p = subprocess.Popen(cmd, env=child_env(ctx), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        cmd = [_python(), '-I', os.path.abspath(__file__), 'blender', hpath, spath, exr]
+        try:
+            p = subprocess.Popen(cmd, env=child_env(ctx), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except OSError as e:
+            raise C.BuildStop(C.EXIT_MISSING, f'Blender cannot be started ({e}): run with the build\'s own Python, which has '
+                                              'the packages in tools/relief/requirements.txt') from None
         try:
             out, err = p.communicate(timeout=BLENDER_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            p.kill(); p.communicate()
+            raise C.BuildStop(C.EXIT_GUARD, f'Blender took over {BLENDER_TIMEOUT_S / 60:g} minutes on {tag} (a block takes about '
+                                            'a minute), so it was stopped: check that nothing else is loading the machine, '
+                                            'then run the same command again to render it again') from None
         except BaseException:
             p.kill(); p.communicate()
             raise
+        if p.returncode < 0:
+            raise C.BuildStop(C.EXIT_GUARD, f'Blender was killed by the system on {tag} (signal {-p.returncode}), most likely '
+                                            'for want of memory: make room, then run the same command again')
         lines = [ln for ln in out.splitlines() if ln.startswith(INFO_TAG)]
         if p.returncode != 0 or not lines or not os.path.exists(exr):
             raise RuntimeError(f'Blender failed on {tag} (exit {p.returncode}):\n{out[-3000:]}\n{err[-3000:]}')
@@ -122,24 +172,45 @@ _EXTRA = {}
 
 
 def blender_extra() -> dict:
-    """What only Blender knows for C.host_fingerprint(extra): its version and
-    build, Cycles' CPU kernel, the OpenImageDenoise version and Embree's
-    library hash. Asked once per process from a short Blender run."""
+    """Blender's own details: its version and build, Cycles' CPU kernel, the
+    OpenImageDenoise version and Embree's library hash (each unit's
+    info['blender']). Asked once per process from a short Blender run, which
+    also proves Blender starts: if it does not, the build stops with exit 3."""
     if 'v' not in _EXTRA:
         env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
         env.update(C.DETERMINISTIC_ENV)
-        p = subprocess.run([sys.executable, '-I', os.path.abspath(__file__), 'probe'], env=env,
-                           capture_output=True, text=True, timeout=600)
+        fix = 'run with the build\'s own Python, which has the packages in tools/relief/requirements.txt'
+        try:
+            p = subprocess.run([_python(), '-I', os.path.abspath(__file__), 'probe'], env=env,
+                               capture_output=True, text=True, timeout=PROBE_TIMEOUT_S)
+        except OSError as e:
+            raise C.BuildStop(C.EXIT_MISSING, f'Blender (bpy) cannot be started ({e}): {fix}') from None
+        except subprocess.TimeoutExpired:
+            raise C.BuildStop(C.EXIT_GUARD, f'Blender (bpy) did not answer within {PROBE_TIMEOUT_S} s (it takes about a '
+                                            'second): check that nothing else is loading the machine, then run the same '
+                                            'command again') from None
         lines = [ln for ln in p.stdout.splitlines() if ln.startswith(INFO_TAG)]
         if p.returncode != 0 or not lines:
-            raise C.BuildStop(C.EXIT_MISSING, f'Blender (bpy) does not start: install the pinned requirements.\n{p.stderr[-2000:]}')
+            raise C.BuildStop(C.EXIT_MISSING, f'Blender (bpy) does not start: {fix}.\n{p.stderr[-2000:]}')
         _EXTRA['v'] = json.loads(lines[-1][len(INFO_TAG):])
     return dict(_EXTRA['v'])
 
 
-def fingerprint(extra: dict) -> dict:
-    """The host fingerprint with Blender's part (C.host_fingerprint)."""
-    return C.host_fingerprint(extra=extra)
+def need_tools() -> dict:
+    """Stop with exit 3 before any work if this Python lacks a package the
+    step needs (NEEDS_HERE) or Blender does not start. Returns blender_extra()."""
+    for mod in NEEDS_HERE:
+        if importlib.util.find_spec(mod) is None:
+            raise C.BuildStop(C.EXIT_MISSING, f'the {mod} package is not installed in this Python: run with the build\'s own '
+                                              'Python, which has the packages in tools/relief/requirements.txt')
+    return blender_extra()
+
+
+def host() -> dict:
+    """This machine's fingerprint: C.host_fingerprint() with no extra, the id
+    the runner records for the unit (done/ `host`) and probes on. Blender's
+    own details go beside it in info['blender']."""
+    return C.host_fingerprint()
 
 
 # --- The scene step (C5.8) ---------------------------------------------------------------------
@@ -172,19 +243,26 @@ def flat_light(ctx, level: str, cell: float):
 def scene(ctx, level: str) -> dict:
     """scene/<level>.json: the flat light, the deepest depth, L_max and ring 3's reach."""
     L = C.level(level)
+    heights.check_settings(ctx.cfg)
+    need_tools()
     coarse = C.load_arrays(ctx.path(C.COARSE_FILE))
     nums = heights.scene_numbers(ctx.cfg, L, coarse)
     del coarse
+    reach = list(heights.fine_reach_px(ctx.cfg, L))
     t0 = time.time()
     flat, binfo = flat_light(ctx, L.name, nums['cell_m'])
     ctx.log(f'scene {L.name}: flat light {[round(v, 4) for v in flat]}, L_max {nums["l_max_m"]:.0f} m '
             f'({nums["ring3_px"]} px), {time.time() - t0:.1f} s')
+    short = ctx.cfg['mesh']['fine_min_px']
+    if min(reach) < short:
+        ctx.log(f'scene {L.name}: the fine mesh reaches {reach[0]} px north-west and {reach[1]} px south-east of each core, '
+                f'below mesh.fine_min_px ({short}): the prep reach leaves no more room (recorded as fine_reach_px)')
     rec = {'format': C.FORMAT, 'level': L.name, 'cell_m': nums['cell_m'], 'flat_rgb': flat,
            'deepest_m': nums['deepest_m'], 'l_max_m': nums['l_max_m'], 'ring3_px': nums['ring3_px']}
     rel = C.scene_path(L)
     sha = C.write_json(ctx.path(rel), rec)
     info = {'flat_rgb': flat, 'deepest_m': nums['deepest_m'], 'l_max_m': nums['l_max_m'], 'ring3_px': nums['ring3_px'],
-            'cell_m': nums['cell_m'], 'blender': binfo['extra'], 'host': fingerprint(binfo['extra'])}
+            'cell_m': nums['cell_m'], 'fine_reach_px': reach, 'blender': binfo['extra'], 'host': host()}
     return {'outputs': {rel: sha}, 'info': info}
 
 
@@ -213,6 +291,8 @@ def render_block(ctx, level: str, z: int, x: int, y: int) -> dict:
     import numpy as np
     L = C.level(level)
     if z != L.zb: raise C.BuildStop(C.EXIT_USAGE, f'a {L.name} block is a zoom {L.zb} tile, not zoom {z}')
+    heights.check_settings(ctx.cfg)
+    need_tools()
     sc = load_scene(ctx, L.name)
     wx, wy = C.window_of_block(x, y)
     prep = C.load_arrays(ctx.path(C.prep_path(L, L.zw, wx, wy)))
@@ -238,16 +318,16 @@ def render_block(ctx, level: str, z: int, x: int, y: int) -> dict:
             f'{time.time() - t0:.1f} s in all')
     info = {'l_max_m': sc['l_max_m'], 'ring3_px': sc['ring3_px'], 'past_ring2': minfo['past_ring2'],
             'ring3_cells_past_ring2': minfo['ring3_cells_past_ring2'], 'mode': minfo['mode'],
-            'meshes': {m: minfo[m] for m in heights.MESHES},
+            'meshes': {m: minfo[m] for m in heights.MESHES}, 'fine_reach_px': minfo['fine_reach_px'],
             'shown_px': int(shown.sum()), 'shown_bare_px': int((shown & bare).sum()), 'bare_px': int(bare.sum()),
-            'blender': binfo['extra'], 'host': fingerprint(binfo['extra'])}
+            'blender': binfo['extra'], 'host': host()}
     return {'outputs': {rel: sha}, 'info': info}
 
 
 # --- The Blender side (run as `python -I render_block.py blender ...`) -------------------------------------
 
 def _extra(bpy) -> dict:
-    """Blender's part of the host fingerprint."""
+    """Blender's own details (info['blender'])."""
     import _cycles
     root = os.path.dirname(bpy.utils.resource_path('LOCAL'))
     lib = os.path.join(root, 'lib')

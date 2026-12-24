@@ -28,8 +28,10 @@ worth of relief), so two surfaces at the same height never shade each other.
 Shore modes (`shore.mode`):
 - `even`: water (count >= C.WATER_HALF) is `-depth x exag`. Land within
   `relief.rim_px` pixels of water (Chebyshev) is a rim at the mean depth of
-  the water in the `relief.rim_mean_px` square around it. Every other land
-  vertex is out: a quad is kept only when its four corners are water or rim.
+  the water in the `relief.rim_mean_px` square around it (so `rim_px` may be
+  at most `rim_mean_px // 2`: every rim pixel then has water in its square;
+  a larger one stops the build). Every other land vertex is out: a quad is
+  kept only when its four corners are water or rim.
   Ring 2 keeps a cell with any water pixel (its mean over them); ring 3 keeps
   a coarse cell with water and a filled depth. So no land casts a shadow;
   compose lays the even shore shadow on instead (C5.11).
@@ -87,6 +89,36 @@ def bank_reach_px(cfg: dict, cell: float) -> int:
     return int(math.ceil(rho)) - 1
 
 
+def check_settings(cfg: dict) -> None:
+    """Settings the schema accepts but that would give wrong geometry stop the
+    build (exit 2) instead: a rim wider than its mean window reaches (land
+    with no water in its square would be left out, so the rim would be
+    narrower than relief.rim_px), and a sun whose disc touches the horizon
+    (no end to a shadow: L_max would come out negative or infinite)."""
+    rel = cfg['relief']
+    if cfg['shore']['mode'] == 'even' and rel['rim_px'] > rel['rim_mean_px'] // 2:
+        raise C.BuildStop(C.EXIT_USAGE, f'relief.rim_px ({rel["rim_px"]}) must be at most relief.rim_mean_px // 2 '
+                          f'({rel["rim_mean_px"] // 2}): land further from water than that has no water in its '
+                          f'{rel["rim_mean_px"]} x {rel["rim_mean_px"]} square, so the rim would be narrower than rim_px. '
+                          'Lower relief.rim_px or raise relief.rim_mean_px')
+    sun_tan_low(cfg)
+
+
+def fine_reach_px(cfg: dict, lvl) -> tuple:
+    """(nw, se): how far the fine mesh reaches past the block's core, in level
+    pixels. mesh.fine_nw_m / fine_se_m, at least mesh.fine_min_px, measured
+    from the core as contract.reach_px measures them, then kept `margin` px
+    inside the prep reach so that every height on the mesh is exact. Where the
+    prep reach is that tight (the low level's 64 px south-east) the mesh falls
+    short of fine_min_px; render info records the reach (`fine_reach_px`)."""
+    L = C.level(lvl); cell = C.cell_m(cfg, L); m = cfg['mesh']
+    reach_nw, reach_se = C.reach_px(cfg, L)
+    margin = pixel_margin(cfg, cell)
+    fnw = min(max(m['fine_min_px'], _half_up(m['fine_nw_m'] / cell)), reach_nw - margin)
+    fse = min(max(m['fine_min_px'], _half_up(m['fine_se_m'] / cell)), reach_se - margin)
+    return fnw, fse
+
+
 def pixel_margin(cfg: dict, cell: float) -> int:
     """Pixels a height needs around it: the rim's windows and the bank search."""
     rel = cfg['relief']
@@ -105,19 +137,18 @@ def coarse_step(cfg: dict, lvl) -> int:
 def layout(cfg: dict, lvl, x: int, y: int, ring3_px: int) -> dict:
     """Where everything sits for block (zb, x, y), in global level pixels:
     rectangles are (row0, col0, row1, col1), ends excluded."""
+    check_settings(cfg)
     L = C.level(lvl)
     cell = C.cell_m(cfg, L)
     m = cfg['mesh']
     r0, c0, n = C.tile_px(L, L.zb, x, y)
     cam = C.block_camera(cfg, L, x, y)
     region = C.window_region(cfg, L, *C.window_of_block(x, y))
-    reach_nw, reach_se = C.reach_px(cfg, L)
     margin = pixel_margin(cfg, cell)
     f = m['feather_px']
     # The fine mesh: as reach_px measures it (from the core), kept inside the
     # prep region with room for the pixel windows, so its heights are exact.
-    fnw = min(max(m['fine_min_px'], _half_up(m['fine_nw_m'] / cell)), reach_nw - margin)
-    fse = min(max(m['fine_min_px'], _half_up(m['fine_se_m'] / cell)), reach_se - margin)
+    fnw, fse = fine_reach_px(cfg, L)
     if min(fnw, fse) <= f:
         raise C.BuildStop(C.EXIT_USAGE, f'the {L.name} fine mesh would not cover the camera (it reaches {fnw} and {fse} px past '
                           f'the core, the feather is {f} px): raise mesh.fine_min_px or the mesh reach')
@@ -140,7 +171,7 @@ def layout(cfg: dict, lvl, x: int, y: int, ring3_px: int) -> dict:
              _ceil_to(U[2] + s3, s3), _ceil_to(U[3] + s3, s3))
     return {'level': L.name, 'cell_m': cell, 'core': (r0, c0, r0 + n, c0 + n),
             'camera': (cam[0], cam[1], cam[0] + cam[2], cam[1] + cam[2]), 'region': reg, 'margin': margin,
-            'U': U, 'fine': fine, 'ring2': ring2, 'ring3': ring3, 'k2': K, 'k3': s3}
+            'U': U, 'fine': fine, 'ring2': ring2, 'ring3': ring3, 'k2': K, 'k3': s3, 'fine_reach_px': [fnw, fse]}
 
 
 # --- Pixel heights ------------------------------------------------------------------
@@ -379,7 +410,7 @@ def build(cfg: dict, lvl, x: int, y: int, prep: dict, coarse: dict, ring3_px: in
     ring3['drop'] = d
     meshes['ring3'] = ring3
 
-    info = {'mode': mode, 'margin_px': margin}
+    info = {'mode': mode, 'margin_px': margin, 'fine_reach_px': list(lay['fine_reach_px'])}
     for name in MESHES:
         mm = meshes[name]
         info[name] = {'vertices': int(mm['h'].size), 'quads': int((~mm['drop']).sum()), 'shape': list(mm['h'].shape)}
@@ -416,14 +447,21 @@ def build(cfg: dict, lvl, x: int, y: int, prep: dict, coarse: dict, ring3_px: in
 # --- Scene numbers (C5.8) ---------------------------------------------------------------
 
 def sun_tan_low(cfg: dict) -> float:
-    """tan of the lowest edge of the sun's disc."""
+    """tan of the lowest edge of the sun's disc. A disc at or below the
+    horizon stops the build (exit 2): a shadow would have no end."""
     s = cfg['sun']
-    return math.tan(math.radians(s['elevation'] - s['angle'] / 2))
+    low = s['elevation'] - s['angle'] / 2
+    if not low > 0:
+        raise C.BuildStop(C.EXIT_USAGE, f'sun.elevation ({s["elevation"]:g}) minus half of sun.angle ({s["angle"] / 2:g}) '
+                          f'is {low:g} degrees: the lowest edge of the sun must be above the horizon, or a shadow has no '
+                          'end (L_max). Raise sun.elevation or lower sun.angle')
+    return math.tan(math.radians(low))
 
 
 def scene_numbers(cfg: dict, lvl, coarse: dict) -> dict:
     """deepest_m, l_max_m and ring3_px for scene/<level>.json (C5.8)."""
     np = _np()
+    check_settings(cfg)
     L = C.level(lvl)
     cell = C.cell_m(cfg, L)
     wet = coarse['water'] > 0
