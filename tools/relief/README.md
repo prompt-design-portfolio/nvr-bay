@@ -205,7 +205,9 @@ pixels of a level**: pixel (row, col) of zoom `pz` covers Mercator
   from the count itself.
 - **Wet** means at least one pixel with water count above 0 in the core.
   Only wet blocks are rendered and only wet windows are prepped and composed.
-  Stage 1 counted 2,004 wet z13 blocks and 183 wet z11 windows.
+  Over today's charts that is 2,093 wet z13 blocks in 192 wet z11 windows.
+  (Stage 1's 2,004 and 183 counted only where depth.pmtiles draws, which
+  leaves out the shore and narrow creeks; every one of those is wet here.)
 - `C.z10_row(z, y)` = `y >> (z - 10)`: every tile from z12 to z14 lies in one
   z10 row, which is how bands are cut.
 - The low level is the fine level 8 x 8 times coarser; every low quantity is
@@ -315,11 +317,14 @@ Lists hold the wet ones only, sorted north to south then west to east
 
 #### C5.5 `coverage/bay.npz` (P5)
 
-`keep` uint8 0 or 1 over the box at low-level pixels (one cell = 8 x 8 fine
+`keep` uint8 0 or 1 over the z8 tiles that cover the box (so every window
+core of both levels is inside it), at low-level pixels (one cell = 8 x 8 fine
 pixels), `origin` int64 (2,) in low-level pixels. 1 = Bay water: the
 mouth-line wall, the seed flood and the Atlantic-leak stop of
-`tools/build-water-mask.mjs`; the step stops the build if the Bay reaches the
-Atlantic. Always made (it is cheap); only `coverage: bay` uses it. A fine
+`tools/build-water-mask.mjs`; under `coverage: bay` the step stops the build
+if the Bay reaches the Atlantic (or there is no mouth line or no water at the
+seed); under `all` it records that in its info. Always made (it is cheap);
+only `coverage: bay` uses it. A fine
 pixel `(r, c)` takes `keep[(r >> 3) - origin[0], (c >> 3) - origin[1]]`.
 
 #### C5.6 `coarse/coarse.npz` (P5)
@@ -333,7 +338,7 @@ anchored at global fine pixel 0, over the box.
 | `filled` | float32 | same | `depth`, its wet NaN cells filled by the wide fills (`prep.coarse_fill_px`, in fine pixels); NaN where still nothing |
 | `water` | uint16 | same | sum of the fine `count` in the cell (0 to 4096) |
 | `origin` | int64 | (2,) | first cell's global **fine** pixel (multiples of 16) |
-| `cell` | int64 | () | 16 |
+| `cell` | int64 | (1,) | 16 (`C.save_arrays` stores a single number as shape (1,); read it with `int()`) |
 
 A cell is wet when `water > 0`. Sums are explicit, in a fixed order, so the
 layer is bit-identical every run.
