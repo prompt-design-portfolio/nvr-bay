@@ -24,7 +24,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { serveFixtures, phoneContext, openMap, settle, highSettled, setState, setBase, tick, fxOff, seafloorFixture, STATES, REPO, DATA, SETTLE_MS, launchChromium } from '../tools/visual/page.mjs';
+import { serveFixtures, phoneContext, openMap, settle, highSettled, setState, setBase, fxOff, seafloorFixture, STATES, REPO, DATA, SETTLE_MS, launchChromium } from '../tools/visual/page.mjs';
 import { png, USGS } from '../tools/visual/tiles.mjs';
 import { route } from './seafloor-manifest.mjs';
 
@@ -172,7 +172,7 @@ const LIB = () => {
   } });
   try { performance.setResourceTimingBufferSize(20000); } catch { /* old browser */ }
   S.files = [];
-  new PerformanceObserver(l => { for (const e of l.getEntries()) if (/\/map\/seafloor(\.js|\/)/.test(new URL(e.name).pathname)) S.files.push({ t: e.startTime, path: new URL(e.name).pathname }); }).observe({ type: 'resource', buffered: true });
+  new PerformanceObserver(l => { for (const e of l.getEntries()) if (/\/map\/seafloor(\.js|\/)/.test(new URL(e.name).pathname)) S.files.push({ t: e.startTime, end: e.responseEnd, path: new URL(e.name).pathname }); }).observe({ type: 'resource', buffered: true });
 };
 
 // A phone (1x unless asked) on Satellite at a view, the stand-in imagery all
@@ -267,42 +267,35 @@ test('first view: no seafloor request before the map is ready and still; then ad
 // 2. A slow server: the seafloor never holds the map up, and reads as
 // adding until its tiles are in.
 test('slow seafloor files: the map is ready as soon as without them, and the seafloor reads adding until its tiles are in', async t => {
-  const ready = {};
+  // The page's own clock throughout: when the map was ready, when the
+  // seafloor's state changed (checked every frame), and when each of its
+  // files was asked for and came in (the browser's timings, which include
+  // the 2.5 s each slow file waits).
+  const runs = {};
   for (const slow of [false, true]) {
     const ctx = await context({ view: BRIDGE, route: slow ? c => c.route('**/map/seafloor/**', async r => { await new Promise(x => setTimeout(x, 2500)); await r.continue().catch(() => {}); }) : null });
     try {
-      let pending = 0;
-      ctx.on('request', r => { if (/\/map\/seafloor\//.test(r.url())) pending++; });
-      for (const ev of ['requestfinished', 'requestfailed']) ctx.on(ev, r => { if (/\/map\/seafloor\//.test(r.url())) pending--; });
       const page = await open(ctx);
-      const samples = [];
-      const t0 = Date.now();
-      while (Date.now() - t0 < SETTLE_MS) {
-        const st = (await sea(page)).state;
-        samples.push({ t: Date.now() - t0, pending, state: st });
-        if (st === 'shown' || st === 'failed') break;
-        await page.waitForTimeout(100);
-      }
-      const { marks, files } = await page.evaluate(() => ({ marks: window.__sf.marks, files: window.__sf.files }));
-      ready[slow] = marks.ready;
-      const st = await sea(page);
-      assert.equal(st.state, 'shown', `${slow ? 'slow' : 'normal'}: the seafloor is shown in the end`);
-      if (slow) {
-        const first = files.find(f => f.path.startsWith('/map/seafloor/'));
-        const shownAt = samples.find(s => s.state === 'shown').t, firstAt = samples.find(s => s.pending > 0)?.t ?? 0;
-        t.diagnostic(`map ready ${Math.round(ready.false)} ms, with slow seafloor files ${Math.round(ready.true)} ms; the list asked for at ${Math.round(first.t)} ms; shown ${shownAt - firstAt} ms after the first slow request`);
-        assert.ok(first.t > marks.ready, 'the list was asked for after the map was ready');
-        // Ready no later than the delay itself would push it (each file waits 2.5 s).
-        assert.ok(ready.true - ready.false < 2500, `the map was ready ${Math.round(ready.true - ready.false)} ms later with slow seafloor files`);
-        const early = samples.filter(s => s.pending > 0 && s.state === 'shown');
-        assert.deepEqual(early, [], 'never shown while its files were on their way');
-        assert.ok(samples.filter(s => s.pending > 0).every(s => s.state === 'adding' || s.state === 'off'), `adding while its files were on their way: ${[...new Set(samples.map(s => s.state))]}`);
-        // The list, the top file's header, a band's header and the tiles, each 2.5 s.
-        assert.ok(shownAt - firstAt >= 3 * 2500, `shown ${shownAt - firstAt} ms after its first file was asked for (each waits 2.5 s)`);
-      }
+      await page.waitForFunction(() => ['shown', 'failed'].includes(window.nvrQuality.seafloor().state), null, { timeout: SETTLE_MS });
+      runs[slow] = await page.evaluate(() => ({ marks: window.__sf.marks, files: window.__sf.files, states: window.__sf.states }));
+      assert.equal((await sea(page)).state, 'shown', `${slow ? 'slow' : 'normal'}: the seafloor is shown in the end`);
       assert.deepEqual(page.errors, []);
     } finally { await ctx.close(); }
   }
+  const fast = runs.false, { marks, files, states } = runs.true;
+  const at = st => states.find(x => x[1] === st)?.[0];
+  const sf = files.filter(f => f.path.startsWith('/map/seafloor/')), adding = at('adding'), shownAt = at('shown');
+  const before = sf.filter(f => f.t < shownAt), late = before.filter(f => f.end > shownAt);
+  t.diagnostic(`map ready ${Math.round(fast.marks.ready)} ms, with slow seafloor files ${Math.round(marks.ready)} ms; adding at ${Math.round(adding)} ms, the list asked for at ${Math.round(sf[0]?.t)} ms, shown at ${Math.round(shownAt)} ms; ${before.length} files in before it, the last at ${Math.round(Math.max(...before.map(f => f.end)))} ms`);
+  // Ready no later than the delay itself would push it (each file waits 2.5 s).
+  assert.ok(marks.ready - fast.marks.ready < 2500, `the map was ready ${Math.round(marks.ready - fast.marks.ready)} ms later with slow seafloor files`);
+  assert.ok(sf.length >= 3 && sf[0].t >= marks.ready, 'its files were asked for after the map was ready');
+  assert.deepEqual(states.map(x => x[1]), ['off', 'adding', 'shown'], 'off, adding, shown');
+  // Adding while the list was on its way (the state is read once a frame), until the files asked for before then were all in.
+  assert.ok(adding < sf[0].end, `adding (${Math.round(adding)} ms) while the list was on its way (${Math.round(sf[0].t)} to ${Math.round(sf[0].end)} ms)`);
+  assert.deepEqual(late.map(f => f.path), [], 'shown only once the files asked for before it were in');
+  // The list, then a header, then the tiles: at least three waits of 2.5 s one after another.
+  assert.ok(shownAt - sf[0].t >= 3 * 2500 - 50, `shown ${Math.round(shownAt - sf[0].t)} ms after the list was asked for (each file waits 2.5 s)`);
 });
 
 // 3. Reduced motion: no fade in, and no fade between levels.
