@@ -24,7 +24,7 @@ const config = json(path.join(ROOT, 'tools', 'relief', 'config.json'));
 // The charts' box (tools/depth/build-depth.py chart_box), which the seafloor never passes.
 const BOX = [-77.475, 36.6, -75.3, 39.675];
 const DEPTH_FIGURE = /\d\s*(m|ft|metres|meters|feet)\b/i;
-const FILE_CAP = 45e6, GIT_LIMIT = 100e6, FIXTURE_CAP = 3e6;
+const FILE_CAP = 45e6, GIT_LIMIT = 100e6, FIXTURE_CAP = 3.5e6;   // FIXTURE_CAP_BYTES in tools/relief/pack.py
 const notes = o => (o && typeof o === 'object' && !Array.isArray(o)
   ? Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith('_')).map(([k, v]) => [k, notes(v)])) : o);
 

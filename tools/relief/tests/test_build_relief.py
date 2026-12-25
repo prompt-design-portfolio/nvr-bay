@@ -446,9 +446,9 @@ def join(ctx, shard_dirs):
 
 
 def record_verify(ctx, result):
-    with open(ctx.path(C.OUT_BUILD), encoding='utf-8') as f: rec = json.load(f)
-    rec['verify'] = result
-    return C.write_json(ctx.path(C.OUT_BUILD), rec)
+    # As P9's: the result, with the build it checked, in run/verify.json; out/build.json stays as pack wrote it.
+    with open(ctx.path(f'{C.OUT_SEAFLOOR}/seafloor.json'), encoding='utf-8') as f: m = json.load(f)
+    return C.write_json(ctx.path(C.VERIFY_FILE), {**result, 'build': C.build_id(m['files'])})
 
 
 def publish(ctx):
@@ -536,6 +536,11 @@ def snapshot(work, tops=None):
 
 def load(*parts):
     with open(os.path.join(*parts), encoding='utf-8') as f: return json.load(f)
+
+
+def built(work):
+    """The build the fake pack staged in out/ (its seafloor.json lists the file names)."""
+    return C.build_id(load(work, C.OUT_SEAFLOOR, 'seafloor.json')['files'])
 
 
 def text(*parts):
@@ -1146,12 +1151,30 @@ class Runner(unittest.TestCase):
         self.assertEqual(seafloor(top), seafloor(whole))
         j = load(top, 'run', 'join.json')
         self.assertEqual([x['rows'] for x in j['shards']], [[388, 388], [389, 389]])
-        # verify joins the same shards again in scratch and compares; the result goes in build.json.
+        # verify joins the same shards again in scratch and compares. Its result keeps the joined
+        # build it checked, so publish records it in build.json (it was once written again without it).
         r = self.run_cmd('verify', work=top, config=config)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f'all in {os.path.join(top, C.VERIFY_FILE)}, for publish to copy into build.json)', r.stderr)
         v = load(top, C.VERIFY_FILE)
         self.assertEqual(v['pack'], {'unit': 'all', 'step': 'join', 'result': 'same'})
-        self.assertEqual(load(top, C.OUT_BUILD)['verify'], v)
+        self.assertEqual(v['build'], built(top))
+        self.assertIsNone(load(top, C.OUT_BUILD)['verify'], 'out/build.json stays as the join wrote it')
+        # So out/build.json is checked against the join's record like every other file: publish refuses a changed one.
+        bp = os.path.join(top, C.OUT_BUILD)
+        with open(bp, 'rb') as f: kept = f.read()
+        with open(bp, 'ab') as f: f.write(b' ')
+        refused = os.path.join(self.tmp.name, f'refused-join-{self.n}'); os.makedirs(refused)
+        r = self.run_cmd('publish', work=top, config=config, env={'RELIEF_TEST_PUBLISH': refused})
+        self.assertEqual(r.returncode, C.EXIT_MISSING, r.stderr)
+        self.assertIn(f'{C.OUT_BUILD} changed since the join', r.stderr)
+        self.assertEqual(os.listdir(refused), [])
+        with open(bp, 'wb') as f: f.write(kept)
+        # A shard's verify keeps its own result there: a shard has no build to name and is never published.
+        r = self.run_cmd('verify', work=wa, config=config)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        sv = load(wa, C.VERIFY_FILE)
+        self.assertTrue(sv['passed']); self.assertNotIn('build', sv)
         pub = os.path.join(self.tmp.name, f'published-join-{self.n}'); os.makedirs(pub)
         r = self.run_cmd('publish', work=top, config=config, env={'RELIEF_TEST_PUBLISH': pub})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1259,12 +1282,11 @@ class Runner(unittest.TestCase):
         self.assertIn('verify passed', r.stderr)
         # Pack made again saw the done/ it first saw (P9's pack counts every record in it, by host).
         self.assertEqual(load(w, C.OUT_BUILD)['records'], sum(1 for k in self.ref[1] if k.startswith('done/')) - 1)
-        # The result is in out/build.json too, which publish carries into site/.
-        self.assertEqual(load(w, C.OUT_BUILD)['verify'], v)
+        # The result names the build it checked (pack.record_verify), so publish can record it in build.json.
+        self.assertEqual(v['build'], built(w))
         tops = ('done', 'bundle', 'tiles', 'sums', 'out')
         got, want = snapshot(w, tops=tops), snapshot(self.ref[0], tops=tops)
-        self.assertEqual({k: x for k, x in got.items() if k != C.OUT_BUILD}, {k: x for k, x in want.items() if k != C.OUT_BUILD},
-                         'verify changes nothing but the verify field of build.json')
+        self.assertEqual(got, want, 'verify changes nothing in the build: out/build.json stays as pack wrote it')
         r = self.build(w)
         self.assertIn('0 units run', r.stderr, 'pack still counts as done')
         r = self.run_cmd('verify', work=w, env={'RELIEF_TEST_SALT': 'drift'})
@@ -1272,7 +1294,7 @@ class Runner(unittest.TestCase):
         self.assertIn('verify failed', r.stderr)
         self.assertNotIn('verify passed', r.stderr)
         self.assertFalse(load(os.path.join(w, C.VERIFY_FILE))['passed'])
-        self.assertEqual(load(w, C.OUT_BUILD)['verify'], load(w, C.VERIFY_FILE))
+        self.assertEqual(load(w, C.VERIFY_FILE)['build'], built(w), 'a failed result names its build too')
 
     def test_verify_does_not_pass_when_a_check_could_not_run(self):
         w = self.new_work()
@@ -1287,7 +1309,7 @@ class Runner(unittest.TestCase):
         self.assertIn('b' * 16, r.stderr)
         v = load(w, C.VERIFY_FILE)
         self.assertFalse(v['passed']); self.assertEqual(v['compared'], 0); self.assertEqual(v['other_machines'], [made_on])
-        self.assertEqual(load(w, C.OUT_BUILD)['verify'], v)
+        self.assertEqual(v['build'], built(w))
         # Without prep.windows_agree the halo and shift check does not run, so verify does not pass.
         r = self.run_cmd('verify', work=w, env={'RELIEF_TEST_NO_AGREE': '1'})
         self.assertEqual(r.returncode, C.EXIT_CHECK, r.stderr)

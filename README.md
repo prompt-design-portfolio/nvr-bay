@@ -940,12 +940,12 @@ stop's own test runs with the runner's `python3`. Until a real fixture is cut
 tiles through the seafloor's colours, with no light), and its shore and
 forecast-colour pictures are measured, printed and skipped. The cut from
 the 25 Dec 2026 build came to 3,114,412 bytes, over the fixture's cap of
-3,000,000 (`FIXTURE_CAP_BYTES` in `tools/relief/pack.py`; `pack.py fixture
---from site/map/seafloor --out <a scratch folder>` prints the figure and
-stops), so none is committed: the
-cap is in the build's own code, and changing it would change the code the
-build records in `tools/relief/build.json` (its shards would no longer
-join). It is to be raised with the next rebuild. Until then
+3,000,000 in that build's code (`pack.py fixture --from site/map/seafloor
+--out <a scratch folder>` printed the figure and stopped), so none is
+committed. The cap is in the build's own code, which the build records in
+`tools/relief/build.json` (shards built from other code do not join), so it
+was raised for the next rebuild: `FIXTURE_CAP_BYTES` in
+`tools/relief/pack.py` is now 3,500,000. Until a cut is committed,
 `SEAFLOOR_FIXTURE=site npm run test:seafloor` runs the suite on the built
 files themselves, the shore and forecast-colour pictures included: 17 of its
 18 tests, as the one that checks a fixture's coverage is skipped, and the
