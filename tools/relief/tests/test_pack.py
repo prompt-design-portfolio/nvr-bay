@@ -155,6 +155,20 @@ class Archives(unittest.TestCase):
                 self.assertIsNone(P.DEPTH_FIGURE.search(raw))
                 self.assertIn('exaggerated 60 times', md['changes'])
                 self.assertIn('not for navigation', md['description'])
+                self.assertEqual(md['licence'], P.LICENCE)
+
+    def test_the_licence_text_names_every_licence_the_credits_name(self):
+        """The licence text inside every archive names each licence in the
+        seafloor's credits (tools/relief/sources.json) in its own terms: the
+        surveys with the licence "none given" too, with their provider."""
+        names = {'cc0-1.0': 'CC0 1.0', 'cc-by-4.0': 'CC BY 4.0', 'none given': 'no licence given ("none given")'}
+        lic = read_json(os.path.join(C.REPO, 'tools', 'relief', 'sources.json'))['licences']
+        self.assertIn('none given', [x['licence'] for x in lic])
+        for x in lic:
+            self.assertIn(names[x['licence']], P.LICENCE, x['licence'])
+            if x['licence'] == 'none given':   # CC BY providers are named in sources.json and on the About page
+                for p in x['providers']: self.assertIn(p['provider'], P.LICENCE)
+        self.assertEqual(P.metadata(settings(), 'top', C.TOP_ZOOMS, None)['licence'], P.LICENCE, 'and no depth figure in it')
 
     def test_a_depth_figure_in_the_metadata_stops_the_build(self):
         with self.assertRaises(C.BuildStop) as e:
@@ -644,6 +658,56 @@ class Step(unittest.TestCase):
             P.join(make_ctx(j, cfg=cfg), shards)   # the same lock, code and tally: joined
             self.assertTrue(os.path.exists(os.path.join(j, C.OUT_SEAFLOOR, C.MANIFEST_NAME)))
 
+    def test_a_joined_build_json_names_every_machine_and_the_fine_scene(self):
+        """The join folder renders the low level only, and its run/hosts.json knows
+        only its own machine. Each shard.json carries its machines (shaped as
+        build.json's hosts) and its level's scene summary, and the join puts them
+        in build.json: every machine with its processor, and scene.fine not null."""
+        tiles = some_tiles()
+        cfg = C.load_config()
+        cfg['pack']['bands'] = [[388, 393], [394, 396], [397, 399]]
+        fp = lambda cpu, f: {'cpu': cpu, 'flags_sha256': f * 64, 'machine': 'x86_64', 'probe': 'not needed'}
+        host = lambda h, cpu, f, n: {'id': h * 16, 'cpu': cpu, 'flags_sha256': f * 64, 'units': n}
+        fine = {'cell_m': 3.7, 'deepest_m': 30.0, 'flat_rgb': [0.5, 0.5, 0.5], 'l_max_m': 3000.0, 'ring3_px': 900}
+        with tempfile.TemporaryDirectory() as d:
+            shards = []
+            for i, rows in enumerate(((388, 396), (397, 399))):
+                w = os.path.join(d, f's{i}')
+                passed = self.work_with_records(w, tiles, cfg)
+                os.remove(os.path.join(w, C.scene_path('low')))   # a shard renders the fine level only
+                C.write_json(os.path.join(w, C.HOSTS_FILE), {'format': 1, 'hosts': {'a' * 16: fp('test CPU', 'f'),
+                                                                                    'b' * 16: fp('shard CPU', 'e')}, 'host_change': []})
+                P.pack(C.step_context(make_ctx(w, cfg=cfg, rows=rows), 'pack'), passed)
+                sh = read_json(os.path.join(w, C.OUT_SEAFLOOR, 'shard.json'))
+                self.assertEqual(sh.get('hosts'), [host('a', 'test CPU', 'f', 2), host('b', 'shard CPU', 'e', 3)])
+                self.assertEqual(sh.get('scene'), {'fine': fine})
+                shards.append(os.path.join(w, C.OUT_SEAFLOOR))
+            j = os.path.join(d, 'join')
+            self.work_with_records(j, {t: b for t, b in tiles.items() if t[0] <= 11}, cfg)
+            os.remove(os.path.join(j, C.scene_path('fine')))   # the join folder renders the low level only, ...
+            C.write_json(os.path.join(j, C.HOSTS_FILE), {'format': 1, 'hosts': {'c' * 16: fp('join CPU', 'd')}, 'host_change': []})
+            C.write_json(os.path.join(j, C.done_path('pyramid', 'all')), {   # ... on a machine of its own
+                'format': 1, 'step': 'pyramid', 'unit': 'all', 'host': 'c' * 16, 'key': '0' * 64, 'outputs': {},
+                'info': {'checks': {'alpha_mismatch_px': 0}}, 'seconds': 1.0})
+            jctx = make_ctx(j, cfg=cfg)
+            P.join(jctx, shards)
+            bld = read_json(jctx.path(C.OUT_BUILD))
+            self.assertEqual(bld['hosts'], [host('a', 'test CPU', 'f', 2), host('b', 'shard CPU', 'e', 3), host('c', 'join CPU', 'd', 1)])
+            self.assertEqual(bld['scene']['fine'], {**fine, 'blocks_past_ring2': None})
+            self.assertEqual(bld['scene']['low']['l_max_m'], 3000.0)
+            self.assertEqual(sorted(bld), sorted(set(read_json(os.path.join(C.EXAMPLES_DIR, 'build.json'))) - {'note'}), 'the same keys')
+            self.assertTrue(P.pack_again(jctx)['same'], 'joined again: the same build.json')
+            # Publish writes them into tools/relief/build.json.
+            repo = os.path.join(d, 'repo')
+            P.publish(make_ctx(j, cfg=cfg, repo=repo))
+            pub = read_json(os.path.join(repo, 'tools', 'relief', 'build.json'))
+            self.assertEqual((pub['hosts'], pub['scene']), (bld['hosts'], bld['scene']))
+            # Shards that give the fine scene differently: no figure is chosen between them.
+            sj = os.path.join(shards[1], 'shard.json')
+            rec = read_json(sj); rec['scene']['fine']['l_max_m'] = 2999.0; C.write_json(sj, rec)
+            P.join(jctx, shards)
+            self.assertIsNone(read_json(jctx.path(C.OUT_BUILD))['scene']['fine'])
+
     def test_pack_again_holds_for_a_shard_and_a_joined_build(self):
         """verify packs again: a shard (its shard.json carries the records) and a
         joined build (its bands came from the shards) must come out the same."""
@@ -786,6 +850,14 @@ class Fixtures(unittest.TestCase):
             # A fixture is never published, nor cut again from.
             with self.assertRaises(C.BuildStop): P.cut_fixture(out, os.path.join(d, 'fx4'), log=quiet)
 
+    def test_the_cap_holds_the_cut_of_the_built_files(self):
+        """The cut from the 25 Dec 2026 build's files measured 3,114,412 bytes
+        (tools/relief/README.md, section 7): the cap is above it, and the browser
+        suite's check of a fixture (tests/seafloor-files.test.mjs) states the same cap."""
+        self.assertGreater(P.FIXTURE_CAP_BYTES, 3_114_412)
+        js = read_bytes(os.path.join(C.REPO, 'tests', 'seafloor-files.test.mjs')).decode()
+        self.assertEqual(float(re.search(r'\bFIXTURE_CAP = ([0-9.e]+)', js).group(1)), P.FIXTURE_CAP_BYTES)
+
 
 def sized_tiles(positions, target):
     """Distinct WebP tiles (no two the same, so the Writer stores each) of about
@@ -812,7 +884,7 @@ class FixtureSize(unittest.TestCase):
     def test_a_cut_of_tiles_the_size_of_real_ones_fits_the_cap(self):
         """The fixture's tiles (the stub's water tiles, and the one left out), each
         1.3 times the size of Stage 1's recommended-look tiles at that zoom, cut
-        as a real fixture is: at most 3 MB."""
+        as a real fixture is: at most 3.5 MB (FIXTURE_CAP_BYTES)."""
         if not os.path.isdir(P.STUB_DIR): self.skipTest('no tests/fixtures/seafloor-stub/ yet')
         m = read_json(os.path.join(P.STUB_DIR, C.MANIFEST_NAME))
         positions = set(P.tiles_from_archives(P.STUB_DIR, m).keys()) | {tuple(m['fixture']['left_out'])}

@@ -39,12 +39,12 @@ Views:
 - MOUTH: -76.02, 37.03 at map zoom 12
 
 Files:
-- `top-3ee6fc13.pmtiles`: 305654 bytes, zooms 7 to 11
-- `b1-c5b7cfc0.pmtiles`: 114606 bytes, zooms 12 to 14, z10 rows 388 to 391
-- `b2-8815da51.pmtiles`: 147272 bytes, zooms 12 to 14, z10 rows 392 to 395
-- `b3-42522375.pmtiles`: 73059 bytes, zooms 12 to 14, z10 rows 396 to 399
+- `top-d362f813.pmtiles`: 305700 bytes, zooms 7 to 11
+- `b1-e22f8835.pmtiles`: 114651 bytes, zooms 12 to 14, z10 rows 388 to 391
+- `b2-182c0cc4.pmtiles`: 147317 bytes, zooms 12 to 14, z10 rows 392 to 395
+- `b3-f9ac14c2.pmtiles`: 73105 bytes, zooms 12 to 14, z10 rows 396 to 399
 - `seafloor.json`: 4032 bytes
-- in all: 644623 bytes (the cap for a fixture is 3000000)
+- in all: 644805 bytes (the cap for a fixture is 3500000)
 
 ## Sources
 

@@ -38,7 +38,8 @@ made once.
 
 `verify` passes only when every check it plans ran on units this machine made
 (C10: only like hosts compare) and none differed; its result goes into
-run/verify.json and, through pack.record_verify, into out/build.json.
+run/verify.json, through pack.record_verify with the build it checked, and
+publish copies it into build.json. A shard's (never published) names no build.
 """
 from __future__ import annotations
 
@@ -1765,11 +1766,12 @@ def cmd_verify(args, cfg):
         res['other_machines'] = sorted(h for h in others if h)
         res['passed'] = bool(res['compared']) and not bad and not skipped and not res['not_run']
         recorded = run.sel.kind != 'shard'   # a shard has no out/build.json: the join's has the verify of its own folder
-        if recorded:
+        if recorded:   # pack.record_verify writes run/verify.json with the build it checked, which publish looks for
             msg = run.call(run.call_request('pack', 'record_verify', {'result': res}, roots=[run.work, run.tmpdir]),
                            ('verify', 'all'))[1]
             run.result(('verify', 'all'), msg)
-        C.write_json(os.path.join(run.work, C.VERIFY_FILE), res)
+        else:          # a shard's own record: it names no build, and a shard is never published
+            C.write_json(os.path.join(run.work, C.VERIFY_FILE), res)
         where = f'all in {os.path.join(run.work, C.VERIFY_FILE)}' + (f' and {C.OUT_BUILD}' if recorded else '')
         same = sum(1 for r in units if r['result'] == 'same')
         if bad:
