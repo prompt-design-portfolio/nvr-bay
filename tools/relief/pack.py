@@ -111,7 +111,6 @@ DEPTH_PMTILES = os.path.join(C.REPO, 'site', 'map', 'depth.pmtiles')
 # ({'east'|'south': {'p999', 'max', 'px'} or null}); compose and pyramid give
 # checks.alpha_mismatch_px.
 INFO_PREP_HALO = ('halo_px', 'halo')               # prep: the halo used, pixels
-INFO_PREP_VMHWM = ('vmhwm_mb', 'max_vmhwm_mb')     # prep: the worker's peak memory, MB
 INFO_PREP_AGREE = ('windows_agree',)               # prep: 'passed' when checked
 INFO_RENDER_PAST = ('past_ring2', 'reaches_past_ring2')   # render: true when a shadow reaches past ring 2
 INFO_FINALISE_CLIP_PX = ('clip_px',)               # finalise: core pixels clipped at shade_max
@@ -646,10 +645,38 @@ def _all_records(work, records):
     return [got[k] for k in sorted(got) if k[0] != 'pack']
 
 
+def lock_sha256(ctx):
+    """The SHA-256 of tools/relief/inputs.lock.json (build.json's lock_sha256), or None."""
+    p = os.path.join(ctx.repo, 'tools', 'relief', 'inputs.lock.json')
+    return C.sha256_file(p) if os.path.exists(p) else None
+
+
+def code_sha256s(ctx):
+    """build.json's code: the SHA-256 of every tools/relief file in C.STEPS, plus
+    contract.py and build-relief.py."""
+    rel = os.path.join(ctx.repo, 'tools', 'relief')
+    code = {}
+    for f in sorted({c for s in C.STEPS for c in s['code']} | {'contract.py', 'build-relief.py'}):
+        p = os.path.join(rel, f)
+        code[f'tools/relief/{f}'] = C.sha256_file(p) if os.path.exists(p) else None
+    return code
+
+
 def _shard_extra(ctx, records):
-    """What a shard's shard.json carries for the join's build.json: the records of
-    every unit before pack, with no seconds (no times in outputs)."""
-    return {'records': [{k: v for k, v in r.items() if k != 'seconds'} for r in _all_records(ctx.work, records)]}
+    """What a shard's shard.json carries for the join: the records of every unit
+    before pack, with no seconds (no times in outputs), and the lock and code it
+    was built from, which the join checks against its own (build.json and the
+    credits are the join folder's)."""
+    return {'records': [{k: v for k, v in r.items() if k != 'seconds'} for r in _all_records(ctx.work, records)],
+            'lock_sha256': lock_sha256(ctx), 'code': code_sha256s(ctx)}
+
+
+def _licence_outputs(recs):
+    """The licence step's outputs (the tally and the contributors, by hash) among
+    these records, or None when they hold no licence record."""
+    for r in recs:
+        if isinstance(r, dict) and r.get('step') == 'licence' and r.get('unit') == 'all': return r.get('outputs')
+    return None
 
 
 def _read_json(path, default=None):
@@ -730,6 +757,42 @@ def seam_summary(fin, gates) -> dict | None:
             'gate_p999_de': gates['seam_p999_de'], 'gate_max_de': gates['seam_max_de']}
 
 
+def _worst_seam(fin, k):
+    """(block, side, figure) of the pair with the highest figure k ('p999' or 'max')."""
+    best = None
+    for r in fin:
+        seams = (r.get('info') or {}).get('seams') if isinstance(r.get('info'), dict) else None
+        for side, f in sorted((seams or {}).items()):
+            if isinstance(f, dict) and _num(f.get(k)) and (best is None or f[k] > best[2]): best = (r.get('unit'), side, f[k])
+    return best
+
+
+def check_seams(fin, gates) -> dict | None:
+    """The seam figures (seam_summary), after the gates (C2 gates.seam_p999_de and
+    gates.seam_max_de): over a gate, the build stops (exit 1) before any file is
+    written. With a gate set, a finalise record that gives no seam figures stops
+    it too: a check that cannot be made is not passed. Null gates only record."""
+    s = seam_summary(fin, gates)
+    gp, gm = gates['seam_p999_de'], gates['seam_max_de']
+    if gp is None and gm is None: return s
+    if s is None:
+        raise C.BuildStop(C.EXIT_CHECK, 'the seam gates are set (gates.seam_p999_de, gates.seam_max_de in config.json), but '
+                                        f'{"no block is finalised" if not fin else "a finalise record gives no seam figures"}: '
+                                        'finalise every block (build-relief.py build), then pack again.')
+    over = []
+    if gp is not None and s['p999_de_max'] is not None and s['p999_de_max'] > gp:
+        u, side, v = _worst_seam(fin, 'p999')
+        over.append(f'p99.9 {s["p999_de_max"]:g} dE against gates.seam_p999_de {gp:g} (the worst pair: block {u} and its {side} neighbour, {v:g})')
+    if gm is not None and s['max_de'] is not None and s['max_de'] > gm:
+        u, side, v = _worst_seam(fin, 'max')
+        over.append(f'maximum {s["max_de"]:g} dE against gates.seam_max_de {gm:g} (the worst pair: block {u} and its {side} neighbour, {v:g})')
+    if over:
+        raise C.BuildStop(C.EXIT_CHECK, f'seams between neighbouring blocks are over the gate, over {s["pairs"]} pairs: '
+                                        f'{"; ".join(over)}. Look at those blocks; if the seams are right, raise the gate in '
+                                        'config.json (an owners\' choice), then pack again.')
+    return s
+
+
 def windows_agree(prep) -> str:
     """'passed' when every prep record that checked its window says so; else the
     first answer that is not 'passed'; 'not run' when no record checked."""
@@ -758,14 +821,8 @@ def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
     by_step = {}
     for r in recs: by_step.setdefault(r['step'], []).append(r)
     levels = C.build_levels(cfg)
-    rel = os.path.join(ctx.repo, 'tools', 'relief')
-    code = {}
-    for f in sorted({c for s in C.STEPS for c in s['code']} | {'contract.py', 'build-relief.py'}):
-        p = os.path.join(rel, f)
-        code[f'tools/relief/{f}'] = C.sha256_file(p) if os.path.exists(p) else None
-    lock_path = os.path.join(rel, 'inputs.lock.json')
     fp = C.host_fingerprint()
-    scene, prep_halo, vmhwm = {}, {}, []
+    scene, prep_halo = {}, {}
     for lv in levels:
         sc = _read_json(os.path.join(work, C.scene_path(lv)))
         if isinstance(sc, dict):
@@ -776,18 +833,18 @@ def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
             scene[lv] = None
         halos = sorted({_info(r.get('info'), INFO_PREP_HALO) for r in by_step.get('prep', []) if r['unit'].startswith(lv + '/')} - {None})
         prep_halo[lv] = halos[0] if len(halos) == 1 else (halos or None)
-    for r in by_step.get('prep', []):
-        v = _info(r.get('info'), INFO_PREP_VMHWM)
-        if v is not None: vmhwm.append(v)
     grids = {lv: _read_json(os.path.join(work, C.grid_path(lv))) for lv in levels}
     fin = by_step.get('finalise', [])
     rec = {
         'format': C.FORMAT, 'build': C.build_id([f['name'] for f in files]), 'contract_version': C.CONTRACT_VERSION,
-        'lock_sha256': C.sha256_file(lock_path) if os.path.exists(lock_path) else None,
-        'config_sha256': C.config_sha256(cfg), 'settings': settings, 'code': code,
+        'lock_sha256': lock_sha256(ctx),
+        'config_sha256': C.config_sha256(cfg), 'settings': settings, 'code': code_sha256s(ctx),
         'versions': {**fp['versions'], **fp['libraries']},
         'hosts': _hosts(work, recs), 'scene': scene,
-        'prep': {'halo_px': prep_halo, 'max_vmhwm_mb': max(vmhwm) if vmhwm else None},
+        # No measured figure (a worker's peak memory differs from run to run): the
+        # same inputs give the same build.json. The peak memory stays in the prep
+        # records' info and the log.
+        'prep': {'halo_px': prep_halo},
         'counts': {
             'water_tiles': len(grids['fine']['water']) if isinstance(grids.get('fine'), dict) else None,
             'windows': {lv: (len(g['windows']) if isinstance(g, dict) else None) for lv, g in grids.items()},
@@ -801,7 +858,7 @@ def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
                    'alpha_mismatch_px': alpha_mismatch(recs),
                    'read_back': 'passed',
                    'windows_agree': windows_agree(by_step.get('prep', [])),
-                   'seams': seam_summary(fin, cfg['gates'])},
+                   'seams': check_seams(fin, cfg['gates'])},
         # Always null here, so the same tiles and records give the same build.json
         # (verify makes it again and compares): publish copies in run/verify.json's
         # result when it is for this build (verify_result).
@@ -844,6 +901,9 @@ def pack(ctx, records=None) -> dict:
                                         'tiles would replace their bands. Run pack.py join again to remake it, or remove '
                                         f'{JOIN_FILE} to pack this folder alone.')
     settings = C.manifest_settings(cfg)
+    if ctx.rows is None:
+        # The seam gates before any file is written (a shard's seams are checked at the join).
+        check_seams([r for r in _all_records(ctx.work, records) if r['step'] == 'finalise'], cfg['gates'])
     # The join's build.json is made from every shard's records.
     extra = _shard_extra(ctx, records) if ctx.rows is not None else None
     res = pack_tiles(tiles_from_work(ctx.work), settings=settings, under_forecast=cfg['under_forecast'], box=box,
@@ -906,8 +966,8 @@ def pack_again(ctx, records=None) -> dict:
             for s in jr['shards']:
                 p = os.path.join(s['dir'], 'shard.json')
                 got = C.sha256_file(p) if os.path.exists(p) else None
-                if got != s['shard_sha256']:
-                    why.append(f'{p} is {"missing" if got is None else "not the shard.json the build was joined from"}')
+                if got != s['shard_sha256']:   # named by its rows, not its folder: no path of this computer in a result
+                    why.append(f'the shard.json of rows {s.get("rows")} is {"missing" if got is None else "not the one the build was joined from"}')
             if why:
                 return {'same': False, 'files': {}, 'build': None, 'why': why}
             res, recs = _join_files(ctx, [s['dir'] for s in jr['shards']], tmp)
@@ -1046,11 +1106,20 @@ def _join_files(ctx, shard_dirs, out_dir):
     if bands == 'auto': raise C.BuildStop(C.EXIT_USAGE, 'joining shards needs pack.bands pinned in config.json, as the shards had.')
     os.makedirs(out_dir, exist_ok=True)
     got, figs, recs = {}, TileFigures(settings['option']), []
+    # build.json's lock and code, and sources.json's credits, are this folder's: every shard must be built from the same.
+    own_lock, own_code = lock_sha256(ctx), code_sha256s(ctx)
+    own_lic = _licence_outputs(_records_on_disk(ctx.work))
     for d in shard_dirs:
         rec = _read_json(os.path.join(d, 'shard.json'))
         if not isinstance(rec, dict): raise C.BuildStop(C.EXIT_MISSING, f'no shard.json in {d}')
         if rec.get('settings') != settings:
             raise C.BuildStop(C.EXIT_CHECK, f'{d} was made with other settings than config.json here: every shard must use the same.')
+        what = [w for w, same in (('inputs (lock)', rec.get('lock_sha256') == own_lock), ('code', rec.get('code') == own_code),
+                                  ('licence tally', _licence_outputs(rec.get('records') or []) == own_lic)) if not same]
+        if what:
+            raise C.BuildStop(C.EXIT_CHECK, f'{d} was built from other {" and ".join(what)} than the top file here: build every '
+                                            'shard and the top file from the same tools/relief/inputs.lock.json and the same '
+                                            'commit of tools/relief, then join again.')
         for f in rec['files']:
             with open(os.path.join(d, f['name']), 'rb') as fh: data = fh.read()
             if C.sha256_bytes(data) != f['sha256']: raise C.BuildStop(C.EXIT_CHECK, f'{d}/{f["name"]} does not match its shard record.')
@@ -1061,6 +1130,8 @@ def _join_files(ctx, shard_dirs, out_dir):
         recs += [r for r in rec.get('records') or [] if isinstance(r, dict)]
     missing = [b for i, b in enumerate(bands, 1) if i not in got]
     if missing: raise C.BuildStop(C.EXIT_MISSING, f'no shard holds bands {missing}.')
+    # The seam gates over every block, the shards' and this folder's, before any file is written.
+    check_seams([r for r in _all_records(ctx.work, recs) if r['step'] == 'finalise'], cfg['gates'])
     tiles = tiles_from_work(ctx.work)
     top = Tiles()
     for t in tiles.keys():

@@ -76,6 +76,11 @@ AGGREGATE = ('pyramid', 'pack')          # in a pilot or a shard they read only 
 LEAF_STEPS = tuple(s['name'] for s in C.STEPS if not any(s['name'] in t['needs'] for t in C.STEPS))
 # Needs whose record is read but not their files (pack reads prep's info, not the prep files).
 RECORD_ONLY = {'pack': ('prep',)}
+# Needs of which a unit's key holds only the files the step reads (C5.14), as (step, need): coarse
+# reads nothing of the licence step (it only runs after the licence check) and prep reads only the
+# contributor table. So a blank_licence change that passes, which rewrites licences.json alone,
+# runs the licence step again and nothing else but pack (plan 3.2).
+KEY_FILES = {('coarse', 'licence'): (), ('prep', 'licence'): (C.CONTRIBUTORS_FILE,)}
 LOCAL_EDGE = ('finalise', 'compose')        # in a local pilot these read only the blocks it picked ...
 LOCAL_PICKED = ('render', 'aux', 'finalise')  # ... of these steps
 LOCAL_BOXED = ('finalise', 'compose')       # ... and are told its box (ctx.box), so it goes in their keys
@@ -709,7 +714,9 @@ class Runner:
         for n in plan.needs[u]:
             r = self.records.get(n)
             if r is None: return None
-            needs.append([n[0], n[1], r['outputs']])
+            out, only = r['outputs'], KEY_FILES.get((u[0], n[0]))
+            if only is not None: out = {p: h for p, h in out.items() if p in only}
+            needs.append([n[0], n[1], out])
         obj = {'step': u[0], 'unit': u[1], 'settings': self.subsets[u[0]], 'code': self.code_sha[u[0]],
                'lock': self.lock_sha if step['lock'] else None, 'needs': needs}
         if u[0] in AGGREGATE or (self.sel.local and u[0] in LOCAL_BOXED):
@@ -1268,10 +1275,14 @@ class Runner:
         changed = []
         for s in joined.get('shards') or []:
             p = os.path.join(s['dir'], 'shard.json')
-            if not os.path.isfile(p) or C.sha256_file(p) != s['shard_sha256']: changed.append(s['dir'])
+            if not os.path.isfile(p) or C.sha256_file(p) != s['shard_sha256']: changed.append(s)
         if changed:
-            return {**r, 'result': f'not run: the shard folder {changed[0]} is gone or changed since the join (join again, '
-                                   f'or bring it back)'}
+            # Named by its rows and its shard.json's hash, never its folder: the result goes into the
+            # published build.json, which holds no path of this computer (the log names the folder).
+            self.log(f'verify: the shard folder {changed[0]["dir"]} is gone or changed since the join')
+            s = changed[0]
+            return {**r, 'result': f'not run: the shard of rows {s.get("rows")} (shard.json {str(s.get("shard_sha256"))[:16]}) is gone or '
+                                   f'changed since the join (join again, or bring it back)'}
         skip = RECORD_ONLY.get('pack', ())
         self.stage([n for n in self.join_needs(plan) if n[0] not in skip], plan, scratch, own=joined['outputs'])
         self.link_records(scratch)

@@ -26,9 +26,9 @@
 // Satellite and Dark it shows. Relative depth only, with no numbers: BlueTopo
 // is on NAVD88, not chart datum, and is not for navigation.
 //
-// If the list or a file's header fails to load, the seafloor is taken away and
-// not tried again on this visit: the depth colours under it are the map. A
-// single tile that fails leaves that square to the depth.
+// If the list or a file's header fails to load, the seafloor fades out, is
+// taken away and is not tried again on this visit: the depth colours under it
+// are the map. A single tile that fails leaves that square to the depth.
 //
 // The contract this keeps is in tools/relief/README.md (Contracts, C8).
 export const SEAFLOOR_SOURCE = 'seafloor';
@@ -148,7 +148,8 @@ export function createSeafloor({
     if (!t || !manifest || t[1] !== manifest.build) throw new Error(`seafloor: no such tile ${params?.url}`);
     const [z, x, y] = [+t[2], +t[3], +t[4]];
     const name = route(manifest, z, x, y);
-    if (!name) return { data: emptyTile() };
+    // No file holds it, or the seafloor failed and is fading out: nothing new is opened.
+    if (!name || state === 'failed') return { data: emptyTile() };
     const a = open(name);
     // A file whose header fails: the seafloor is taken away (the depth shows).
     try { await a.header; } catch (err) { lost(); throw err; }
@@ -223,11 +224,20 @@ export function createSeafloor({
     setTimeout(() => { if (my === run && state === 'dropping') { remove(m); state = 'off'; } }, ms + 50);
   }
 
-  // The list or a file failed: taken away, and not tried again on this visit.
+  // The list or a file failed: faded out as on a step-down, not cut in one
+  // frame, then taken away, and not tried again on this visit. The state is
+  // failed at once and the opened files are let go at once: nothing waits on
+  // the fade, and a square asked for meanwhile gets the empty tile.
   function lost() {
     if (state === 'off' || state === 'failed') return;
-    run++; unwait(); remove(map());
+    const m = map();
+    run++; unwait();
     state = 'failed';
+    opened.clear();
+    if (!m?.getLayer(SEAFLOOR_LAYER) || opacity === 0) { remove(m); return; }
+    const ms = reduced() || base === 'topo' ? 0 : SEAFLOOR_FADE_MS;
+    setOpacity(m, 0, ms);
+    setTimeout(() => remove(m), ms + 50);
   }
 
   // MapLibre counts a source whose file failed as loaded: without this the

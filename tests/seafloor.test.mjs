@@ -323,11 +323,16 @@ test('a tile\'s error keeps the layer; a source error with no tile takes it away
   m.loadedSources.add(SRC); m.fire('idle'); await tick(80);
   q.set({}); q.set({ seafloor: true }); m.fire('idle'); await tick(80);
   assert.equal(m.getLayer(LAYER), undefined); assert.equal(s.state().state, 'failed'); assert.equal(calls.fetch.length, 1);
-  // Shown first, then the source fails: the same.
+  // Shown first, then the source fails: failed at once, faded out (0 ms under
+  // reduced motion), then the same.
   const b = await started();
   tilesIn(b.m); await tick(100);
   b.m.fire('error', { sourceId: SRC, error: new Error('404') });
-  assert.equal(b.m.getLayer(LAYER), undefined); assert.equal(b.s.state().state, 'failed');
+  assert.equal(b.s.state().state, 'failed');
+  assert.equal(paint(b.m, 'raster-opacity'), 0);
+  await tick(60);
+  assert.equal(b.m.getLayer(LAYER), undefined); assert.equal(b.m.getSource(SRC), undefined);
+  assert.equal(b.s.state().state, 'failed');
 });
 
 test('a list that fails or cannot be read, or a top file whose header fails: nothing added, failed, not tried again', async () => {
@@ -417,14 +422,35 @@ test('a read that fails is that tile\'s error; a band whose header fails takes t
   await assert.rejects(a.ask(tileUrl(8, 72, 97, '0'.repeat(16))));
   await assert.rejects(a.ask('nvrsea://x/8/72/97'));
   assert.ok(a.m.getLayer(LAYER));
-  // A band's header fails: failed, layer and source removed, depth shows.
+  // A band's header fails: failed at once, faded out over SEAFLOOR_FADE_MS (not
+  // cut in one frame), then layer and source removed; the depth shows.
   const b2 = example().files[2].name;
-  const b = await started({ files: fakeFiles({ badHeader: new Set([b2]) }) });
-  tilesIn(b.m); await tick(100); assert.equal(b.s.state().state, 'shown');
+  const b = await started({ files: fakeFiles({ badHeader: new Set([b2]) }), reduced: false });
+  tilesIn(b.m); await tick(SEAFLOOR_FADE_MS + 100); assert.equal(b.s.state().state, 'shown');
   await assert.rejects(b.ask(tileUrl(13, 2300, 3150)), /404/);
+  assert.equal(b.s.state().state, 'failed');
+  assert.ok(b.m.getLayer(LAYER), 'still there while it fades');
+  assert.equal(paint(b.m, 'raster-opacity'), 0);
+  assert.deepEqual(paint(b.m, 'raster-opacity-transition'), { duration: SEAFLOOR_FADE_MS, delay: 0 });
+  // A square asked for while it fades: the empty tile, and no file opened.
+  const during = b.files.log.length;
+  assert.ok(isEmptyTile((await b.ask(tileUrl(12, 1150, 1554))).data), 'the empty tile while it fades out');
+  assert.equal(b.files.log.length, during, 'nothing opened or read while it fades out');
+  await tick(SEAFLOOR_FADE_MS + 100);
   assert.equal(b.s.state().state, 'failed');
   assert.equal(b.m.getLayer(LAYER), undefined); assert.equal(b.m.getSource(SRC), undefined);
   assert.deepEqual(b.s.state().files, [example().files[0].name], 'only files whose header opened');
+  // With reduced motion, or before it had faded in: taken away at once.
+  const r = await started({ files: fakeFiles({ badHeader: new Set([b2]) }) });
+  tilesIn(r.m); await tick(100); assert.equal(r.s.state().state, 'shown');
+  await assert.rejects(r.ask(tileUrl(13, 2300, 3150)), /404/);
+  await tick(60);
+  assert.equal(r.s.state().state, 'failed');
+  assert.equal(r.m.getLayer(LAYER), undefined); assert.equal(r.m.getSource(SRC), undefined);
+  const early = await started({ files: fakeFiles({ badHeader: new Set([b2]) }), reduced: false });
+  await assert.rejects(early.ask(tileUrl(13, 2300, 3150)), /404/);
+  assert.equal(early.s.state().state, 'failed');
+  assert.equal(early.m.getLayer(LAYER), undefined, 'not faded in yet: removed at once');
 });
 
 // ---------- the router ----------

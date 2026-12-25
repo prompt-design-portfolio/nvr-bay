@@ -819,11 +819,19 @@ class Runner(unittest.TestCase):
         return self.write_config(name, cfg)
 
     def test_the_disk_and_memory_guards_stop_with_plain_messages(self):
-        r = self.build(self.new_work(), code=74, config=self.guard_config('disk', min_free_gb=1.0), patch={'free': 5 * 10 ** 8})
+        # Each guard alone: it stops before the first unit, so the disk projection (which needs
+        # units done to measure) is not what stopped it.
+        w = self.new_work()
+        r = self.build(w, code=74, config=self.guard_config('disk', min_free_gb=1.0), patch={'free': 5 * 10 ** 8})
         self.assertIn('only 0.5 GB is free on the disk', r.stderr)
         self.assertIn('guards.min_free_gb', r.stderr)
-        r = self.build(self.new_work(), code=74, config=self.guard_config('mem', min_mem_available_gb=4.0), patch={'mem': 10 ** 9})
+        self.assertNotIn('needs about', r.stderr)
+        for s in ('licence', 'water'): self.assertEqual(records(w, s), [], s)
+        w = self.new_work()
+        r = self.build(w, code=74, config=self.guard_config('mem', min_mem_available_gb=4.0), patch={'mem': 10 ** 9})
         self.assertIn('only 1.0 GB of memory is available', r.stderr)
+        self.assertNotIn('needs about', r.stderr)
+        for s in ('licence', 'water'): self.assertEqual(records(w, s), [], s)
         w = self.new_work()
         r = self.build(w, code=74, config=self.guard_config('rss', max_rss_gb=0.25),
                        plan={'actions': [{'step': 'prep', 'n': 1, 'at': 'start', 'do': 'alloc', 'mb': 400, 's': 3}]})
@@ -885,6 +893,24 @@ class Runner(unittest.TestCase):
         self.assertTrue(os.path.exists(count), 'the fake finalise counted the prep files')
         counts = [int(x) for x in text(count).split()]
         self.assertLessEqual(max(counts), 2, f'prep files on disk at each finalise: {counts}')
+
+    def test_a_blank_licence_change_that_passes_runs_the_licence_step_and_pack_alone(self):
+        # licences.json holds the setting; the contributor table, which prep reads, is the same.
+        # So coarse and prep keep their keys (KEY_FILES): nothing is prepped or rendered again.
+        cfg2 = copy.deepcopy(self.cfg); cfg2['blank_licence'] = 'never'   # the fake licence step passes it
+        config2 = self.write_config('never', cfg2)
+        w = self.new_work()
+        shutil.copytree(self.ref[0], w)
+        self.build(w, config=config2)   # no --rerender needed
+        got, want = snapshot(w), self.ref[1]
+        self.assertNotEqual(got[C.LICENCES_FILE], want[C.LICENCES_FILE])
+        self.assertEqual(got[C.CONTRIBUTORS_FILE], want[C.CONTRIBUTORS_FILE])
+        self.assertNotEqual(got['done/licence/all.json']['key'], want['done/licence/all.json']['key'])
+        kept = [rel for rel in want if rel.startswith(('done/coarse/', 'done/prep/', 'done/render/', 'done/finalise/', 'done/compose/'))]
+        self.assertTrue(any(rel.startswith('done/prep/') for rel in kept))
+        for rel in kept: self.assertEqual(got[rel], want[rel], rel)
+        self.assertNotEqual(got['done/pack/all.json']['key'], want['done/pack/all.json']['key'])
+        self.assertEqual(files_under(w, 'prep'), [], 'nothing prepped again')
 
     def test_files_made_again_with_other_bytes_stop_the_build(self):
         cfg2 = copy.deepcopy(self.cfg); cfg2['bundle']['shade_gamma'] = 2.4

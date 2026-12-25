@@ -75,7 +75,8 @@ class BuildStop(Exception):
 # re-render and no new file names.
 RUNTIME_KEYS = ('status', 'under_forecast', 'guards', 'gates', 'verify')
 
-# The owners' recommendations (Stage 1 report), the defaults in config.json.
+# The owners' recommendations (Stage 1 report), the defaults in config.json; the
+# owners approved them on 24 Dec 2026 (config.json status).
 RECOMMENDED = {
     'option': 'A',
     'shore': {'mode': 'even', 'keep': 0.55, 'floor': 0.25},
@@ -941,6 +942,15 @@ def validate_manifest(m) -> list:
             if b['rows'][0] != a['rows'][1] + 1: out.append(f'{b["name"]} must start on the z10 row after {a["name"]} ends')
         except (TypeError, IndexError, KeyError):
             pass
+    # The bands cover the box: from the z10 row of its north edge to that of its south
+    # edge (pack's box rows), so no z12 to z14 tile inside it falls to the empty tile.
+    if _bounds_ok(m['bounds']):
+        _, y0, _, y1 = box_tiles(m['bounds'], BAND_ZOOM)
+        try:
+            if not bands or bands[0][1]['rows'][0] > y0 or bands[-1][1]['rows'][1] < y1 - 1:
+                out.append(f'the bands must cover the z10 rows of the bounds, {y0} to {y1 - 1}')
+        except (TypeError, IndexError, KeyError):
+            pass
     if len(set(names)) != len(names): out.append('file names must differ')
     if all(_is_int(f.get('bytes')) for f in files if isinstance(f, dict)):
         total = sum(f['bytes'] for f in files if isinstance(f, dict))
@@ -991,7 +1001,8 @@ _BD = {}
 
 def load_build_depth(repo: str = REPO):
     """tools/depth/build-depth.py as a module (its chart outline, chart box and
-    licence rules). Never edited, so depth.pmtiles stays the same. Needs numpy."""
+    licence rules). Never changed in a way that changes its output, so
+    depth.pmtiles stays the same. Needs numpy."""
     import importlib.util
     p = os.path.join(repo, 'tools', 'depth', 'build-depth.py')
     if p not in _BD:
@@ -1131,7 +1142,7 @@ def example_build(m: dict) -> dict:
                      'pmtiles': '3.8.2', 'bpy': '5.0.1', 'openexr': '3.5.5', 'shapely': '2.2.0', 'mapbox-vector-tile': '2.3.0'},
         'hosts': [{'id': '0' * 16, 'cpu': 'example CPU', 'flags_sha256': z, 'units': 1}],
         'scene': {lv: {'flat_rgb': [1.0, 1.0, 1.0], 'cell_m': 1.0, 'deepest_m': 1.0, 'l_max_m': 1.0, 'ring3_px': 1} for lv in ('fine', 'low')},
-        'prep': {'halo_px': {'fine': 256, 'low': 256}, 'max_vmhwm_mb': 1},
+        'prep': {'halo_px': {'fine': 256, 'low': 256}},
         'counts': {'water_tiles': 1, 'windows': {'fine': 1, 'low': 1}, 'blocks': {'fine': 1, 'low': 1},
                    'tiles': {str(zz): 1 for zz in range(MIN_ZOOM, MAX_ZOOM + 1)}},
         'bytes': {'zooms': {str(zz): 1000 for zz in range(MIN_ZOOM, MAX_ZOOM + 1)}, 'files': {f['name']: f['bytes'] for f in m['files']}},

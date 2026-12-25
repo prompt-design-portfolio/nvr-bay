@@ -169,8 +169,7 @@
   "halo_px": {
    "fine": 256,
    "low": 256
-  },
-  "max_vmhwm_mb": 1
+  }
  },
  "scene": {
   "fine": {

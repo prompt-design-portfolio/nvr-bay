@@ -371,6 +371,30 @@ class Figures(unittest.TestCase):
         self.assertIsNone(P.seam_summary(self.fin({'seams': {'east': f(1.0, 2.0)}}, {}), gates))   # one block has none recorded
         self.assertIsNone(P.seam_summary([], gates))
 
+    def test_the_seam_gates_stop_the_build(self):
+        f = lambda p, m: {'p999': p, 'max': m, 'px': 10}
+        fin = self.fin({'seams': {'east': f(1.5, 2.0), 'south': f(0.4, 0.9)}}, {'seams': {'east': f(0.2, 0.5), 'south': None}})
+        # Null gates only record.
+        s = P.check_seams(fin, {'seam_p999_de': None, 'seam_max_de': None})
+        self.assertEqual((s['p999_de_max'], s['max_de'], s['gate_p999_de']), (1.5, 2.0, None))
+        # Over the p99.9 gate: exit 1, naming the setting and the worst pair.
+        with self.assertRaises(C.BuildStop) as e: P.check_seams(fin, {'seam_p999_de': 1.0, 'seam_max_de': 3.0})
+        self.assertEqual(e.exception.code, C.EXIT_CHECK)
+        self.assertIn('gates.seam_p999_de', e.exception.message); self.assertNotIn('gates.seam_max_de 3', e.exception.message)
+        self.assertIn('fine/13-0-1 and its east neighbour', e.exception.message)
+        # Over the maximum gate alone.
+        with self.assertRaises(C.BuildStop) as e: P.check_seams(fin, {'seam_p999_de': None, 'seam_max_de': 1.9})
+        self.assertIn('gates.seam_max_de 1.9', e.exception.message)
+        # At or under both gates: passes, with the gates recorded.
+        s = P.check_seams(fin, {'seam_p999_de': 1.5, 'seam_max_de': 2.0})
+        self.assertEqual((s['gate_p999_de'], s['gate_max_de']), (1.5, 2.0))
+        # A gate set, but a block that records no seam figures (or none finalised): the check cannot be made, so it stops.
+        for bad in (self.fin({'seams': {'east': f(0.1, 0.2)}}, {}), []):
+            with self.assertRaises(C.BuildStop) as e: P.check_seams(bad, {'seam_p999_de': 5.0, 'seam_max_de': None})
+            self.assertEqual(e.exception.code, C.EXIT_CHECK)
+        # Blocks with no wet neighbour east or south: no pair, nothing over a gate.
+        self.assertEqual(P.check_seams(self.fin({'seams': {'east': None, 'south': None}}), {'seam_p999_de': 0.1, 'seam_max_de': 0.1})['pairs'], 0)
+
     def test_alpha_mismatch(self):
         rec = lambda step, v: {'step': step, 'unit': 'x', 'info': {'checks': {'alpha_mismatch_px': v}}}
         self.assertEqual(P.alpha_mismatch([rec('compose', 0), rec('pyramid', 2), {'step': 'prep', 'unit': 'y', 'info': {}}]), 2)
@@ -433,7 +457,8 @@ class Step(unittest.TestCase):
             self.assertEqual((bld['checks']['seams']['blocks'], bld['checks']['seams']['pairs']), (2, 2))
             self.assertEqual(bld['shade_clip_share'], (1 + 9) / (100 + 300))
             self.assertEqual(bld['checks']['windows_agree'], 'not run')
-            self.assertEqual(bld['prep'], {'halo_px': {lv: 256 for lv in C.build_levels(cfg)}, 'max_vmhwm_mb': 2100})
+            # No measured peak memory: it differs from run to run, and the same inputs give the same build.json.
+            self.assertEqual(bld['prep'], {'halo_px': {lv: 256 for lv in C.build_levels(cfg)}})
             self.assertEqual(bld['hosts'], [{'id': 'a' * 16, 'cpu': 'test CPU', 'flags_sha256': 'f' * 64, 'units': 2},
                                             {'id': 'b' * 16, 'cpu': None, 'flags_sha256': None, 'units': 3}])
             self.assertEqual(bld['scene']['fine']['l_max_m'], 3000.0)
@@ -554,6 +579,71 @@ class Step(unittest.TestCase):
             with self.assertRaises(C.BuildStop):   # a band missing
                 P.join(make_ctx(j, cfg=cfg), shards[:1])
 
+    def test_seams_over_the_gate_stop_pack_and_join_before_any_file(self):
+        tiles = some_tiles()
+        cfg = C.load_config()
+        cfg['pack']['bands'] = [[388, 393], [394, 396], [397, 399]]
+        over = copy.deepcopy(cfg); over['gates'].update(seam_p999_de=1.5, seam_max_de=10.0)   # the records' worst p99.9 is 2.0
+        with tempfile.TemporaryDirectory() as d:
+            w = os.path.join(d, 'whole')
+            passed = self.work_with_records(w, tiles, over)
+            with self.assertRaises(C.BuildStop) as e: P.pack(C.step_context(make_ctx(w, cfg=over), 'pack'), passed)
+            self.assertEqual(e.exception.code, C.EXIT_CHECK)
+            self.assertIn('fine/13-1-1 and its east neighbour', e.exception.message)
+            self.assertFalse(os.path.exists(os.path.join(w, 'out')), 'nothing written')
+            # The same gates, set where the figures pass: packed, the gates recorded.
+            ok = copy.deepcopy(cfg); ok['gates'].update(seam_p999_de=2.0, seam_max_de=4.0)
+            P.pack(C.step_context(make_ctx(w, cfg=ok), 'pack'), passed)
+            self.assertEqual(read_json(os.path.join(w, C.OUT_BUILD))['checks']['seams']['gate_p999_de'], 2.0)
+            # A shard is not stopped (its seams are checked at the join); the join is.
+            shards = []
+            for i, rows in enumerate(((388, 396), (397, 399))):
+                s = os.path.join(d, f's{i}')
+                P.pack(C.step_context(make_ctx(s, cfg=over, rows=rows), 'pack'), self.work_with_records(s, tiles, over))
+                shards.append(os.path.join(s, C.OUT_SEAFLOOR))
+            j = os.path.join(d, 'join')
+            self.work_with_records(j, {t: b for t, b in tiles.items() if t[0] <= 11}, over)
+            with self.assertRaises(C.BuildStop) as e: P.join(make_ctx(j, cfg=over), shards)
+            self.assertEqual(e.exception.code, C.EXIT_CHECK)
+            self.assertIn('seams', e.exception.message)
+            self.assertEqual(os.listdir(os.path.join(j, C.OUT_SEAFLOOR)), [], 'no archive written')
+
+    def test_a_shard_from_another_lock_code_or_licence_tally_is_not_joined(self):
+        tiles = some_tiles()
+        cfg = C.load_config()
+        cfg['pack']['bands'] = [[388, 393], [394, 396], [397, 399]]
+        with tempfile.TemporaryDirectory() as d:
+            shards = []
+            for i, rows in enumerate(((388, 396), (397, 399))):
+                s = os.path.join(d, f's{i}')
+                C.write_json(os.path.join(s, C.done_path('licence', 'all')), {'format': 1, 'step': 'licence', 'unit': 'all', 'key': '0' * 64,
+                                                                             'outputs': {C.LICENCES_FILE: '1' * 64}, 'info': {}, 'host': 'a' * 16})
+                P.pack(C.step_context(make_ctx(s, cfg=cfg, rows=rows), 'pack'), self.work_with_records(s, tiles, cfg))
+                shards.append(os.path.join(s, C.OUT_SEAFLOOR))
+                sh = read_json(os.path.join(shards[-1], 'shard.json'))
+                self.assertEqual(sh['lock_sha256'], C.sha256_file(C.LOCK_PATH))
+                self.assertEqual(sh['code'], P.code_sha256s(make_ctx(s)))
+            j = os.path.join(d, 'join')
+            self.work_with_records(j, {t: b for t, b in tiles.items() if t[0] <= 11}, cfg)
+            C.write_json(os.path.join(j, C.done_path('licence', 'all')), {'format': 1, 'step': 'licence', 'unit': 'all', 'key': '0' * 64,
+                                                                         'outputs': {C.LICENCES_FILE: '1' * 64}, 'info': {}, 'host': 'a' * 16})
+            sj = os.path.join(shards[1], 'shard.json')
+            good = read_json(sj)
+            lic = next(r for r in good['records'] if r['step'] == 'licence')
+            for what, change in (('inputs (lock)', lambda r: r.update(lock_sha256='2' * 64)),
+                                 ('code', lambda r: r['code'].update({'tools/relief/render_block.py': '3' * 64})),
+                                 ('licence tally', lambda r: next(x for x in r['records'] if x['step'] == 'licence')['outputs'].update({C.LICENCES_FILE: '4' * 64})),
+                                 ('inputs (lock)', lambda r: r.pop('lock_sha256'))):
+                bad = copy.deepcopy(good); change(bad); C.write_json(sj, bad)
+                with self.assertRaises(C.BuildStop) as e: P.join(make_ctx(j, cfg=cfg), shards)
+                self.assertEqual(e.exception.code, C.EXIT_CHECK, what)
+                self.assertIn(f'other {what}', e.exception.message)
+                self.assertFalse(os.path.exists(os.path.join(j, C.OUT_SEAFLOOR, C.MANIFEST_NAME)), what)
+            self.assertEqual(lic['outputs'], {C.LICENCES_FILE: '1' * 64})
+            C.write_json(sj, good)
+            P.join(make_ctx(j, cfg=cfg), shards)   # the same lock, code and tally: joined
+            self.assertTrue(os.path.exists(os.path.join(j, C.OUT_SEAFLOOR, C.MANIFEST_NAME)))
+
     def test_pack_again_holds_for_a_shard_and_a_joined_build(self):
         """verify packs again: a shard (its shard.json carries the records) and a
         joined build (its bands came from the shards) must come out the same."""
@@ -602,7 +692,9 @@ class Step(unittest.TestCase):
             sj = os.path.join(shards[1], 'shard.json')
             rec = read_json(sj); rec['records'] = rec['records'][:1]; C.write_json(sj, rec)
             again = P.pack_again(jctx)
-            self.assertFalse(again['same']); self.assertIn('not the shard.json', again['why'][0])
+            self.assertFalse(again['same']); self.assertIn('not the one the build was joined from', again['why'][0])
+            self.assertIn('rows [397, 399]', again['why'][0])
+            self.assertNotIn(d, again['why'][0], 'no path of this computer in a result')
             os.remove(sj)
             self.assertIn('missing', P.pack_again(jctx)['why'][0])
 

@@ -29,6 +29,7 @@ import math
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import contract as C
 
@@ -509,6 +510,42 @@ class _StopsAt(World):
     def mosaic(self, lvl, r0, c0, h, w):
         if c0 == self.c_stop: raise C.BuildStop(C.EXIT_CHECK, 'prep: stand-in stop')
         return super().mosaic(lvl, r0, c0, h, w)
+
+
+class _NoRow(World):
+    """A World whose contributor table lacks id 3 (the striped survey's interpolated strips)."""
+
+    def contributors(self):
+        return {k: v for k, v in IDS.items() if k != '3'}
+
+    def close(self): pass
+
+
+@need
+class Contributors(unittest.TestCase):
+    def test_a_contributor_with_no_row_stops_the_window_and_writes_nothing(self):
+        """Plan 5, build-time checks: every contributor id has a row in the attribute
+        tables (inputs/contributors.json). A window that meets one without a row stops
+        the build (exit 1) with the id, and no prep file is written for it."""
+        c = C.load_config()
+        r0, c0, _ = region('fine', 0, 0, 768)
+        x, y = 589, 782
+        with tempfile.TemporaryDirectory() as work:
+            ctx = C.step_context(C.Context(work=work, cache=work, cfg=c, lock={'tiles': []}), 'prep')
+            # A small region in place of the whole window, read from the World.
+            with mock.patch.object(C, 'window_region', return_value=(r0, c0, 768)), mock.patch.object(P, 'WorkInputs', lambda ctx: _NoRow()):
+                with self.assertRaises(C.BuildStop) as e:
+                    P.prep_window(ctx, 'fine', 11, x, y)
+            self.assertEqual(e.exception.code, C.EXIT_CHECK)
+            self.assertIn('have no row in', e.exception.message)
+            self.assertRegex(e.exception.message, r'contributor id\(s\) 3 have')
+            self.assertIn(C.CONTRIBUTORS_FILE, e.exception.message)
+            self.assertFalse(os.path.exists(os.path.join(work, C.prep_path('fine', 11, x, y))))
+            self.assertFalse(os.path.exists(os.path.join(work, 'prep')), 'no prep file written')
+
+    def test_every_contributor_with_a_row_passes(self):
+        a = P.prep_region(World(), cfg(), 'fine', *region('fine', 0, 0, 768))
+        self.assertTrue(np.isfinite(a['depth'][a['count'] > 0]).all())
 
 
 @need

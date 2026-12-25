@@ -46,10 +46,11 @@ class Defaults(unittest.TestCase):
         self.assertEqual(cfg['samples'], 32)
         for k, v in c.RECOMMENDED.items(): self.assertEqual(cfg[k], v, k)
 
-    def test_not_yet_confirmed_by_the_owners(self):
+    def test_confirmed_by_the_owners_on_24_dec_2026(self):
         cfg = c.load_config()
-        self.assertIs(cfg['status']['owners_confirmed'], False)
-        self.assertIn('not confirmed', cfg['status']['note'])
+        self.assertIs(cfg['status']['owners_confirmed'], True)
+        self.assertRegex(cfg['status']['note'], r'(?i)approved')
+        self.assertIn('24 Dec 2026', cfg['status']['note'])
 
     def test_render_constants_match_stage_1(self):
         cfg = c.load_config()
@@ -386,6 +387,13 @@ class Manifest(unittest.TestCase):
         ]
         for i, f in enumerate(cases):
             self.assertTrue(broken(f), f'case {i} was accepted')
+        # A list that lost its last band (or none at all, or a first band that starts late), with
+        # the build id made again: the bands no longer cover the box. That alone is refused.
+        cover = ['the bands must cover the z10 rows of the bounds, 388 to 399']
+        def rebuilt(files): return lambda m: m.update(files=files(m['files']), build=c.build_id([f['name'] for f in files(m['files'])]))
+        self.assertEqual(broken(rebuilt(lambda fs: fs[:-1])), cover)
+        self.assertEqual(broken(rebuilt(lambda fs: fs[:1])), cover)
+        self.assertEqual(broken(lambda m: m['files'][1].update(rows=[389, 391])), cover)
         for k in ('stub', 'cut'):
             m = copy.deepcopy(self.m); m['fixture'] = {'kind': k, 'from': 'x', 'left_out': [14, 4700, 6300]}
             self.assertEqual(c.validate_manifest(m), [])

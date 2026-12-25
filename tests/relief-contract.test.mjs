@@ -25,8 +25,10 @@ test('the settings\' defaults are the owners\' recommendations, not yet confirme
   assert.equal(config.low_zoom, 'render');
   // 32, as the Stage 1 previews the owners judged were rendered.
   assert.equal(config.samples, 32);
-  assert.equal(config.status.owners_confirmed, false);
-  assert.match(config.status.note, /not confirmed/);
+  // The owners approved every recommendation on 24 Dec 2026 (tools/relief/README.md, The owners' settings).
+  assert.equal(config.status.owners_confirmed, true);
+  assert.match(config.status.note, /approved/i);
+  assert.match(config.status.note, /24 Dec 2026/);
   assert.deepEqual(config.webp, { quality: 85, alpha_quality: 100, method: 6, exact: false });
   assert.equal(config.pack.file_cap_bytes, 45e6);
   assert.equal(config.pack.total_cap_bytes, 200e6);
@@ -87,6 +89,15 @@ test('a broken manifest is refused', () => {
     m => { m.files[0].rows = [388, 399]; },
   ];
   bad.forEach((f, i) => { const m = example(); f(m); assert.notDeepEqual(validateManifest(m), [], `case ${i}`); });
+  // A list that lost its last band (or starts its first band late), with the build id made
+  // again: the bands no longer cover the box, so its southern (northern) z12 to z14 tiles
+  // would fall to the empty tile. That alone is refused.
+  const lost = example(); lost.files.pop(); lost.build = buildId(lost.files.map(f => f.name));
+  assert.deepEqual(validateManifest(lost), ['the bands must cover the z10 rows of the bounds, 388 to 399']);
+  const late = example(); late.files[1].rows = [389, 391];
+  assert.deepEqual(validateManifest(late), ['the bands must cover the z10 rows of the bounds, 388 to 399']);
+  const none = example(); none.files = none.files.slice(0, 1); none.build = buildId(none.files.map(f => f.name));
+  assert.deepEqual(validateManifest(none), ['the bands must cover the z10 rows of the bounds, 388 to 399']);
 });
 
 test('the example credits are in the shape of the depth tiles\' sources.json', () => {

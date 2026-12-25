@@ -96,6 +96,14 @@ export function validateManifest(m) {
     const [a, b] = [bands[i - 1][1], bands[i][1]];
     if (Array.isArray(a.rows) && Array.isArray(b.rows) && b.rows[0] !== a.rows[1] + 1) out.push(`${b.name} must start on the z10 row after ${a.name} ends`);
   }
+  // The bands cover the box: from the z10 row of its north edge to that of its south
+  // edge (pack's box rows), so no z12 to z14 tile inside it falls to the empty tile.
+  if (boundsOk(m.bounds)) {
+    const ty = lat => { const r = (lat * Math.PI) / 180; return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** BAND_ZOOM; };
+    const y0 = Math.floor(ty(m.bounds[3])), y1 = Math.ceil(ty(m.bounds[1]));
+    const first = bands[0]?.[1]?.rows, last = bands.at(-1)?.[1]?.rows;
+    if (!bands.length || (Array.isArray(first) && first[0] > y0) || (Array.isArray(last) && last[1] < y1 - 1)) out.push(`the bands must cover the z10 rows of the bounds, ${y0} to ${y1 - 1}`);
+  }
   if (new Set(names).size !== names.length) out.push('file names must differ');
   if (m.files.every(f => isInt(f?.bytes))) {
     const total = m.files.reduce((t, f) => t + f.bytes, 0);

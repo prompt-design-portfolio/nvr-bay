@@ -155,6 +155,9 @@ class Rules(unittest.TestCase):
             ([row(1, 5, ('proprietary', ''), 'W1', 'Example Survey Co.')], 'proprietary'),
             ([row(1, 5, ('', ''), 'B1', 'Example Survey Co.')], 'none given (Example Survey Co.)'),
             ([row(1, 5, ('', ''), 'B1', '')], 'none given ()'),
+            # The whole provider name must be Coast Survey's, not merely hold its name.
+            ([row(1, 5, ('', ''), 'B1', 'Acme Port Authority (not NOAA/NOS/OCS)')], 'none given (Acme Port Authority (not NOAA/NOS/OCS))'),
+            ([row(1, 5, ('', ''), 'B1', 'Friends of the Office of Coast Survey')], 'none given (Friends of the Office of Coast Survey)'),
         ]
         for rows, want in cases:
             _, bad = L.licences([table('a', rows)])
@@ -166,6 +169,9 @@ class Rules(unittest.TestCase):
         t = [table('a', [row(1, 5, ('', ''), 'T00001'), row(2, 5, ('  ', ''), 'T00002', 'Office of Coast Survey')])]
         tally, bad = L.licences(t, 'ocs_only')
         self.assertEqual(bad, [])
+        # Coast Survey's own names pass whole (the lock's is the first, row()'s default).
+        for name in (OCS, 'NOAA/NOS/OCS', 'DOC/NOAA/NOS/OCS', 'NOAA Office of Coast Survey', '  Office of Coast Survey '):
+            self.assertEqual(L.licences([table('a', [row(1, 5, ('', ''), 'T1', name)])], 'ocs_only')[1], [], name)
         self.assertEqual(tally[0]['licence'], 'none given')
         _, bad = L.licences(t, 'never')
         self.assertEqual(sorted(bad), [f'none given ({OCS}; blank_licence is never)', 'none given (Office of Coast Survey; blank_licence is never)'])

@@ -44,7 +44,8 @@ import contract as C  # noqa: E402
 
 # The same text as tools/depth/build-depth.py (tests/relief-licence.test.mjs checks it).
 ALLOWED = {'cc0-1.0', 'cc-by-4.0'}
-OWN_SURVEYS = re.compile(r'NOAA/NOS/OCS|Office of Coast Survey')
+# The whole provider name, not a part of it: 'Acme (not NOAA/NOS/OCS)' is not Coast Survey.
+OWN_SURVEYS = re.compile(r'(DOC/)?NOAA/NOS/OCS( -- Office of Coast Survey)?|(NOAA )?Office of Coast Survey')
 
 NONE_GIVEN = 'none given'
 CONTRIBUTOR_BAND = '3'          # BlueTopo's band 3 holds the contributor id the RAT describes
@@ -241,7 +242,7 @@ def licences(tables, blank_licence: str = 'ocs_only'):
     if blank_licence == 'never':
         bad += [f'{NONE_GIVEN} ({p}; blank_licence is never)' for p in who.get(NONE_GIVEN, {})]
     else:
-        bad += [f'{NONE_GIVEN} ({p})' for p in who.get(NONE_GIVEN, {}) if not OWN_SURVEYS.search(p)]
+        bad += [f'{NONE_GIVEN} ({p})' for p in who.get(NONE_GIVEN, {}) if not OWN_SURVEYS.fullmatch(p)]
     return out, bad
 
 

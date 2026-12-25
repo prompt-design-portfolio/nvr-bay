@@ -2,8 +2,8 @@
  "_about": "Settings of the seafloor relief build. Every key, its unit, the values it may take, which steps read it and what changing it costs are in tools/relief/README.md (Settings). Keys starting with _ are notes: the build ignores them.",
  "format": 1,
  "status": {
-  "owners_confirmed": false,
-  "note": "Each owner choice here (option, shore, coverage, blank_licence, under_forecast, low_zoom, samples) is the owners' recommendation from the Stage 1 report: option A, the even shore shadow with keep 0.55 and floor 0.25. They are not confirmed by the owners yet (seafloor Stage 2 plan, section 7): set owners_confirmed to true only when both owners have chosen. samples is 32, not 16, because the Stage 1 previews the owners judged were rendered at 32."
+  "owners_confirmed": true,
+  "note": "The owners' choices, approved by the owners on 24 Dec 2026 ('Approved.', every recommendation of the Stage 1 report): option A; the even shore shadow, keep 0.55, floor 0.25; coverage all; blank_licence ocs_only; under_forecast 0.35; low_zoom render; samples 32 (the render is shared across five cloud sessions, at the 32 samples the owners judged in the Stage 1 previews)."
  },
  "option": "A",
  "shore": {
