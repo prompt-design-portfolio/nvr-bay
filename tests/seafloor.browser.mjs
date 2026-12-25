@@ -196,7 +196,7 @@ const at = view => ({ 'nvr-hot-view': { center: view.center, zoom: view.zoom, la
 const open = (ctx, query = 'quality=high') => openMap(ctx, `${server.url}/map/?${query}&waves=0&tour=0`);
 const sea = page => page.evaluate(() => window.nvrQuality.seafloor());
 const ids = page => page.evaluate(() => window.__nvrMap().getLayersOrder());
-const jump = (page, v) => page.evaluate(([c, z]) => window.nvrJump(c, z), [v.center, v.zoom]);
+const jump = (page, v) => page.evaluate(([c, z]) => { window.nvrJump(c, z); }, [v.center, v.zoom]);
 const frames = (page, n = 2) => page.evaluate(k => new Promise(r => { const f = () => (k-- > 0 ? requestAnimationFrame(f) : r()); f(); }), n);
 // The seafloor in a final state (shown or failed), then every High extra in and the map still.
 async function shown(page, want = ['shown']) {
@@ -434,6 +434,42 @@ test('forecast: on gives under_forecast, off gives 1, wind to waves never rises,
   } finally { await ctx.close(); }
 });
 
+// The seafloor dims once a forecast colour is drawn, not when a layer is
+// ticked: pictures that cannot be loaded, or a layer that cannot be drawn this
+// run after one that was, leave it full.
+test('forecast not drawn: pictures that fail, or a layer not drawn this run after one that was, leave it full', async t => {
+  const dim = M.under_forecast;
+  const level = (page, want) => page.waitForFunction(w => { const s = window.nvrQuality.seafloor(); return s.level === w && s.opacity === w; }, want, { timeout: 15000 });
+  // The wind's pictures fail (no signal); its list loads.
+  const noPics = await context({ view: BRIDGE, route: c => c.route('**/map/fc/wind/*.png', r => r.fulfill({ status: 404, body: '' })) });
+  try {
+    const page = await open(noPics);
+    await shown(page);
+    await setState(page, STATES.find(x => x.id === 'wind'));
+    await page.waitForTimeout(3000);
+    const s = await sea(page), on = await page.evaluate(() => document.body.classList.contains('fc-on'));
+    t.diagnostic(`wind ticked, its pictures failing: fc-on ${on}, level ${s.level}, opacity ${s.opacity}`);
+    assert.ok(on, 'the wind is ticked');
+    assert.deepEqual([s.level, s.opacity], [1, 1], 'nothing drawn: full');
+    assert.deepEqual(page.errors, []);
+  } finally { await noPics.close(); }
+  // Currents cannot be drawn this run (the forecast's own list says so).
+  const META = path.join(REPO, 'tests', 'fixtures', 'forecast-2026-12-19', 'fc', 'meta.json');
+  const meta = JSON.parse(fs.readFileSync(META, 'utf8'));
+  meta.layers.current = { ...meta.layers.current, ok: false, why: 'the current model did not run (test)' };
+  const notOk = await context({ view: BRIDGE, route: c => c.route('**/map/fc/meta.json', r => r.fulfill({ status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify(meta) })) });
+  try {
+    const page = await open(notOk);
+    await shown(page);
+    await setState(page, STATES.find(x => x.id === 'wind'));
+    await level(page, dim);
+    await setState(page, STATES.find(x => x.id === 'current'));
+    await level(page, 1);
+    assert.ok(await page.evaluate(() => document.querySelector('#layer-list input[data-layer="fc-current"]').checked), 'Currents stays ticked');
+    assert.deepEqual(page.errors, []);
+  } finally { await notOk.close(); }
+});
+
 // 7. On the Map background the seafloor is hidden and asks for nothing.
 test('Map background: hidden, and nothing asked for while panning; back on Satellite with no header asked for again, still shown', async () => {
   const ctx = await context({ view: BRIDGE });
@@ -578,10 +614,12 @@ test('failures: a missing list or band gives failed over the depth; tiles that f
     assert.deepEqual(page.errors, []);
   } finally { await noShore.close(); }
 
-  // The tile the fixture leaves out on purpose: the empty picture, nothing drawn there, still shown.
+  // The tile the fixture leaves out on purpose: the empty picture, nothing
+  // drawn there, still shown. On a 2x screen, whose tile zoom (map zoom + 1)
+  // the fixture's tiles were cut for: a 1x screen asks for the zoom below.
   const left = M.fixture?.left_out;
   if (left) {
-    const ctx = await context({ view: GAP });
+    const ctx = await context({ view: GAP, dpr: 2 });
     try {
       const page = await open(ctx);
       await shown(page);
@@ -794,10 +832,11 @@ test('wash spot check: under the wind, the share of water whose nearest forecast
 // 10.5. The fixture keeps each view's own zooms only, so the jump goes from
 // GAP at map zoom 9.4 (z10, top) to 12.1 (z13, band), with the band's reads
 // held back 1.5 s; the seafloor is drawn alone on green so each frame's
-// seafloor pixels can be counted.
+// seafloor pixels can be counted. On a 2x screen (256-pixel tiles; a 1x
+// screen draws them at 512, one zoom lower).
 test('zoom change from the top file to a band: no frame without the seafloor', async t => {
   const FROM = { center: GAP.center, zoom: 9.4 }, TO = { center: GAP.center, zoom: 12.1 };
-  const ctx = await context({ view: FROM, route: c => c.route(/\/map\/seafloor\/b\d+-[0-9a-f]{8}\.pmtiles$/, async r => { await new Promise(x => setTimeout(x, 1500)); await r.continue().catch(() => {}); }) });
+  const ctx = await context({ view: FROM, dpr: 2, route: c => c.route(/\/map\/seafloor\/b\d+-[0-9a-f]{8}\.pmtiles$/, async r => { await new Promise(x => setTimeout(x, 1500)); await r.continue().catch(() => {}); }) });
   try {
     const page = await open(ctx);
     await shown(page);
@@ -816,6 +855,151 @@ test('zoom change from the top file to a band: no frame without the seafloor', a
     assert.ok(rec[0].sea > 0.2 * 39 * 84 && rec.at(-1).sea > 0.2 * 39 * 84, 'the seafloor is drawn at both ends');
     noBlank(rec, 'top to band', ['sea']);
     assert.equal(after.state, 'shown');
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+// A band's header that never comes (a dead zone on the water): tiles the map
+// asks for and then leaves must let go of their places in MapLibre's queue of
+// pictures at once. Before they did, a few pans with a band's header held
+// stalled the satellite, the chart and the depth for good. Then a band held
+// in view past the header time limit: its squares fail (the depth shows
+// there), the seafloor stays, and the header, once it comes, serves the band.
+test('band headers held, pans through the bands: the tiles left behind let go at once, the satellite of the next view loads; a band held past the time limit fails its squares only', async t => {
+  const held = [], asked = [];
+  let holding = true;
+  const band = k => M.files.find(f => f.name.startsWith(`${k}-`))?.name;
+  // A view in each band, then open water at map zoom 9.8 inside the box: on a
+  // 2x screen tile zoom round(10.8) = 11, the top file's, so no band.
+  const HOPS = [[BRIDGE, 'b1'], [GAP, 'b2'], [MOUTH, 'b3']];
+  const NEXT = { center: [-76.12, 38.05], zoom: 9.8 };
+  const ctx = await context({ view: MID, dpr: 2, route: c => c.route(/\/map\/seafloor\/b\d+-[0-9a-f]{8}\.pmtiles$/, async r => {
+    if (/^bytes=0-/.test(r.request().headers().range || '')) {
+      asked.push(new URL(r.request().url()).pathname.split('/').pop());
+      if (holding) { held.push(r); return; }
+    }
+    await r.continue().catch(() => {});
+  }) });
+  const heldNames = () => held.map(r => new URL(r.request().url()).pathname.split('/').pop());
+  const headersOf = k => asked.filter(n => n === band(k)).length;
+  const timeLimitErrors = page => page.evaluate(() => window.__sf.errors.filter(e => e.tile).length);
+  try {
+    const page = await open(ctx);
+    await shown(page);
+    // At each view: that band's header asked for and held, and tiles of the
+    // band waiting on it inside the seafloor's protocol (each holding one of
+    // MapLibre's 16 places for pictures until it settles).
+    let parked = 0;
+    for (const [v, k] of HOPS) {
+      await jump(page, v);
+      for (let i = 0; i < 150 && !heldNames().includes(band(k)); i++) await page.waitForTimeout(100);
+      assert.ok(heldNames().includes(band(k)), `${k}'s header was asked for: ${heldNames()}`);
+      await page.waitForFunction(() => window.nvrQuality.seafloor().pending >= 4, null, { timeout: 15000 });
+      await page.waitForTimeout(300);
+      parked += (await sea(page)).pending;
+    }
+    // Pan on, timed in the page: every parked tile lets go within a few frames.
+    const freed = await page.evaluate(([c, z]) => new Promise(res => {
+      const t0 = performance.now(); window.nvrJump(c, z);
+      const f = () => { const p = window.nvrQuality.seafloor().pending; if (p === 0) res({ ms: performance.now() - t0 }); else if (performance.now() - t0 > 7000) res({ ms: null, left: p }); else requestAnimationFrame(f); };
+      requestAnimationFrame(f);
+    }), [NEXT.center, NEXT.zoom]);
+    const asked = Date.now();
+    // Before the fix the satellite never loaded here, however long the wait.
+    await page.waitForFunction(ids => { const m = window.__nvrMap(); const on = ids.filter(id => m.getSource(id) && m.getStyle().layers.some(l => l.source === id)); return on.length > 0 && on.every(id => m.isSourceLoaded(id)); }, ['usgsImg', 'usgsImgHD'], { timeout: 30000 });
+    const ms = Date.now() - asked;
+    t.diagnostic(`held ${heldNames().join(' ')}; ${parked} tiles parked on them over ${HOPS.length} views; after the pan every one let go in ${freed.ms?.toFixed(0)} ms (in the page); the satellite loaded ${ms} ms after that`);
+    assert.ok(parked >= 16, `more tiles parked (${parked}) than MapLibre's 16 places: before the fix this stalled every picture`);
+    assert.ok(freed.ms != null, `every parked tile let go after the pan (${freed.left} left)`);
+    // Let go because the map left them, not by the header time limit: no
+    // seafloor tile failed (an aborted tile is not an error to MapLibre).
+    assert.equal(await timeLimitErrors(page), 0, 'no tile failed: they were let go');
+    assert.equal((await sea(page)).state, 'shown');
+
+    // Back into b2, still held, and left there past the header time limit.
+    await jump(page, GAP);
+    await page.waitForFunction(() => window.nvrQuality.seafloor().pending >= 4, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.nvrQuality.seafloor().pending === 0, null, { timeout: 15000 });
+    const failed = await timeLimitErrors(page);
+    const s = await sea(page);
+    t.diagnostic(`b2 held in view: ${failed} squares failed at the time limit; state ${s.state}; b2 header requests ${headersOf('b2')}`);
+    assert.ok(failed >= 4, 'its squares failed at the time limit');
+    assert.equal(s.state, 'shown', 'the seafloor stays');
+    assert.ok(await page.evaluate(() => !!window.__nvrMap().getLayer('seafloor')));
+    // Two pans inside b2, each after its tiles' time limit: the header still
+    // on its way serves the new tiles, so the band is not opened afresh per
+    // pan (once at most, past SEAFLOOR_STALE_MS, 30 s, since it was asked for).
+    const n0 = headersOf('b2');
+    for (const lon of [-76.30, -76.22]) {
+      const before = await timeLimitErrors(page);
+      await jump(page, { center: [lon, GAP.center[1]], zoom: GAP.zoom });
+      await page.waitForFunction(() => window.nvrQuality.seafloor().pending >= 4, null, { timeout: 15000 });
+      await page.waitForFunction(() => window.nvrQuality.seafloor().pending === 0, null, { timeout: 15000 });
+      assert.ok(await timeLimitErrors(page) > before, 'the new squares failed at the time limit too');
+    }
+    t.diagnostic(`two pans inside b2 after the time limit: b2's header asked for ${headersOf('b2') - n0} more times`);
+    assert.ok(headersOf('b2') - n0 <= 1, `b2's header asked for ${headersOf('b2') - n0} more times over two pans`);
+    assert.equal((await sea(page)).state, 'shown');
+    assert.deepEqual(page.errors, []);
+    // The headers come at last: the bands work.
+    holding = false;
+    for (const r of held.splice(0)) await r.continue().catch(() => {});
+    await jump(page, BRIDGE); await settle(page);
+    const after = await sea(page);
+    t.diagnostic(`after the headers came: files ${after.files.join(' ')}; header requests b1 ${headersOf('b1')}, b2 ${headersOf('b2')}, b3 ${headersOf('b3')}`);
+    assert.equal(after.state, 'shown');
+    assert.ok(after.files.includes(band('b1')), `b1 opened once its header came: ${after.files}`);
+    assert.equal(after.pending, 0);
+    assert.deepEqual(page.errors, []);
+  } finally { holding = false; for (const r of held) await r.continue().catch(() => {}); await ctx.close(); }
+});
+
+// A 1x screen draws the 512-pixel pictures at their own size: the map asks
+// for the tiles of its own zoom, not the zoom above, and fewer of them.
+test('a 1x screen asks for the seafloor tiles of its own zoom, fewer than a 2x screen', async t => {
+  const seen = {};
+  for (const dpr of [1, 2]) {
+    const ctx = await context({ view: BRIDGE, dpr });
+    try {
+      const page = await open(ctx);
+      await shown(page);
+      seen[dpr] = await page.evaluate(() => { const m = window.__nvrMap(), tm = m.style.tileManagers.seafloor; return { size: m.getSource('seafloor').tileSize, zooms: [...new Set(tm.getIds().map(id => tm.getTileByID(id).tileID.canonical.z))], n: tm.getIds().length }; });
+      assert.deepEqual(page.errors, []);
+    } finally { await ctx.close(); }
+  }
+  t.diagnostic(`BRIDGE at map zoom ${BRIDGE.zoom}: 1x ${JSON.stringify(seen[1])}; 2x ${JSON.stringify(seen[2])}`);
+  assert.equal(seen[1].size, 512); assert.equal(seen[2].size, 256);
+  assert.deepEqual(seen[1].zooms, [Math.round(BRIDGE.zoom)], 'the map\'s own zoom');
+  assert.deepEqual(seen[2].zooms, [Math.round(BRIDGE.zoom + 1)], 'the zoom above');
+  assert.ok(seen[1].n < seen[2].n, `fewer tiles at 1x (${seen[1].n} against ${seen[2].n})`);
+});
+
+// Pages gives every file a new ETag at each publish; a browser that holds part
+// of a file asks for more "if it is still the same" (If-Range, added by the
+// browser's HTTP cache, below fetch), and after a publish gets the whole file
+// back. A fetch made with cache 'no-store' never touches that cache, so it
+// never sends If-Range: every fetch of a seafloor file is made so (seen from
+// inside the page; Playwright's routing turns the HTTP cache off, so If-Range
+// itself cannot be watched here).
+test('every read of a seafloor file is made with cache no-store, past the HTTP cache', async t => {
+  const ctx = await context({ view: BRIDGE, dpr: 2 });
+  await ctx.addInitScript(() => {
+    const f = window.fetch; window.__seaFetch = [];
+    window.fetch = function (input, init) {
+      const u = typeof input === 'string' ? input : input?.url || String(input);
+      if (/\/map\/seafloor\/.*\.pmtiles/.test(u)) { const h = new Headers(init?.headers); window.__seaFetch.push({ file: u.split('/').pop(), cache: init?.cache ?? null, ifRange: h.get('if-range'), range: h.get('range') }); }
+      return f.apply(this, arguments);
+    };
+  });
+  try {
+    const page = await open(ctx);
+    await shown(page);
+    await jump(page, KENT); await settle(page);
+    await jump(page, BRIDGE); await settle(page);
+    const reads = await page.evaluate(() => window.__seaFetch);
+    t.diagnostic(`${reads.length} reads of ${[...new Set(reads.map(r => r.file))].join(' ')}; cache modes ${[...new Set(reads.map(r => r.cache))].join(' ')}`);
+    assert.ok(reads.length >= 3 && reads.some(r => /^b\d/.test(r.file)), 'the top file and a band were read');
+    assert.deepEqual(reads.filter(r => r.cache !== 'no-store'), [], 'every read past the HTTP cache');
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
 });

@@ -100,7 +100,7 @@ previews the owners judged were rendered at 32.
 | `shore.floor` | 0.25: the light left in full shore shadow (sky only) | 0 to 1 | compose | recompose |
 | `coverage` | `all`: all charted water | `bay`: the Bay only, cut at the mouth line | compose | recompose (alpha only) |
 | `blank_licence` | `ocs_only`: a survey with no licence is accepted only from NOAA's Office of Coast Survey (the whole provider name: `OWN_SURVEYS` in `licence.py`) | `never` (stops today's build: T00813 to T00815) | licence | to `never`: the licence step stops at once. A change that passes runs the licence step and pack again, minutes: coarse and prep keep their keys, which hold only the licence files they read (none for coarse, the contributor table for prep: `KEY_FILES` in `build-relief.py`), and the setting changes only `licences.json` |
-| `under_forecast` | 0.35: the seafloor's opacity while a forecast colour shows | 0 to 1 | the map (manifest) | rewrite the manifest only |
+| `under_forecast` | 0.35: the seafloor's opacity from the first forecast colour drawn until the forecast goes off or a layer that cannot be drawn this run comes on (C8, `forecastOn`) | 0 to 1 | the map (manifest) | rewrite the manifest only |
 | `low_zoom` | `render`: z7 to z11 from their own coarse render, as in Stage 1 | `halve`: from the fine render's sums | runner, pyramid | about 1 h |
 | `samples` | 32 | any whole number from 1 | render | full re-render (16 saves about 9 h) |
 | `grid` | | | | |
@@ -688,12 +688,18 @@ export const SEAFLOOR_SOURCE = 'seafloor';
 export const SEAFLOOR_LAYER = 'seafloor';
 export const SEAFLOOR_FADE_MS = 400;
 export const SEAFLOOR_PROTOCOL = 'nvrsea';
+export const SEAFLOOR_HEADER_MS = 8000;  // a tile's wait for its file's header, before it fails
+export const SEAFLOOR_READ_MS = 45000;   // a tile's read, the same
+export const SEAFLOOR_STALE_MS = 30000;  // a header still on its way after this: the file opened afresh
 export function route(manifest, z, x, y) { /* C7: a file name or null */ }
 export function createSeafloor({ getMap, quality, manifestUrl, forecastOn,
   reduced,     // default () => matchMedia('(prefers-reduced-motion: reduce)').matches
   fetchJson,   // default (url, init) => fetch(url, init), refused unless r.ok, then r.json()
   PMTiles,     // default globalThis.pmtiles.PMTiles (vendor/pmtiles.js)
+  FetchSource, // default globalThis.pmtiles.FetchSource; with none, PMTiles gets the URL
   addProtocol, // default (name, fn) => maplibregl.addProtocol(name, fn)
+  dpr,         // default () => devicePixelRatio || 1
+  timeouts,    // default { header: SEAFLOOR_HEADER_MS, read: SEAFLOOR_READ_MS, stale: SEAFLOOR_STALE_MS }
 }) {
   return { applyBase(b) {}, start() {}, forecast() {}, state() {} };
 }
@@ -707,23 +713,60 @@ that injects all of them needs no globals.
 | `getMap` | `() => map` (MapLibre `Map`, or null before it exists) |
 | `quality` | `{ on(flag), onChange(fn), settled() }` from `quality.js`; the flag is `'seafloor'` |
 | `manifestUrl` | absolute URL of `seafloor.json`; each archive is `new URL(name, manifestUrl)` |
-| `forecastOn` | `() => boolean`: true while a forecast colour is drawn |
+| `forecastOn` | `() => boolean`: true from the first forecast colour drawn until the forecast goes off or a layer that cannot be drawn this run comes on (forecast.js `drawn()`, told through `colourChanged` and `barChanged`); not frame by frame, so an hour with no frame does not flash it bright |
 | `reduced` | `() => boolean`: reduced motion |
 | `fetchJson` | `(url, { cache: 'no-cache' }) => Promise<object>` |
-| `PMTiles` | constructor: `new PMTiles(url)` with `getHeader()` and `getZxy(z, x, y, signal)` resolving `{ data }` or undefined |
+| `PMTiles` | constructor: `new PMTiles(source)` with `getHeader()` and `getZxy(z, x, y, signal)` resolving `{ data }` or undefined |
+| `FetchSource` | constructor: `new FetchSource(url)`; each file gets its own, with `chromeWindowsNoCache = true`, so pmtiles.js reads with `cache: 'no-store'` (below) |
+| `dpr` | `() => number`: the screen's device pixel ratio |
+| `timeouts` | `{ header, read, stale }` in ms, any of them (tests shorten them) |
 | `addProtocol` | `(name, handler)`; `handler(params, abortController)` resolves `{ data: ArrayBuffer }` |
 
 - **Protocol** `nvrsea`, URL `nvrsea://<build>/{z}/{x}/{y}` (`C.tile_url`),
   registered once per instance at its first add. It routes with `route`, reads
-  with `getZxy(z, x, y, abortController.signal)` and answers the tile's bytes,
+  with `getZxy(z, x, y, signal)`, where `signal` is its own and follows
+  `abortController.signal`, and answers the tile's bytes,
   or a **fresh copy** of the 1 x 1 transparent PNG (`C.EMPTY_PNG`, base64
   `iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=`)
   when the route is null or the file has no such tile. **It never answers
   null or no data** (a raster tile with no data never finishes loading). A
   rejected read throws: a tile error, and that square shows the depth.
+- **Letting go**: a tile the map aborts settles at once with an AbortError,
+  also while its file's header is still on its way, and its range read is
+  called off. MapLibre frees a tile's place in its queue of pictures only
+  when the handler settles, so a wait that ignored the abort would hold the
+  satellite, the chart and the depth tiles back. A tile that waits for its
+  file's header over `SEAFLOOR_HEADER_MS`, or for its read over
+  `SEAFLOOR_READ_MS`, is that tile's error (the read is called off), so a
+  slow file holds the map's other pictures up no longer than that. The
+  header itself keeps coming (pmtiles.js cannot call it off) and serves the
+  tiles after; a header still on its way after `SEAFLOOR_STALE_MS` is given
+  up on and the file opened afresh at its next tile, and used after all if it
+  arrives while the fresh one is still on its way. The read limit is long
+  on purpose: a read that is slow but moving is using its place, not holding
+  one, and cutting it off would only ask for its parent.
+- **Quiet**: an aborted tile leaves no unhandled rejection; nor does
+  pmtiles.js's own re-read of a header after an ETag change. pmtiles.js leaves
+  both promises of that re-read unwatched (the one it stores and the one
+  `invalidate()` returns, which later tiles of the file get while it is
+  pending), and keeps a failed re-read for good, so every later read of the
+  file would fail at once. open() watches both, and a failed re-read lets the
+  file go, so the next tile opens it afresh.
+- **No HTTP cache**: GitHub Pages gives every file a new ETag at each publish,
+  and Chromium asks for more of a file it holds part of with `If-Range`; after
+  a publish the answer is then the whole file (up to `file_cap_bytes`). So
+  each file is read with `cache: 'no-store'` (pmtiles.js's
+  `chromeWindowsNoCache` switch), or `'reload'` after an ETag change
+  (pmtiles.js's `mustReload`); neither ever sends `If-Range`. The map keeps
+  the tiles it has drawn, and pmtiles.js its directories.
 - **Source** `{ type: 'raster', tiles: ['nvrsea://<build>/{z}/{x}/{y}'],
   tileSize: 256, minzoom: 7, maxzoom: 14, bounds, attribution }` from the
-  manifest; the credit is on the About page, not on the map.
+  manifest; the credit is on the About page, not on the map. On a screen
+  under 1.5x, `tileSize` is 512 (a quarter as many tiles): the map asks for
+  tile zoom round(zoom), so each picture pixel covers 0.7 to 1.4 device
+  pixels, as on a 2x phone at 256 and as the satellite under it is drawn at
+  1x (at 256 a 1x screen drew the seafloor reduced, 0.35 to 0.7). imagery.js
+  leaves its sharper copy off below 1.5x for the same reason.
 - **Layer** `{ id: 'seafloor', type: 'raster', source: 'seafloor', layout: {
   visibility }, paint: { 'raster-opacity': 0, 'raster-fade-duration':
   reduced() ? 0 : 300 } }`, added before the first `fc-gl` or `/^land4(-|$)/`
@@ -737,15 +780,24 @@ that injects all of them needs no globals.
 - **Background**: `applyBase('topo')` gives visibility `none`; `'sat'` and
   `'chart'` give `visible`.
 - **Step-down**: `quality.onChange(() => { if (!want()) drop(); })`.
-- **Failure**: a manifest or top header failure, a band header failure, or a
-  source error with no `e.tile` gives `failed` at once and lets go of the
-  opened files: the layer fades to 0 over `SEAFLOOR_FADE_MS` (0 under reduced
-  motion, on Map, or when it had not faded in yet), a square asked for
-  meanwhile gets the empty tile, then layer and source are removed, never
-  tried again on this visit.
+- **Failure**: a manifest failure or the top file's first header (read before
+  the source is added), a file that answers 404 or 410 (pmtiles.js: `Bad response code: 404`; a newer seafloor was published
+  while the page was open), or a source error with no `e.tile` gives `failed`
+  at once and lets go of the opened files: the layer fades to 0 over
+  `SEAFLOOR_FADE_MS` (0 under reduced motion, on Map, or when it had not
+  faded in yet), a square asked for meanwhile gets the empty tile, then layer
+  and source are removed, never tried again on this visit. Once shown, a
+  header that fails any other way (a dropped request, a 5xx, pmtiles.js's
+  re-read after a publish), the top file's included, is the error of each tile
+  waiting on it, and the file is let go, whoever was waiting, so it is opened
+  afresh at its next tile. A tile's header time limit is that tile's error
+  only; the file keeps its header coming (Letting go).
+  A failure while a step-down fades it out lets the fade finish; it ends
+  `off`.
 - **The coast ring**: the seafloor's alpha at the coast is the exact share of
   chart water in each partly wet texel, and the map filters it linearly, so
-  it reaches under one CSS pixel onto the chart's hard-edged land. The
+  it reaches under one CSS pixel onto the chart's hard-edged land (measured
+  at 2x; at 1x, with 512-pixel tiles, up to about 1.4 CSS px at half zooms). The
   browser shore check (`tests/seafloor.browser.mjs`, test 10) counts land
   covered only past the outermost land pixel (land within 1 px of what is
   not land) and prints the ring's figure. On the Bay Bridge pilot (25 Dec
@@ -764,6 +816,7 @@ that injects all of them needs no globals.
 | `level` | `level()` now (1 before the manifest is in) |
 | `build` | the manifest's `build`, or null |
 | `files` | names of the archives whose header was opened, in the order opened, no repeats |
+| `pending` | tiles the protocol is answering now (each holds one of MapLibre's places for pictures until it settles) |
 
 Before the module loads, map.js's `highOnly` answers
 `{ want, base, state: 'off' }`.
@@ -772,8 +825,14 @@ Before the module loads, map.js's `highOnly` answers
 `const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) => createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn })), () => ({ state: 'off' }))`
 after `shore`; `highOnly` gains `forecast() { mod?.forecast?.(); }`;
 `seafloor.start()` beside the others' starts, `seafloor.applyBase(b)` beside
-theirs, `seafloor.forecast()` in `barChanged`, and `seafloor` in
-`window.nvrQuality`. quality.js: `seafloor: true` after `depth` in `FLAGS`
+theirs, `seafloor.forecast()` in `barChanged` and `colourChanged: () =>
+seafloor.forecast()` beside it in createForecast's deps, `forecastOn = () =>
+!!fc.drawn?.()`, and `seafloor` in `window.nvrQuality`. forecast.js:
+`drawn()` is true from the first frame drawn (show(), which then calls
+`colourChanged`) until the forecast goes off (setLayer's off-branch, before
+`barChanged`), or a layer that cannot be drawn this run comes on (`undrawn()`
+on a layer that is not ok; a list that fails leaves it, since no colour of
+that folder was drawn, and a stale call must not brighten a newer one). quality.js: `seafloor: true` after `depth` in `FLAGS`
 and `'seafloor'` in the save-data list. sw.js: `SHELL` `nvr-hot-shell-v61`,
 `FILES` unchanged (`.pmtiles` bypass the worker; `.json` is network-first).
 `?fx=-seafloor` turns it off like any flag.
