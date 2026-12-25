@@ -1048,6 +1048,13 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
    stay under `pack.file_cap_bytes` (45 MB); pack stops if one does not, and
    since pack is the only step that reads `pack.bands`, a band can then be
    split and packed again without rendering.
+   Pinned on 25 Dec 2026: one band per z10 row, with row 388 (no wet block)
+   joined to 389, eleven bands in all. Wet z13 blocks per row over today's
+   charts (counted with `water.py`'s own water, as `WholeBox` does): 389: 72,
+   390: 110, 391: 122, 392: 166, 393: 200, 394: 234, 395: 214, 396: 259,
+   397: 309, 398: 246, 399: 161 (2,093). The five shards, balanced by block
+   count: `388:392` (470 blocks), `393:394` (434), `395:396` (473), `397:397`
+   (309), `398:399` (407), each plus the block row it renders past each edge.
 2. On each machine, after section 1: `RUN build --rows A:B --max-hours 1.5`,
    again and again until it prints "shard of z10 rows A to B done". A starts
    a band and B ends one. A shard also renders one block row past each of its
