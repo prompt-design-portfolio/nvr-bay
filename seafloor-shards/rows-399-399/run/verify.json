@@ -1,0 +1,486 @@
+{
+ "compared": 75,
+ "format": 1,
+ "host": "d66d65fa7abf9cf4",
+ "not_run": [],
+ "other_machines": [],
+ "pack": {
+  "result": "same",
+  "step": "pack",
+  "unit": "all"
+ },
+ "passed": true,
+ "prep": [
+  {
+   "result": "same",
+   "step": "prep",
+   "unit": "fine/11-588-797"
+  },
+  {
+   "result": "same",
+   "step": "prep",
+   "unit": "fine/11-591-798"
+  },
+  {
+   "result": "same",
+   "step": "prep",
+   "unit": "fine/11-595-799"
+  }
+ ],
+ "render": [
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2353-3192"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2353-3193"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2353-3194"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2354-3191"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2354-3192"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2354-3193"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2354-3194"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2355-3191"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2355-3192"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2356-3191"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2356-3192"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2353-3192"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2353-3192"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2353-3193"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2353-3193"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2353-3194"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2353-3194"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2354-3192"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2354-3192"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2354-3193"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2354-3193"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2354-3194"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2354-3194"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2355-3192"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2355-3192"
+  },
+  {
+   "result": "same",
+   "step": "compose",
+   "unit": "fine/11-588-798"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2379-3195"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2379-3196"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2379-3197"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2379-3198"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2379-3199"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2380-3195"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2380-3196"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2380-3197"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2380-3198"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2380-3199"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2381-3195"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2381-3196"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2381-3197"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2381-3198"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2381-3199"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2382-3195"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2382-3196"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2382-3197"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2382-3198"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2382-3199"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2380-3196"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2380-3196"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2380-3197"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2380-3197"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2380-3198"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2380-3198"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2380-3199"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2380-3199"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2381-3196"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2381-3196"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2381-3197"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2381-3197"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2381-3198"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2381-3198"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2381-3199"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2381-3199"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2382-3196"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2382-3196"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2382-3197"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2382-3197"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2382-3198"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2382-3198"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2382-3199"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2382-3199"
+  },
+  {
+   "result": "same",
+   "step": "compose",
+   "unit": "fine/11-595-799"
+  }
+ ],
+ "selection": {
+  "box": null,
+  "rows": [
+   399,
+   399
+  ]
+ },
+ "windows_agree": [
+  {
+   "detail": {
+    "agree": true,
+    "core_sha256": "20d03f0f951d35a7bbf06327b10a1b03ea7f28ba330d72559ab253636de637a7",
+    "halo": 256,
+    "level": "fine",
+    "region": [
+     3263616,
+     2407552,
+     5248
+    ],
+    "shifted": {
+     "overlap_px": 6045696,
+     "region": [
+      3263616,
+      2411648,
+      5248
+     ],
+     "same": true
+    },
+    "twice_the_halo": true,
+    "window": [
+     11,
+     588,
+     797
+    ]
+   },
+   "result": "agree",
+   "unit": "fine/11-588-797"
+  },
+  {
+   "detail": {
+    "agree": true,
+    "core_sha256": "12f5c87fae76d0bcc9e1898ab41af15d55f7292f80a067fa3b99d69d22285738",
+    "halo": 256,
+    "level": "fine",
+    "region": [
+     3267712,
+     2419840,
+     5248
+    ],
+    "shifted": {
+     "overlap_px": 6045696,
+     "region": [
+      3267712,
+      2423936,
+      5248
+     ],
+     "same": true
+    },
+    "twice_the_halo": true,
+    "window": [
+     11,
+     591,
+     798
+    ]
+   },
+   "result": "agree",
+   "unit": "fine/11-591-798"
+  },
+  {
+   "detail": {
+    "agree": true,
+    "core_sha256": "7c1182e4a31e54fc6dafa76d4df25ae8174eb00f8c9583d4c3fab9cdb39cac70",
+    "halo": 256,
+    "level": "fine",
+    "region": [
+     3271808,
+     2436224,
+     5248
+    ],
+    "shifted": {
+     "overlap_px": 6045696,
+     "region": [
+      3271808,
+      2440320,
+      5248
+     ],
+     "same": true
+    },
+    "twice_the_halo": true,
+    "window": [
+     11,
+     595,
+     799
+    ]
+   },
+   "result": "agree",
+   "unit": "fine/11-595-799"
+  }
+ ]
+}

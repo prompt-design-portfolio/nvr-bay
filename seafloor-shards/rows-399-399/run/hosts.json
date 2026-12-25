@@ -1,0 +1,29 @@
+{
+ "format": 1,
+ "host_change": [],
+ "hosts": {
+  "d66d65fa7abf9cf4": {
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "flags_sha256": "c339bde1046924975422ab2524dad009db3ad01bdd093d0d8affe9b1ba0feea1",
+   "libraries": {
+    "gdal": "3.10.3",
+    "libwebp": "1.6.0",
+    "zlib": "1.3"
+   },
+   "machine": "x86_64",
+   "probe": "first machine",
+   "versions": {
+    "bpy": "5.0.1",
+    "mapbox-vector-tile": "2.3.0",
+    "numpy": "1.26.4",
+    "openexr": "3.5.5",
+    "pillow": "13.0.0",
+    "pmtiles": "3.8.2",
+    "python": "3.11.18",
+    "rasterio": "1.4.4",
+    "scipy": "1.17.1",
+    "shapely": "2.2.0"
+   }
+  }
+ }
+}

@@ -1,0 +1,96 @@
+{
+ "again": {
+  "prep": 0,
+  "render": 0
+ },
+ "blocks": {
+  "done": 189,
+  "left": 0,
+  "total": 189
+ },
+ "build": "a shard of z10 rows 399 to 399",
+ "last": {
+  "code": 0,
+  "message": "shard of z10 rows 399 to 399 done (92 units run, 1658 already done): its bands are staged in /root/nvr-relief-work-399/out/seafloor. Compare its edge rows with the next shard's: build-relief.py shards /root/nvr-relief-work-399/run/shard.json <the other shard's shard.json>."
+ },
+ "line": "Every unit is done.",
+ "note": null,
+ "running": false,
+ "steps": {
+  "aux": {
+   "done": 161,
+   "left": 0,
+   "mean_seconds": 1.0,
+   "total": 161
+  },
+  "coarse": {
+   "done": 1,
+   "left": 0,
+   "mean_seconds": 323.405,
+   "total": 1
+  },
+  "compose": {
+   "done": 15,
+   "left": 0,
+   "mean_seconds": 55.245,
+   "total": 15
+  },
+  "coverage": {
+   "done": 1,
+   "left": 0,
+   "mean_seconds": 24.907,
+   "total": 1
+  },
+  "finalise": {
+   "done": 161,
+   "left": 0,
+   "mean_seconds": 0.746,
+   "total": 161
+  },
+  "grid": {
+   "done": 2,
+   "left": 0,
+   "mean_seconds": 8.006,
+   "total": 2
+  },
+  "licence": {
+   "done": 1,
+   "left": 0,
+   "mean_seconds": 4.556,
+   "total": 1
+  },
+  "pack": {
+   "done": 1,
+   "left": 0,
+   "mean_seconds": 10.142,
+   "total": 1
+  },
+  "prep": {
+   "done": 23,
+   "left": 0,
+   "mean_seconds": 45.57,
+   "total": 23
+  },
+  "render": {
+   "done": 189,
+   "left": 0,
+   "mean_seconds": 19.576,
+   "total": 189
+  },
+  "scene": {
+   "done": 1,
+   "left": 0,
+   "mean_seconds": 1.905,
+   "total": 1
+  },
+  "water": {
+   "done": 1194,
+   "left": 0,
+   "mean_seconds": 0.395,
+   "total": 1194
+  }
+ },
+ "time_left_s": 0.0,
+ "time_left_unknown": [],
+ "work": "/root/nvr-relief-work-399"
+}
