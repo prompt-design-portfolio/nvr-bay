@@ -279,7 +279,10 @@ test('works against: the seasonal water rule, by the same scoring code', () => {
   const w = worksAgainst({ base: REPORT, shown, rs: rsA, rules: STRIPER, t: AT, now: AT, seasonal });
   assert.ok(w, 'the seasonal factor scores lower');
   assert.equal(w.items.length, 1);
-  assert.match(plainAges(w.items[0]), /^water at Annapolis \(49\.1°F, (Fri )?12:24 pm[^)]*\) now colder than most of the Bay$/);
+  // Annapolis' own 12:24 pm reading, marked so the page shows its age; the
+  // words are compared with the mark, not today's date ("Fri Dec 18, ..."
+  // once the day is a week behind).
+  assert.equal(w.items[0], `water at Annapolis (49.1°F, ${mark('2026-12-18T17:24:00.000Z')}) now colder than most of the Bay`);
   // Without the seasonal option: as before (the temperature band alone).
   assert.equal(worksAgainst({ base: REPORT, shown, rs: rsA, rules: STRIPER, t: AT, now: AT }), null);
   // A newer, colder Annapolis reading: one item, the band and the seasonal rule together.

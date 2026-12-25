@@ -30,6 +30,7 @@ export const FLAGS = Object.freeze({
   grade: true,     // the imagery's colour grade
   fade: true,      // tile fade-in and the ground colour matched to the imagery
   depth: true,     // depth-shaded water from NOAA BlueTopo (depth.js)
+  seafloor: true,  // the sculpted seafloor: BlueTopo lit in Blender, over the depth shading (seafloor.js, seafloor/)
   shore: true,     // a crisp shoreline over the satellite: the charts' water drawn sharp, the fill taken back (shore.js)
   camera: true,    // camera moves timed by distance and eased in and out, after the sheet settles (camera.js)
   xfade: true,     // a layer, the Hot Map switch and the station layers fade in and out (xfade.js)
@@ -202,8 +203,9 @@ export function createQuality({ search = location.search, storage = globalThis.l
       if (!(name in FLAGS)) throw new Error(`no quality flag ${name}`);
       if (tier !== 'high' || !FLAGS[name] || st.fxOff.has(name)) return false;
       // A visitor who asked their browser to save data gets none of the extra
-      // downloads: no sharper imagery, no depth, no sharp shoreline, no outline.
-      if ((name === 'hd' || name === 'underlay' || name === 'depth' || name === 'shore' || name === 'intro') && saveData) return false;
+      // downloads: no sharper imagery, no depth, no seafloor, no sharp
+      // shoreline, no outline.
+      if ((name === 'hd' || name === 'underlay' || name === 'depth' || name === 'seafloor' || name === 'shore' || name === 'intro') && saveData) return false;
       return true;
     },
     onChange(fn) { fns.add(fn); return () => fns.delete(fn); },

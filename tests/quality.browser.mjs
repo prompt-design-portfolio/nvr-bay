@@ -10,7 +10,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { serveFixtures, phoneContext, openMap, settle, setState, STATES, REPO, launchChromium } from '../tools/visual/page.mjs';
+import { serveFixtures, phoneContext, openMap, settle, setState, fxOff, STATES, REPO, launchChromium } from '../tools/visual/page.mjs';
 import { png, USGS } from '../tools/visual/tiles.mjs';
 
 const require = createRequire(import.meta.url);
@@ -52,7 +52,9 @@ async function context({ dpr = 2, latency = 0, fail = false, store = {}, reduced
   return ctx;
 }
 const at = view => ({ 'nvr-hot-view': { center: view.center, zoom: view.zoom, layers: [], heat: false } });
-const open = (ctx, query) => openMap(ctx, `${server.url}/map/?${query}&waves=0&tour=0`);
+// Without the seafloor (?fx=-seafloor): it fades in over the water after the
+// first view, and has its own suite (tests/seafloor.browser.mjs).
+const open = (ctx, query) => openMap(ctx, `${server.url}/map/?${fxOff(query, 'seafloor')}&waves=0&tour=0`);
 const hdShown = page => page.waitForFunction(() => window.nvrQuality.imagery().hd === 'shown', null, { timeout: 60000 });
 // The High tier's depth and sharp shoreline (Stage 2) come after the first
 // view and fade in: wait until both are done, so two pictures of the map
@@ -272,7 +274,7 @@ test('High: reduced motion shows still arrows, with the reason', async () => {
 test('High: a phone too slow for the streaks gets the slow-phone fallback, then still arrows', async () => {
   const ctx = await context({ store: at(POTOMAC) });
   try {
-    const page = await openMap(ctx, `${server.url}/map/?quality=high&waves=0&tour=0`, { hold: false });
+    const page = await openMap(ctx, `${server.url}/map/?quality=high&fx=-seafloor&waves=0&tour=0`, { hold: false });
     await hdShown(page);
     const cdp = await ctx.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });

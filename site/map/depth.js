@@ -61,7 +61,7 @@ export function createDepth({ getMap, quality, url, bounds, reduced = () => matc
     let ids = m.getLayersOrder();
     const lastWater = Math.max(...ids.map((x, i) => (/^deep[45](-|$)/.test(x) ? i : -1)));
     if (lastWater > ids.indexOf(DEPTH_LAYER)) { m.moveLayer(DEPTH_LAYER, ids[lastWater + 1]); ids = m.getLayersOrder(); }
-    const after = ids[ids.indexOf(DEPTH_LAYER) + 1];
+    const after = ids.slice(ids.indexOf(DEPTH_LAYER) + 1).find(x => x !== 'seafloor'); // the seafloor (seafloor.js) stays just over the depth
     for (const c of ids.filter((x, i) => /^contour(-|$)/.test(x) && i < ids.indexOf(DEPTH_LAYER))) m.moveLayer(c, after);
   }
   const vis = () => (base === 'topo' ? 'none' : 'visible');

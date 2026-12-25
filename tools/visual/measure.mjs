@@ -7,18 +7,26 @@
 //     [--mode shots,fps,profile,load] [--query quality=high]
 //     [--snap <dir>] [--tiles stub|net|<cache dir>] [--latency ms] [--offline]
 //     [--views whole,tangier] [--states heat,wind] [--dpr 2,3] [--cpu 1,4]
-//     [--runs 3] [--hold 1] [--h2]
+//     [--runs 3] [--hold 1] [--h2] [--seafloor stub|<dir>]
 //
 // The data is the visual tests' (tools/visual/page.mjs) unless --snap names
 // a frozen copy of a live update (server.mjs). The imagery is the stand-in
 // unless --tiles names a cache folder (real USGS tiles) or 'net'. This
 // machine draws with software graphics, so frame rates are only for
 // comparing two runs here, never a phone's own numbers.
+//
+// On High, every picture is taken once the tier's extras (the sharp copy,
+// the depth, the shoreline, the seafloor) are in (page.mjs highSettled).
+// The seafloor's files are counted on their own ('seafloor' in the bytes):
+// they come after the first view. --seafloor serves a folder shaped like
+// site/map/seafloor/ in its place (a build's staged out/ folder, or 'stub'
+// for the test stub), to measure the seafloor before it is published; with
+// --query quality=high&fx=-seafloor the same run without it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { REPO, AT, VIEWS, STATES, phoneContext, openMap, settle, goView, setState, serveFixtures, collectBoxes, launchChromium } from './page.mjs';
+import { REPO, AT, VIEWS, STATES, phoneContext, openMap, settle, highSettled, goView, setState, serveFixtures, collectBoxes, launchChromium, SEAFLOOR_FIXTURES } from './page.mjs';
 import { startServer } from './server.mjs';
 
 const require = createRequire(import.meta.url);
@@ -42,9 +50,12 @@ const r1 = x => (x == null ? null : Math.round(x * 10) / 10);
 const q = extra => `?${[QUERY, extra].filter(Boolean).join('&')}`;
 
 const H2 = process.argv.includes('--h2');
+// The seafloor's files from a folder in place of site/map/seafloor/ ('stub': the test stub).
+const SEAFLOOR = arg('seafloor') ? (arg('seafloor') === 'stub' ? path.join(SEAFLOOR_FIXTURES, 'seafloor-stub') : path.resolve(arg('seafloor'))) : null;
+if (SEAFLOOR && !fs.existsSync(path.join(SEAFLOOR, 'seafloor.json'))) { console.error(`--seafloor: no seafloor.json in ${SEAFLOOR}`); process.exit(2); }
 const browser = await launchChromium(chromium, { args: ['--ignore-gpu-blocklist', ...(H2 ? ['--ignore-certificate-errors'] : [])] });
-const srv = arg('snap') ? await startServer({ root: ROOT, snap: path.resolve(arg('snap')), h2: H2 }) : await serveFixtures(ROOT, { h2: H2 });
-const meta = { root: ROOT, git: null, query: QUERY, data: arg('snap') || 'tests/fixtures/visual-2026-12-19', tiles: TILES, at: AT_, chromium: browser.version(), gl: null };
+const srv = arg('snap') ? await startServer({ root: ROOT, snap: path.resolve(arg('snap')), h2: H2, overlays: SEAFLOOR ? [{ prefix: '/map/seafloor/', dir: SEAFLOOR }] : [] }) : await serveFixtures(ROOT, { h2: H2, seafloor: SEAFLOOR });
+const meta = { root: ROOT, git: null, query: QUERY, data: arg('snap') || 'tests/fixtures/visual-2026-12-19', seafloor: SEAFLOOR, tiles: TILES, at: AT_, chromium: browser.version(), gl: null };
 try { meta.git = execSync('git rev-parse --short HEAD && git status --porcelain -- site | wc -l', { cwd: ROOT }).toString().trim().replace('\n', ' site-files-changed:'); } catch { /* not git */ }
 
 // Frames and long tasks as the page sees them, and when the top spots and the map are in.
@@ -71,19 +82,13 @@ async function shots() {
   for (const dpr of DPRS) {
     const { boxes, errors } = await collectBoxes(browser, srv.url, { dpr, query: QUERY, views: VIEW_LIST, ctxOptions: { tiles: TILES, at: AT_ }, onView: async (page, v, st) => {
       const file = `shot-${v.id}-${st.id}-${dpr}x.png`;
-      // On High, the sharp copy of the picture is added after the first view: wait for it.
-      if (await page.evaluate(() => { const s = window.nvrQuality?.imagery?.(); return !!s && s.wantHd && s.hd !== 'shown'; })) {
-        await page.waitForFunction(() => window.nvrQuality.imagery().hd === 'shown', null, { timeout: 60000 }).catch(() => console.error(`${file}: the sharp copy did not show`));
-        await settle(page);
-      }
-      // Likewise the depth shading (depth.js), faded in once its tiles are in.
-      if (await page.evaluate(() => { const s = window.nvrQuality?.depth?.(); return !!s && s.want && s.base !== 'topo' && s.state !== 'shown'; })) {
-        await page.waitForFunction(() => window.nvrQuality.depth().state === 'shown', null, { timeout: 60000 }).catch(() => console.error(`${file}: the depth shading did not show`));
-        await settle(page);
-      }
+      // On High, the sharp copy of the picture, the depth, the shoreline and
+      // the seafloor are added after the first view, each faded in once its
+      // tiles are in: wait for them all.
+      if (await highSettled(page, { max: 60000 }) < 0) console.error(`${file}: not in after 60 s: ${page.highPending.join(', ')}`);
       await page.screenshot({ path: path.join(OUT, file), timeout: 180000 });
       meta.gl ??= await glInfo(page);
-      res.push({ view: v.id, state: st.id, dpr, file, ...(await page.evaluate(() => ({ view: window.nvrView(), fc: window.nvrForecastStats?.get() ?? null }))) });
+      res.push({ view: v.id, state: st.id, dpr, file, ...(await page.evaluate(() => ({ view: window.nvrView(), fc: window.nvrForecastStats?.get() ?? null, seafloor: window.nvrQuality?.seafloor?.() ?? null }))) });
       console.log('shot', file);
     } });
     for (const [k, b] of Object.entries(boxes)) { const [v, s] = k.split('/'); fs.writeFileSync(path.join(OUT, `ui-${v}-${s}-${dpr}x.json`), JSON.stringify(b)); }
@@ -107,7 +112,10 @@ const frameStats = ({ t, lt }) => {
 // Bay Bridge at zoom 11: water, land, spots and stations together.
 async function busyView(dpr, st) {
   const ctx = await context(dpr), page = await openMap(ctx, `${srv.url}/map/${q('waves=0&tour=0')}`, { hold: HOLD });
-  await setState(page, st); await page.evaluate(() => window.nvrJump([-76.385, 38.99], 11)); await settle(page, { quiet: 1500 }); await sleep(1500);
+  await setState(page, st); await page.evaluate(() => window.nvrJump([-76.385, 38.99], 11)); await settle(page, { quiet: 1500 });
+  // The High tier's extras in (the seafloor fades in after the first view), so frames are counted on the whole picture.
+  if (await highSettled(page, { quiet: 1500 }) < 0) console.error(`fps: not in: ${page.highPending.join(', ')}`);
+  await sleep(1500);
   return { ctx, page, cdp: await ctx.newCDPSession(page) };
 }
 async function fps() {
@@ -161,7 +169,8 @@ const NET = {
   '4g': { offline: false, latency: 165, downloadThroughput: (9e6 * 0.9) / 8, uploadThroughput: (1.5e6 * 0.9) / 8 },
   slow4g: { offline: false, latency: 562.5, downloadThroughput: (1.6e6 * 0.9) / 8, uploadThroughput: (750e3 * 0.9) / 8 },
 };
-const kind = u => { try { const x = new URL(u); if (x.origin !== new URL(srv.url).origin) return x.hostname; return /\.pmtiles$/.test(x.pathname) ? 'charts' : /\/(data|ratings|rules|fc(-[a-z]+)?)\/|spots\.json/.test(x.pathname) ? 'data' : /\.(woff2|pbf)$/.test(x.pathname) ? 'fonts' : /\.png$/.test(x.pathname) ? 'pictures' : 'code'; } catch { return 'other'; } };
+// The seafloor's files (its list and archives under /map/seafloor/) on their own, not with the charts.
+const kind = u => { try { const x = new URL(u); if (x.origin !== new URL(srv.url).origin) return x.hostname; return x.pathname.startsWith('/map/seafloor/') ? 'seafloor' : /\.pmtiles$/.test(x.pathname) ? 'charts' : /\/(data|ratings|rules|fc(-[a-z]+)?)\/|spots\.json/.test(x.pathname) ? 'data' : /\.(woff2|pbf)$/.test(x.pathname) ? 'fonts' : /\.png$/.test(x.pathname) ? 'pictures' : 'code'; } catch { return 'other'; } };
 async function load() {
   const res = [];
   for (const net of Object.keys(NET)) for (const dpr of DPRS) for (let run = 0; run < RUNS; run++) {
@@ -172,19 +181,19 @@ async function load() {
     await cdp.send('Network.enable'); await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
     await cdp.send('Network.emulateNetworkConditions', NET[net]); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     // Bytes as the network carried them (CDP); requests in flight as the page sees them.
-    const urls = new Map(), bytes = {}; let inflight = 0, last = Date.now();
+    const urls = new Map(), bytes = {}, reqs = {}; let inflight = 0, last = Date.now();
     cdp.on('Network.requestWillBeSent', e => urls.set(e.requestId, e.request.url));
-    cdp.on('Network.loadingFinished', e => { const u = urls.get(e.requestId); if (!/^https?:/.test(u || '')) return; const k = kind(u); bytes[k] = (bytes[k] || 0) + e.encodedDataLength; });
+    cdp.on('Network.loadingFinished', e => { const u = urls.get(e.requestId); if (!/^https?:/.test(u || '')) return; const k = kind(u); bytes[k] = (bytes[k] || 0) + e.encodedDataLength; reqs[k] = (reqs[k] || 0) + 1; });
     page.on('request', () => { inflight++; last = Date.now(); });
     for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, () => { inflight = Math.max(0, inflight - 1); last = Date.now(); });
     const t0 = Date.now();
     await page.goto(`${srv.url}/map/${q('tour=0')}`, { timeout: 120000 }); await page.waitForSelector('body[data-map-ready]', { timeout: 120000 });
     const ready = Date.now() - t0;
     let settled = null; while (Date.now() - t0 < 90000) { if (inflight === 0 && Date.now() - last >= 2000) { settled = last - t0; break; } await sleep(100); }
-    const m = await page.evaluate(() => ({ ...window.__marks, fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime, dcl: performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd }));
+    const m = await page.evaluate(() => ({ ...window.__marks, fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime, dcl: performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd, seafloor: window.nvrQuality?.seafloor?.()?.state ?? null }));
     const total = Object.values(bytes).reduce((a, b) => a + b, 0);
-    res.push({ net, dpr, run, fcp: Math.round(m.fcp), dcl: Math.round(m.dcl), topSpots: Math.round(m.topSpots), mapReady: Math.round(m.mapReady), nodeReady: ready, settled, kb: Math.round(total / 1024), kbBy: Object.fromEntries(Object.entries(bytes).map(([k, v]) => [k, Math.round(v / 1024)])), errors: errors.slice(0, 5) });
-    console.log('load', net, `${dpr}x`, run, 'map ready', Math.round(m.mapReady), 'settled', settled, 'KB', Math.round(total / 1024));
+    res.push({ net, dpr, run, fcp: Math.round(m.fcp), dcl: Math.round(m.dcl), topSpots: Math.round(m.topSpots), mapReady: Math.round(m.mapReady), nodeReady: ready, settled, kb: Math.round(total / 1024), kbBy: Object.fromEntries(Object.entries(bytes).map(([k, v]) => [k, Math.round(v / 1024)])), requestsBy: reqs, seafloor: m.seafloor, errors: errors.slice(0, 5) });
+    console.log('load', net, `${dpr}x`, run, 'map ready', Math.round(m.mapReady), 'settled', settled, 'KB', Math.round(total / 1024), ...(bytes.seafloor ? ['seafloor KB', Math.round(bytes.seafloor / 1024), m.seafloor] : []));
     await ctx.close();
   }
   return res;
