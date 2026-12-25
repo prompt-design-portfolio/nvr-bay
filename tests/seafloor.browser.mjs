@@ -868,15 +868,15 @@ test('zoom change from the top file to a band: no frame without the seafloor', a
 test('band headers held, pans through the bands: the tiles left behind let go at once, the satellite of the next view loads; a band held past the time limit fails its squares only', async t => {
   const held = [], asked = [];
   let holding = true;
-  // The band that holds a view's middle: bands hold whole z10 tile rows
-  // (seafloor.json rows), so this holds for the stub, a cut and a build alike.
-  const row10 = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 1024);
-  const bandOf = v => M.files.find(f => f.rows && f.rows[0] <= row10(v.center[1]) && row10(v.center[1]) <= f.rows[1])?.name;
+  // The band that holds a view's middle, by the map's own routing rule
+  // (seafloor.json, any band zoom), so this holds for the stub, a cut and a
+  // build alike.
+  const bandOf = v => route(M, 13, ...tileOf(v.center, 13));
   // Views in three bands, then open water at map zoom 9.8 inside the box: on a
   // 2x screen tile zoom round(10.8) = 11, the top file's, so no band.
   const HOPS = [BRIDGE, GAP, MOUTH].map(v => [v, bandOf(v)]);
   assert.equal(new Set(HOPS.map(h => h[1])).size, 3, `three bands: ${HOPS.map(h => h[1])}`);
-  const [B1, B2] = [HOPS[0][1], HOPS[1][1]];
+  const [BRIDGE_BAND, GAP_BAND] = [HOPS[0][1], HOPS[1][1]];
   const NEXT = { center: [-76.12, 38.05], zoom: 9.8 };
   const ctx = await context({ view: MID, dpr: 2, route: c => c.route(/\/map\/seafloor\/b\d+-[0-9a-f]{8}\.pmtiles$/, async r => {
     if (/^bytes=0-/.test(r.request().headers().range || '')) {
@@ -927,14 +927,14 @@ test('band headers held, pans through the bands: the tiles left behind let go at
     await page.waitForFunction(() => window.nvrQuality.seafloor().pending === 0, null, { timeout: 15000 });
     const failed = await timeLimitErrors(page);
     const s = await sea(page);
-    t.diagnostic(`${B2} held in view: ${failed} squares failed at the time limit; state ${s.state}; its header requests ${headersOf(B2)}`);
+    t.diagnostic(`${GAP_BAND} held in view: ${failed} squares failed at the time limit; state ${s.state}; its header requests ${headersOf(GAP_BAND)}`);
     assert.ok(failed >= 4, 'its squares failed at the time limit');
     assert.equal(s.state, 'shown', 'the seafloor stays');
     assert.ok(await page.evaluate(() => !!window.__nvrMap().getLayer('seafloor')));
     // Two pans inside that band, each after its tiles' time limit: the header still
     // on its way serves the new tiles, so the band is not opened afresh per
     // pan (once at most, past SEAFLOOR_STALE_MS, 30 s, since it was asked for).
-    const n0 = headersOf(B2);
+    const n0 = headersOf(GAP_BAND);
     for (const lon of [-76.30, -76.22]) {
       const before = await timeLimitErrors(page);
       await jump(page, { center: [lon, GAP.center[1]], zoom: GAP.zoom });
@@ -942,8 +942,8 @@ test('band headers held, pans through the bands: the tiles left behind let go at
       await page.waitForFunction(() => window.nvrQuality.seafloor().pending === 0, null, { timeout: 15000 });
       assert.ok(await timeLimitErrors(page) > before, 'the new squares failed at the time limit too');
     }
-    t.diagnostic(`two pans inside ${B2} after the time limit: its header asked for ${headersOf(B2) - n0} more times`);
-    assert.ok(headersOf(B2) - n0 <= 1, `${B2}'s header asked for ${headersOf(B2) - n0} more times over two pans`);
+    t.diagnostic(`two pans inside ${GAP_BAND} after the time limit: its header asked for ${headersOf(GAP_BAND) - n0} more times`);
+    assert.ok(headersOf(GAP_BAND) - n0 <= 1, `${GAP_BAND}'s header asked for ${headersOf(GAP_BAND) - n0} more times over two pans`);
     assert.equal((await sea(page)).state, 'shown');
     assert.deepEqual(page.errors, []);
     // The headers come at last: the bands work.
@@ -953,7 +953,7 @@ test('band headers held, pans through the bands: the tiles left behind let go at
     const after = await sea(page);
     t.diagnostic(`after the headers came: files ${after.files.join(' ')}; header requests ${HOPS.map(([, k]) => `${k} ${headersOf(k)}`).join(', ')}`);
     assert.equal(after.state, 'shown');
-    assert.ok(after.files.includes(B1), `${B1} opened once its header came: ${after.files}`);
+    assert.ok(after.files.includes(BRIDGE_BAND), `${BRIDGE_BAND} opened once its header came: ${after.files}`);
     assert.equal(after.pending, 0);
     assert.deepEqual(page.errors, []);
   } finally { holding = false; for (const r of held) await r.continue().catch(() => {}); await ctx.close(); }
