@@ -22,7 +22,12 @@
 // come onto the map later puts its water and contours among the others', so
 // the order is kept each time the style changes. Under a forecast colour it
 // fades to the share the build set (under_forecast in the manifest), so the
-// forecast's colours still read. On the Map background it is hidden; on
+// forecast's colours still read. Under the gold heat, which is drawn only when
+// zoomed out, it is at that same share where the heat is full (zoom
+// heatZooms[0] and out) and comes back to full as the heat fades out (by
+// heatZooms[1]), a ramp on the zoom in MapLibre itself: lit relief under the
+// gold made it read khaki and green (25 Dec 2026), and the relief's detail
+// shows from zoom 11, where the heat is gone. On the Map background it is hidden; on
 // Satellite and Dark it shows. Relative depth only, with no numbers: BlueTopo
 // is on NAVD88, not chart datum, and is not for navigation.
 //
@@ -125,6 +130,9 @@ const usable = m => !!m && typeof m === 'object' && m.format === 1
 
 export function createSeafloor({
   getMap, quality, manifestUrl, forecastOn = () => false,
+  // Whether the gold heat is drawn (switched on, with spots that give heat),
+  // and the zooms over which it fades out (hotgl.js HEAT_FADE_ZOOMS).
+  heatOn = () => false, heatZooms = [9, 11],
   reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches,
   fetchJson = (url, init) => fetch(url, init).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); }),
   PMTiles = null, // the vendored pmtiles.js, looked up when first used
@@ -146,8 +154,22 @@ export function createSeafloor({
   const files = [], opened = new Map();
   const map = () => getMap();
   const want = () => quality.on('seafloor');
-  // Under a forecast colour, the share the build set; else full.
-  const level = () => (manifest && forecastOn() ? manifest.under_forecast : 1);
+  // Under a forecast colour, the share the build set; under the heat, that
+  // share while the heat is full, back to full as it fades out by zoom; else
+  // full. A number, or MapLibre's ramp on the zoom.
+  const level = () => {
+    if (!manifest) return 1;
+    const u = manifest.under_forecast;
+    if (forecastOn()) return u;
+    if (heatOn() && u < 1) return ['interpolate', ['linear'], ['zoom'], heatZooms[0], u, heatZooms[1], 1];
+    return 1;
+  };
+  // A level's value at the zoom shown (for the tests' state).
+  const at = v => {
+    if (typeof v === 'number') return v;
+    const z = map()?.getZoom?.() ?? 0, [, , , z0, a, z1, b] = v;
+    return z <= z0 ? a : z >= z1 ? b : a + (b - a) * (z - z0) / (z1 - z0);
+  };
   const fadeMs = () => (reduced() ? 0 : SEAFLOOR_FADE_MS);
   const vis = () => (base === 'topo' ? 'none' : 'visible');
   // Under the forecast colour and the land. getLayersOrder, not getStyle: the
@@ -385,13 +407,14 @@ export function createSeafloor({
       m.on('error', onError); m.on('styledata', place);
       m.once('idle', () => quality.settled().then(() => { if (want()) add(); }));
     },
-    // A forecast colour came on or went off: fade to the new level.
+    // A forecast colour, or the heat, came on or went off: fade to the new level.
     forecast() {
       const m = map();
       if (!faded || (state !== 'adding' && state !== 'shown') || !m?.getLayer(SEAFLOOR_LAYER)) return;
       setOpacity(m, level(), fadeMs());
     },
     // For tests.
-    state: () => ({ state, want: want(), base, opacity, level: level(), build: manifest?.build ?? null, files: [...files], pending }),
+    // opacity and level: their values at the zoom shown.
+    state: () => ({ state, want: want(), base, opacity: at(opacity), level: at(level()), build: manifest?.build ?? null, files: [...files], pending }),
   };
 }

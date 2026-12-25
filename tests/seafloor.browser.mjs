@@ -751,6 +751,68 @@ test('gold: the seafloor alone has no pixel with min(r, g) above b', async t => 
   t.diagnostic(`sum of max(0, min(r, g) - b): ${sums.join('; ')}`);
 });
 
+// 11b. Under the gold heat (zoomed out) the seafloor is at the list's share,
+// coming back to full as the heat fades out by zoom 11, so the heat's gold
+// reads as it does without the seafloor (25 Dec 2026: at full strength the
+// lit relief under it turned the gold khaki and green). The heat's pixels are
+// those gold without the seafloor; the colour difference (CIEDE2000) with the
+// seafloor at its level and, for scale, at full is printed and capped. First
+// run (25 Dec 2026, the built files, MID at zoom 9, 12,951 heat pixels): mean
+// 1.20 at 0.35 against 3.41 at full; still gold 97.6% against 90.6%.
+const HEAT_DE_CAP = 2, HEAT_GOLD_MIN = 0.95;
+test('under the heat: dimmed where the heat is full, full again by zoom 11, and the gold still reads', async t => {
+  const u = M.under_forecast;
+  const ctx = await context({ view: MID, reduced: true, store: { 'nvr-hot-view': { center: MID.center, zoom: MID.zoom, layers: [], heat: true } } });
+  try {
+    const page = await open(ctx);
+    await shown(page);
+    const level = want => page.waitForFunction(w => { const s = window.nvrQuality.seafloor(), d = window.__sf.drawn(); return Math.abs(s.level - w) < 0.005 && Math.abs(s.opacity - w) < 0.005 && d != null && Math.abs(d - w) < 0.005; }, want, { timeout: 15000 });
+    await level(u);
+    assert.deepEqual(await page.evaluate(() => window.__nvrMap().getPaintProperty('seafloor', 'raster-opacity')), ['interpolate', ['linear'], ['zoom'], 9, u, 11, 1]);
+    // The gold, with the seafloor at its level, at full, and without it.
+    await settle(page); await frames(page, 4);
+    await page.evaluate(() => window.__sf.grab('with'));
+    await page.evaluate(() => window.__nvrMap().setPaintProperty('seafloor', 'raster-opacity', 1)); await settle(page); await frames(page, 4);
+    await page.evaluate(() => window.__sf.grab('full'));
+    await page.evaluate(() => window.__nvrMap().setLayoutProperty('seafloor', 'visibility', 'none')); await settle(page); await frames(page, 4);
+    await page.evaluate(() => window.__sf.grab('without'));
+    const r = await page.evaluate(de => {
+      const S = window.__sf, A = S.shots.with, F = S.shots.full, B = S.shots.without, dist = eval(de);
+      let n = 0, sa = 0, sf = 0, goldA = 0, goldF = 0;
+      const gold = (d, i) => Math.min(d[i], d[i + 1]) - d[i + 2] > 30;
+      for (let i = 0; i < B.d.length; i += 4) {
+        if (!gold(B.d, i)) continue;
+        n++; const b = [B.d[i], B.d[i + 1], B.d[i + 2]];
+        sa += dist([A.d[i], A.d[i + 1], A.d[i + 2]], b); sf += dist([F.d[i], F.d[i + 1], F.d[i + 2]], b);
+        if (gold(A.d, i)) goldA++; if (gold(F.d, i)) goldF++;
+      }
+      return { n, deWith: sa / n, deFull: sf / n, goldWith: goldA / n, goldFull: goldF / n };
+    }, ciede2000);
+    t.diagnostic(`MID z${MID.zoom}, ${r.n} heat pixels: mean CIEDE2000 against no seafloor ${r.deWith.toFixed(2)} at ${u} (full: ${r.deFull.toFixed(2)}); still gold ${(100 * r.goldWith).toFixed(1)}% (full: ${(100 * r.goldFull).toFixed(1)}%)`);
+    assert.ok(r.n > 2000, `the heat is drawn (${r.n} px)`);
+    assert.ok(r.deWith < HEAT_DE_CAP, `the gold under the heat changes by ${r.deWith.toFixed(2)} (cap ${HEAT_DE_CAP})`);
+    assert.ok(r.deWith < r.deFull, 'closer to the gold than at full');
+    assert.ok(r.goldWith >= HEAT_GOLD_MIN, `${(100 * r.goldWith).toFixed(1)}% of the heat's pixels still gold (at least ${100 * HEAT_GOLD_MIN}%)`);
+    await page.evaluate(() => { const m = window.__nvrMap(); m.setLayoutProperty('seafloor', 'visibility', 'visible'); });
+    // The Hot Map switched off and on (each tells the seafloor): full, then the ramp again.
+    await page.click('#heat-btn');
+    await level(1);
+    await page.click('#heat-btn');
+    await level(u);
+    // Then by zoom.
+    await jump(page, { center: MID.center, zoom: 10 }); await settle(page);
+    await level((u + 1) / 2);
+    await jump(page, { center: MID.center, zoom: 11.5 }); await settle(page);
+    await level(1);
+    await jump(page, MID); await settle(page);
+    await level(u);
+    // A forecast colour wins: flat at the share, then the ramp again.
+    await setState(page, STATES.find(x => x.id === 'wind'));
+    await page.waitForFunction(w => window.__nvrMap().getPaintProperty('seafloor', 'raster-opacity') === w, u, { timeout: 20000 });
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
 // 12. The wash under the forecast still reads: the same view and hour with
 // and without the seafloor, each water pixel matched to the nearest step of
 // the forecast's key. The share whose step changes is printed and, on a real

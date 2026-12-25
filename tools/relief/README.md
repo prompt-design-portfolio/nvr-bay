@@ -723,6 +723,8 @@ export const SEAFLOOR_READ_MS = 45000;   // a tile's read, the same
 export const SEAFLOOR_STALE_MS = 30000;  // a header still on its way after this: the file opened afresh
 export function route(manifest, z, x, y) { /* C7: a file name or null */ }
 export function createSeafloor({ getMap, quality, manifestUrl, forecastOn,
+  heatOn,      // default () => false
+  heatZooms,   // default [9, 11]
   reduced,     // default () => matchMedia('(prefers-reduced-motion: reduce)').matches
   fetchJson,   // default (url, init) => fetch(url, init), refused unless r.ok, then r.json()
   PMTiles,     // default globalThis.pmtiles.PMTiles (vendor/pmtiles.js)
@@ -744,6 +746,8 @@ that injects all of them needs no globals.
 | `quality` | `{ on(flag), onChange(fn), settled() }` from `quality.js`; the flag is `'seafloor'` |
 | `manifestUrl` | absolute URL of `seafloor.json`; each archive is `new URL(name, manifestUrl)` |
 | `forecastOn` | `() => boolean`: true from the first forecast colour drawn until the forecast goes off or a layer that cannot be drawn this run comes on (forecast.js `drawn()`, told through `colourChanged` and `barChanged`); not frame by frame, so an hour with no frame does not flash it bright |
+| `heatOn` | `() => boolean`: the gold heat is drawn at some zoom: switched on, drawable, with a spot that gives heat (hotgl.js `heatDrawn()`) |
+| `heatZooms` | `[from, to]`: the zooms over which the heat fades out (hotgl.js `HEAT_FADE_ZOOMS`, from its `OPACITY`: 9 and 11) |
 | `reduced` | `() => boolean`: reduced motion |
 | `fetchJson` | `(url, { cache: 'no-cache' }) => Promise<object>` |
 | `PMTiles` | constructor: `new PMTiles(source)` with `getHeader()` and `getZxy(z, x, y, signal)` resolving `{ data }` or undefined |
@@ -804,9 +808,15 @@ that injects all of them needs no globals.
   layer or `depth`, whichever is higher, with every `/^contour(-|$)/` layer
   below it moved to just above it. Bottom to top: deep4, deep5, depth,
   seafloor, contours, fc-gl, land4/5, shore4/5, names, zones, heat, spots.
-- **Fade in** to `level()` = `forecastOn() ? manifest.under_forecast : 1` over
-  `SEAFLOOR_FADE_MS` (0 under reduced motion); `forecast()` sets it again with
-  the same transition.
+- **Fade in** to `level()` over `SEAFLOOR_FADE_MS` (0 under reduced motion);
+  `forecast()` sets it again with the same transition. `level()` is
+  `manifest.under_forecast` while `forecastOn()`; else, while `heatOn()`, the
+  ramp on the zoom `['interpolate', ['linear'], ['zoom'], heatZooms[0],
+  under_forecast, heatZooms[1], 1]`, which MapLibre evaluates as the map
+  zooms, so the seafloor is at the share where the heat is full and full
+  again where the heat is gone (gold stays gold: added 25 Dec 2026, after the
+  lit relief turned the heat's gold khaki and green at the whole Bay); else 1.
+  `state().level` and `state().opacity` are their values at the zoom shown.
 - **Background**: `applyBase('topo')` gives visibility `none`; `'sat'` and
   `'chart'` give `visible`.
 - **Step-down**: `quality.onChange(() => { if (!want()) drop(); })`.
@@ -852,11 +862,12 @@ Before the module loads, map.js's `highOnly` answers
 `{ want, base, state: 'off' }`.
 
 **Wiring** (P2): map.js
-`const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) => createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn })), () => ({ state: 'off' }))`
+`const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) => createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn, heatOn: () => hot.heatDrawn(), heatZooms: HEAT_FADE_ZOOMS })), () => ({ state: 'off' }))`
 after `shore`; `highOnly` gains `forecast() { mod?.forecast?.(); }`;
 `seafloor.start()` beside the others' starts, `seafloor.applyBase(b)` beside
 theirs, `seafloor.forecast()` in `barChanged` and `colourChanged: () =>
-seafloor.forecast()` beside it in createForecast's deps, `forecastOn = () =>
+seafloor.forecast()` beside it in createForecast's deps, and after every
+`hot.setVisible(...)` and `hot.setPoints(...)` on the same line, `forecastOn = () =>
 !!fc.drawn?.()`, and `seafloor` in `window.nvrQuality`. forecast.js:
 `drawn()` is true from the first frame drawn (show(), which then calls
 `colourChanged`) until the forecast goes off (setLayer's off-branch, before

@@ -44,6 +44,9 @@ export const heatWeight = (g, top) => {
 };
 const PARTIAL_FADE = 0.7;
 const RADIUS = [[6, 8], [11, 20]], INTENSITY = [[6, 0.7], [11, 1.1]], OPACITY = [[9, 0.95], [11, 0]];
+// The zooms over which the heat fades out (OPACITY): the seafloor (High)
+// comes back to full over the same zooms (seafloor.js).
+export const HEAT_FADE_ZOOMS = [OPACITY[0][0], OPACITY[1][0]];
 const RAMP = [[0, [0, 0, 0, 0]], [0.06, [214, 150, 20, 0.42]], [0.3, [238, 180, 36, 0.72]], [0.65, [250, 214, 100, 0.9]], [1, [255, 241, 184, 0.95]]];
 const GLOW_COLOR = { 4: [235, 185, 42], 5: [255, 241, 184] }, GLOW_R = [[8.5, 8], [14, 22]];
 const ZERO = 1 / 255 / 16, GAUSS = 0.3989422804014327;
@@ -682,6 +685,9 @@ export function createHotGl({ getMap, fx = () => false, reducedNow = () => false
     // The heat is scaled to the best word among them (heatWeight).
     setPoints(list) { pts = list.filter(p => p.g >= 1); top = Math.max(1, ...pts.map(p => p.g)); dirty = true; nSet++; getMap()?.triggerRepaint(); },
     setVisible(v) { if (v && !on) cutNext = true; on = v; getMap()?.triggerRepaint(); },
+    // Whether the heat is drawn at some zoom: switched on, drawable, and with
+    // at least one spot of a word that gives heat (heatWeight above 0).
+    heatDrawn: () => on && ok && pts.some(p => heatWeight(p.g, top) > 0),
     // The tier changed: the Standard way from the next frame, and the High
     // way's picture freed (at once, or at the next frame if this comes in
     // the middle of one), with its programs and buffers once both its

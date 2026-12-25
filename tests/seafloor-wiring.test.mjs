@@ -13,6 +13,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
 import * as seafloorModule from '../site/map/seafloor.js';
+import { HEAT_FADE_ZOOMS } from '../site/map/hotgl.js';
 import { fakeStyle, tick } from './fake-style.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -38,14 +39,16 @@ const SEAFLOOR = piece("const seafloor = highOnly('seafloor', ", ";\n");
 // colour has been drawn since the forecast came on).
 function page({ on = true } = {}) {
   const m = fakeStyle(ORDER), fc = { id: null, colour: false, active: () => fc.id, drawn: () => !!fc.id && fc.colour }, imports = [];
+  // The heat (hotgl.js): drawn or not, as heatDrawn() says.
+  const hot = { drawn: false, heatDrawn: () => hot.drawn };
   const changes = new Set();
   const QUALITY = { on: f => f === 'seafloor' && on, onChange: f => changes.add(f), settled: () => Promise.resolve(), set(v) { on = v; for (const f of changes) f(); } };
   // import('./seafloor.js') is the real module, counted.
   const load = p => { imports.push(p); assert.equal(p, './seafloor.js'); return Promise.resolve(seafloorModule); };
   const body = `${HIGH_ONLY}\n${FORECAST_ON}\n${SEAFLOOR.replace("import('./seafloor.js')", "__import('./seafloor.js')")}\nreturn seafloor;`;
   // eslint-disable-next-line no-new-func
-  const seafloor = new Function('map', 'QUALITY', 'location', 'fc', '__import', body)(m, QUALITY, { href: PAGE }, fc, load);
-  return { m, fc, QUALITY, seafloor, imports };
+  const seafloor = new Function('map', 'QUALITY', 'location', 'fc', '__import', 'hot', 'HEAT_FADE_ZOOMS', body)(m, QUALITY, { href: PAGE }, fc, load, hot, HEAT_FADE_ZOOMS);
+  return { m, fc, hot, QUALITY, seafloor, imports };
 }
 
 // Stand-ins for what seafloor.js looks up when first used: fetch, pmtiles.js,
@@ -137,6 +140,54 @@ test('a forecast layer coming on dims it to the list\'s share, going off brings 
     p.m.loadedSources.add('seafloor'); p.m.fire('sourcedata', { sourceId: 'seafloor', isSourceLoaded: true });
     assert.equal(paint(p.m, 'raster-opacity'), 0.35, 'fades in straight to the share');
   }, { reduced: true });
+});
+
+// Gold stays the heat's alone (25 Dec 2026): under the heat the seafloor is
+// at the list's share where the heat is full, back to full by the zoom the
+// heat is gone, as a ramp on the zoom that MapLibre draws; a forecast colour
+// still dims it flat.
+test('under the heat: the list\'s share where the heat is full, full again as it fades out by zoom; a forecast colour wins', async () => {
+  assert.deepEqual(HEAT_FADE_ZOOMS, [9, 11], 'the heat fades out from zoom 9 to 11 (hotgl.js OPACITY)');
+  await withGlobals(async () => {
+    const p = page(), u = example().under_forecast;
+    p.hot.drawn = true;
+    await load(p);
+    p.m.loadedSources.add('seafloor'); p.m.fire('sourcedata', { sourceId: 'seafloor', isSourceLoaded: true });
+    const ramp = ['interpolate', ['linear'], ['zoom'], 9, u, 11, 1];
+    assert.deepEqual(paint(p.m, 'raster-opacity'), ramp, 'faded in to the ramp');
+    for (const [z, want] of [[7, u], [9, u], [10, (u + 1) / 2], [11, 1], [14, 1]]) {
+      p.m.getZoom = () => z;
+      assert.ok(Math.abs(p.seafloor.state().level - want) < 1e-9, `zoom ${z}: ${p.seafloor.state().level}, want ${want}`);
+      assert.ok(Math.abs(p.seafloor.state().opacity - want) < 1e-9, `zoom ${z}: opacity ${p.seafloor.state().opacity}`);
+    }
+    p.m.getZoom = () => 8;
+    p.fc.id = 'fc-wind'; p.fc.colour = true; p.seafloor.forecast();
+    assert.equal(paint(p.m, 'raster-opacity'), u, 'a forecast colour: flat at the share');
+    p.fc.id = null; p.fc.colour = false; p.seafloor.forecast();
+    assert.deepEqual(paint(p.m, 'raster-opacity'), ramp, 'the forecast off: the ramp again');
+    p.hot.drawn = false; p.seafloor.forecast();
+    assert.equal(paint(p.m, 'raster-opacity'), 1, 'the heat off: full');
+    assert.equal(p.seafloor.state().level, 1);
+    p.hot.drawn = true; p.seafloor.forecast();
+    assert.deepEqual(paint(p.m, 'raster-opacity'), ramp, 'the heat on: the ramp');
+  });
+});
+
+// Every place map.js switches the heat or gives it new spots tells the
+// seafloor straight after, so the ramp follows the heat. The one exception is
+// the tests' nvrHeatOnly, which changes the heat alone so a test can compare
+// the map with and without it.
+test('each heat switch and each new set of spots in map.js is followed by seafloor.forecast()', () => {
+  const calls = [...JS.matchAll(/hot\.(setVisible|setPoints)\(/g)];
+  assert.ok(calls.length >= 5, `map.js switches the heat or sets its spots (${calls.length})`);
+  let hook = 0;
+  for (const c of calls) {
+    const start = JS.lastIndexOf('\n', c.index) + 1, line = JS.slice(start, JS.indexOf('\n', c.index));
+    if (line.startsWith('window.nvrHeatOnly = ')) { hook++; assert.doesNotMatch(line, /seafloor/, 'nvrHeatOnly changes the heat alone'); continue; }
+    assert.match(line.slice(c.index - start), /seafloor\.forecast\(\)/, `followed by seafloor.forecast(): ${line.trim().slice(0, 90)}`);
+  }
+  assert.equal(hook, 1, 'the tests\' hook is there once');
+  assert.match(SEAFLOOR, /heatOn: \(\) => hot\.heatDrawn\(\), heatZooms: HEAT_FADE_ZOOMS/);
 });
 
 test('the background chosen reaches it, before and after its code is in: hidden on Map, shown on Satellite and Dark', async () => {
