@@ -16,14 +16,38 @@ keep 0.55 and floor 0.25.
 in 12 files. A quick pilot of four blocks at the Bay Bridge, run four times
 from nothing, first made the same seafloor files each time. The whole Bay was
 rendered in five cloud sessions, on three kinds of Intel Xeon processor
-(2.10, 2.30 and 2.60 GHz, `run/hosts.json`), on each of which the probe
-render matched the reference exactly, in six shards (z10 rows
-388 to 392, 393 to 394, 395 to 396, 397, 398 and 399, section 6 below): each
+(2.10, 2.30 and 2.60 GHz, in each shard's own `run/hosts.json`, kept on the
+branches `claude/seafloor-render-1` to `-4`, and row 398's in the joining
+machine's work folder, not committed; `build.json` lists the machines by id, with the processor only for
+the one that joined), on each of which the probe render matched the
+reference exactly, in six shards (z10 rows 388 to 392, 393 to 394, 395 to
+396, 397, 398 and 399, section 6 below): each
 shard's `verify` passed on its own machine (25, 53, 84, 78, 89 and 75 units
 made again, the same bytes), the 269 blocks two shards both rendered were
 the same byte for byte (`shards`), and the joined build's `verify` passed
-(47 units). The browser tests in CI run on the stub fixture: the real cut
-came to 3.11 MB, over its 3 MB cap (section 7).
+(47 units, with the three windows agreeing; in `build.json`'s `verify`, see
+the known faults below). The browser tests in CI run on the stub fixture:
+the real cut came to 3,114,412 bytes, over its cap of 3,000,000 (section 7).
+
+**Known faults, to fix with the next rebuild** (each is in the code the
+build records, so a fix now would change that record and the built files
+would no longer match it):
+- `build-relief.py verify` writes `run/verify.json` twice: first, through
+  `pack.record_verify`, with the build it checked, then again without it,
+  so `publish` cannot tell the result is this build's and writes `verify:
+  null`. For the 25 Dec 2026 build the first write was put back by hand
+  (the same result with `build` added, as `record_verify` writes it), and
+  publish was run again: only `build.json` changed. The fix: write the
+  second time only for a shard.
+- A shard's records do not carry its machine's fingerprint or its scene
+  summary, so `build.json`'s `hosts` give the processor only for the
+  joining machine, and `scene.fine` is null.
+- The licence text inside each archive (`LICENCE` in `pack.py`) names
+  CC0 1.0 and CC BY 4.0 but not the Coast Survey surveys with no licence
+  given (U.S. Government work, 0.09% of the cells); `sources.json` and the
+  About page do name them.
+- The fixture cap (`FIXTURE_CAP_BYTES`) is below the cut the built files
+  give.
 
 This file holds the **contracts** every part of Stage 2 is written against
 (part P0 of the Stage 2 plan), then the **[run guide](#run-guide)** and the
@@ -1120,6 +1144,10 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
    397: 309, 398: 246, 399: 161 (2,093). The five shards, balanced by block
    count: `388:392` (470 blocks), `393:394` (434), `395:396` (473), `397:397`
    (309), `398:399` (407), each plus the block row it renders past each edge.
+   On 25 Dec 2026 the `398:399` session was moved to a machine with another
+   processor and its probe no longer matched, so it pushed nothing: row 399
+   was rendered by the `397` session and row 398 on the joining machine, six
+   shards in all.
 2. On each machine, after section 1: `RUN build --rows A:B --max-hours 1.5`,
    again and again until it prints "shard of z10 rows A to B done". A starts
    a band and B ends one. A shard also renders one block row past each of its
@@ -1155,8 +1183,8 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
   and composes them. It passes (exit 0) only when every planned comparison
   ran and none differed: parts made on another machine cannot be compared,
   and then it does not pass (exit 1), so verify on the machine that made
-  them. The result goes into `run/verify.json` (and the staged `build.json`,
-  but not for a shard).
+  them. The result goes into `run/verify.json`, for `publish` to copy into
+  `build.json` (not for a shard; see the known faults at the top).
 - `publish` copies the staged archives into `site/map/seafloor/` (the
   archives first, `seafloor.json` last, then the files only the old list
   named are removed), then writes `tools/relief/sources.json` and
@@ -1182,8 +1210,8 @@ Then, before anything is committed:
   tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the six
   test views (`FIXTURE_VIEWS` in `pack.py`), leaves the middle z14 tile of
   the GAP view out on purpose, and must stay under 3 MB (about 2.0 MB est.
-  in `pack.py`; the cut from the 25 Dec 2026 build measured 3.11 MB, so
-  none was committed: raise `FIXTURE_CAP_BYTES` before the next rebuild's
+  in `pack.py`; the cut from the 25 Dec 2026 build measured 3,114,412
+  bytes, so none was committed: raise `FIXTURE_CAP_BYTES` before the next rebuild's
   render, as it is part of the code the build records). The browser tests then use the newest cut instead of the
   stub.
 - In the top `README.md`: take out "Not built yet" in the `seafloor` row,

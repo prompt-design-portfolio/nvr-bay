@@ -558,7 +558,349 @@
   }
  },
  "shade_clip_share": 3.111789194388148e-05,
- "verify": null,
+ "verify": {
+  "compared": 47,
+  "host": "88d1a48685b0a514",
+  "not_run": [],
+  "other_machines": [],
+  "pack": {
+   "result": "same",
+   "step": "join",
+   "unit": "all"
+  },
+  "passed": true,
+  "prep": [
+   {
+    "result": "same",
+    "step": "prep",
+    "unit": "low/8-73-97"
+   },
+   {
+    "result": "same",
+    "step": "prep",
+    "unit": "low/8-74-98"
+   },
+   {
+    "result": "same",
+    "step": "prep",
+    "unit": "low/8-74-99"
+   }
+  ],
+  "render": [
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-291-393"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-291-394"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-292-392"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-292-393"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-292-394"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-292-395"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-291-393"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-291-393"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-291-394"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-291-394"
+   },
+   {
+    "result": "same",
+    "step": "compose",
+    "unit": "low/8-72-98"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-295-395"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-295-396"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-295-397"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-295-398"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-295-399"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-296-395"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-296-396"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-296-397"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-296-398"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-296-399"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-297-395"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-297-396"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-297-397"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-297-398"
+   },
+   {
+    "result": "same",
+    "step": "render",
+    "unit": "low/10-297-399"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-296-396"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-296-396"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-296-397"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-296-397"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-296-398"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-296-398"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-296-399"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-296-399"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-297-396"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-297-396"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-297-397"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-297-397"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-297-398"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-297-398"
+   },
+   {
+    "result": "same",
+    "step": "finalise",
+    "unit": "low/10-297-399"
+   },
+   {
+    "result": "same",
+    "step": "aux",
+    "unit": "low/10-297-399"
+   },
+   {
+    "result": "same",
+    "step": "compose",
+    "unit": "low/8-74-99"
+   }
+  ],
+  "selection": {
+   "box": null,
+   "rows": null,
+   "top": true
+  },
+  "windows_agree": [
+   {
+    "detail": {
+     "agree": true,
+     "core_sha256": "e34c9de8b6975c9bca42283d0b94052c0cbd9da15f34ab1500e474e85e37aa12",
+     "halo": 256,
+     "level": "low",
+     "region": [
+      397184,
+      298880,
+      4288
+     ],
+     "shifted": {
+      "overlap_px": 823296,
+      "region": [
+       397184,
+       302976,
+       4288
+      ],
+      "same": true
+     },
+     "twice_the_halo": true,
+     "window": [
+      8,
+      73,
+      97
+     ]
+    },
+    "result": "agree",
+    "unit": "low/8-73-97"
+   },
+   {
+    "detail": {
+     "agree": true,
+     "core_sha256": "58168c055fd73b15b06dfa12115c50ccb1c8b17b23ec8ced8872a31558a06eaa",
+     "halo": 256,
+     "level": "low",
+     "region": [
+      401280,
+      302976,
+      4288
+     ],
+     "shifted": {
+      "overlap_px": 823296,
+      "region": [
+       401280,
+       307072,
+       4288
+      ],
+      "same": true
+     },
+     "twice_the_halo": true,
+     "window": [
+      8,
+      74,
+      98
+     ]
+    },
+    "result": "agree",
+    "unit": "low/8-74-98"
+   },
+   {
+    "detail": {
+     "agree": true,
+     "core_sha256": "1cd5e38c7f33839d26ffe4af87dbef16df064732683da43ca360d82fdb818eed",
+     "halo": 256,
+     "level": "low",
+     "region": [
+      405376,
+      302976,
+      4288
+     ],
+     "shifted": {
+      "overlap_px": 823296,
+      "region": [
+       405376,
+       307072,
+       4288
+      ],
+      "same": true
+     },
+     "twice_the_halo": true,
+     "window": [
+      8,
+      74,
+      99
+     ]
+    },
+    "result": "agree",
+    "unit": "low/8-74-99"
+   }
+  ]
+ },
  "versions": {
   "bpy": "5.0.1",
   "gdal": "3.10.3",
