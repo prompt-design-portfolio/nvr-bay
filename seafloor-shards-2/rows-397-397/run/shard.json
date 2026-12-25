@@ -1,0 +1,900 @@
+{
+ "edges": {
+  "fine/13-2334-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "bf5562f9322e3e4607e8a9c65f3a3bfeadadaa1cd677302fcbef34467f93e49b",
+   "outputs": {
+    "light/fine/13-2334-3175.npz": "473c39ef04eb0e5ab0d54dcce2e6ec6c6f26d2cfb7101022980d396bf033c89b"
+   }
+  },
+  "fine/13-2334-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "abba88ae1a49aad766b1bf361dc58210a1175325b9c963c3b891deb5a1b65552",
+   "outputs": {
+    "light/fine/13-2334-3176.npz": "8c861509ada3fde926b969012f320245c8d15110b87d882dfddbafd882f2a798"
+   }
+  },
+  "fine/13-2336-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "06ed191a21cca10d50d70ead7abee2e519c4475305aa838cfea8edc3d88d015f",
+   "outputs": {
+    "light/fine/13-2336-3176.npz": "f0f2f7098b6477263d556b93df5a2395e5a2e0bf778f69155d11c6c25a2ddde7"
+   }
+  },
+  "fine/13-2337-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "fa896082067fab4c986deb8d39a8ed990618302eb84166362c94ec3ba14f7a21",
+   "outputs": {
+    "light/fine/13-2337-3176.npz": "73ceaaaa57efce7c4ba9c8aa21a0167771db892bdbb9f9ad6ebbb905a35dc618"
+   }
+  },
+  "fine/13-2345-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "3119a185cd24393bb131863ce570645ca32f75435962ddfa38ff167e63dd4a78",
+   "outputs": {
+    "light/fine/13-2345-3176.npz": "4ed7b1b43529442cb7304908f5a78e9337cc4b644adc52740318885b33de1781"
+   }
+  },
+  "fine/13-2346-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "4310e7fb74e7597c3bc752b9d2890ce46f9ad481548ddb931ac64b8d54278c75",
+   "outputs": {
+    "light/fine/13-2346-3176.npz": "013b42db736c9f112e78953f1aa10013861e32f53f11180212adf08102cdc0a2"
+   }
+  },
+  "fine/13-2347-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "08249b5f91f922c38894a42693f147ea8dd3287a035fc552a21cd29810f39d59",
+   "outputs": {
+    "light/fine/13-2347-3183.npz": "dcc1b9a017c84c09b20b0abdad8f7457a2312e567395aa9cedc8cbf9df6faf94"
+   }
+  },
+  "fine/13-2348-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "942ecb864bb4e05e194848935818680ba2c700d4a897523acc1f64616df2d028",
+   "outputs": {
+    "light/fine/13-2348-3183.npz": "f026e66ffe5735cce133c9a7d714404241d025a06931e5a854199419b220dad2"
+   }
+  },
+  "fine/13-2349-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "bff024125d4a7fdda04c4cd58d232c031f998d1bf595950d8a24ba1bafb75c39",
+   "outputs": {
+    "light/fine/13-2349-3175.npz": "bcaceea7f544cc0e286693c8ff47b5a8c243595598affe28c5d54524a96213a0"
+   }
+  },
+  "fine/13-2349-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "829cb7224de04d18625494c13a190b66db1616b98b642490b42c437fedd97dd6",
+   "outputs": {
+    "light/fine/13-2349-3176.npz": "1ee7b071c4ac41a7841ed18d80c6c54e08a709128fea3e084dcadb3d3bef4f29"
+   }
+  },
+  "fine/13-2349-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "18bf86cd32387df49c162b909f927310c86aca1d33f0e934cb65eaad426d7ac9",
+   "outputs": {
+    "light/fine/13-2349-3183.npz": "2d0f8f6da583ae93822636740d37440d7a045e2bcf6b905220005c569d982e47"
+   }
+  },
+  "fine/13-2349-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "8fa259bfd1d1457dfe575f88f8b39994d6c269ef431ff657fc49d0c4824148b0",
+   "outputs": {
+    "light/fine/13-2349-3184.npz": "9f788c285eb49f4ae9625d92be866eb30326fbc0de5b60698b19cdf623771d6c"
+   }
+  },
+  "fine/13-2350-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "49f9b6be6629e95b594781e89b03a7fa4c91e27eb27c6a06605ce03c9d1566d5",
+   "outputs": {
+    "light/fine/13-2350-3175.npz": "8acbb80e8fbca56cc11394b83d19a0099daa1c599dde972375dbbb56fc6b6e91"
+   }
+  },
+  "fine/13-2350-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "f6dbbd7f384685c88b1f273afeaa71329999501792300bc437e5cc301ba4ff7c",
+   "outputs": {
+    "light/fine/13-2350-3176.npz": "7dbe02acba75ceb3c78f00b243326e37c58dc62c0499cc5148c66ba0e3f577b2"
+   }
+  },
+  "fine/13-2350-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "df892779f5c6b400bdb2b6c4dbab075ac93878ef272a3042bf83ad93d9d7a15d",
+   "outputs": {
+    "light/fine/13-2350-3183.npz": "1a1666ae4b0583449ac15cda86a7e4b099327f2bd876bda60bdcc8f1e3ab5366"
+   }
+  },
+  "fine/13-2350-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "c00207c787bcf984040dd79640c2722e4fc9b52ab17b8c2149d907b852b046c9",
+   "outputs": {
+    "light/fine/13-2350-3184.npz": "c9314ac9bacc63b1b81a1aac25eb1191c518041c41a954ff3dbf585dc85bb826"
+   }
+  },
+  "fine/13-2351-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "148d553c6a3c463b336bf28508ecdc14f6801a82750f016dbdcc9a811e7ae4a5",
+   "outputs": {
+    "light/fine/13-2351-3175.npz": "38817ba6a7cd9afc8c53c109f84e68b64fce9249a6da68d6356b45184ddd21e5"
+   }
+  },
+  "fine/13-2351-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "11ccc9ea094a0ca9071d11ae1bb06c5005f5142c129b488f95e038513ab43a52",
+   "outputs": {
+    "light/fine/13-2351-3176.npz": "5c93b2cfd7a744d2cb54b380966ddcb4429e223139583bec76325d2ff9560c00"
+   }
+  },
+  "fine/13-2351-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "dd5fb6deb2f7715303e4c32166e0532cec9fd017d1d5f1883bc16f1103b3112b",
+   "outputs": {
+    "light/fine/13-2351-3183.npz": "467538ef427b5126ae3087740ae532a1e800374ed2b7929287cdb71d57282b28"
+   }
+  },
+  "fine/13-2351-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "99427e79d6a189ea4e2d46ab8a43439b51aacacf9a0d66b29d1050cf980c34b7",
+   "outputs": {
+    "light/fine/13-2351-3184.npz": "c8707ec9a5a90fda7ee0301670d5cb2086c1b94297c022cedfe01e6fd4f1f85d"
+   }
+  },
+  "fine/13-2352-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "c24f15b37faca904ed518430767c46f2519506dd2351eedee93347681cb98a4d",
+   "outputs": {
+    "light/fine/13-2352-3176.npz": "b96331732ab71253adcccf1ad23eae5d3fdf9d4cc011df5e8dc5420a61c93587"
+   }
+  },
+  "fine/13-2352-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "29148265742e4cebeba8d45211d3ad3a4efe0981582170d17d13c80d44013717",
+   "outputs": {
+    "light/fine/13-2352-3183.npz": "c1d9d21ebd5d3a6d88d195f7e43e675987434e88678a8cb0a121be80afa443be"
+   }
+  },
+  "fine/13-2352-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "7180044b8f70391ef353d809cf509c2f19d6fb78c1ea7b39a4c18fc14f505e8f",
+   "outputs": {
+    "light/fine/13-2352-3184.npz": "ac258e174ccc4ec607985fb0e2c3c69b572da97f2f1785a0d53570861040a680"
+   }
+  },
+  "fine/13-2353-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "36c4e9909d7912f0ad524571a74c2e9ea07a189272a38e8d1bd0548f66ac85fa",
+   "outputs": {
+    "light/fine/13-2353-3183.npz": "6fd358b376575d208dc854a8322fc5f22d47859e0f29d557f3d162e373b43f9e"
+   }
+  },
+  "fine/13-2353-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "5070dba47eab6d047f000042cad6f048fb915f3d1cbb765139711a96c822275b",
+   "outputs": {
+    "light/fine/13-2353-3184.npz": "2e6f90fa491ed846ca650b12209384ef2f9028f0aa339d47ebdcd65ff0918e9e"
+   }
+  },
+  "fine/13-2354-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "74aaf4a6e1ecd0aa4e31944e56e3f523986697eb9b9da55956c837231ddb68eb",
+   "outputs": {
+    "light/fine/13-2354-3176.npz": "2952490da96efe7fcfac4c98f71db44e4caa667b67e2a3aa4e2828f6c0b2906f"
+   }
+  },
+  "fine/13-2355-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "332db04ce3537ea7c6ee03788158a46dd4ed23fb51fd290941f60ab6295a99f5",
+   "outputs": {
+    "light/fine/13-2355-3176.npz": "ba7c825f36d64ee5b17665488ad22908738d5a31d10681edb1d056ab317abeac"
+   }
+  },
+  "fine/13-2356-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "6e9fd62d6e81aabb6d7be47112050f1fc6e455a461f02dbe524bdd7c06842adb",
+   "outputs": {
+    "light/fine/13-2356-3175.npz": "e009ce6c43c9d686b355256b0757729b72898e2f964360799e45e395132d71e7"
+   }
+  },
+  "fine/13-2356-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "5e51318449e5ad8f608129003414c43b94728bd0a193f9822fca3a9fbef84629",
+   "outputs": {
+    "light/fine/13-2356-3176.npz": "fa6379c6d05a7790ca3d3e6848659ed6c059cf759560f5a51ff9a726d8573d25"
+   }
+  },
+  "fine/13-2356-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "091fd5bacfe57dbb3664d0d48ccd02d1fb57ab5995e157a106f72b92551c8ee4",
+   "outputs": {
+    "light/fine/13-2356-3183.npz": "94d40a5bc2d1ee3421e35cb3b5c85abe0196c5276d953808c88a6e3dc2b5fca2"
+   }
+  },
+  "fine/13-2356-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "aeec1b9edb0e72b030e7e13fbf559a19b43020fcf55f1305dacf82c20924de73",
+   "outputs": {
+    "light/fine/13-2356-3184.npz": "1a84f0d0cd7285eafa4890316197c2a289ca2137be36980f266ec3252d51a42e"
+   }
+  },
+  "fine/13-2357-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "742a8a9c6c4fd93d00131cbde05d5616ceb67d17f4977142f2b72a17f691a6bb",
+   "outputs": {
+    "light/fine/13-2357-3175.npz": "8909c0b38a8f44291ad084b736359e9021e08a06e6bbde84171fcbe51f5bd612"
+   }
+  },
+  "fine/13-2357-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "a09fd1a17d45c0f91fe2123648252496c5ebd12a8ea0fcbedde62f2e13fdbc94",
+   "outputs": {
+    "light/fine/13-2357-3176.npz": "959faa07541b6305d0dbcad179235043c5593e5beab69a296cb76c1fc066c450"
+   }
+  },
+  "fine/13-2357-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "dfd9469f87fc6be0a017da8a3925a770e37cf3556a66ba93936a3445f3dab9cf",
+   "outputs": {
+    "light/fine/13-2357-3183.npz": "96109cb50f1663e9690088bb15a028bf907fcd03758e861c03b99123d4005b72"
+   }
+  },
+  "fine/13-2357-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "855c5040daa6edf0f09a149ad88eef0e06170b55208c3865ecd027f193c6ff24",
+   "outputs": {
+    "light/fine/13-2357-3184.npz": "2e26e64258862c5c6f9791a019fce33a439f47095da8b874737632b21a11359e"
+   }
+  },
+  "fine/13-2358-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "c8d666d968ae101e4751656aa21e1b11bcedf447cdb38a8f5fa101c00d729ab5",
+   "outputs": {
+    "light/fine/13-2358-3175.npz": "9fa2fd1f8beee4b57e52d083468c6872d26529da4b46d29720e417f9f975739b"
+   }
+  },
+  "fine/13-2358-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "d1988ee82b1f26ac14521620d6ffa36b526370011b176c8b03470d9e37a91673",
+   "outputs": {
+    "light/fine/13-2358-3176.npz": "21c22b00c29ad9c43ba49aeafb205ff103ed25a7aa6cf9da28e2a9fe4da4be6f"
+   }
+  },
+  "fine/13-2358-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "6d28c2459c6e334ea9b54e502b3118aa102e76d3a6db7c873583e56312ba487d",
+   "outputs": {
+    "light/fine/13-2358-3183.npz": "da220298b5ed0b3145269dc90421deb3bd57d12f86acdbe66cbb4895425f7bca"
+   }
+  },
+  "fine/13-2358-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "f85a09948fcdda947ddfb43abbb43a952a52b55dbfab61db9b30ec46aafc925c",
+   "outputs": {
+    "light/fine/13-2358-3184.npz": "dedc2c05afeaaeaaebacdaf9aa62e129aaeb55bca97ff32a02974d812ee21b92"
+   }
+  },
+  "fine/13-2359-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "8b7e27a476e721709a595284754932673478925fe2a4d001cac1f649a02b3537",
+   "outputs": {
+    "light/fine/13-2359-3175.npz": "f42c62034b004ed6bfa56cc82c9c4341781e839ed625d8adcd2b998a4556fd1b"
+   }
+  },
+  "fine/13-2359-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "c3ab1d33bac896faa591f2cbe39bf0e8ea498f04f214857281aa2240487fdf4f",
+   "outputs": {
+    "light/fine/13-2359-3176.npz": "d54806d3230f061b29b77373923cb28ab8e09d486b207ca9188339643562d03d"
+   }
+  },
+  "fine/13-2359-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "045843b98f852e749743e4f61de386d7512d933b8f88ad0af101ca087985395a",
+   "outputs": {
+    "light/fine/13-2359-3183.npz": "dcbe0fbfc6fa6f8419eba6a5d2e6781c6ac707ee60f34121a2412e923131c2cb"
+   }
+  },
+  "fine/13-2359-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "f4bb2f58e1fbe99b52d649d7ac19dcba4539d8aacbefb46a823b2b210c88a139",
+   "outputs": {
+    "light/fine/13-2359-3184.npz": "eaec0ff06de2c960acbf1df003d5042c06b1728c79ead61eec64747351fb86b5"
+   }
+  },
+  "fine/13-2360-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "e01feb76f68785967eb6664d2fdbe2189c2c6c06827e2d657c5a6b6a3d394702",
+   "outputs": {
+    "light/fine/13-2360-3175.npz": "8e95d21917ddccf94347d975af4af5acc2c3f443151013a867eacc77604579f1"
+   }
+  },
+  "fine/13-2360-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "06ce09977fc4162a3b517ce7a22d98959356c0a02ec36792f3c4ed4414b00d2b",
+   "outputs": {
+    "light/fine/13-2360-3176.npz": "307a3f41b2328272204e2beee6e6e9fb492fc278a71cecfa030864f72ead1287"
+   }
+  },
+  "fine/13-2360-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "319a4761e0e0b723829bdb476fe08f92770f09cc5885264b9bcecfb2ce79e458",
+   "outputs": {
+    "light/fine/13-2360-3183.npz": "99f5833c947e57b57f30f3504fd42d6b7e64a951f47e3c7aea2cd8ba2fef78af"
+   }
+  },
+  "fine/13-2360-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "0d897029a97602c349710e6804688270198010f2b6c7aa84b47dc8197cbf065a",
+   "outputs": {
+    "light/fine/13-2360-3184.npz": "938d577b4ff2f90dd3597a814d94754232556127501161e4e4c7921d1b7b1aef"
+   }
+  },
+  "fine/13-2361-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "8a6cdd159844d9c272f65edf89c7e08f71e6b98f53fdb96148b3e90650a95db4",
+   "outputs": {
+    "light/fine/13-2361-3175.npz": "5b87e1ff2c7b878835bb48209f143588dcc24225f56ec0f2933472f07a2a6ed6"
+   }
+  },
+  "fine/13-2361-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "889f50bb86ba6a392cd7b4431b7fefe4579c03f66080448b6c6152777037cca5",
+   "outputs": {
+    "light/fine/13-2361-3176.npz": "b16d4d53013282c1bbb92eac41549c061c4d1b1ee30b9447a2407dcc10809d34"
+   }
+  },
+  "fine/13-2361-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "c315bc99acb295a10abc57954196789a48bbc2c0fd0b0025e3d9f0e78f42b3e3",
+   "outputs": {
+    "light/fine/13-2361-3183.npz": "02c11855eec86d02d5b2c7e239507dc4b2749207d2ed0e9cf038abb7a6f04f4e"
+   }
+  },
+  "fine/13-2361-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "9dae392fc0a34e71a5ea2c991be98fb2c8145fc285559c0f2dc16e9ed6819837",
+   "outputs": {
+    "light/fine/13-2361-3184.npz": "5de31a51e76b375bad8ee5a20244d76f6975a7311cef1603755faf43b5098f30"
+   }
+  },
+  "fine/13-2362-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "b8110e5a9b8a78d76e2a33ef1ffdf7a44e8e94f60011c98be2b56d5ef1dafc35",
+   "outputs": {
+    "light/fine/13-2362-3175.npz": "a30bdd9b1bc05bfd5195d7422192e5ecf7432b39b4dd8445eb49eb83a82039cf"
+   }
+  },
+  "fine/13-2362-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "a1a892cafb08efffe84af922fb9eea54901ed04aef3a3fd0841dd67809e58aa4",
+   "outputs": {
+    "light/fine/13-2362-3176.npz": "68aabab9627961ab5a4774d6b8c0efb1ae6303dcd0fe67ce226d09e2b6798a96"
+   }
+  },
+  "fine/13-2362-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "f2946ae81cee16a1c947ddb20ececdd4e4d07080d2d7611f676962db03bc7b67",
+   "outputs": {
+    "light/fine/13-2362-3183.npz": "e06e354cdafd28dfe75a36941fe8aad6b7c7a021badddf90153d7136ca6a93f1"
+   }
+  },
+  "fine/13-2362-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "e01ce5452fe3db22aa3743001057238bd4d4b348e9bfbd1f5b5cfdb16a116f56",
+   "outputs": {
+    "light/fine/13-2362-3184.npz": "2387cac620212370702955bd40ebfd33387f1b9f9b20a778870f236bf8d462ac"
+   }
+  },
+  "fine/13-2363-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "fe61612b350a50deeadf4de404c263d4cbfa5bf155c4921d0ad151d703ce5016",
+   "outputs": {
+    "light/fine/13-2363-3175.npz": "c6e54d61ade22737b485aa6f29345fd4b68e7a47c02d340794e73077d6919f18"
+   }
+  },
+  "fine/13-2363-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "7a9c600202c32858946bcf8a0667c4ec91e452eadacb951364363fdef98358bd",
+   "outputs": {
+    "light/fine/13-2363-3176.npz": "98845183e42dafcfef5d3a397124a33fe350da2931972c67238343b619f5605b"
+   }
+  },
+  "fine/13-2363-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "d0dcca110581cfc9ae4cd854ca04a67efe78f0f8d4c0917203011df69f136b7f",
+   "outputs": {
+    "light/fine/13-2363-3183.npz": "e979ac93a021f0591096b32890a5b75192193b49057cf12d241066eb30f768cb"
+   }
+  },
+  "fine/13-2363-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "337d48b2f9e6058087500091278037ad8205b9000fef306939cf35424a04ced9",
+   "outputs": {
+    "light/fine/13-2363-3184.npz": "b46218a7aae23c7e96270a184dec9f7779b04e531b12d5dcf40e2b664972f9d8"
+   }
+  },
+  "fine/13-2364-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "c42437ce4893e014413b4d68d6172dbd143d44ec61f703f17a793ba62c0c6a70",
+   "outputs": {
+    "light/fine/13-2364-3175.npz": "26e939b3bceb66db7ae6d6b3b3c51991f6c56b6bc797eaa16f05d4d4e0fd0a12"
+   }
+  },
+  "fine/13-2364-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "cc405ff14de41db49b0c6c97c2f6f4787c6dba5fed3cbc8907441641fbbb307a",
+   "outputs": {
+    "light/fine/13-2364-3176.npz": "79be7c0fa8fadd1128d7c2eb9ef99ea2e9317332d5410496dea9d675ee72e372"
+   }
+  },
+  "fine/13-2364-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "aadad60b365a108a8f76b4a1a68656482a976e19719328044d972aae5b21731a",
+   "outputs": {
+    "light/fine/13-2364-3183.npz": "947622784cd08d1fee6ada80ce65ac1e7413190aa0779817257b46a3e0bb256c"
+   }
+  },
+  "fine/13-2364-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "9716c636bf430fddf3c37c1b2772ee175b8fbaf7df0385f94317ef583d5b8c55",
+   "outputs": {
+    "light/fine/13-2364-3184.npz": "f7346daa135ddf9ff314a38e25823d37780e933832986001ab38f985a5479252"
+   }
+  },
+  "fine/13-2365-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "4ea14005fc01ca7ce15b5a54d2f762cc9017ce6aeb81ff97108b8dadd7df182d",
+   "outputs": {
+    "light/fine/13-2365-3175.npz": "e097fad69d1095fb685e149408e482a3a3d8bff400b7c749d7da846e3dc30f01"
+   }
+  },
+  "fine/13-2365-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "81f9cd60821bf07d6637233ccfd624a40efed1eab6275ec0b1c29ded4514302d",
+   "outputs": {
+    "light/fine/13-2365-3176.npz": "82584b97a76da25c5150c1580917837df9f45b300ea54e50101041e187288353"
+   }
+  },
+  "fine/13-2365-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "2762b578eaacf1ab4b441cc15b3e686021cb99c6a60a04492c8f23e5289a5f67",
+   "outputs": {
+    "light/fine/13-2365-3183.npz": "f1efa9f91b8ee2ccbd1cbb8c0c0e06a27553d3064f8ab632fe50ecfe751d2df9"
+   }
+  },
+  "fine/13-2365-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "c8ab6b0a021117bcbf15b326c46f08c565144d60694a4c6dc2fe1612deeca167",
+   "outputs": {
+    "light/fine/13-2365-3184.npz": "57bede4741f79d6c93a9ab2e779f55654d4f1ed31d78c3fecbf183645c188cc2"
+   }
+  },
+  "fine/13-2366-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "44643ae6b94e1c0bf955923d3471237068997866f8f2d9154e68cfb4a380e2a7",
+   "outputs": {
+    "light/fine/13-2366-3175.npz": "a7798e4a902dbf156297081649cca81cb3f29daf87803fc268cc0fa067e96165"
+   }
+  },
+  "fine/13-2366-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "531305de57378781cdf8f47265f67952e6714e54a0688a768cdb2767f792fb46",
+   "outputs": {
+    "light/fine/13-2366-3176.npz": "76a7a0b71f0c70fcdc56cc230b74ded5550536450d71122539c7ae0bd412827a"
+   }
+  },
+  "fine/13-2366-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "bd1b41d3295f98c949398d13351140a698fadde2a30ec9cdaf5cf249d363d147",
+   "outputs": {
+    "light/fine/13-2366-3183.npz": "3dc43de808be51d7a1ea96cbd701da08fa278e766c181bc35caac1606dd832fa"
+   }
+  },
+  "fine/13-2366-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "2ecd8a2802bfe185583b4efadd391a6b6d4744930144c9a9d7796fcda5cebf8b",
+   "outputs": {
+    "light/fine/13-2366-3184.npz": "d1103e2d82dc4822c4a79cac052c2d9bb09d7713fbc253464f08dc13bd26d001"
+   }
+  },
+  "fine/13-2367-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "be69e0a5adbbe7ee94906ff50f931e60d1b88ef56b8b766df0b8e118fe9ba10a",
+   "outputs": {
+    "light/fine/13-2367-3175.npz": "a7aac47cc408df8933f80b8941171034dfb85629b90967934f739e752abe7470"
+   }
+  },
+  "fine/13-2367-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "515fdb8b37b22ca55e6c1ae527c6ec3d0ff1da8a7e8d70d4c147bb5fe4315ea2",
+   "outputs": {
+    "light/fine/13-2367-3176.npz": "efafad4c37b677f035276069d05f86dd7e5a5cf9a923053209afabc5a8693fd8"
+   }
+  },
+  "fine/13-2367-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "8a041e9add58be1b5f1ccef73763ec0978229770fdf5b9b3a5fe97476d24440a",
+   "outputs": {
+    "light/fine/13-2367-3183.npz": "8f96a9fdd156dde9af9bc6cbaf8761407f785c240bb5822b976efb1d6b39f596"
+   }
+  },
+  "fine/13-2367-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "d484ecae5dcb28359d553a0517e2f029dc823cdf03b2d9e2db627c2e254b1eb1",
+   "outputs": {
+    "light/fine/13-2367-3184.npz": "9cf2b8f18f078688dd6c41560a3c5d64e67b5a613ec44fe42452b1aa6620825d"
+   }
+  },
+  "fine/13-2368-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "6c0b8503aad4907fe1562a7be54112ec6a9afc651b97ca905ee30406249a6301",
+   "outputs": {
+    "light/fine/13-2368-3175.npz": "ef70adb1a0f29c4467ce2410cb83fa2b4ea08ffe3ccab536c52cfc7b8e3c825a"
+   }
+  },
+  "fine/13-2368-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "b823ef538cae52358b4fb426864e6a6f03db7eeec2be7eab2ebd4b2543ac8ca4",
+   "outputs": {
+    "light/fine/13-2368-3176.npz": "2a034e7f73cc9ba87e6de7bc50634468a9f82aa2a52b3fb75d5a8d974b386288"
+   }
+  },
+  "fine/13-2368-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "8037c30103d16fe53c610179aa2a911ea410ae1fae631d0ac36176c20a27ef4f",
+   "outputs": {
+    "light/fine/13-2368-3183.npz": "d30c947da30f7a7a17457f4cbc9cebb9e456198bedbb07ca987397133a7ddc84"
+   }
+  },
+  "fine/13-2368-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "f8b16238e0738eb7da75bf5c221269d0b6e35c9aab95edcde4586aa2325095ab",
+   "outputs": {
+    "light/fine/13-2368-3184.npz": "8c30655f84f9759c0a98df12ce42d4f880b923071476a543041d597689aa97d3"
+   }
+  },
+  "fine/13-2369-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "7e61ca971b8249a03c6ca2e97da6d62a90bf05ea85ecb34eef4155cb7f9b0692",
+   "outputs": {
+    "light/fine/13-2369-3176.npz": "4cfee7977d71f7c19acedcc7205c7f71f6814cb2d67a671235e469a068e342a9"
+   }
+  },
+  "fine/13-2369-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "aa671582cdec07cef46ec96c741fbc403736f66de2e1e0cb291865c1d964f944",
+   "outputs": {
+    "light/fine/13-2369-3183.npz": "b928f43a9c1729e8fe1b034ab80f05078dad9fe4a5507d74f134097f10087a5f"
+   }
+  },
+  "fine/13-2369-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "ecd26d907b05c73efaaf081cc9cdbf014fd5bbb64100d7627732eacf40b99091",
+   "outputs": {
+    "light/fine/13-2369-3184.npz": "ad2ce44b147b0064cc842831979248fc38c6729cdaf3fcc7278044677560411b"
+   }
+  },
+  "fine/13-2370-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "14baaa841a6fb4ed4cb716c02c9c9d975af2864ad2e65b692929cc3ea9bbcb29",
+   "outputs": {
+    "light/fine/13-2370-3175.npz": "a6aa3e6b3beb878af0fcb595fa1695f23598cf935a72030175966cadea259513"
+   }
+  },
+  "fine/13-2370-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "cfb9e717727f2a5316dd99e88263f7763b978a4bc6256592974fbc5929702fba",
+   "outputs": {
+    "light/fine/13-2370-3176.npz": "6d8c3d398c4806bfae31718144526e38cd7a14626bf0bac188b520fbd47bfbd0"
+   }
+  },
+  "fine/13-2370-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "17b2d69dbcc74ad529e676beca4ded9721c2965f48f9bb35406086d6a45f4d71",
+   "outputs": {
+    "light/fine/13-2370-3183.npz": "a30ffe5629f0dca03904d43bf5faea930c7e6b0718c5c4cfe1fb94e4ba7a91ab"
+   }
+  },
+  "fine/13-2370-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "dd51f63cc7f1e9c3a35674bf136ff57da1830003bea1db349b39e9f9e1e925ae",
+   "outputs": {
+    "light/fine/13-2370-3184.npz": "c17a53056cef03a53ef617aca9c876156ccd9ffdfd7e4fb5c962e55018373e54"
+   }
+  },
+  "fine/13-2371-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "14adb8883888738890b6ab02a97dc86a95953738572d0362b5d026c7f8fc0a82",
+   "outputs": {
+    "light/fine/13-2371-3175.npz": "a2d43125f6b5e472a32cc72c2c2515d4a51539469e68351df21baa5beaea69a0"
+   }
+  },
+  "fine/13-2371-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "1c9d66284bc88c9a5ecff9b988e80a036230f7d66798213a22dd66a5eb93ebb6",
+   "outputs": {
+    "light/fine/13-2371-3176.npz": "f27e6d6901063374a20a5dec1a7a45a226bed5d63e8b3065a7bc5836b53b08c2"
+   }
+  },
+  "fine/13-2371-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "f513be57debc62606fb1ed4b79ddd560a7cf05971ae31fe389b313b11fa6dc10",
+   "outputs": {
+    "light/fine/13-2371-3183.npz": "e524452491b431a02223c2c0d207a566ae165debe15f39ca2e56054881b4e005"
+   }
+  },
+  "fine/13-2371-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "3451830633b00af877aa24199d12b1eb4e97bdd9d11d31f3ffaf40744888b2f1",
+   "outputs": {
+    "light/fine/13-2371-3184.npz": "9268a00dc02aeefe0e1e5e358a46cab84cebfdc4f0f3b23fcc1921dc20b39a08"
+   }
+  },
+  "fine/13-2372-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "bb86936810d41298916cf4e0e5d7e7f8c6997c77c30e74f5d2799fdfd6877937",
+   "outputs": {
+    "light/fine/13-2372-3175.npz": "2b4870d9fb9f55fdbf0bad1900e0b1c6be656b07c8a012d2e7b1388e1e0c54ca"
+   }
+  },
+  "fine/13-2372-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "3bfc45bd29da5d3bd884e2e8a6fe13323b90e9fc75318ad494d3a66616e8ea3c",
+   "outputs": {
+    "light/fine/13-2372-3176.npz": "f0c46412afbe0c1b915c6d33f4b541335c21972cc70332cb286a28f6a2096e8d"
+   }
+  },
+  "fine/13-2372-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "152afb509486d15a6fffd41d90dc7600effa1caa6c34bc87a004a7a6449cbb3a",
+   "outputs": {
+    "light/fine/13-2372-3183.npz": "bd5fac3722c760c41e733620cf35edf8ae7eeab34e7331a872f5ff7448355e8a"
+   }
+  },
+  "fine/13-2372-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "a7c09ad994266d07711b7765cdbfd0232a0e293d557653f284cb66ff9c62ab5c",
+   "outputs": {
+    "light/fine/13-2372-3184.npz": "c57ec727ead1c85e9ab6ce6f698ee727336b4b5c420547c195ebb7bc68050be9"
+   }
+  },
+  "fine/13-2373-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "43c0199c42ec92d1a5560256543315f8d1f464d5e7dc30adae23fd4466910b23",
+   "outputs": {
+    "light/fine/13-2373-3175.npz": "1a0a69ef0ad39a110a649a057ad8b0c2edadc36819dbd1268a40dbc95b5196b6"
+   }
+  },
+  "fine/13-2373-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "41964cfeccf7b8e9ccf919d977eff92fc03ba5835a3f7966d9f7ffbb75564663",
+   "outputs": {
+    "light/fine/13-2373-3176.npz": "75a456f8b65b2262fb877f6af5929802dca988cbeef2dd3991542845e2971c02"
+   }
+  },
+  "fine/13-2373-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "ecf169949c17bc259e1dbb16f92bf9743ebe5d06a1d783765581894a035d76ad",
+   "outputs": {
+    "light/fine/13-2373-3183.npz": "40fc1fe6e4d2ed09a4c6afc4ead8f419f68c8cfea7affc8956477e08259e9b40"
+   }
+  },
+  "fine/13-2373-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "6a6c4823f41bccc34826463c46776faf5ce192504b059931658a8ea561e4c5e6",
+   "outputs": {
+    "light/fine/13-2373-3184.npz": "8d7e35064f0bcaed1a8ca4fc44ff9886f7f79532ea6070a70a0638362ec0951c"
+   }
+  },
+  "fine/13-2374-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "f28c5742bb0d6eb4a316acbd5f6aeca0642df6c541da4e497218ca3c37753045",
+   "outputs": {
+    "light/fine/13-2374-3175.npz": "6adfe76a9f19426b57d367b70982aca6fbe1db0cf68253c64f763e1814179ff1"
+   }
+  },
+  "fine/13-2374-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "fbafd56885d049b55a770bc414941f129fedcb810ea22705d5b33be695122c92",
+   "outputs": {
+    "light/fine/13-2374-3176.npz": "c320ae67e039565bdebd67f30b07f7e282ef46c9e8518018d6e6bd702ad6d045"
+   }
+  },
+  "fine/13-2374-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "2e1931633be83f8468cba04072398f780c3a7fd76d1ffba214aeac3b42497d54",
+   "outputs": {
+    "light/fine/13-2374-3183.npz": "1d4f7457a1e1e799e16a3fd47874b77b19f184b068d20233035a7261e2ee3374"
+   }
+  },
+  "fine/13-2374-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "879f02ae1a3d1f8ac6ebf6395fa9704070c56eebe964bebea9ffc0435718f8c8",
+   "outputs": {
+    "light/fine/13-2374-3184.npz": "31a375c19d1ec8ada4eba73c632e9bd9a3fc377e1280663d278a660b78d18820"
+   }
+  },
+  "fine/13-2375-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "5fa80cdbec8359ac5bf22d43df8f6a80383083c140107f753f13de66252f24f1",
+   "outputs": {
+    "light/fine/13-2375-3175.npz": "0ac3c3f76ea7e484c74357d50cc2e8c32c00096db12c4f5c9c9a3b12dee70368"
+   }
+  },
+  "fine/13-2375-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "2d20bd10fb6ba46b37563e4ec59d23ae2bec2372bc076930a9482f2a9445365f",
+   "outputs": {
+    "light/fine/13-2375-3176.npz": "2bc71f3580fb88dd2633bda84f5127901e25598baa5f588c8ceb8593a4038417"
+   }
+  },
+  "fine/13-2375-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "75cf8edf2513889c2dec4042f65c293984adf413a65c3132049ea2df9bb61971",
+   "outputs": {
+    "light/fine/13-2375-3183.npz": "b4216cb77342199dccf33fc92ff0a8d6a833571de251b919f2906345d384b87c"
+   }
+  },
+  "fine/13-2375-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "3ce4e2e2fe0c0a9a20c3eb008a70c1d602ffab6506fa4c998db88166023378dc",
+   "outputs": {
+    "light/fine/13-2375-3184.npz": "884efc4a105fa1d6db7c3219c0c8de1fa6dc1250c598bbf868176070702c5442"
+   }
+  },
+  "fine/13-2376-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "0796a1407b60ef31424616d49df6cae1e54ef03f3cc67421a980ae658fb6f1e4",
+   "outputs": {
+    "light/fine/13-2376-3175.npz": "228f770993ca9de6e272190e7125f8ec3da2dc106b575eb015d8fc8809837342"
+   }
+  },
+  "fine/13-2376-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "13f2b825dc8e57aa0edcac9dfe932f87f93194075af8f86ca2ae172e4a2843f8",
+   "outputs": {
+    "light/fine/13-2376-3176.npz": "a0016fbdc71204ef5423ad64ccee3bb9e624cd747bf853e7342610e4cff3f114"
+   }
+  },
+  "fine/13-2376-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "cf4cd560a1e316513cff1e653d96cb4d4d4adecb7b7254e1313604e3d2480eae",
+   "outputs": {
+    "light/fine/13-2376-3183.npz": "b6edda745f7e5c98a937cc150581e6e2270cfd5fa46faaf4d345a78fed13b132"
+   }
+  },
+  "fine/13-2376-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "9a4892007f69059f30c6aab268b41e795fe7a096adaf8ab4119efe66e5c93eb4",
+   "outputs": {
+    "light/fine/13-2376-3184.npz": "f247c5a1ee938a1e7e209f8cac8de144fd26965f032189e839f657faa05b2415"
+   }
+  },
+  "fine/13-2377-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "48f55cd7171d3ba9ba13bd3cf0db3cce4a7744c08df99983dc2bdf86b4d629fe",
+   "outputs": {
+    "light/fine/13-2377-3175.npz": "9b7f418d3f698e62a9fa9241d45a131f1e0c442428145aac25a9d943393135a2"
+   }
+  },
+  "fine/13-2377-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "06ba2e240cb120d3686ab3d79d96d40eba5d5898ddb73d3d9d725ce0d7584edc",
+   "outputs": {
+    "light/fine/13-2377-3176.npz": "e65cb10ac28bcbd0c5543d6ca4ebf46808de16b2e9acaadb796f97b62fc33adf"
+   }
+  },
+  "fine/13-2377-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "2aa08aef0c6b5c121f1121f767aebe4714ebc9b63bf249de886560625f85bfaf",
+   "outputs": {
+    "light/fine/13-2377-3183.npz": "434d33fba8210be5a729d8a1ef86d2e036ee33d0245a79508855e098ec0ff453"
+   }
+  },
+  "fine/13-2377-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "981b9157e671b10f8b02a9c548c661c6f4de430792dc2c03bf13545b4fb1721e",
+   "outputs": {
+    "light/fine/13-2377-3184.npz": "3e76464d0b60e00325fa58fe1e91e4c8cf0ec4acee5263957e035fcaec3df2b5"
+   }
+  },
+  "fine/13-2378-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "e492851de03b0cd21dfad45976ccafeb892cf8816c2cc5186db25897f6d80747",
+   "outputs": {
+    "light/fine/13-2378-3175.npz": "a36dd8daa06342d8b6f737c8fad1fc986c006b799dbc953b66fd59d078d0d901"
+   }
+  },
+  "fine/13-2378-3176": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "36f95ebbfa83fc3fc8a132110cf99aeba2d4817aa53a186566e1fbd1d6edb846",
+   "outputs": {
+    "light/fine/13-2378-3176.npz": "52bdf02781fb9daea5e2cc7c00a55d1052e6cfbc9ebcf716ea8971e79f2ef62f"
+   }
+  },
+  "fine/13-2378-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "12a7121604d2e823ade4eb06fb372a6b430d2fdbe4ed74ac450d399f4eb9db2e",
+   "outputs": {
+    "light/fine/13-2378-3183.npz": "e689770e525627275bd0773d3acae97ed7b505086449574438106f86fdbd96a5"
+   }
+  },
+  "fine/13-2378-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "c8f3815b28cc4169b588ad20cdd740105eb5883d93962f188a151dcac71bdfec",
+   "outputs": {
+    "light/fine/13-2378-3184.npz": "8f809e13377cdb7a019f73a6053567c112e5c7b7f974577dd0b423803555b0ea"
+   }
+  },
+  "fine/13-2379-3175": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "b9b6e3f73a22d573dce497bb86f7987b229f8fe27105621b1012dbe18d258e98",
+   "outputs": {
+    "light/fine/13-2379-3175.npz": "f8f6fd3995f3274d57952dddcb5d92d782e90638f33fdc12c17b91a9e1a63b90"
+   }
+  },
+  "fine/13-2379-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "52933c05f2e444fde19ab88699b363f13319ace811f6098f2722240ea02cb5d0",
+   "outputs": {
+    "light/fine/13-2379-3183.npz": "bd8d2dc714f3857978997a8ae2412b36b305d356f2851e89a1ff5823071fb020"
+   }
+  },
+  "fine/13-2379-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "536bf7d9d3cda22c2d531e598493677cdb67d80427cc68748e4c5294791b9d8a",
+   "outputs": {
+    "light/fine/13-2379-3184.npz": "0f275941114d3d8ab9ffef604c2b3eb8eedf32159dcd66bd415d87e2cdbe3c9c"
+   }
+  },
+  "fine/13-2380-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "8655ccedbc22b5580f08708b3a061c52d73d37cb68a0ca24b3cd35ad994f82ad",
+   "outputs": {
+    "light/fine/13-2380-3183.npz": "b28c35a7b05e974c1ac3d19d5396af11317a4fd49a6541fe02566541c441d876"
+   }
+  },
+  "fine/13-2380-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "5ed0030a3850bbae802b7ef3a09835033aa9bd2909c4061f15e2bfc083e454d6",
+   "outputs": {
+    "light/fine/13-2380-3184.npz": "2482d786b21bdd3bd446606f798c6e9b595e3c656ef617ce386deb473627eada"
+   }
+  },
+  "fine/13-2381-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "0cd72c3270cf35a2d2b14324a9d582e85825ad7b6b50172a29e6c35701c18b76",
+   "outputs": {
+    "light/fine/13-2381-3183.npz": "b20410e65163842465c1c298dd9e17dd22577649729e1ff0afaa6c6944b68f61"
+   }
+  },
+  "fine/13-2381-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "14e6e4cb3232f96aa5d84f3d3bb6f72d6b813e7f7cca0b620dee7c963dcc4c56",
+   "outputs": {
+    "light/fine/13-2381-3184.npz": "b6ca57043c566c77f721039e893c7387c96640746b7119e21d6109d4535b9bd9"
+   }
+  },
+  "fine/13-2382-3183": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "cf7afe209e667e97c35f518882a4130477e5916baee57b380dcc830ded3dea1c",
+   "outputs": {
+    "light/fine/13-2382-3183.npz": "fcb84515116efa3eb79bf21dcd3480503a0e29fabbd4e57b3bcc2f7ae09a3e14"
+   }
+  },
+  "fine/13-2382-3184": {
+   "host": "d66d65fa7abf9cf4",
+   "key": "bd435b32c7104943ca4ae2b4f833cbc4d6e785ef07d40bb3237cc3afbfd6fe09",
+   "outputs": {
+    "light/fine/13-2382-3184.npz": "8f1cd0dc57f5cac56c300a9d073ccd0d89984d131a6adc5d51ee2d13464dae8f"
+   }
+  }
+ },
+ "format": 1,
+ "lock_sha256": "55dacdd2912455ba75426457753402fb64932ae17efa910a3280b6d08ecda8ae",
+ "rows": [
+  397,
+  397
+ ],
+ "settings_sha256": "355c575f9cca15cc54378be6b8bf49d63f235a723360ec020ab858d6834c8c38"
+}
