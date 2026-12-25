@@ -10,9 +10,10 @@
 // tests/depth.test.mjs. Needs no Python and no browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import v8 from 'node:v8'; import vm from 'node:vm';
+import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import v8 from 'node:v8'; import vm from 'node:vm'; import http from 'node:http';
 import {
   createSeafloor, route, SEAFLOOR_SOURCE, SEAFLOOR_LAYER, SEAFLOOR_FADE_MS, SEAFLOOR_PROTOCOL, SEAFLOOR_ATTRIBUTION, SEAFLOOR_EMPTY_PNG,
+  SEAFLOOR_HEADER_MS, SEAFLOOR_READ_MS, SEAFLOOR_STALE_MS,
 } from '../site/map/seafloor.js';
 import { fakeStyle, fakeQuality, tick } from './fake-style.mjs';
 import { route as reference, validateManifest, MIN_ZOOM, MAX_ZOOM, TILE_SIZE, BAND_ZOOM } from './seafloor-manifest.mjs';
@@ -30,37 +31,58 @@ const ORDER = ['land', 'base-img', 'base-fill', 'deep4', 'deep5', 'depth', 'cont
 
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
-// A stand-in for pmtiles.js's PMTiles: each file's header and tiles (by
-// z/x/y, for every file), and a log of what was asked.
-function fakeFiles({ tiles = new Map(), badHeader = new Set(), badRead = false, headerGate = null } = {}) {
-  const log = [];
+// A stand-in for pmtiles.js's PMTiles and FetchSource: each file's header and
+// tiles (by z/x/y, for every file), and a log of what was asked. badHeader
+// names files whose header answers 404 (pmtiles.js: "Bad response code: 404");
+// headerErr maps a name to another error's message, once each (a dropped
+// request); headerGates holds one file's header back until its promise
+// settles. A read waits for readGate, if given, and gives up when its signal
+// aborts, as a real fetch does.
+function fakeFiles({ tiles = new Map(), badHeader = new Set(), badRead = false, headerGate = null, headerErr = new Map(), headerGates = new Map(), headerDelay = new Map(), readGate = null } = {}) {
+  // given: the source each PMTiles was made with (sources hold no PMTiles, so
+  // the files can still be let go).
+  const log = [], sources = [], given = [];
+  class FetchSource { constructor(url) { this.url = url; this.chromeWindowsNoCache = false; sources.push(this); } }
   class PMTiles {
-    constructor(url) { this.url = url; this.name = url.split('/').pop(); log.push(['open', url]); }
+    constructor(src) { this.src = src; this.url = typeof src === 'string' ? src : src.url; this.name = this.url.split('/').pop(); log.push(['open', this.url]); given.push(src); }
     async getHeader() {
       log.push(['header', this.name]);
       if (headerGate) await headerGate;
-      if (badHeader.has(this.name)) throw new Error(`${this.name}: 404`);
+      if (headerGates.has(this.name)) await headerGates.get(this.name);
+      // Each open's own download, taking this long.
+      if (headerDelay.has(this.name)) await new Promise(r => setTimeout(r, headerDelay.get(this.name)));
+      if (badHeader.has(this.name)) throw new Error(`Bad response code: 404 (${this.name})`);
+      if (headerErr.has(this.name)) { const msg = headerErr.get(this.name); headerErr.delete(this.name); throw new TypeError(msg); }
       return { tileType: 4 };
     }
     async getZxy(z, x, y, signal) {
       log.push(['zxy', this.name, z, x, y, signal]);
+      if (readGate) {
+        await new Promise((resolve, reject) => {
+          if (signal?.aborted) return reject(new DOMException('aborted', 'AbortError'));
+          signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+          readGate.then(resolve, reject);
+        });
+      }
+      if (typeof badRead === 'string') throw new Error(badRead);
       if (badRead) throw new Error('range: 500');
       const t = tiles.get(`${z}/${x}/${y}`);
       return t ? { data: Uint8Array.from(t).buffer } : undefined;
     }
   }
-  return { PMTiles, log, opened: () => log.filter(e => e[0] === 'open').map(e => e[1].split('/').pop()) };
+  return { PMTiles, FetchSource, log, sources, given, opened: () => log.filter(e => e[0] === 'open').map(e => e[1].split('/').pop()) };
 }
 
 // A seafloor on a stand-in map, started and given its first idle, as map.js's
 // highOnly does once the tier is settled.
-async function started({ flags = { seafloor: true }, order = ORDER, manifest = example(), fetchJson = null, files = fakeFiles(), reduced = true, base = 'sat' } = {}) {
+async function started({ flags = { seafloor: true }, order = ORDER, manifest = example(), fetchJson = null, files = fakeFiles(), reduced = true, base = 'sat', dpr = 2, timeouts = undefined } = {}) {
   const m = fakeStyle(order), q = fakeQuality(flags), fc = { on: false }, motion = { reduced };
   const calls = { fetch: [], protocol: [] };
   const s = createSeafloor({
     getMap: () => m, quality: q, manifestUrl: MANIFEST_URL, forecastOn: () => fc.on, reduced: () => motion.reduced,
     fetchJson: (url, init) => { calls.fetch.push([url, init]); return fetchJson ? fetchJson(url, init) : Promise.resolve(structuredClone(manifest)); },
-    PMTiles: files.PMTiles, addProtocol: (name, fn) => calls.protocol.push([name, fn]),
+    PMTiles: files.PMTiles, FetchSource: files.FetchSource, addProtocol: (name, fn) => calls.protocol.push([name, fn]),
+    dpr: () => dpr, ...(timeouts ? { timeouts } : {}),
   });
   const listeners = () => ({ idle: m.listeners('idle'), sourcedata: m.listeners('sourcedata') });
   const atStart = listeners();
@@ -98,7 +120,7 @@ test('Standard and ?fx=-seafloor: nothing is fetched, opened or added, and a sty
     assert.equal(m.getSource(SRC), undefined); assert.equal(m.getLayer(LAYER), undefined);
     assert.deepEqual(calls.fetch, []); assert.deepEqual(calls.protocol, []); assert.deepEqual(files.log, []);
     assert.ok(!m.log.some(x => x.startsWith('~')), m.log.join(' '));
-    assert.deepEqual(s.state(), { state: 'off', want: false, base: 'sat', opacity: 0, level: 1, build: null, files: [] });
+    assert.deepEqual(s.state(), { state: 'off', want: false, base: 'sat', opacity: 0, level: 1, build: null, files: [], pending: 0 });
   }
 });
 
@@ -116,7 +138,7 @@ test('High: the list is fetched afresh, the top file opened, then one raster sou
     assert.deepEqual(l.paint, { 'raster-opacity': 0, 'raster-fade-duration': reduced ? 0 : 300 });
     const ids = m.ids();
     assert.deepEqual(ids.slice(ids.indexOf('deep5'), ids.indexOf('land4') + 1), ['deep5', 'depth', LAYER, 'contour', 'fc-gl', 'land4'], ids.join(' '));
-    assert.deepEqual(s.state(), { state: 'adding', want: true, base: 'sat', opacity: 0, level: 1, build: mf.build, files: [top] });
+    assert.deepEqual(s.state(), { state: 'adding', want: true, base: 'sat', opacity: 0, level: 1, build: mf.build, files: [top], pending: 0 });
   }
 });
 
@@ -367,7 +389,9 @@ test('the protocol reads each tile from the one file that holds it, opening a ba
   const signal = new AbortController().signal;
   let r = await ask(tileUrl(8, 72, 97), signal);
   assert.ok(r.data instanceof ArrayBuffer); assert.deepEqual([...new Uint8Array(r.data)], [1, 2, 3]);
-  assert.deepEqual(files.log.at(-1), ['zxy', top, 8, 72, 97, signal], 'the map\'s abort signal goes with the read');
+  const read = files.log.at(-1);
+  assert.deepEqual(read.slice(0, 5), ['zxy', top, 8, 72, 97]);
+  assert.ok(read[5] instanceof AbortSignal && read[5] !== signal, 'the read has its own signal, which follows the map\'s (next section)');
   // z13, row 3150 >> 3 = 393: b2; row 3160 >> 3 = 395: b2 again.
   assert.equal(route(mf, 13, 2300, 3150), b2);
   r = await ask(tileUrl(13, 2300, 3150)); assert.deepEqual([...new Uint8Array(r.data)], [4, 5]);
@@ -406,7 +430,7 @@ test('the protocol always answers with a picture: a tile no file holds, or one a
   assert.equal(s.state().state, 'adding');
 });
 
-test('a read that fails is that tile\'s error; a band whose header fails takes the seafloor away', async () => {
+test('a read that fails is that tile\'s error; a band whose file is gone (404) takes the seafloor away', async () => {
   // A read that fails: the handler rejects (a tile error); the layer stays.
   const a = await started({ files: fakeFiles({ badRead: true }) });
   await assert.rejects(a.ask(tileUrl(8, 72, 97)), /500/);
@@ -418,10 +442,13 @@ test('a read that fails is that tile\'s error; a band whose header fails takes t
   await assert.rejects(c.ask(tileUrl(8, 72, 97), gone.signal), { name: 'AbortError' });
   assert.ok(!c.files.log.some(e => e[0] === 'zxy'), 'no range is read for it');
   assert.ok(c.m.getLayer(LAYER)); assert.equal(c.s.state().state, 'adding');
-  // Not this build, or not a tile address.
-  await assert.rejects(a.ask(tileUrl(8, 72, 97, '0'.repeat(16))));
-  await assert.rejects(a.ask('nvrsea://x/8/72/97'));
-  assert.ok(a.m.getLayer(LAYER));
+  // Not this build, or not a tile address: refused before any file is read
+  // (asked of c, whose reads would succeed).
+  const readsBefore = c.files.log.filter(e => e[0] === 'zxy').length;
+  await assert.rejects(c.ask(tileUrl(8, 72, 97, '0'.repeat(16))), /no such tile/);
+  await assert.rejects(c.ask('nvrsea://x/8/72/97'), /no such tile/);
+  assert.equal(c.files.log.filter(e => e[0] === 'zxy').length, readsBefore, 'nothing read for them');
+  assert.ok(c.m.getLayer(LAYER));
   // A band's header fails: failed at once, faded out over SEAFLOOR_FADE_MS (not
   // cut in one frame), then layer and source removed; the depth shows.
   const b2 = example().files[2].name;
@@ -451,6 +478,364 @@ test('a read that fails is that tile\'s error; a band whose header fails takes t
   await assert.rejects(early.ask(tileUrl(13, 2300, 3150)), /404/);
   assert.equal(early.s.state().state, 'failed');
   assert.equal(early.m.getLayer(LAYER), undefined, 'not faded in yet: removed at once');
+});
+
+// ---------- a slow or patchy connection ----------
+
+const AbortName = { name: 'AbortError' };
+// A promise's outcome within ms, or 'pending'.
+const settledWithin = (p, ms) => Promise.race([p.then(v => ({ ok: v }), e => ({ err: e })), tick(ms).then(() => 'pending')]);
+
+test('a tile the map no longer wants lets go at once, even while its band\'s header is on its way, so the satellite is never held up behind it', { timeout: 20000 }, async () => {
+  const b2 = example().files[2].name, gate = deferred();
+  const files = fakeFiles({ tiles: new Map([['13/2300/3150', [4, 5]]]), headerGates: new Map([[b2, gate.promise]]) });
+  const { s, m, ask } = await started({ files });
+  tilesIn(m); await tick(100); assert.equal(s.state().state, 'shown');
+  // The band's header is slow; the visitor pans on and the map aborts the tile.
+  const ac = new AbortController();
+  const p = ask(tileUrl(13, 2300, 3150), ac.signal);
+  assert.equal(await settledWithin(p, 20), 'pending', 'waiting on the header');
+  assert.equal(s.state().pending, 1, 'one tile being answered');
+  ac.abort();
+  const r = await settledWithin(p, 20);
+  assert.notEqual(r, 'pending', 'MapLibre gets its place in the queue back at once');
+  assert.equal(r.err?.name, 'AbortError');
+  assert.equal(s.state().pending, 0, 'its place given back');
+  assert.equal(s.state().state, 'shown'); assert.ok(m.getLayer(LAYER), 'nothing else changes');
+  // An already aborted request: refused at once, nothing read.
+  const gone = new AbortController(); gone.abort();
+  await assert.rejects(ask(tileUrl(13, 2300, 3150), gone.signal), AbortName);
+  // The header was asked for once; when it comes, the next tile of the band uses it.
+  gate.resolve();
+  const ok = await ask(tileUrl(13, 2300, 3150));
+  assert.deepEqual([...new Uint8Array(ok.data)], [4, 5]);
+  assert.equal(files.log.filter(e => e[0] === 'header' && e[1] === b2).length, 1, 'one header read for the band');
+  assert.equal(files.log.filter(e => e[0] === 'zxy' && e[1] === b2).length, 1, 'no range read for the aborted tiles');
+});
+
+test('a band\'s header that takes too long fails that square only; the header keeps coming for the tiles after, and one stuck past the stale limit is asked for afresh', { timeout: 20000 }, async () => {
+  assert.ok(SEAFLOOR_HEADER_MS >= 5000 && SEAFLOOR_HEADER_MS <= 15000, 'the limit is seconds, not a hair trigger');
+  assert.ok(SEAFLOOR_STALE_MS >= 3 * SEAFLOOR_HEADER_MS, 'a header is given up on only well past one tile\'s limit');
+  const [top, , b2] = example().files.map(f => f.name), gate = deferred();
+  const files = fakeFiles({ tiles: new Map([['13/2300/3150', [7]], ['13/2301/3150', [8]]]), headerGates: new Map([[b2, gate.promise]]) });
+  const { s, m, ask } = await started({ files, timeouts: { header: 40, read: 1000, stale: 60000 } });
+  tilesIn(m); await tick(100);
+  const t0 = Date.now();
+  await assert.rejects(ask(tileUrl(13, 2300, 3150)), /took over 40 ms/);
+  assert.ok(Date.now() - t0 < 500);
+  assert.equal(s.state().state, 'shown', 'the seafloor stays: that square shows the depth');
+  assert.ok(m.getLayer(LAYER));
+  // The next tile waits on the same header, which then arrives: served, and
+  // the band was opened once, its header asked for once.
+  const next = ask(tileUrl(13, 2301, 3150));
+  await tick(10); gate.resolve();
+  assert.deepEqual([...new Uint8Array((await next).data)], [8]);
+  assert.deepEqual([...new Uint8Array((await ask(tileUrl(13, 2300, 3150))).data)], [7]);
+  assert.deepEqual(files.opened(), [top, b2], 'opened once');
+  assert.equal(files.log.filter(e => e[0] === 'header' && e[1] === b2).length, 1, 'one header download');
+  assert.deepEqual(s.state().files, [top, b2]);
+
+  // A header that never comes: after the stale limit the file is opened afresh.
+  const never = deferred(), files2 = fakeFiles({ tiles: new Map([['13/2300/3150', [9]]]), headerGates: new Map([[b2, never.promise]]) });
+  const b = await started({ files: files2, timeouts: { header: 30, read: 1000, stale: 120 } });
+  await assert.rejects(b.ask(tileUrl(13, 2300, 3150)), /took over 30 ms/);
+  await assert.rejects(b.ask(tileUrl(13, 2300, 3150)), /took over 30 ms/);
+  assert.deepEqual(b.files.opened(), [top, b2], 'within the stale limit: the same header');
+  await tick(150);
+  const fresh = b.ask(tileUrl(13, 2300, 3150));
+  await tick(5);
+  assert.deepEqual(b.files.opened(), [top, b2, b2], 'past it: opened afresh');
+  await assert.rejects(fresh, /took over 30 ms/);
+  never.resolve();
+  await tick(20);
+  assert.deepEqual(b.s.state().files, [top, b2], 'the file listed once, from the header that arrived');
+  // A header that did arrive is kept, however long ago: no fresh open.
+  await tick(150);
+  assert.deepEqual([...new Uint8Array((await b.ask(tileUrl(13, 2300, 3150))).data)], [9]);
+  assert.deepEqual(b.files.opened(), [top, b2, b2], 'a header that arrived is never given up on');
+});
+
+test('a band\'s header slower than the stale limit, with tiles coming all the while: the first header to arrive is used, and the band opens', { timeout: 20000 }, async () => {
+  const [top, , b2] = example().files.map(f => f.name);
+  // Every download of b2's header takes 250 ms; the stale limit is 100 ms.
+  const files = fakeFiles({ tiles: new Map([['13/2300/3150', [5]]]), headerDelay: new Map([[b2, 250]]) });
+  const { s, m, ask } = await started({ files, timeouts: { header: 40, read: 1000, stale: 100 } });
+  tilesIn(m); await tick(100);
+  const asks = [], t0 = Date.now();
+  while (Date.now() - t0 < 1200) { asks.push(ask(tileUrl(13, 2300, 3150)).then(r => new Uint8Array(r.data)[0], () => null)); await tick(20); }
+  const got = await Promise.all(asks), served = got.filter(v => v === 5).length, opens = files.opened().filter(n => n === b2).length;
+  assert.ok(served >= got.length / 2, `${served} of ${got.length} tiles served`);
+  assert.ok(opens <= 3, `b2 opened ${opens} times`);
+  assert.deepEqual(s.state().files, [top, b2]);
+  assert.equal(s.state().state, 'shown');
+});
+
+test('a band\'s header that arrives after a step-down let the files go is not listed, and changes nothing', { timeout: 20000 }, async () => {
+  const [top, , b2] = example().files.map(f => f.name), gate = deferred();
+  const files = fakeFiles({ tiles: new Map([['13/2300/3150', [1]]]), headerGates: new Map([[b2, gate.promise]]) });
+  const { s, m, q, ask } = await started({ files, timeouts: { header: 5000, read: 1000, stale: 60000 } });
+  tilesIn(m); await tick(100);
+  const p = ask(tileUrl(13, 2300, 3150));
+  await tick(10);
+  q.set({}); await tick(400);
+  assert.equal(s.state().state, 'off');
+  gate.resolve();
+  await p.then(() => {}, () => {}); await tick(10);
+  assert.deepEqual(s.state().files, [top], 'b2 not listed');
+});
+
+test('a band\'s header that fails after every tile waiting on it has gone lets the band go: the next tiles, all at once, open it afresh and are served', { timeout: 20000 }, async () => {
+  const [top, , b2] = example().files.map(f => f.name), gate = deferred();
+  const files = fakeFiles({ tiles: new Map([['13/2300/3150', [1]], ['13/2301/3150', [2]], ['13/2302/3150', [3]]]), headerGates: new Map([[b2, gate.promise]]), headerErr: new Map([[b2, 'Failed to fetch']]) });
+  const { s, m, ask } = await started({ files });
+  tilesIn(m); await tick(100);
+  const ac = new AbortController();
+  const p = ask(tileUrl(13, 2300, 3150), ac.signal);
+  ac.abort();
+  await assert.rejects(p, AbortName);
+  // The header now fails, with nobody waiting for it.
+  gate.resolve(); await tick(10);
+  const batch = await Promise.all([[13, 2300, 3150], [13, 2301, 3150], [13, 2302, 3150]].map(t => ask(tileUrl(...t))));
+  assert.deepEqual(batch.map(r => [...new Uint8Array(r.data)]), [[1], [2], [3]], 'every tile of the batch served');
+  assert.deepEqual(files.opened(), [top, b2, b2]);
+  assert.equal(s.state().state, 'shown');
+});
+
+test('a tile aborted just as its band\'s header arrives leaves no uncaught error', { timeout: 20000 }, async () => {
+  const b2 = example().files[2].name;
+  const seen = [];
+  const onUnhandled = e => seen.push(String(e?.message ?? e));
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    for (let k = 0; k < 10; k++) {
+      const gate = deferred();
+      // A read that honours its signal, as pmtiles.js's does.
+      const files = fakeFiles({ tiles: new Map([['13/2300/3150', [1]]]), headerGates: new Map([[b2, gate.promise]]), readGate: Promise.resolve() });
+      const { ask } = await started({ files });
+      const ac = new AbortController();
+      const p = ask(tileUrl(13, 2300, 3150), ac.signal);
+      gate.resolve();
+      let q = Promise.resolve(); for (let i = 0; i < k; i++) q = q.then(() => {});
+      await q; ac.abort();
+      await p.then(() => {}, () => {});
+      await tick(5);
+    }
+  } finally { process.off('unhandledRejection', onUnhandled); }
+  assert.deepEqual(seen, []);
+});
+
+test('a band\'s header that fails another way (a dropped request) leaves that square to the depth, and the band is tried again', { timeout: 20000 }, async () => {
+  const [top, , b2] = example().files.map(f => f.name);
+  for (const msg of ['Failed to fetch', 'Bad response code: 500', 'Load failed']) {
+    const files = fakeFiles({ tiles: new Map([['13/2300/3150', [9]]]), headerErr: new Map([[b2, msg]]) });
+    const { s, m, ask } = await started({ files, reduced: false });
+    tilesIn(m); await tick(SEAFLOOR_FADE_MS + 100); assert.equal(s.state().state, 'shown');
+    await assert.rejects(ask(tileUrl(13, 2300, 3150)), err => err.message === msg);
+    assert.equal(s.state().state, 'shown', msg); assert.equal(paint(m, 'raster-opacity'), 1);
+    // The signal is back: the next square of the band loads.
+    const r = await ask(tileUrl(13, 2300, 3150));
+    assert.deepEqual([...new Uint8Array(r.data)], [9]);
+    assert.deepEqual(files.opened(), [top, b2, b2]);
+    assert.deepEqual(s.state().files, [top, b2], 'listed once');
+  }
+});
+
+test('a read the map no longer wants, or one that takes too long, is called off; a read that answers 404 takes the seafloor away', { timeout: 20000 }, async () => {
+  assert.ok(SEAFLOOR_READ_MS >= 30000 && SEAFLOOR_READ_MS <= 60000, 'long: a slow read that is moving is using its place');
+  // Aborted by the map: the read's own signal aborts too (the fetch stops).
+  const gate = deferred();
+  const a = await started({ files: fakeFiles({ tiles: new Map([['8/72/97', [1]]]), readGate: gate.promise }) });
+  const ac = new AbortController();
+  const p = a.ask(tileUrl(8, 72, 97), ac.signal);
+  await tick(10);
+  const inner = a.files.log.find(e => e[0] === 'zxy')[5];
+  assert.ok(inner instanceof AbortSignal && !inner.aborted);
+  ac.abort();
+  await assert.rejects(p, AbortName);
+  assert.ok(inner.aborted, 'the range read is called off');
+  assert.equal(a.s.state().state, 'adding');
+  // Too slow: that tile's error, and its read is called off.
+  const b = await started({ files: fakeFiles({ tiles: new Map([['8/72/97', [1]]]), readGate: deferred().promise }), timeouts: { header: 1000, read: 40 } });
+  const q = b.ask(tileUrl(8, 72, 97));
+  await assert.rejects(q, /took over 40 ms/);
+  assert.ok(b.files.log.find(e => e[0] === 'zxy')[5].aborted, 'the slow read is called off');
+  assert.ok(b.m.getLayer(LAYER)); assert.equal(b.s.state().state, 'adding');
+  // A read that answers 404 or 410: the file is gone (a newer seafloor was
+  // published while the page was open). The seafloor fades out and is taken away.
+  for (const code of [404, 410]) {
+    const c = await started({ files: fakeFiles({ badRead: `Bad response code: ${code}` }), reduced: false });
+    tilesIn(c.m); await tick(SEAFLOOR_FADE_MS + 100); assert.equal(c.s.state().state, 'shown');
+    await assert.rejects(c.ask(tileUrl(8, 72, 97)), new RegExp(String(code)));
+    assert.equal(c.s.state().state, 'failed');
+    await tick(SEAFLOOR_FADE_MS + 100);
+    assert.equal(c.m.getLayer(LAYER), undefined); assert.equal(c.m.getSource(SRC), undefined);
+  }
+  // Any other read error stays that tile's, even one whose words hold a 404
+  // (a time limit on tile 13/404/410).
+  const d = await started({ files: fakeFiles({ badRead: 'Bad response code: 503' }) });
+  await assert.rejects(d.ask(tileUrl(8, 72, 97)), /503/);
+  assert.equal(d.s.state().state, 'adding'); assert.ok(d.m.getLayer(LAYER));
+  const e = await started({ files: fakeFiles({ badRead: 'seafloor: tile 13/404/410 took over 15000 ms' }) });
+  await assert.rejects(e.ask(tileUrl(8, 72, 97)), /took over/);
+  assert.equal(e.s.state().state, 'adding'); assert.ok(e.m.getLayer(LAYER));
+});
+
+test('every file is read past the browser\'s HTTP cache, so a publish never turns a tile read into the whole file', async () => {
+  const files = fakeFiles({ tiles: new Map([['13/2300/3150', [1]]]) });
+  const { ask } = await started({ files });
+  await ask(tileUrl(13, 2300, 3150)); await ask(tileUrl(12, 1150, 1554));
+  assert.equal(files.sources.length, 3, 'one source a file');
+  for (const [i, src] of files.sources.entries()) {
+    assert.equal(src.chromeWindowsNoCache, true, src.url);
+    assert.equal(files.given[i], src, 'each PMTiles reads through its own source');
+    assert.ok(src.url.startsWith('https://nvr.test/map/seafloor/'), src.url);
+  }
+  // The real pmtiles.js reads with cache 'no-store' when that switch is on.
+  const vendored = fs.readFileSync(path.join(ROOT, 'site/map/vendor/pmtiles.js'), 'utf8');
+  assert.match(vendored, /this\.chromeWindowsNoCache&&\(f="no-store"\)/);
+});
+
+test('a stand-in PMTiles with no FetchSource anywhere is given the file\'s address', async () => {
+  const files = fakeFiles();
+  const m = fakeStyle(ORDER), q = fakeQuality({ seafloor: true });
+  const urls = [];
+  class Bare extends files.PMTiles { constructor(src) { super(src); urls.push(src); } }
+  const s = createSeafloor({ getMap: () => m, quality: q, manifestUrl: MANIFEST_URL, reduced: () => true, fetchJson: async () => example(), PMTiles: Bare, addProtocol: () => {} });
+  s.start(); m.fire('idle'); await tick();
+  assert.equal(s.state().state, 'adding');
+  assert.deepEqual(urls, [`https://nvr.test/map/seafloor/${example().files[0].name}`]);
+});
+
+test('a 1x screen draws the 512-pixel pictures at their own size, so it asks for a quarter as many tiles', async () => {
+  for (const [dpr, size] of [[1, 512], [1.25, 512], [1.5, 256], [2, 256], [3, 256]]) {
+    const { m } = await started({ dpr });
+    assert.equal(m.getSource(SRC).tileSize, size, `dpr ${dpr}`);
+  }
+});
+
+test('a file that fails while a step-down fades it out lets the fade finish, and it ends off, not failed', async () => {
+  const b2 = example().files[2].name, gate = deferred();
+  const files = fakeFiles({ headerGates: new Map([[b2, gate.promise]]), badHeader: new Set([b2]) });
+  const { m, q, s, ask } = await started({ files, reduced: false });
+  tilesIn(m); await tick(SEAFLOOR_FADE_MS + 100); assert.equal(s.state().state, 'shown');
+  const p = ask(tileUrl(13, 2300, 3150));
+  q.set({});
+  assert.equal(s.state().state, 'dropping');
+  gate.resolve();
+  await assert.rejects(p, /404/);
+  assert.equal(s.state().state, 'dropping'); assert.ok(m.getLayer(LAYER), 'not cut in one frame');
+  assert.deepEqual(paint(m, 'raster-opacity-transition'), { duration: SEAFLOOR_FADE_MS, delay: 0 });
+  await tick(SEAFLOOR_FADE_MS + 100);
+  assert.equal(s.state().state, 'off');
+  assert.equal(m.getLayer(LAYER), undefined); assert.equal(m.getSource(SRC), undefined);
+});
+
+// ---------- the real pmtiles.js, over HTTP as GitHub Pages serves it ----------
+// The stub fixture's files over node:http: ranges with a strong ETag per file
+// (bump() gives a file a new one, as each publish does), a 404 that carries
+// an ETag of its own (Pages' 404 page does), and dropNext() cuts off the next
+// header request of a file, as a lost signal on the water does.
+const STUB = path.join(ROOT, 'tests', 'fixtures', 'seafloor-stub');
+async function pagesServer() {
+  const gone = new Set(), drop = new Set(), tag = new Map(), asked = [];
+  const server = http.createServer((req, res) => {
+    const name = decodeURIComponent(new URL(req.url, 'http://x').pathname.split('/').pop());
+    const range = req.headers.range || null;
+    asked.push({ name, range, ifRange: req.headers['if-range'] || null });
+    if (drop.has(name) && /^bytes=0-/.test(range || '')) { drop.delete(name); req.socket.destroy(); return; }
+    const file = path.join(STUB, name);
+    if (gone.has(name) || !fs.existsSync(file)) { res.writeHead(404, { etag: '"404-page"', 'content-type': 'text/html' }); return res.end('<h1>404</h1>'); }
+    const buf = fs.readFileSync(file), m = /^bytes=(\d+)-(\d+)$/.exec(range || ''), etag = `"${name}-${tag.get(name) || 0}"`;
+    if (!m) { res.writeHead(200, { etag, 'content-length': buf.length }); return res.end(buf); }
+    const a = +m[1], b = Math.min(+m[2], buf.length - 1);
+    res.writeHead(206, { etag, 'content-range': `bytes ${a}-${b}/${buf.length}`, 'content-length': b - a + 1, 'accept-ranges': 'bytes' });
+    res.end(buf.subarray(a, b + 1));
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  return {
+    base: `http://127.0.0.1:${server.address().port}/map/seafloor/`, asked,
+    gone: n => gone.add(n), dropNext: n => drop.add(n), bump: n => tag.set(n, (tag.get(n) || 0) + 1),
+    headers: n => asked.filter(r => r.name === n && /^bytes=0-/.test(r.range || '')).length,
+    close: () => new Promise(r => { server.closeAllConnections?.(); server.close(r); }),
+  };
+}
+const realPmtiles = () => vm.runInNewContext(`${fs.readFileSync(path.join(ROOT, 'site/map/vendor/pmtiles.js'), 'utf8')};pmtiles`, {
+  fetch: (...a) => globalThis.fetch(...a), Headers, Request, Response, DecompressionStream, TextDecoder, TextEncoder, AbortController, DOMException, URL, setTimeout, clearTimeout, console });
+// Tiles of one file near the Bay Bridge that hold a picture, found with a
+// pmtiles.js of the test's own.
+async function tilesOf(PM, base, mf, name, zooms, n) {
+  const probe = new PM.PMTiles(new PM.FetchSource(base + name)), found = [];
+  for (const z of zooms) {
+    const N = 2 ** z, x0 = Math.floor(((-76.385 + 180) / 360) * N), r = (38.99 * Math.PI) / 180, y0 = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * N);
+    for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) {
+      if (found.length >= n) return found;
+      if (route(mf, z, x0 + dx, y0 + dy) !== name) continue;
+      const t = await probe.getZxy(z, x0 + dx, y0 + dy);
+      if (t?.data?.byteLength) found.push([z, x0 + dx, y0 + dy]);
+    }
+  }
+  return found;
+}
+// A seafloor on the real pmtiles.js and the server above, shown, with every
+// fetch's cache mode and every unhandled rejection recorded.
+async function realSeafloor(t) {
+  const PM = realPmtiles(), srv = await pagesServer(), mf = json(path.join(STUB, 'seafloor.json'));
+  const modes = [], seen = [], realFetch = globalThis.fetch;
+  globalThis.fetch = (u, init) => { modes.push(init?.cache ?? null); return realFetch(u, init); };
+  const onUnhandled = e => seen.push(String(e?.message ?? e));
+  process.on('unhandledRejection', onUnhandled);
+  t.after(async () => { globalThis.fetch = realFetch; process.off('unhandledRejection', onUnhandled); await srv.close(); });
+  const name = k => mf.files.find(f => f.name.startsWith(`${k}-`)).name;
+  const found = { b1: await tilesOf(PM, srv.base, mf, name('b1'), [13, 14, 12], 4), top: await tilesOf(PM, srv.base, mf, name('top'), [11, 10, 9], 4) };
+  assert.ok(found.b1.length === 4 && found.top.length === 4, `tiles with a picture near the Bay Bridge: ${JSON.stringify(found)}`);
+  srv.asked.length = 0; modes.length = 0;
+  const m = fakeStyle(ORDER), q = fakeQuality({ seafloor: true }), calls = [];
+  const s = createSeafloor({ getMap: () => m, quality: q, manifestUrl: srv.base + 'seafloor.json', reduced: () => true, fetchJson: async () => structuredClone(mf),
+    PMTiles: PM.PMTiles, FetchSource: PM.FetchSource, addProtocol: (n, fn) => calls.push(fn), dpr: () => 2 });
+  s.start(); m.fire('idle'); await tick(300);
+  assert.equal(s.state().state, 'adding', JSON.stringify(s.state()));
+  tilesIn(m); await tick(100); assert.equal(s.state().state, 'shown');
+  const ask = tl => calls[0]({ url: `${SEAFLOOR_PROTOCOL}://${mf.build}/${tl.join('/')}`, type: 'image' }, new AbortController());
+  return { s, m, srv, mf, name, found, ask, modes, seen };
+}
+const settled = ps => Promise.allSettled(ps).then(rs => rs.map(r => r.status === 'fulfilled' ? `ok ${r.value.data.byteLength}` : `err ${r.reason?.message}`));
+
+test('the real pmtiles.js: every read goes past the HTTP cache, and a band gone after its header was read (404 with its own ETag, as Pages answers) takes the seafloor away, with no uncaught error however many tiles were asked at once', { timeout: 30000 }, async t => {
+  const { s, m, srv, name, found, ask, modes, seen } = await realSeafloor(t);
+  assert.ok((await ask(found.b1[0])).data.byteLength > 100, 'a real tile');
+  // A newer seafloor is published: b1 is gone. A view's tiles, all at once.
+  srv.gone(name('b1'));
+  const got = await settled(found.b1.map(ask));
+  assert.ok(got.every(g => /^err Bad response code: 404/.test(g)), got.join(' | '));
+  await tick(300);
+  assert.equal(s.state().state, 'failed');
+  assert.equal(m.getLayer(LAYER), undefined);
+  assert.deepEqual(seen, [], 'no uncaught error');
+  assert.ok(modes.length >= 3 && modes.every(x => x === 'no-store' || x === 'reload'), `every read past the HTTP cache: ${modes.join(' ')}`);
+});
+
+test('the real pmtiles.js: a publish (new ETags) whose header re-read is dropped fails those tiles only; the file is opened afresh and the next tiles are served, the top file\'s too', { timeout: 30000 }, async t => {
+  const { s, srv, name, found, ask, seen } = await realSeafloor(t);
+  for (const k of ['b1', 'top']) {
+    const n = name(k), [a, b, c, d] = found[k];
+    assert.ok((await ask(a)).data.byteLength > 100);
+    const before = srv.headers(n);
+    srv.bump(n); srv.dropNext(n);
+    const lostBatch = await settled([ask(b), ask(c)]);
+    assert.ok(lostBatch.every(g => g.startsWith('err ')), `${k}, the re-read dropped: ${lostBatch.join(' | ')}`);
+    assert.equal(s.state().state, 'shown', `${k}: the seafloor stays`);
+    // The fresh open's header is lost too: that tile's error, the file let go again.
+    srv.dropNext(n);
+    const again = await settled([ask(b)]);
+    assert.ok(again[0].startsWith('err '), `${k}, the fresh header dropped: ${again[0]}`);
+    assert.equal(s.state().state, 'shown', `${k}: the seafloor stays, the top file's header after the start is one square's error`);
+    const next = await settled([ask(d), ask(a)]);
+    t.diagnostic(`${k}: after the dropped re-read ${lostBatch.join(', ')}; the fresh header dropped ${again[0]}; next ${next.join(', ')}; header requests ${srv.headers(n) - before}`);
+    assert.ok(next.every(g => g.startsWith('ok ')), `${k}: served once the server answers again: ${next.join(' | ')}`);
+    assert.ok(srv.headers(n) - before <= 4, `${k}: header asked for ${srv.headers(n) - before} times`);
+  }
+  assert.equal(s.state().state, 'shown');
+  assert.deepEqual(seen, [], 'no uncaught error');
 });
 
 // ---------- the router ----------
@@ -517,7 +902,7 @@ test('the module keeps the contract\'s names, credit and empty picture, and impo
 
 test('state() has the contract\'s fields', async () => {
   const { s } = await started();
-  assert.deepEqual(Object.keys(s.state()).sort(), ['base', 'build', 'files', 'level', 'opacity', 'state', 'want']);
+  assert.deepEqual(Object.keys(s.state()).sort(), ['base', 'build', 'files', 'level', 'opacity', 'pending', 'state', 'want']);
   assert.deepEqual(Object.keys(createSeafloor({ getMap: () => null, quality: fakeQuality({}), manifestUrl: MANIFEST_URL })).sort(), ['applyBase', 'forecast', 'start', 'state']);
 });
 
@@ -531,12 +916,14 @@ test('the real fetch, pmtiles.js, MapLibre and reduced-motion functions are look
     const s = createSeafloor({ getMap: () => m, quality: q, manifestUrl: MANIFEST_URL, forecastOn: () => false });
     const files = fakeFiles(), asked = [], added = [];
     globalThis.fetch = async (url, init) => { asked.push([url, init]); return { ok: true, status: 200, json: async () => example() }; };
-    globalThis.pmtiles = { PMTiles: files.PMTiles };
+    globalThis.pmtiles = { PMTiles: files.PMTiles, FetchSource: files.FetchSource };
     globalThis.maplibregl = { addProtocol: (name, fn) => added.push(name) };
     globalThis.matchMedia = query => ({ matches: query === '(prefers-reduced-motion: reduce)' });
     s.start(); m.fire('idle'); await tick();
     assert.deepEqual(asked, [[MANIFEST_URL, { cache: 'no-cache' }]]);
     assert.deepEqual(added, ['nvrsea']); assert.deepEqual(files.opened(), [example().files[0].name]);
+    assert.equal(files.given[0], files.sources[0], 'pmtiles.js\'s own FetchSource, from the global');
+    assert.equal(files.sources[0].chromeWindowsNoCache, true, 'read past the HTTP cache');
     assert.equal(m.getLayer(LAYER).paint['raster-fade-duration'], 0, 'reduced motion, from matchMedia');
     // The real fetch refuses an answer that is not ok: the list failed.
     globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => example() });

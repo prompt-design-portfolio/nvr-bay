@@ -11,13 +11,29 @@ does not use them. Stage 2 (this build) must match their recommended look,
 which the owners approved on 24 Dec 2026: option A with the even shore shadow,
 keep 0.55 and floor 0.25.
 
-**State (25 Dec 2026):** the build runs end to end on real data: a quick
-pilot of four blocks at the Bay Bridge, run four times from nothing, made the
-same seafloor files each time. The whole Bay is not built yet, so
-`site/map/seafloor/` does not exist and the map's High tier shows the depth
-shading as before (it asks for `seafloor/seafloor.json`, finds none and
-stops quietly). The browser tests run on the stub fixture; no real fixture
-is cut yet.
+**State (25 Dec 2026):** the whole Bay is built (build `65d70d7183b579ea`,
+`tools/relief/build.json`) and published in `site/map/seafloor/`: 120.4 MB
+in 12 files. A quick pilot of four blocks at the Bay Bridge, run four times
+from nothing, first made the same seafloor files each time. The whole Bay was
+rendered in five cloud sessions, on three kinds of Intel Xeon processor
+(2.10, 2.30 and 2.60 GHz, in each shard's own `run/hosts.json`, kept on the
+branches `claude/seafloor-render-1` to `-4`, and row 398's in the joining
+machine's work folder, not committed; `build.json` lists the machines by id, with the processor only for
+the one that joined), on each of which the probe render matched the
+reference exactly, in six shards (z10 rows 388 to 392, 393 to 394, 395 to
+396, 397, 398 and 399, section 6 below): each
+shard's `verify` passed on its own machine (25, 53, 84, 78, 89 and 75 units
+made again, the same bytes), the 269 blocks two shards both rendered were
+the same byte for byte (`shards`), and the joined build's `verify` passed
+(47 units, with the three windows agreeing; in `build.json`'s `verify`, put
+back by hand: section 7). The browser tests in CI run on the stub fixture:
+the real cut came to 3,114,412 bytes, over the cap of 3,000,000 it was built
+with (section 7). Four faults that build's code had are fixed for the next
+build: `verify`'s result keeps its build (section 7), the join carries each
+shard's machines and scene into `build.json` (C7, Join), the licence text in
+each archive names Coast Survey's surveys with no licence given (C7,
+Metadata), and the fixture cap is 3,500,000 (section 7). Each is in the code
+the build records, so none of them was fixed in the 25 Dec 2026 files.
 
 This file holds the **contracts** every part of Stage 2 is written against
 (part P0 of the Stage 2 plan), then the **[run guide](#run-guide)** and the
@@ -100,7 +116,7 @@ previews the owners judged were rendered at 32.
 | `shore.floor` | 0.25: the light left in full shore shadow (sky only) | 0 to 1 | compose | recompose |
 | `coverage` | `all`: all charted water | `bay`: the Bay only, cut at the mouth line | compose | recompose (alpha only) |
 | `blank_licence` | `ocs_only`: a survey with no licence is accepted only from NOAA's Office of Coast Survey (the whole provider name: `OWN_SURVEYS` in `licence.py`) | `never` (stops today's build: T00813 to T00815) | licence | to `never`: the licence step stops at once. A change that passes runs the licence step and pack again, minutes: coarse and prep keep their keys, which hold only the licence files they read (none for coarse, the contributor table for prep: `KEY_FILES` in `build-relief.py`), and the setting changes only `licences.json` |
-| `under_forecast` | 0.35: the seafloor's opacity while a forecast colour shows | 0 to 1 | the map (manifest) | rewrite the manifest only |
+| `under_forecast` | 0.35: the seafloor's opacity from the first forecast colour drawn until the forecast goes off or a layer that cannot be drawn this run comes on (C8, `forecastOn`) | 0 to 1 | the map (manifest) | rewrite the manifest only |
 | `low_zoom` | `render`: z7 to z11 from their own coarse render, as in Stage 1 | `halve`: from the fine render's sums | runner, pyramid | about 1 h |
 | `samples` | 32 | any whole number from 1 | render | full re-render (16 saves about 9 h) |
 | `grid` | | | | |
@@ -156,6 +172,9 @@ previews the owners judged were rendered at 32.
 | `prep.stripe.interleave_share` | [0.04, 0.08]: [start, width]: weight `clip((min(f, 1 - f) - start) / width, 0, 1)` | | prep | re-prep and re-render |
 | `prep.stripe.interleave_density` | [0.01, 0.03]: [start, width] of the edge-density weight | | prep | re-prep and re-render |
 | `prep.stripe.measured_cut` | 1: inside interleaved areas, the cut on measured pixels as a share of the cut on interpolated ones. 1 is Stage 1's method (approved): the measured strips' own texture under the cut goes with the stripes, so the area loses about half its fine texture and meets untouched texture at its outline. 0 keeps every measured pixel exactly and leaves more stripe. Figures under the table | 0 to 1 (owners' choice) | prep | re-prep and re-render |
+| `prep.stripe.partial` | the second class: surveys without full bathymetric coverage (`bathy_coverage` 0, not NOAA's own fills) interleaved with another survey, found by the same detector (`interleave_*` above). Their flats and ramps between the other survey's swaths are a few centimetres; raised 60 times they shade as stripes (the lower Bay's deep water). It runs after the first class, on its output; where none are interleaved every value stays exactly as the first class left it | | | |
+| `prep.stripe.partial.sigma_m` | 40: smoothing across those lines' spacing (about 70 m in the lower Bay) | | prep | re-prep and re-render |
+| `prep.stripe.partial.tau_m` | 0.07: a fixed cut, just above the stripes' height: detail under it goes, real relief over it keeps almost all its height (a 0.3 m edge keeps 0.28 m). 0 turns the class off. Chosen on the lower Bay and checked on the Bay Bridge (25 Dec 2026): a cut that follows the relief, as the first class's does, rose to 0.4 m on the Bay mouth's ridges and rounded their edges | 0 (off) or more | prep | re-prep and re-render |
 | `colour` | | | | |
 | `colour.ramp_m` | [0, 1.5, 3.5, 7, 12, 20, 30, 45]: depth stops, metres | | compose | recompose |
 | `colour.ramp_hex` | Stage 1's blues, `#5fa6c4` to `#06152a` (sRGB, lower case) | | compose | recompose |
@@ -603,8 +622,11 @@ rendered by NVR · Not for navigation"), `changes` (gaps filled, coarse surveys
 smoothed, stripes reduced, heights exaggerated `relief.exag` times, lit in
 Blender, coloured, tiled), `description` ("Relative depth only, NAVD88 not
 chart datum; not for navigation or measurement"), `format`, `kind`,
-`licence` (BlueTopo CC0 1.0 with some surveys under CC BY 4.0; the providers
-are in `sources.json`), `name` ("NVR seafloor"), `rows`, `settings`
+`licence` (`LICENCE` in `pack.py`: BlueTopo CC0 1.0, with some surveys
+under CC BY 4.0 and some from DOC/NOAA/NOS/OCS -- Office of Coast Survey
+with no licence given, "none given" as `sources.json` has it; the providers
+are in `sources.json`. Fixed for the next build: the 25 Dec 2026 build's
+archives name CC0 1.0 and CC BY 4.0 only), `name` ("NVR seafloor"), `rows`, `settings`
 (`C.manifest_settings`), `zooms`. **No build id**: the build id is made from
 the file names, which are made from the files' bytes, so no file can hold it.
 No depth figure: `/\d\s*(m|ft|metres|meters|feet)\b/i` must not match the
@@ -645,7 +667,9 @@ and `settings`. The About page names every CC BY provider in it.
 `contract_version`, `lock_sha256`, `config_sha256` (`C.config_sha256`),
 `settings`, `code` (SHA-256 of every `tools/relief` file in `C.STEPS`, plus
 `contract.py` and `build-relief.py`), `versions`, `hosts` (`id`, `cpu`,
-`flags_sha256`, `units`, sorted by id), `scene` (per level), `prep`
+`flags_sha256`, `units`, sorted by id; in a joined build, the machines only
+a shard knows come from a `shard.json` that gives their processor), `scene`
+(per level; in a joined build, the fine level's comes from the shards), `prep`
 (`halo_px` per level; no measured figure such as peak memory, which differs
 from run to run: it stays in the prep records' `info` and the log), `counts`,
 `bytes` (per zoom, per file),
@@ -653,7 +677,8 @@ from run to run: it stays in the prep records' `info` and the log), `counts`,
 colours at alpha 255, sRGB), `checks` (`gold_px`, `grey_px`,
 `alpha_mismatch_px`: all 0; `read_back`; `windows_agree`; `seams`), `verify`
 (null until `verify` runs), `files`. When a new machine was accepted with
-`--accept-host-change`, a `host_change` list records it.
+`--accept-host-change`, a `host_change` list records it (in a joined build,
+the join folder's and every shard's, each once, sorted).
 
 **Publish** (`pack.publish(ctx)`, the `publish` command): copy the archives
 into `site/map/seafloor/` first, then `seafloor.json`, then remove the files
@@ -668,12 +693,32 @@ shard (exit 1) whose settings, lock, code or licence tally (the licence
 record's outputs) differ from the join folder's own: `build.json`'s lock and
 code and `sources.json`'s credits are the join folder's, so they must hold
 for every band. A result recorded in `build.json` names a shard by its rows
-and the hash of its `shard.json`, never by its folder.
+and the hash of its `shard.json`, never by its folder. A shard's
+`shard.json` also carries what only its own folder holds: `hosts`, its
+machines from its `run/hosts.json` (shaped as `build.json`'s `hosts`);
+`scene`, the summary of the level a shard builds (`C.SHARD_LEVELS`, the fine
+level) from its `scene/fine.json` (a `scene/low.json` another build left in
+the folder is not carried: verify packs the shard again where there is
+none); and `host_change`, the machines accepted there with
+`--accept-host-change` (its `run/hosts.json`'s list, `[]` if none). The join
+puts them in `build.json`. Each machine's `cpu` and `flags_sha256` come from
+the join folder's own `run/hosts.json`, else from any shard that gives them
+(a machine that did units in a shard but never rendered there is not in that
+shard's `run/hosts.json`, so that `shard.json` gives it `cpu` null); the units
+are counted over every record, as before. The fine level's scene is the
+shards' (null where they differ), never a `scene/fine.json` left in the join
+folder, by a pilot there say, since verify joins again where there is none;
+the low level's is the join folder's. The host changes are the join folder's
+and every shard's, each once and sorted, so the order the shards are named in
+changes nothing. Fixed for the next build: the 25 Dec 2026 build's shards
+carried none of these, so its `build.json` gives the processor only for the
+joining machine, `scene.fine` is null, and no shard's host change is in it.
 
 **Stub and fixture** (`pack.py --stub`, `pack.py fixture`): the stub is made
 from `site/map/depth.pmtiles` (depth through the ramp, no light, z12 scaled up
 to z13 and z14) into `tests/fixtures/seafloor-stub/`, with `fixture.kind`
-`stub`; the real cut (`kind` `cut`) is 3 MB or less, leaves one named water
+`stub`; the real cut (`kind` `cut`) is 3.5 MB or less (`FIXTURE_CAP_BYTES`,
+3,500,000; the 25 Dec 2026 build's code had 3,000,000), leaves one named water
 tile out on purpose (`left_out`), and its `README.md` records the SHA-256 of
 the files it was cut from. A fixture folder has the shape of
 `site/map/seafloor/`: `seafloor.json`, the archives it lists and a
@@ -688,12 +733,18 @@ export const SEAFLOOR_SOURCE = 'seafloor';
 export const SEAFLOOR_LAYER = 'seafloor';
 export const SEAFLOOR_FADE_MS = 400;
 export const SEAFLOOR_PROTOCOL = 'nvrsea';
+export const SEAFLOOR_HEADER_MS = 8000;  // a tile's wait for its file's header, before it fails
+export const SEAFLOOR_READ_MS = 45000;   // a tile's read, the same
+export const SEAFLOOR_STALE_MS = 30000;  // a header still on its way after this: the file opened afresh
 export function route(manifest, z, x, y) { /* C7: a file name or null */ }
 export function createSeafloor({ getMap, quality, manifestUrl, forecastOn,
   reduced,     // default () => matchMedia('(prefers-reduced-motion: reduce)').matches
   fetchJson,   // default (url, init) => fetch(url, init), refused unless r.ok, then r.json()
   PMTiles,     // default globalThis.pmtiles.PMTiles (vendor/pmtiles.js)
+  FetchSource, // default globalThis.pmtiles.FetchSource; with none, PMTiles gets the URL
   addProtocol, // default (name, fn) => maplibregl.addProtocol(name, fn)
+  dpr,         // default () => devicePixelRatio || 1
+  timeouts,    // default { header: SEAFLOOR_HEADER_MS, read: SEAFLOOR_READ_MS, stale: SEAFLOOR_STALE_MS }
 }) {
   return { applyBase(b) {}, start() {}, forecast() {}, state() {} };
 }
@@ -707,23 +758,60 @@ that injects all of them needs no globals.
 | `getMap` | `() => map` (MapLibre `Map`, or null before it exists) |
 | `quality` | `{ on(flag), onChange(fn), settled() }` from `quality.js`; the flag is `'seafloor'` |
 | `manifestUrl` | absolute URL of `seafloor.json`; each archive is `new URL(name, manifestUrl)` |
-| `forecastOn` | `() => boolean`: true while a forecast colour is drawn |
+| `forecastOn` | `() => boolean`: true from the first forecast colour drawn until the forecast goes off or a layer that cannot be drawn this run comes on (forecast.js `drawn()`, told through `colourChanged` and `barChanged`); not frame by frame, so an hour with no frame does not flash it bright |
 | `reduced` | `() => boolean`: reduced motion |
 | `fetchJson` | `(url, { cache: 'no-cache' }) => Promise<object>` |
-| `PMTiles` | constructor: `new PMTiles(url)` with `getHeader()` and `getZxy(z, x, y, signal)` resolving `{ data }` or undefined |
+| `PMTiles` | constructor: `new PMTiles(source)` with `getHeader()` and `getZxy(z, x, y, signal)` resolving `{ data }` or undefined |
+| `FetchSource` | constructor: `new FetchSource(url)`; each file gets its own, with `chromeWindowsNoCache = true`, so pmtiles.js reads with `cache: 'no-store'` (below) |
+| `dpr` | `() => number`: the screen's device pixel ratio |
+| `timeouts` | `{ header, read, stale }` in ms, any of them (tests shorten them) |
 | `addProtocol` | `(name, handler)`; `handler(params, abortController)` resolves `{ data: ArrayBuffer }` |
 
 - **Protocol** `nvrsea`, URL `nvrsea://<build>/{z}/{x}/{y}` (`C.tile_url`),
   registered once per instance at its first add. It routes with `route`, reads
-  with `getZxy(z, x, y, abortController.signal)` and answers the tile's bytes,
+  with `getZxy(z, x, y, signal)`, where `signal` is its own and follows
+  `abortController.signal`, and answers the tile's bytes,
   or a **fresh copy** of the 1 x 1 transparent PNG (`C.EMPTY_PNG`, base64
   `iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=`)
   when the route is null or the file has no such tile. **It never answers
   null or no data** (a raster tile with no data never finishes loading). A
   rejected read throws: a tile error, and that square shows the depth.
+- **Letting go**: a tile the map aborts settles at once with an AbortError,
+  also while its file's header is still on its way, and its range read is
+  called off. MapLibre frees a tile's place in its queue of pictures only
+  when the handler settles, so a wait that ignored the abort would hold the
+  satellite, the chart and the depth tiles back. A tile that waits for its
+  file's header over `SEAFLOOR_HEADER_MS`, or for its read over
+  `SEAFLOOR_READ_MS`, is that tile's error (the read is called off), so a
+  slow file holds the map's other pictures up no longer than that. The
+  header itself keeps coming (pmtiles.js cannot call it off) and serves the
+  tiles after; a header still on its way after `SEAFLOOR_STALE_MS` is given
+  up on and the file opened afresh at its next tile, and used after all if it
+  arrives while the fresh one is still on its way. The read limit is long
+  on purpose: a read that is slow but moving is using its place, not holding
+  one, and cutting it off would only ask for its parent.
+- **Quiet**: an aborted tile leaves no unhandled rejection; nor does
+  pmtiles.js's own re-read of a header after an ETag change. pmtiles.js leaves
+  both promises of that re-read unwatched (the one it stores and the one
+  `invalidate()` returns, which later tiles of the file get while it is
+  pending), and keeps a failed re-read for good, so every later read of the
+  file would fail at once. open() watches both, and a failed re-read lets the
+  file go, so the next tile opens it afresh.
+- **No HTTP cache**: GitHub Pages gives every file a new ETag at each publish,
+  and Chromium asks for more of a file it holds part of with `If-Range`; after
+  a publish the answer is then the whole file (up to `file_cap_bytes`). So
+  each file is read with `cache: 'no-store'` (pmtiles.js's
+  `chromeWindowsNoCache` switch), or `'reload'` after an ETag change
+  (pmtiles.js's `mustReload`); neither ever sends `If-Range`. The map keeps
+  the tiles it has drawn, and pmtiles.js its directories.
 - **Source** `{ type: 'raster', tiles: ['nvrsea://<build>/{z}/{x}/{y}'],
   tileSize: 256, minzoom: 7, maxzoom: 14, bounds, attribution }` from the
-  manifest; the credit is on the About page, not on the map.
+  manifest; the credit is on the About page, not on the map. On a screen
+  under 1.5x, `tileSize` is 512 (a quarter as many tiles): the map asks for
+  tile zoom round(zoom), so each picture pixel covers 0.7 to 1.4 device
+  pixels, as on a 2x phone at 256 and as the satellite under it is drawn at
+  1x (at 256 a 1x screen drew the seafloor reduced, 0.35 to 0.7). imagery.js
+  leaves its sharper copy off below 1.5x for the same reason.
 - **Layer** `{ id: 'seafloor', type: 'raster', source: 'seafloor', layout: {
   visibility }, paint: { 'raster-opacity': 0, 'raster-fade-duration':
   reduced() ? 0 : 300 } }`, added before the first `fc-gl` or `/^land4(-|$)/`
@@ -737,15 +825,24 @@ that injects all of them needs no globals.
 - **Background**: `applyBase('topo')` gives visibility `none`; `'sat'` and
   `'chart'` give `visible`.
 - **Step-down**: `quality.onChange(() => { if (!want()) drop(); })`.
-- **Failure**: a manifest or top header failure, a band header failure, or a
-  source error with no `e.tile` gives `failed` at once and lets go of the
-  opened files: the layer fades to 0 over `SEAFLOOR_FADE_MS` (0 under reduced
-  motion, on Map, or when it had not faded in yet), a square asked for
-  meanwhile gets the empty tile, then layer and source are removed, never
-  tried again on this visit.
+- **Failure**: a manifest failure or the top file's first header (read before
+  the source is added), a file that answers 404 or 410 (pmtiles.js: `Bad response code: 404`; a newer seafloor was published
+  while the page was open), or a source error with no `e.tile` gives `failed`
+  at once and lets go of the opened files: the layer fades to 0 over
+  `SEAFLOOR_FADE_MS` (0 under reduced motion, on Map, or when it had not
+  faded in yet), a square asked for meanwhile gets the empty tile, then layer
+  and source are removed, never tried again on this visit. Once shown, a
+  header that fails any other way (a dropped request, a 5xx, pmtiles.js's
+  re-read after a publish), the top file's included, is the error of each tile
+  waiting on it, and the file is let go, whoever was waiting, so it is opened
+  afresh at its next tile. A tile's header time limit is that tile's error
+  only; the file keeps its header coming (Letting go).
+  A failure while a step-down fades it out lets the fade finish; it ends
+  `off`.
 - **The coast ring**: the seafloor's alpha at the coast is the exact share of
   chart water in each partly wet texel, and the map filters it linearly, so
-  it reaches under one CSS pixel onto the chart's hard-edged land. The
+  it reaches under one CSS pixel onto the chart's hard-edged land (measured
+  at 2x; at 1x, with 512-pixel tiles, up to about 1.4 CSS px at half zooms). The
   browser shore check (`tests/seafloor.browser.mjs`, test 10) counts land
   covered only past the outermost land pixel (land within 1 px of what is
   not land) and prints the ring's figure. On the Bay Bridge pilot (25 Dec
@@ -764,6 +861,7 @@ that injects all of them needs no globals.
 | `level` | `level()` now (1 before the manifest is in) |
 | `build` | the manifest's `build`, or null |
 | `files` | names of the archives whose header was opened, in the order opened, no repeats |
+| `pending` | tiles the protocol is answering now (each holds one of MapLibre's places for pictures until it settles) |
 
 Before the module loads, map.js's `highOnly` answers
 `{ want, base, state: 'off' }`.
@@ -772,8 +870,14 @@ Before the module loads, map.js's `highOnly` answers
 `const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) => createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn })), () => ({ state: 'off' }))`
 after `shore`; `highOnly` gains `forecast() { mod?.forecast?.(); }`;
 `seafloor.start()` beside the others' starts, `seafloor.applyBase(b)` beside
-theirs, `seafloor.forecast()` in `barChanged`, and `seafloor` in
-`window.nvrQuality`. quality.js: `seafloor: true` after `depth` in `FLAGS`
+theirs, `seafloor.forecast()` in `barChanged` and `colourChanged: () =>
+seafloor.forecast()` beside it in createForecast's deps, `forecastOn = () =>
+!!fc.drawn?.()`, and `seafloor` in `window.nvrQuality`. forecast.js:
+`drawn()` is true from the first frame drawn (show(), which then calls
+`colourChanged`) until the forecast goes off (setLayer's off-branch, before
+`barChanged`), or a layer that cannot be drawn this run comes on (`undrawn()`
+on a layer that is not ok; a list that fails leaves it, since no colour of
+that folder was drawn, and a stale call must not brighten a newer one). quality.js: `seafloor: true` after `depth` in `FLAGS`
 and `'seafloor'` in the save-data list. sw.js: `SHELL` `nvr-hot-shell-v61`,
 `FILES` unchanged (`.pmtiles` bypass the worker; `.json` is network-first).
 `?fx=-seafloor` turns it off like any flag.
@@ -1025,7 +1129,8 @@ again. On a shared machine, a pilot can run on a copy with 2 threads
   first run renders `verify.probe_blocks` (3) finished blocks again; if any
   differs it stops (exit 1). Carry on only on the same machine type, or with
   `--accept-host-change`, which is recorded in `run/hosts.json` and
-  `build.json`.
+  `build.json` (a shard's reaches the joined `build.json` through its
+  `shard.json`).
 - Every stop prints one plain line: what happened and what to do. The exit
   codes are in C10.
 
@@ -1055,6 +1160,10 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
    397: 309, 398: 246, 399: 161 (2,093). The five shards, balanced by block
    count: `388:392` (470 blocks), `393:394` (434), `395:396` (473), `397:397`
    (309), `398:399` (407), each plus the block row it renders past each edge.
+   On 25 Dec 2026 the `398:399` session was moved to a machine with another
+   processor and its probe no longer matched, so it pushed nothing: row 399
+   was rendered by the `397` session and row 398 on the joining machine, six
+   shards in all.
 2. On each machine, after section 1: `RUN build --rows A:B --max-hours 1.5`,
    again and again until it prints "shard of z10 rows A to B done". A starts
    a band and B ends one. A shard also renders one block row past each of its
@@ -1090,14 +1199,24 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
   and composes them. It passes (exit 0) only when every planned comparison
   ran and none differed: parts made on another machine cannot be compared,
   and then it does not pass (exit 1), so verify on the machine that made
-  them. The result goes into `run/verify.json` (and the staged `build.json`,
-  but not for a shard).
+  them. The result goes into `run/verify.json` with the build it checked
+  (`pack.record_verify`), for `publish` to copy into `build.json`; publish
+  writes `verify: null` for a result that names another build or none. A
+  shard's result names no build (a shard has no build of its own and is
+  never published) and stays in that shard's folder. Fixed for the next
+  build: `verify` wrote the file a second time without the build, so publish
+  could not tell it was this build's. For the 25 Dec 2026 build the first
+  write was put back by hand (the same result with `build` added, as
+  `record_verify` writes it), and publish was run again: only `build.json`
+  changed.
 - `publish` copies the staged archives into `site/map/seafloor/` (the
   archives first, `seafloor.json` last, then the files only the old list
   named are removed), then writes `tools/relief/sources.json` and
   `tools/relief/build.json` with verify's result (null, and a line in the
   log, if verify was not run). It refuses a pilot, a shard, a test fixture
-  and staged files that do not match their list.
+  and staged files that do not match their list; for a joined build, any
+  file in `out/` that changed since the join, `out/build.json` too (nothing
+  writes it after the join: run join again).
 
 Then, before anything is committed:
 
@@ -1116,9 +1235,13 @@ Then, before anything is committed:
   tools/relief/pack.py fixture --from site/map/seafloor --out
   tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the six
   test views (`FIXTURE_VIEWS` in `pack.py`), leaves the middle z14 tile of
-  the GAP view out on purpose, and must stay under 3 MB (about 2.0 MB est.
-  in `pack.py`). The browser tests then use the newest cut instead of the
-  stub.
+  the GAP view out on purpose, and must be 3.5 MB or less
+  (`FIXTURE_CAP_BYTES`, 3,500,000). Fixed for the next build: the cut from
+  the 25 Dec 2026 build measured 3,114,412 bytes (Stage 1's estimate in
+  `pack.py`, about 2.0 MB, was low), over the 3,000,000 cap that build's code
+  had, so none was committed; the cap is part of the code the build records,
+  so it was raised for the next build, not for that one. The browser tests
+  then use the newest cut instead of the stub.
 - In the top `README.md`: take out "Not built yet" in the `seafloor` row,
   give the real sizes, and measure the data cost at the five views.
 - Commit the files by name: `site/map/seafloor/seafloor.json`, each archive
