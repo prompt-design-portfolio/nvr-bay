@@ -6,6 +6,9 @@ site/map/fc/
 # Another group's forecast, once public (config/groups/<id>.json files.forecast), as Maryland's.
 site/map/fc-va/
 __pycache__/
+# Python environments made on a computer: the seafloor build's .venv-relief
+# (about 1.2 GB; tools/relief/README.md, Run guide) and the depth build's .venv.
+.venv*/
 
 # Group previews (Virginia until the owners approve it) are built here, never published.
 preview/

@@ -7,12 +7,21 @@ forecast colours, with relative depth only and never a depth number. It is not
 for navigation.
 
 `prototype/` holds the Stage 1 scripts that made the owners' previews; the map
-does not use them. Stage 2 (this build) must match their recommended look:
-option A with the even shore shadow, keep 0.55 and floor 0.25.
+does not use them. Stage 2 (this build) must match their recommended look,
+which the owners approved on 24 Dec 2026: option A with the even shore shadow,
+keep 0.55 and floor 0.25.
 
-**State:** under construction. This file holds the **contracts** every part of
-Stage 2 is written against (part P0 of the Stage 2 plan). The run guide and the
-owners' settings table come later (part P11), below the contracts.
+**State (25 Dec 2026):** the build runs end to end on real data: a quick
+pilot of four blocks at the Bay Bridge, run four times from nothing, made the
+same seafloor files each time. The whole Bay is not built yet, so
+`site/map/seafloor/` does not exist and the map's High tier shows the depth
+shading as before (it asks for `seafloor/seafloor.json`, finds none and
+stops quietly). The browser tests run on the stub fixture; no real fixture
+is cut yet.
+
+This file holds the **contracts** every part of Stage 2 is written against
+(part P0 of the Stage 2 plan), then the **[run guide](#run-guide)** and the
+**[owners' settings](#the-owners-settings)** (part P11).
 
 ---
 
@@ -67,9 +76,11 @@ Every key, its default and what it may be. `C.load_config()` checks the file
 against `C.SCHEMA` and `C.validate_config()` (unknown or missing keys stop the
 build with exit 2) and drops keys that start with `_` (notes).
 
-**The owners' choices.** Each default is the owners' recommendation from the
-Stage 1 report. **None is confirmed by the owners yet**: `status.owners_confirmed`
-stays false until both have chosen (plan section 7). `samples` is 32, not the
+**The owners' choices.** Each default is the Stage 1 report's recommendation,
+and the owners approved them on 24 Dec 2026 ([the owners' settings](#the-owners-settings),
+below). `config.json` does not say so yet: `status.owners_confirmed` is still
+false and its note still says "not confirmed" (`tests/relief-contract.test.mjs`
+holds both), until the decision is recorded there. `samples` is 32, not the
 plan's 16, because the Stage 1 previews the owners judged were rendered at 32.
 
 | Key | Default | Other values | Read by | Cost of a change after a full run |
@@ -82,7 +93,7 @@ plan's 16, because the Stage 1 previews the owners judged were rendered at 32.
 | `shore.keep` | 0.55 | 0 to 1 (1 = the full even shadow) | compose | recompose |
 | `shore.floor` | 0.25: the light left in full shore shadow (sky only) | 0 to 1 | compose | recompose |
 | `coverage` | `all`: all charted water | `bay`: the Bay only, cut at the mouth line | compose | recompose (alpha only) |
-| `blank_licence` | `ocs_only`: a survey with no licence is accepted only from NOAA's Office of Coast Survey | `never` (stops today's build: T00813 to T00815) | licence | licence step only |
+| `blank_licence` | `ocs_only`: a survey with no licence is accepted only from NOAA's Office of Coast Survey | `never` (stops today's build: T00813 to T00815) | licence | to `never`: the licence step stops at once. A change that passes runs the licence step, the coarse layer and every window's prep again (their keys hold the licence record, which holds the setting) and packs again; prep makes the same bytes, so nothing is rendered again: about 3 h est. (192 fine windows at the pilot's 53 to 59 s each, and the low level's) |
 | `under_forecast` | 0.35: the seafloor's opacity while a forecast colour shows | 0 to 1 | the map (manifest) | rewrite the manifest only |
 | `low_zoom` | `render`: z7 to z11 from their own coarse render, as in Stage 1 | `halve`: from the fine render's sums | runner, pyramid | about 1 h |
 | `samples` | 32 | any whole number from 1 | render | full re-render (16 saves about 9 h) |
@@ -110,9 +121,9 @@ plan's 16, because the Stage 1 previews the owners judged were rendered at 32.
 | `render.threads` | 4 (Cycles threads, FIXED). Part of the key: tests on 2 threads never mix with build blocks | | render | full re-render |
 | `mesh` | | | | |
 | `mesh.feather_px` | 32: each block is rendered 32 px past its core on every side and feathered | | prep (reach), render, finalise | full re-render |
-| `mesh.fine_min_px` | 64: the fine mesh reaches at least this far past the camera | | prep, render | full re-render |
-| `mesh.fine_nw_m` | 600: fine mesh past the camera to the north and west | | prep, render | full re-render |
-| `mesh.fine_se_m` | 240: fine mesh past the camera to the south and east | | prep, render | full re-render |
+| `mesh.fine_min_px` | 64: the fine mesh reaches at least this far past the block's core (at the low level the prep reach holds it to 62 px south-east: render info `fine_reach_px`) | | prep, render | full re-render |
+| `mesh.fine_nw_m` | 600: fine mesh past the block's core to the north and west | | prep, render | full re-render |
+| `mesh.fine_se_m` | 240: fine mesh past the block's core to the south and east | | prep, render | full re-render |
 | `mesh.ring2_k` | 4: ring 2 is means of 4 x 4 pixels, anchored at global pixel 0 (a power of two) | | prep, render | full re-render |
 | `mesh.ring2_nw_m` | 3300: ring 2 out to the north-west | | prep, render | full re-render |
 | `mesh.ring2_se_m` | 800: ring 2 out to the south-east | | prep, render | full re-render |
@@ -761,12 +772,13 @@ takes `--config PATH` (default `tools/relief/config.json`), `--work DIR`
 | `lock` | `--newest` | write `inputs.lock.json` from the scheme in the cache, or from NOAA's newest (`--newest`, the only network read of the scheme) |
 | `fetch` | `--from DIR`, `--offline` | move files from `DIR` (same disk) into the cache with `mv`, check each GeoTIFF and RAT against the lock, download what is missing or wrong to `.part`, check, move into place; a file NOAA has replaced stops with "run lock" |
 | `check` | | check the cache against the lock and run the licence gate; print the tally; write nothing |
-| `build` | `--offline`, `--max-hours H`, `--until STEP`, `--rows A:B`, `--box W,S,E,N` (with `--local`), `--jobs N`, `--accept-host-change` | run every unit not yet done, in `C.STEPS` order, through `pack` (staged in `out/`) |
+| `build` | `--offline`, `--max-hours H`, `--until STEP`, `--rows A:B`, `--box W,S,E,N` (with `--local`), `--top`, `--jobs N`, `--accept-host-change`, `--rerender` | run every unit not yet done, in `C.STEPS` order, through `pack` (staged in `out/`); `--top`: only the low level and the pyramid (zooms 7 to 11), in a folder of its own, for `join`; `--rerender`: accept rendering or prepping finished blocks and windows again whose files were deleted (without it the build says how many and about how long, and stops with exit 2) |
 | `verify` | | pack again, prep `verify.prep_windows` windows with twice the halo and shifted by one, re-render `verify.render_windows` windows and their ring (at most `verify.max_blocks` blocks) and recompose; every byte must match; result in `run/verify.json`. The halo and shift check is `prep.windows_agree(ctx, level, z, x, y)`, returning `{"agree": true or false, ...}` (P6; noted as not run while prep.py has none) |
 | `status` | `--json` | blocks done, blocks left, time left, why it last stopped |
 | `publish` | | `pack.publish` (C7) |
 | `clean` | `--all` | remove `tmp/` and the lights and prep files no unit still needs; `--all` also removes everything but `done/`, `bundle/`, `out/`, `run/`, `log/` and `grid/` |
 | `shards` | `SHARD...` | compare the edge block rows of shards (each a work folder or its `run/shard.json`): exit 0 if every block two shards rendered is the same, 1 if not |
+| `join` | `SHARD...` | in the folder where `build --top` ran: join the bands of the shards (each a shard's work folder or its `out/seafloor/`) to the top file, with `pack.join`, into `out/` for `verify` and `publish`; `run/join.json` records the shards |
 
 - `--until STEP`: stop when every unit of STEP is done. `--rows A:B`: a shard
   of whole bands (z10 rows A to B); it renders one block row past each edge,
@@ -792,9 +804,9 @@ takes `--config PATH` (default `tools/relief/config.json`), `--work DIR`
   `--jobs N` (default 1): parallel workers for water, aux, finalise and
   compose; Blender runs one block at a time.
 - `--max-hours H`: no unit starts after H hours. A `STOP` file in the work
-  folder stops after the unit in hand. SIGTERM stops the child (Blender)
-  and drops the unit in hand. Each of these exits 75; running the same command
-  again carries on.
+  folder stops after the unit in hand. SIGTERM (and Ctrl-C or a hang-up:
+  SIGINT, SIGHUP) stops the child (Blender) and drops the unit in hand. Each of
+  these exits 75; running the same command again carries on.
 - Before each unit the runner checks the guards (C2 `guards`). On a machine
   whose `C.host_fingerprint()` id has not rendered here before, it first
   re-renders `verify.probe_blocks` finished blocks and stops (exit 1) if any
@@ -806,10 +818,10 @@ takes `--config PATH` (default `tools/relief/config.json`), `--work DIR`
 |---|---|---|
 | 0 | `EXIT_OK` | done |
 | 1 | `EXIT_CHECK` | a check refused the build: licence, checksum, contributor, size cap, gold, grey, alpha, seams, read-back, host probe, verify |
-| 2 | `EXIT_USAGE` | a bad option or setting |
+| 2 | `EXIT_USAGE` | a bad option or setting, or a build that would render or prep finished units again without `--rerender` |
 | 3 | `EXIT_MISSING` | an input or tool is missing: no lock, a file not in the cache with `--offline`, a package, Blender |
 | 70 | `EXIT_BUG` | a step raised an error that is not a `BuildStop`; the unit is not recorded |
-| 74 | `EXIT_GUARD` | stopped by a guard (disk, memory): make room, then run again |
+| 74 | `EXIT_GUARD` | stopped by a guard (disk, memory, a Blender run over 20 minutes or killed by the system), or another build is working in the same folder: make room or wait, then run again |
 | 75 | `EXIT_STOPPED` | stopped cleanly (`STOP`, SIGTERM, `--max-hours`): run the same command again |
 
 Every stop prints one plain line: what happened and what to do.
@@ -868,3 +880,239 @@ How it is checked:
 Paths without a folder are in `tools/relief/`; `tests/test_*.py` are in
 `tools/relief/tests/`, `tests/*.mjs` in the top `tests/`. A part that needs a
 change in a file it does not own says so in its hand-over notes.
+
+## Run guide
+
+For whoever builds the seafloor. Everything here runs on a computer, never
+in the page, from the repository's top folder. `RUN` stands for
+`.venv-relief/bin/python -I tools/relief/build-relief.py`. A figure marked
+**measured** gives its date; every other figure is an estimate (est.) and
+says what it rests on. Times and sizes are gathered in
+[the table at the end](#time-size-and-memory).
+
+### 1. Set up a machine
+
+    python3.11 -m venv .venv-relief
+    .venv-relief/bin/pip install -r tools/relief/requirements.txt
+    RUN fetch
+    RUN check
+
+- Python 3.11 exactly, with the wheels pinned in `requirements.txt`. `bpy`
+  5.0.1 is Blender as a Python package: the build starts Blender with the
+  same Python, so no separate Blender program is needed. About 1.2 GB (a
+  venv from the same pins measured 1.22 GB, 25 Dec 2026). `.gitignore` keeps
+  `.venv*/` out of git.
+- `fetch` fills the BlueTopo cache (`--cache`, default `~/nvr-depth-cache`,
+  shared with `tools/depth`) with the 630 GeoTIFFs and attribute tables that
+  `inputs.lock.json` lists, 2.94 GB (measured, 25 Dec 2026), checking each
+  against its SHA-256. Files already there and right are kept; `--from DIR`
+  moves files from another folder on the same disk first. It stops (exit 74)
+  rather than fill the disk past `guards.min_free_gb`, and with "run lock"
+  if NOAA has replaced a file.
+- `check` checks every file and the licences and prints the shares; it
+  writes nothing. On 25 Dec 2026 it passed: every file matched, 99.28% CC0,
+  0.63% CC BY 4.0, 0.09% Coast Survey's own surveys with no licence named.
+- `lock --newest` reads NOAA's newest tile scheme and writes a new lock; run
+  it only when the owners want newer BlueTopo, then `fetch`. `lock` alone
+  takes the charts' new SHA-256 after a chart change. A new lock is in
+  practice a full rebuild: the coarse layer covers the whole box, and every
+  block reads it.
+- `npm test` also runs the build's Python tests (`tests/relief-python.test.mjs`)
+  with `.venv-relief/bin/python`, or the Python that `RELIEF_PYTHON` names;
+  with neither it skips them.
+
+### 2. The settings for a run
+
+`tools/relief/config.json` as committed is the real build's settings. Every
+machine of one build must use the same file, lock and code (C11; `shards`
+compares them). Keep `render.threads` at 4 for the real build: it is one of
+the render's settings, so a change part way through renders every block
+again. On a shared machine, a pilot can run on a copy with 2 threads
+(`--config copy.json`) in a work folder of its own.
+
+### 3. A pilot first
+
+    RUN build --box W,S,E,N --local --work ~/nvr-relief-pilot --jobs 2
+
+- `--box ... --local` is the quick pilot: only the wet blocks that meet the
+  box, from inputs over its own area (C10). Measured on 25 Dec 2026 over the
+  Bay Bridge piers (four blocks, Blender at 2 threads, a shared 4-CPU
+  machine): 65 units in about 8 minutes; four runs from nothing gave the same
+  files, a top file of 184,937 bytes and one band of 315,580 bytes.
+- `--box` without `--local` is a pilot of the whole build's own units over
+  the box; a whole build in the same folder carries on from it.
+- A pilot is never published. To look at it, serve its staged files in the
+  map: `node tools/visual/measure.mjs --out DIR --query quality=high
+  --seafloor ~/nvr-relief-pilot/out/seafloor` (top README, Data cost).
+- With `pack.bands` `auto`, `log/build.log` lists the bands pack chose
+  ("pack: bands ..."). A pilot's list is sized on the pilot's tiles only: it
+  is not the list to pin for the whole build.
+
+### 4. The whole build on one machine
+
+    RUN build --max-hours 1.5
+
+- Run it again and again until it prints "build done". Each run starts no
+  unit after 1.5 hours, so a slice ends within minutes of that (a block takes
+  0.5 to 1.5 minutes and a prep window about 1, measured on the pilot).
+- To stop early: put a file named `STOP` in the work folder (it stops after
+  the unit in hand), or send SIGTERM, SIGINT or SIGHUP (it stops Blender and
+  drops the unit in hand). Each exits 75; the same command carries on. A
+  killed machine loses at most the units in hand: every finished unit has its
+  record in `done/`.
+- `--jobs N` runs N workers for water, aux, finalise and compose; Blender
+  runs one block at a time. Each worker has its own memory (C10). The pilot
+  used 2.
+- It stops cleanly (exit 74) before the disk or memory runs out
+  (`guards`), if Blender runs over 20 minutes on a block or is killed by the
+  system, or if another build is working in the same folder: make room or
+  wait, then run again.
+- If a run would render or prep finished blocks or windows again because
+  their files were deleted, it says how many and about how long, and stops
+  (exit 2) without running anything; `--rerender` accepts.
+- If the work folder moves to a machine that has not rendered in it, the
+  first run renders `verify.probe_blocks` (3) finished blocks again; if any
+  differs it stops (exit 1). Carry on only on the same machine type, or with
+  `--accept-host-change`, which is recorded in `run/hosts.json` and
+  `build.json`.
+- Every stop prints one plain line: what happened and what to do. The exit
+  codes are in C10.
+
+### 5. How far it has got
+
+    RUN status            # or: RUN status --json
+
+Blocks done and left, the time left (an estimate from the units' own
+times) and why the last run stopped.
+
+### 6. Across machines (shards)
+
+The owners chose to render across five cloud sessions (24 Dec 2026). Each
+shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
+399.
+
+1. Pin the bands first: `--rows` refuses `pack.bands` `auto`. Set
+   `pack.bands` to touching [first, last] rows, north to south, covering 388
+   to 399, at least one band per shard, and commit it. Each band file must
+   stay under `pack.file_cap_bytes` (45 MB); pack stops if one does not, and
+   since pack is the only step that reads `pack.bands`, a band can then be
+   split and packed again without rendering.
+2. On each machine, after section 1: `RUN build --rows A:B --max-hours 1.5`,
+   again and again until it prints "shard of z10 rows A to B done". A starts
+   a band and B ends one. A shard also renders one block row past each of its
+   edges, for the check in step 5. Then run `RUN verify` there, on the
+   machine that made the shard; its result stays in that shard's
+   `run/verify.json` (the published `build.json` holds the join folder's).
+3. In a work folder of its own (any machine with the cache): `RUN build
+   --top --work ~/nvr-relief-top --max-hours 1.5` until "top file done": the
+   low level and zooms 7 to 11 only. It needs `low_zoom` `render`.
+4. Bring each shard's `run/shard.json` and `out/seafloor/` (its band files
+   and its own `shard.json`) to the machine of step 3, each in a folder
+   shaped like its work folder (`<folder>/run/shard.json`,
+   `<folder>/out/seafloor/`), outside the top folder. The build itself pushes
+   nothing: in the owners' plan each session pushes its share to its own
+   branch, `claude/seafloor-render-1` to `claude/seafloor-render-5`.
+5. `RUN shards <folder>...`: exit 0 when every block two shards both
+   rendered is the same, byte for byte; exit 1 when not (most likely
+   machines of different CPU types, C11) or when they were built from a
+   different lock or settings.
+6. `RUN join --work ~/nvr-relief-top <folder>...` joins the bands to the top
+   file into that folder's `out/`. Then `verify` and `publish` there, as
+   below.
+
+### 7. Verify and publish
+
+    RUN verify
+    RUN publish
+
+- `verify` makes parts of the finished build again and compares every byte:
+  it packs (or joins) again, preps `verify.prep_windows` (3) windows again
+  with twice the halo and shifted by one, and renders `verify.render_windows`
+  (2) windows and their ring again (at most `verify.max_blocks`, 72 blocks)
+  and composes them. It passes (exit 0) only when every planned comparison
+  ran and none differed: parts made on another machine cannot be compared,
+  and then it does not pass (exit 1), so verify on the machine that made
+  them. The result goes into `run/verify.json` (and the staged `build.json`,
+  but not for a shard).
+- `publish` copies the staged archives into `site/map/seafloor/` (the
+  archives first, `seafloor.json` last, then the files only the old list
+  named are removed), then writes `tools/relief/sources.json` and
+  `tools/relief/build.json` with verify's result (null, and a line in the
+  log, if verify was not run). It refuses a pilot, a shard, a test fixture
+  and staged files that do not match their list.
+
+Then, before anything is committed:
+
+- `npm test`: the files themselves (`tests/seafloor-files.test.mjs`) and the
+  About page's credit, now against the new `tools/relief/sources.json`. A
+  CC BY provider that is new in BlueTopo makes the credit test fail until
+  `site/map/about.html` names it.
+- `SEAFLOOR_FIXTURE=site npm run test:seafloor`: the browser tests on the
+  built files themselves.
+- Cut the test fixture from the built files: `.venv-relief/bin/python -I
+  tools/relief/pack.py fixture --from site/map/seafloor --out
+  tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the six
+  test views (`FIXTURE_VIEWS` in `pack.py`), leaves the middle z14 tile of
+  the GAP view out on purpose, and must stay under 3 MB (about 2.0 MB est.
+  in `pack.py`). The browser tests then use the newest cut instead of the
+  stub.
+- In the top `README.md`: take out "Not built yet" in the `seafloor` row,
+  give the real sizes, and measure the data cost at the five views.
+- Commit the files by name: `site/map/seafloor/seafloor.json`, each archive
+  it lists, `tools/relief/sources.json`, `tools/relief/build.json` and the
+  fixture. New seafloor files need no `SHELL` bump in `site/map/sw.js`; a
+  change to `site/map/seafloor.js` does.
+
+### 8. Cleaning up
+
+    RUN clean             # tmp/, and the lights and prep files no unit still needs
+    RUN clean --all       # also all but done/, bundle/, out/, run/, log/ and grid/
+
+The bundles stay, so a later look change is still a recompose, not a
+re-render.
+
+### Time, size and memory
+
+| What | Figure | Measured or est. | Rests on |
+|---|---|---|---|
+| Python venv | 1.22 GB | measured, 25 Dec 2026 | a venv from the same pins |
+| BlueTopo cache | 2.94 GB (630 GeoTIFFs and their tables) | measured, 25 Dec 2026 | the files the lock lists; every shard machine needs all of it |
+| Quick pilot, 4 blocks | 65 units in about 8 min; 500,517 bytes of files | measured, 25 Dec 2026 | the Bay Bridge pilot (section 3) |
+| One fine block | 42 to 76 s of Blender at 32 samples | measured, 25 Dec 2026 (16 renders) | the pilot, 2 threads, a shared machine |
+| One low block | 32 to 41 s | measured, 25 Dec 2026 | the same |
+| One fine prep window | 53 to 59 s, 1.7 GB | measured, 25 Dec 2026 | the same |
+| Compose, one window | 37 to 43 s, 284 MB | measured, 25 Dec 2026 | a window holding 4 wet blocks of its 16 |
+| Largest worker | 2.2 GB (render, with Blender) | measured, 25 Dec 2026 | the pilot |
+| Bundles | about 0.8 MB a block; about 1.7 GB for the 2,093 blocks | measured on the pilot; the total est. | the pilot's 4 blocks times the block count (C3) |
+| Map tiles, z14 | 13,059 bytes a tile on average | measured, 25 Dec 2026 | 16 tiles of the pilot |
+| Whole Bay, one machine | about 29 to 35 h | est. | plan: 20 to 26 h at 16 samples, plus about 9 h for 32. At the pilot's block times (2 threads, shared machine) the fine render alone would be 24 to 44 h; 4 threads on a machine of its own is not measured |
+| Whole Bay, five machines | about 7 to 8 h each, then the top file (about 1 h) and the join | est. | the one-machine figure over five, plus about 1 h of set-up each; at the pilot's block times the fine render alone would be 5 to 9 h a shard |
+| `verify` | about 1 to 2 h | est. | up to 72 blocks at the pilot's 42 to 76 s, and 3 prep windows made several times |
+| Peak memory | about 5 GB | est. | plan: prep about 2.7 GB, Blender about 1.3 GB and the runner; a unit starts only with 4 GB available (`guards`) |
+| New disk use | about 3.2 to 4.5 GB, besides the cache | est. | plan: venv 1.2 GB, bundles 1 to 2, lights 0.3 to 0.5, prep files 0.3 to 0.4, tiles 0.15, output 0.25 |
+| Seafloor files | about 124 MB, about 200 MB at the high end | est. | top `README.md`, Sizes of the seafloor |
+
+## The owners' settings
+
+The choices that are the owners' to make, as `config.json` holds them. The
+owners approved every recommendation of the Stage 1 report on 24 Dec 2026
+("Approved."); `config.json`'s `status.owners_confirmed` still reads false
+(C2) until that is recorded there. "Recompose" means compose, pyramid and
+pack again from the kept bundles, with no Blender: about 1.5 to 2.5 h est.
+(the plan's estimate; not measured on whole windows). "Full re-render"
+means the whole build again, as long as the first.
+
+| Setting | The owners' choice (24 Dec 2026) | Other values | What a change costs after the full build |
+|---|---|---|---|
+| `option` | `A`: full colour | `B`: a grey shadow and highlight over the chart's water (about 537 MB est.: it stops at the 200 MB cap) | recompose |
+| `shore.mode` | `even`: no land in the render; an even shore shadow laid on in compose | `step`: the land step rendered | full re-render |
+| `shore.keep` | 0.55 | 0 to 1 (1: the full even shadow) | recompose |
+| `shore.floor` | 0.25: the light left in full shore shadow | 0 to 1 | recompose |
+| `coverage` | `all`: all the water the map shades, the Atlantic coast and the Bay mouth too | `bay`: the Bay only, cut at the mouth line | recompose (alpha only) |
+| `blank_licence` | `ocs_only`: a survey with no licence named only from NOAA's Office of Coast Survey (0.09% of the cells) | `never`: stops today's build at the licence step (T00813 to T00815) | to `never`: the build stops at once. A change that passes: the licence step, the coarse layer and every window's prep again, and pack; no re-render: about 3 h est. (C2) |
+| `under_forecast` | 0.35: the seafloor's strength under a forecast colour | 0 to 1 | pack again: the archives keep their bytes and names; only `seafloor.json` changes, and phones take it on their next load |
+| `low_zoom` | `render`: zooms 7 to 11 from their own coarse render, as in Stage 1 | `halve`: from the fine render's sums | about 1 h est. (C2). `halve` cannot be built across machines: `build --top` refuses it |
+| `samples` | 32: what the owners judged in the previews | any whole number from 1 (the plan's 16) | full re-render; 16 would save about 9 h of a one-machine build est. |
+| `webp.quality` | 85 | 0 to 100 | recompose |
+| `pack.file_cap_bytes` | 45000000: every file under 45 MB | under 50000000 (GitHub warns at 50 MB) | pack again; a lower cap can stop the build |
+| `pack.total_cap_bytes` | 200000000: about 125 MB accepted, up to about 195 MB | | pack again; a lower cap can stop the build |
