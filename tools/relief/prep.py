@@ -231,8 +231,10 @@ def reach(cfg: dict, lvl) -> dict:
     st = p['stripe']
     if stripe_on:
         sm = blur_reach(st['sigma_m'] / cell)
-        stripe_depth = sm + _odd_box(st['mad_window_m'], cell) // 2
-        stripe_mask = _odd_box(st['interleave_window_m'], cell) // 2 + 1 + blur_reach(st['interleave_blur_m'] / cell)
+        # The partial-coverage garrote (4b) smooths the first one's output.
+        sm2 = blur_reach(st['partial']['sigma_m'] / cell)
+        stripe_depth = sm + _odd_box(st['mad_window_m'], cell) // 2 + sm2
+        stripe_mask = _odd_box(st['interleave_window_m'], cell) // 2 + 1 + blur_reach(st['interleave_blur_m'] / cell) + sm2
     else:
         stripe_depth = stripe_mask = 0
     total = max(stripe_depth + levels + max(fills, drval1), stripe_depth + smap, stripe_mask)
@@ -519,6 +521,15 @@ def interpolated(row: dict) -> bool:
     return _survey_id(row).endswith(('.interpolated', '.filled'))
 
 
+def partial(row: dict) -> bool:
+    """A measured survey without full bathymetric coverage (`bathy_coverage`
+    0): lines at a set spacing, which BlueTopo lays between another survey's
+    swaths with straight ramps from one to the next. Interleaved with that
+    survey, flats and ramps alternate, and raised 60 times they shade as
+    stripes. NOAA's own fills (interpolated()) are not counted here."""
+    return not interpolated(row) and str(row.get('bathy_coverage', '')).strip() == '0'
+
+
 # --- The region ------------------------------------------------------------------------
 
 def vmhwm_mb() -> int:
@@ -530,6 +541,29 @@ def vmhwm_mb() -> int:
     except OSError:
         pass
     return 0
+
+
+def interleave(mask, known, water, st: dict, cell: float):
+    """Where a kind of survey (mask) is interleaved with others, 0 to 1: its
+    share of the surveyed pixels in a box of interleave_window_m, away from 0
+    and 1, times the density of its edges there, both over a ramp
+    ([start, width]), blurred by interleave_blur_m, 0 on land. A survey alone
+    (share 0 or 1) gets 0."""
+    np = _np()
+    kb = _odd_box(st['interleave_window_m'], cell); n = kb * kb
+    num = boxsum(mask, kb, np.float32); den = boxsum(known, kb, np.float32)
+    frac = np.zeros(mask.shape, np.float32)
+    okd = den > 0.3 * n
+    frac[okd] = num[okd] / den[okd]
+    del num, den, okd
+    edges = (np.abs(np.diff(mask.astype(np.int8), axis=0, prepend=mask[:1].astype(np.int8)))
+             + np.abs(np.diff(mask.astype(np.int8), axis=1, prepend=mask[:, :1].astype(np.int8)))) > 0
+    dens = boxsum(edges, kb, np.float32) / np.float32(n)
+    del edges
+    s0, sw = st['interleave_share']; d0, dw = st['interleave_density']
+    w = (np.clip((np.minimum(frac, 1 - frac) - s0) / sw, 0, 1) * np.clip((dens - d0) / dw, 0, 1)).astype(np.float32)
+    del frac, dens
+    return blur(w, st['interleave_blur_m'] / cell) * water
 
 
 def prep_region(inp, cfg: dict, lvl, r0: int, c0: int, size: int, halo: int | None = None, diag: bool = False) -> dict:
@@ -621,10 +655,12 @@ def prep_region(inp, cfg: dict, lvl, r0: int, c0: int, size: int, halo: int | No
                                         f'{C.CONTRIBUTORS_FILE} (the tiles\' attribute tables): run `build-relief.py check`')
     sig = np.array([sigma_m(con[str(int(v))], p) for v in ids] + [0.0], np.float32)
     isi_lut = np.array([interpolated(con[str(int(v))]) for v in ids] + [False], bool)
+    isp_lut = np.array([partial(con[str(int(v))]) for v in ids] + [False], bool)
     pos = np.searchsorted(ids, contrib)
     pos[contrib <= 0] = len(ids)
     smap = sig[pos]
     isi = isi_lut[pos]
+    isp = isp_lut[pos]
     del pos
     smap[gap] = p['gap_sigma_m']
     del gap
@@ -650,21 +686,7 @@ def prep_region(inp, cfg: dict, lvl, r0: int, c0: int, size: int, halo: int | No
     st = p['stripe']
     if L.pz >= st['min_zoom']:
         known = contrib > 0
-        kb = _odd_box(st['interleave_window_m'], cell); n = kb * kb
-        num = boxsum(isi, kb, np.float32); den = boxsum(known, kb, np.float32)
-        del known
-        frac = np.zeros(sm_out.shape, np.float32)
-        okd = den > 0.3 * n
-        frac[okd] = num[okd] / den[okd]
-        del num, den, okd
-        edges = (np.abs(np.diff(isi.astype(np.int8), axis=0, prepend=isi[:1].astype(np.int8)))
-                 + np.abs(np.diff(isi.astype(np.int8), axis=1, prepend=isi[:, :1].astype(np.int8)))) > 0
-        dens = boxsum(edges, kb, np.float32) / np.float32(n)
-        del edges
-        s0, sw = st['interleave_share']; d0, dw = st['interleave_density']
-        inter = (np.clip((np.minimum(frac, 1 - frac) - s0) / sw, 0, 1) * np.clip((dens - d0) / dw, 0, 1)).astype(np.float32)
-        del frac, dens
-        inter = blur(inter, st['interleave_blur_m'] / cell) * water
+        inter = interleave(isi, known, water, st, cell)
         sm = nconv(np.nan_to_num(sm_out), water, st['sigma_m'] / cell)
         r = sm_out - sm
         # The cut follows the stripes' own height nearby: the mean absolute
@@ -696,11 +718,38 @@ def prep_region(inp, cfg: dict, lvl, r0: int, c0: int, size: int, halo: int | No
         info['stripe_removed_rms_m'] = round(float(np.sqrt(np.mean(removed.astype(np.float64) ** 2))) if removed.size else 0.0, 6)
         if diag: out['inter'] = crop(inter)
         del inter
+        # 4b. Partial-coverage lines interleaved with another survey: the same
+        # detector over partial(), then a garrote of its own, wider (the lines'
+        # spacing) and with a low fixed cut (their flats and ramps are a few
+        # centimetres), so real relief, which stands well above a smoothing
+        # that wide, keeps almost all its height. Where none are interleaved
+        # the weight is 0 and every value stays exactly as above.
+        pt = st['partial']
+        inter_p = interleave(isp, known, water, st, cell)
+        del known
+        sm2 = nconv(np.nan_to_num(ds), water, pt['sigma_m'] / cell)
+        r2 = ds - sm2
+        del sm2
+        tau2 = np.float32(pt['tau_m'])
+        with np.errstate(divide='ignore', invalid='ignore'):
+            change2 = np.where(np.abs(r2) > tau2, -(tau2 * tau2) / r2, -r2).astype(np.float32)
+        del r2
+        ds2 = np.where(water, ds + inter_p * change2, np.nan).astype(np.float32)
+        del change2
+        part = inter_p[core][wc] > 0.5
+        removed = (ds - ds2)[core][wc][part]
+        info['partial_share'] = round(float(part.mean()) if wc.any() else 0.0, 6)
+        info['partial_removed_rms_m'] = round(float(np.sqrt(np.mean(removed.astype(np.float64) ** 2))) if removed.size else 0.0, 6)
+        if diag: out['inter_partial'] = crop(inter_p)
+        ds = ds2
+        del inter_p, ds2, removed, part
     else:
         ds = sm_out
         info['striped_share'] = 0.0
         info['stripe_removed_rms_m'] = 0.0
-    del isi, contrib
+        info['partial_share'] = 0.0
+        info['partial_removed_rms_m'] = 0.0
+    del isi, isp, contrib
 
     depth = np.where(water, np.maximum(ds, 0), np.nan).astype(np.float32)
     if diag: out['striped'] = crop(depth)

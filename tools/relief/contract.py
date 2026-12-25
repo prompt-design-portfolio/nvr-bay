@@ -125,7 +125,8 @@ SCHEMA = {
         'stripe': {'min_zoom': _int(0, 30), 'sigma_m': _num(0), 'tau_min_m': _num(0), 'tau_max_m': _num(0),
                    'tau_per_mad': _num(0), 'mad_window_m': _num(0), 'interleave_window_m': _num(0),
                    'interleave_blur_m': _num(0), 'interleave_share': _nums(2, 0, 1),
-                   'interleave_density': _nums(2, 0, 1), 'measured_cut': _num(0, 1)},
+                   'interleave_density': _nums(2, 0, 1), 'measured_cut': _num(0, 1),
+                   'partial': {'sigma_m': _num(0), 'tau_m': _num(0)}},
     },
     'colour': {'ramp_m': _nums(None, 0, None, True), 'ramp_hex': HEXES, 'shoulder': _num(0, 1),
                'b_shadow': _num(0, 1), 'b_highlight': _num(0, 1)},
@@ -537,6 +538,11 @@ VERIFY_FILE = 'run/verify.json'
 def build_levels(cfg: dict) -> tuple:
     """The levels a build renders: the low level only with low_zoom 'render'."""
     return ('fine', 'low') if cfg['low_zoom'] == 'render' else ('fine',)
+
+
+# The levels a shard (--rows) builds; the top file's folder (--top) builds the others. A joined
+# build's scene for these levels is the shards', whatever scene file the join folder holds.
+SHARD_LEVELS = ('fine',)
 
 
 def load_grid(work: str, lvl) -> dict:

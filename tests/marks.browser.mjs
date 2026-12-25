@@ -422,26 +422,28 @@ test('a step down to Standard ends the fades at once and puts back Standard\'s d
 // The top spots' ring (spot-fc's stroke opacity) as MapLibre worked it out
 // for each frame it drew.
 const ringNow = page => page.evaluate(() => { const v = window.__nvrMap().style.getLayer('spot-fc').paint.get('circle-stroke-opacity'); return typeof v === 'number' ? v : v.value.value; });
-// Records the ring in each frame drawn from now on, or, with onMedia, from
-// the moment the page is told reduced motion was turned on (the browser
-// tells it a little later; frames drawn before that cannot know).
-const ringWatch = (page, onMedia = false) => page.evaluate(on => {
+// Records the ring in each frame drawn from the moment the page steps down
+// (from='step': the step down is asked for in the same task, so no frame
+// drawn before it, such as a seafloor tile fading in, is counted), or from
+// the moment the page is told reduced motion was turned on (from='media':
+// the browser tells it a little later; frames drawn before that cannot know).
+const ringWatch = (page, from) => page.evaluate(on => {
   const m = window.__nvrMap(); window.__ring = [];
   window.__ringF = () => { const v = m.style.getLayer('spot-fc').paint.get('circle-stroke-opacity'); window.__ring.push(typeof v === 'number' ? v : v.value.value); };
-  if (on) matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => m.on('render', window.__ringF), { once: true });
-  else m.on('render', window.__ringF);
-}, onMedia);
+  if (on === 'media') matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => m.on('render', window.__ringF), { once: true });
+  else { m.on('render', window.__ringF); window.nvrQuality.stepDown('test'); }
+}, from);
 const ringSeen = page => page.evaluate(() => { window.__nvrMap().off('render', window.__ringF); return window.__ring; });
 test('at zoom 10.4 a step down, or reduced motion turned on, gives the top spots Standard\'s ring in the next frames drawn, with no fade', async () => {
   const [down, calm, st] = await Promise.all([open('quality=high', { store: MID_BAY }), open('quality=high', { store: MID_BAY }), open('quality=standard', { store: MID_BAY })]);
   try {
     const spots = await pickSpots(down);
     assert.ok(spots.top, 'a top spot to watch');
-    for (const [page, name, act] of [[down, 'a step down', () => down.evaluate(() => window.nvrQuality.stepDown('test'))], [calm, 'reduced motion', () => calm.emulateMedia({ reducedMotion: 'reduce' })]]) {
+    for (const [page, name, from, act] of [[down, 'a step down', 'step', () => {}], [calm, 'reduced motion', 'media', () => calm.emulateMedia({ reducedMotion: 'reduce' })]]) {
       await jump(page, spots.top.c, 10.4);
       const before = await ringNow(page);
       assert.ok(near(before, 0.4, 0.02), `${name}: High's ring at 10.4 is part way out (${before})`);
-      await ringWatch(page, name === 'reduced motion');
+      await ringWatch(page, from);
       await act();
       await page.waitForTimeout(800);
       const seen = await ringSeen(page);

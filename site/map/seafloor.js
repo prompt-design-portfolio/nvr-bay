@@ -26,15 +26,42 @@
 // Satellite and Dark it shows. Relative depth only, with no numbers: BlueTopo
 // is on NAVD88, not chart datum, and is not for navigation.
 //
-// If the list or a file's header fails to load, the seafloor fades out, is
-// taken away and is not tried again on this visit: the depth colours under it
-// are the map. A single tile that fails leaves that square to the depth.
+// Under a forecast colour means from the first forecast colour drawn until
+// the forecast goes off (forecast.js drawn()), not frame by frame: playing the
+// hours through, an hour with no frame would otherwise make the relief flash
+// bright and dim. A forecast that cannot be drawn at all leaves it bright.
+//
+// If the list or the top file fails to load at the start, or a file answers
+// that it is gone (a newer seafloor was published while the page was open),
+// the seafloor fades out, is taken away and is not tried again on this visit:
+// the depth colours under it are the map. A file whose header fails any other
+// way (a dropped request, also pmtiles.js's own re-read after a publish)
+// leaves its squares to the depth and is opened afresh when the map next asks
+// for one of them; one whose header is slow keeps it coming for the tiles
+// after. A tile the map no longer wants lets go at once, and one whose file or
+// read is slow fails after a time limit, so the seafloor holds the map's other
+// pictures up no longer than that.
+//
+// Its files are read past the browser's HTTP cache. Pages gives every file a
+// new ETag at each publish, and a browser that has part of a file kept asks
+// for more of it "if it is still the same" (If-Range): after a publish the
+// answer is then the whole file, up to 45 MB for a band. The map keeps the
+// tiles it has drawn, so little is lost.
 //
 // The contract this keeps is in tools/relief/README.md (Contracts, C8).
 export const SEAFLOOR_SOURCE = 'seafloor';
 export const SEAFLOOR_LAYER = 'seafloor';
 export const SEAFLOOR_FADE_MS = 400;
 export const SEAFLOOR_PROTOCOL = 'nvrsea';
+// How long a tile may wait for its file's header, and for its own read, before
+// it counts as failed (that square shows the depth). The header itself keeps
+// coming for the tiles after; one still on its way after SEAFLOOR_STALE_MS is
+// given up on and the file opened afresh, though if it then arrives before
+// the fresh one it is used. The read limit is long: a read that is slow but
+// moving is using its place, not holding one.
+export const SEAFLOOR_HEADER_MS = 8000;
+export const SEAFLOOR_READ_MS = 45000;
+export const SEAFLOOR_STALE_MS = 30000;
 // The credit is on the About page; the map shows none (no attribution control).
 export const SEAFLOOR_ATTRIBUTION = 'Seafloor: NOAA Office of Coast Survey BlueTopo, rendered by NVR · Not for navigation';
 // A 1 x 1 picture with alpha 0 (tools/relief/contract.py EMPTY_PNG).
@@ -46,6 +73,25 @@ const TILE_URL = new RegExp(`^${SEAFLOOR_PROTOCOL}://([0-9a-f]{16})/(\\d+)/(\\d+
 const EMPTY = Uint8Array.from(atob(SEAFLOOR_EMPTY_PNG), c => c.charCodeAt(0));
 // A fresh copy each time: the map may hand the bytes on and detach them.
 const emptyTile = () => EMPTY.slice().buffer;
+const isAbort = (err, signal) => !!signal?.aborted || err?.name === 'AbortError';
+// pmtiles.js reports a missing file as "Bad response code: 404".
+const isGone = err => /\bresponse code: (404|410)\b/i.test(String(err?.message ?? err));
+const abortError = signal => signal?.reason ?? new DOMException('The tile is no longer wanted', 'AbortError');
+
+// p, or an AbortError as soon as signal aborts, or an error after ms: whichever
+// comes first. MapLibre frees a tile's place in its queue of pictures only when
+// the handler settles, so a wait that ignored the signal would hold the
+// satellite's tiles back behind seafloor tiles nobody wants.
+function within(p, signal, ms, what) {
+  if (signal?.aborted) { p?.catch?.(() => {}); return Promise.reject(abortError(signal)); }
+  return new Promise((resolve, reject) => {
+    const done = (f, v) => { clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort); f(v); };
+    const onAbort = () => done(reject, abortError(signal));
+    const timer = setTimeout(() => done(reject, new Error(`seafloor: ${what} took over ${ms} ms`)), ms);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    p.then(v => done(resolve, v), e => done(reject, e));
+  });
+}
 
 // The one file that holds tile z/x/y, or null (the map then answers the empty
 // tile): the first file whose zooms hold z and whose rows are null (the top
@@ -82,13 +128,20 @@ export function createSeafloor({
   reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches,
   fetchJson = (url, init) => fetch(url, init).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); }),
   PMTiles = null, // the vendored pmtiles.js, looked up when first used
+  FetchSource = null, // its FetchSource, the same way
   addProtocol = (name, fn) => maplibregl.addProtocol(name, fn),
+  dpr = () => globalThis.devicePixelRatio || 1,
+  timeouts: limits = {},
 }) {
+  const timeouts = { header: SEAFLOOR_HEADER_MS, read: SEAFLOOR_READ_MS, stale: SEAFLOOR_STALE_MS, ...limits };
   let state = 'off', base = 'sat'; // off | adding | shown | dropping | failed
   let manifest = null, opacity = 0, faded = false, registered = false;
   // Bumped whenever the seafloor is dropped or fails, so a load, a fade or a
   // drop that was on its way and no longer applies does nothing.
   let run = 0;
+  // Tiles the protocol is answering now: each holds one of MapLibre's places
+  // for pictures until it settles (state().pending, for the tests).
+  let pending = 0;
   let unwait = () => {};
   const files = [], opened = new Map();
   const map = () => getMap();
@@ -129,20 +182,65 @@ export function createSeafloor({
     opened.clear();
   }
 
-  // A file of the list, opened once: its header read, then its tiles.
+  // A file of the list, opened once: its header read, then its tiles. Read
+  // with cache 'no-store' (pmtiles.js's own switch for it), so the browser
+  // never asks "if it is still the same" (see the top of this file). A header
+  // that fails lets the file go, whoever was waiting, so the next tile opens
+  // it afresh; one still on its way after timeouts.stale is given up on, and
+  // used after all if it arrives while the fresh one is still on its way.
   function open(name) {
     let a = opened.get(name);
+    if (a?.waiting && Date.now() - a.at > timeouts.stale) { opened.delete(name); a = null; }
     if (!a) {
-      const Pm = PMTiles || globalThis.pmtiles.PMTiles;
-      const pm = new Pm(new URL(name, manifestUrl).href);
-      a = { pm, header: Promise.resolve().then(() => pm.getHeader()).then(h => { if (!files.includes(name)) files.push(name); return h; }) };
-      opened.set(name, a);
+      const Pm = PMTiles || globalThis.pmtiles.PMTiles, Src = FetchSource || globalThis.pmtiles?.FetchSource;
+      const url = new URL(name, manifestUrl).href;
+      // With no FetchSource (a stand-in PMTiles in a test), the address alone.
+      let src = url;
+      if (Src) { src = new Src(url); src.chromeWindowsNoCache = true; }
+      const pm = new Pm(src);
+      const e = { pm, at: Date.now(), waiting: true };
+      const letGo = () => { if (opened.get(name) === e) opened.delete(name); };
+      quiet(pm, letGo);
+      e.header = Promise.resolve().then(() => pm.getHeader()).then(
+        h => {
+          e.waiting = false;
+          const now = opened.get(name);
+          if (now === e || now?.waiting) { opened.set(name, e); if (!files.includes(name)) files.push(name); }
+          return h;
+        },
+        err => { e.waiting = false; letGo(); throw err; });
+      // Never an unhandled rejection: each tile that waits on it handles its own.
+      e.header.catch(() => {});
+      opened.set(name, e);
+      a = e;
     }
     return a;
+  }
+  // pmtiles.js, on a file whose ETag changed (each publish), reads its header
+  // again in the background and leaves the promises of that re-read unwatched:
+  // when it fails, the file gone or the request dropped, each would be an
+  // uncaught error, and pmtiles.js keeps the failure for good, so every later
+  // read of the file would fail at once. Watched here, and a failed re-read
+  // lets the file go (the next tile opens it afresh); the tile's own read
+  // reports the failure.
+  function quiet(pm, letGo) {
+    const c = pm?.cache;
+    if (typeof c?.invalidate !== 'function' || typeof c.invalidations?.get !== 'function') return;
+    const inv = c.invalidate.bind(c);
+    c.invalidate = s => {
+      const p = inv(s);
+      p?.catch?.(letGo);
+      c.invalidations.get(s?.getKey?.())?.catch?.(letGo);
+      return p;
+    };
   }
 
   // The protocol: nvrsea://<build>/{z}/{x}/{y}. Never answers no data.
   async function tile(params, abort) {
+    pending++;
+    try { return await answer(params, abort); } finally { pending--; }
+  }
+  async function answer(params, abort) {
     const signal = abort?.signal;
     const t = TILE_URL.exec(params?.url ?? '');
     if (!t || !manifest || t[1] !== manifest.build) throw new Error(`seafloor: no such tile ${params?.url}`);
@@ -151,13 +249,35 @@ export function createSeafloor({
     // No file holds it, or the seafloor failed and is fading out: nothing new is opened.
     if (!name || state === 'failed') return { data: emptyTile() };
     const a = open(name);
-    // A file whose header fails: the seafloor is taken away (the depth shows).
-    try { await a.header; } catch (err) { lost(); throw err; }
-    signal?.throwIfAborted?.();
-    // A read that fails is that tile's error: its square shows the depth.
-    const r = await a.pm.getZxy(z, x, y, signal);
-    signal?.throwIfAborted?.();
-    return { data: r?.data?.byteLength ? r.data : emptyTile() };
+    try {
+      await within(a.header, signal, timeouts.header, `the header of ${name}`);
+    } catch (err) {
+      if (isAbort(err, signal)) throw err;
+      // A file that is gone: the seafloor is taken away (the depth shows). Any
+      // other failure is this square's error: a file whose header failed was
+      // let go (open()) and is opened afresh at its next tile; one that is
+      // only slow keeps its header coming. (The top file's first header was
+      // read before the source was added: a failure there is add()'s.)
+      if (isGone(err)) lost();
+      throw err;
+    }
+    if (signal?.aborted) throw abortError(signal);
+    // The read follows the tile's own signal, and is called off if it is too slow.
+    const ac = new AbortController();
+    const stop = () => ac.abort(abortError(signal));
+    if (signal?.aborted) stop(); else signal?.addEventListener?.('abort', stop, { once: true });
+    try {
+      // A read that fails is that tile's error: its square shows the depth.
+      const r = await within(a.pm.getZxy(z, x, y, ac.signal), signal, timeouts.read, `tile ${z}/${x}/${y}`);
+      return { data: r?.data?.byteLength ? r.data : emptyTile() };
+    } catch (err) {
+      // Given up on (too slow): the read itself is called off too.
+      if (!ac.signal.aborted) ac.abort(err);
+      if (!isAbort(err, signal) && isGone(err)) lost();
+      throw err;
+    } finally {
+      signal?.removeEventListener?.('abort', stop);
+    }
   }
 
   async function add() {
@@ -181,7 +301,11 @@ export function createSeafloor({
     try {
       if (!registered) { addProtocol(SEAFLOOR_PROTOCOL, tile); registered = true; }
       if (!m.getSource(SEAFLOOR_SOURCE)) {
-        m.addSource(SEAFLOOR_SOURCE, { type: 'raster', tiles: [`${SEAFLOOR_PROTOCOL}://${manifest.build}/{z}/{x}/{y}`], tileSize: manifest.tileSize,
+        // The pictures are twice tileSize across, sharp on 2x and 3x screens.
+        // A 1x screen draws them at their own size, and so asks for a quarter
+        // as many (the sharper satellite is left off there for the same reason).
+        const size = dpr() < 1.5 ? 2 * manifest.tileSize : manifest.tileSize;
+        m.addSource(SEAFLOOR_SOURCE, { type: 'raster', tiles: [`${SEAFLOOR_PROTOCOL}://${manifest.build}/{z}/{x}/{y}`], tileSize: size,
           minzoom: manifest.minzoom, maxzoom: manifest.maxzoom, bounds: manifest.bounds, attribution: SEAFLOOR_ATTRIBUTION });
       }
       m.addLayer({ id: SEAFLOOR_LAYER, type: 'raster', source: SEAFLOOR_SOURCE, layout: { visibility: vis() },
@@ -230,6 +354,9 @@ export function createSeafloor({
   // the fade, and a square asked for meanwhile gets the empty tile.
   function lost() {
     if (state === 'off' || state === 'failed') return;
+    // Already fading out after a step-down: let go of the files, and let the
+    // fade end as it would (then off, as after any step-down).
+    if (state === 'dropping') { opened.clear(); return; }
     const m = map();
     run++; unwait();
     state = 'failed';
@@ -265,6 +392,6 @@ export function createSeafloor({
       setOpacity(m, level(), fadeMs());
     },
     // For tests.
-    state: () => ({ state, want: want(), base, opacity, level: level(), build: manifest?.build ?? null, files: [...files] }),
+    state: () => ({ state, want: want(), base, opacity, level: level(), build: manifest?.build ?? null, files: [...files], pending }),
   };
 }
