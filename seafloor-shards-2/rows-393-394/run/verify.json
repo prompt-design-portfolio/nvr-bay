@@ -1,0 +1,376 @@
+{
+ "compared": 53,
+ "format": 1,
+ "host": "88d1a48685b0a514",
+ "not_run": [],
+ "other_machines": [],
+ "pack": {
+  "result": "same",
+  "step": "pack",
+  "unit": "all"
+ },
+ "passed": true,
+ "prep": [
+  {
+   "result": "same",
+   "step": "prep",
+   "unit": "fine/11-584-785"
+  },
+  {
+   "result": "same",
+   "step": "prep",
+   "unit": "fine/11-583-788"
+  },
+  {
+   "result": "same",
+   "step": "prep",
+   "unit": "fine/11-593-790"
+  }
+ ],
+ "render": [
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2371-3144"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2371-3145"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2371-3146"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2372-3144"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2372-3145"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2373-3143"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2373-3144"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2374-3143"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2372-3144"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2372-3144"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2372-3145"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2372-3145"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2373-3144"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2373-3144"
+  },
+  {
+   "result": "same",
+   "step": "compose",
+   "unit": "fine/11-593-786"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2371-3156"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2371-3157"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2371-3158"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2371-3159"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2371-3160"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2372-3157"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2372-3159"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2372-3160"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2373-3159"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2373-3160"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2374-3158"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2374-3159"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2374-3160"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2375-3157"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2375-3158"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2375-3159"
+  },
+  {
+   "result": "same",
+   "step": "render",
+   "unit": "fine/13-2375-3160"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2372-3157"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2372-3157"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2372-3159"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2372-3159"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2373-3159"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2373-3159"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2374-3158"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2374-3158"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2374-3159"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2374-3159"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2375-3157"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2375-3157"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2375-3158"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2375-3158"
+  },
+  {
+   "result": "same",
+   "step": "finalise",
+   "unit": "fine/13-2375-3159"
+  },
+  {
+   "result": "same",
+   "step": "aux",
+   "unit": "fine/13-2375-3159"
+  },
+  {
+   "result": "same",
+   "step": "compose",
+   "unit": "fine/11-593-789"
+  }
+ ],
+ "selection": {
+  "box": null,
+  "rows": [
+   393,
+   394
+  ]
+ },
+ "windows_agree": [
+  {
+   "detail": {
+    "agree": true,
+    "core_sha256": "8a03b917fb0ab46c7439dce618cf589ddccc3e588a3d3b4961582bd064a743a3",
+    "halo": 320,
+    "level": "fine",
+    "region": [
+     3214464,
+     2391168,
+     5248
+    ],
+    "shifted": {
+     "overlap_px": 6045696,
+     "region": [
+      3214464,
+      2395264,
+      5248
+     ],
+     "same": true
+    },
+    "twice_the_halo": true,
+    "window": [
+     11,
+     584,
+     785
+    ]
+   },
+   "result": "agree",
+   "unit": "fine/11-584-785"
+  },
+  {
+   "detail": {
+    "agree": true,
+    "core_sha256": "d96bc04abfe6ecd2aaaaf6fb776d1219fff53235649a574c89dea2d7951352bf",
+    "halo": 320,
+    "level": "fine",
+    "region": [
+     3226752,
+     2387072,
+     5248
+    ],
+    "shifted": {
+     "overlap_px": 6045696,
+     "region": [
+      3226752,
+      2391168,
+      5248
+     ],
+     "same": true
+    },
+    "twice_the_halo": true,
+    "window": [
+     11,
+     583,
+     788
+    ]
+   },
+   "result": "agree",
+   "unit": "fine/11-583-788"
+  },
+  {
+   "detail": {
+    "agree": true,
+    "core_sha256": "07d6a618705681d912618337be7aa18a07e09281b4e3af0849021d09eac7e2e8",
+    "halo": 320,
+    "level": "fine",
+    "region": [
+     3234944,
+     2428032,
+     5248
+    ],
+    "shifted": {
+     "overlap_px": 6045696,
+     "region": [
+      3234944,
+      2432128,
+      5248
+     ],
+     "same": true
+    },
+    "twice_the_halo": true,
+    "window": [
+     11,
+     593,
+     790
+    ]
+   },
+   "result": "agree",
+   "unit": "fine/11-593-790"
+  }
+ ]
+}
