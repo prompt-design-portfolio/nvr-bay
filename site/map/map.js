@@ -125,9 +125,10 @@ const shore = highOnly('shore', () => import('./shore.js').then(({ createShore }
 // The sculpted seafloor on the high tier (seafloor.js): NOAA's BlueTopo, lit
 // in Blender and cut into our own tiles (tools/relief/build-relief.py), listed
 // in seafloor/seafloor.json. It goes over the depth shading and under the
-// contours, and dims while a forecast layer is on (the forecast tells it
-// through barChanged), so the forecast's colours still read.
-const forecastOn = () => !!fc.active();
+// contours, and dims once a forecast colour is drawn (the forecast tells it
+// through colourChanged, and barChanged when it goes off), so the forecast's
+// colours still read. A forecast that cannot be drawn leaves it bright.
+const forecastOn = () => !!fc.drawn?.();
 const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) =>
   createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn })), () => ({ state: 'off' }));
 // What the visitor was looking at, kept on this device between visits (red
@@ -2974,7 +2975,7 @@ const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => ma
   liveReading: (id, kind) => (report?.live ? report.regions.flatMap(g => g.stations).find(s => s.id === id && s.readings?.[kind]?.live)?.readings[kind] || null : null),
   timeline: () => TL,
   // A tap on a column of the forecast table moves the time bar to its hour.
-  pickTime: ms => { const i = TL.indexOf(ms); if (i < 0) return false; if (playing) play(); setTi(i); return true; }, barChanged: () => { seafloor.forecast(); if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
+  pickTime: ms => { const i = TL.indexOf(ms); if (i < 0) return false; if (playing) play(); setTi(i); return true; }, barChanged: () => { seafloor.forecast(); if (playing && !fc.active()) play(); if (R) renderBar(); }, colourChanged: () => seafloor.forecast(), panelFull: () => sheet === 'full' && !wide(),
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
   // Where the landmark, city and town names are on screen, so the numbers

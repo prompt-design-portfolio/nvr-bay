@@ -10,7 +10,7 @@ tools/relief/README.md (Contracts, C7) is the contract this follows.
     python -I tools/relief/pack.py fixture --from DIR --out DIR [--left-out Z/X/Y]
         A test fixture cut from a build's files (site/map/seafloor/, or a work
         folder's out/seafloor/): the tiles around the test views, with one water
-        tile left out on purpose; 3 MB or less.
+        tile left out on purpose; 3.5 MB or less.
     python -I tools/relief/pack.py check DIR
         Reads a folder shaped like site/map/seafloor/ back: the manifest, every
         file's name, hash and header, and every tile in it.
@@ -60,8 +60,10 @@ import contract as C  # noqa: E402
 
 NAME = 'NVR seafloor'
 DESCRIPTION = 'Relative depth only, NAVD88 not chart datum; not for navigation or measurement'
-LICENCE = ('BlueTopo is CC0 1.0, with some surveys under CC BY 4.0: every provider to credit is '
-           'listed in tools/relief/sources.json and on the About page')
+# Every licence the credits (sources.json) name, in their terms: Coast Survey's own surveys, with none given, too.
+LICENCE = ('BlueTopo is CC0 1.0, with some surveys under CC BY 4.0 and some from DOC/NOAA/NOS/OCS -- Office of '
+           'Coast Survey with no licence given ("none given"): every provider to credit is listed in '
+           'tools/relief/sources.json and on the About page')
 # No depth figure in any metadata: a number followed by a unit of length.
 DEPTH_FIGURE = re.compile(r'\d\s*(m|ft|metres|meters|feet)\b', re.I)
 WEBP_MAGIC = (b'RIFF', b'WEBP')
@@ -87,14 +89,18 @@ FIXTURE_VIEWS = (
 FIXTURE_GAP = 'GAP'              # the view whose middle z14 tile is left out
 # What a fixture keeps, sized for real tiles: at Stage 1's recommended look
 # re-encoded at config.json webp, tiles average about 11 to 21 KB (z14 to z9),
-# and this selection holds about 140 water tiles, about 2.0 MB est. (the cap is
-# 3 MB; tests/test_pack.py packs it with tiles 1.3 times those sizes). The
-# browser tests open each view at its own map zoom, so the fixture holds that
-# screen; a test that moves the map off it sees the empty tile (depth) there.
+# and this selection holds about 140 water tiles. Stage 1's tiles gave an
+# estimate of about 2.0 MB, which was low: the cut from the 25 Dec 2026 build's
+# files measured 3,114,412 bytes (the cap is 3.5 MB). tests/test_pack.py packs
+# it with tiles 1.3 times Stage 1's sizes, which measured about 2.8 MB: under the
+# real cut, so that model does not show a real cut fits (the cap is checked
+# against the measured cut too). The browser tests open each view at its own
+# map zoom, so the fixture holds that screen; a test that moves the map off it
+# sees the empty tile (depth) there.
 FIXTURE_MARGIN = 1.25            # tiles over the screen times this, each way
 FIXTURE_STEPS = (0,)             # map zooms kept around each view's: its own only
 FIXTURE_WHOLE_MAX_Z = 8          # zooms 7 and 8 are kept whole: the map's first view of the whole Bay
-FIXTURE_CAP_BYTES = 3_000_000    # a fixture's archives and manifest together
+FIXTURE_CAP_BYTES = 3_500_000    # a fixture's archives and manifest together (the 25 Dec 2026 build's cut: 3,114,412)
 # Stage 1's recommended-look tiles (Aevensoft) re-encoded at config.json webp:
 # mean bytes per tile at each zoom, measured (z7 is z8's and z11 z10's). The
 # fixture size test packs tiles of 1.3 times these (an allowance for tiles
@@ -666,9 +672,18 @@ def _shard_extra(ctx, records):
     """What a shard's shard.json carries for the join: the records of every unit
     before pack, with no seconds (no times in outputs), and the lock and code it
     was built from, which the join checks against its own (build.json and the
-    credits are the join folder's)."""
-    return {'records': [{k: v for k, v in r.items() if k != 'seconds'} for r in _all_records(ctx.work, records)],
-            'lock_sha256': lock_sha256(ctx), 'code': code_sha256s(ctx)}
+    credits are the join folder's). Also what only the shard's own folder holds
+    for build.json: its machines (`hosts`, shaped as build.json's), the scene
+    summary of the level it builds (`scene`: C.SHARD_LEVELS only, so a
+    scene/low.json another build left in the folder, which verify's pack made
+    again does not see, changes nothing), and the machines accepted there with
+    --accept-host-change (`host_change`, as its run/hosts.json lists them)."""
+    recs = _all_records(ctx.work, records)
+    scene = {lv: _scene_summary(ctx.work, lv) for lv in C.SHARD_LEVELS}
+    return {'records': [{k: v for k, v in r.items() if k != 'seconds'} for r in recs],
+            'lock_sha256': lock_sha256(ctx), 'code': code_sha256s(ctx),
+            'hosts': _hosts(ctx.work, recs), 'scene': {lv: s for lv, s in scene.items() if s is not None},
+            'host_change': _host_changes(ctx.work)}
 
 
 def _licence_outputs(recs):
@@ -686,9 +701,11 @@ def _read_json(path, default=None):
         return default
 
 
-def _hosts(work, recs):
+def _hosts(work, recs, shard_hosts=None):
     """Each machine that did a unit: its id, CPU and CPU-flag hash (from
-    run/hosts.json, which the runner writes) and how many units it did."""
+    run/hosts.json, which the runner writes; for a joined build, a machine only
+    a shard knows is taken from a shard that gives its processor) and how many
+    units it did."""
     units = {}
     for r in recs:
         h = r.get('host')
@@ -696,12 +713,44 @@ def _hosts(work, recs):
     seen = _read_json(os.path.join(work, C.HOSTS_FILE), {}) or {}
     if isinstance(seen, dict) and isinstance(seen.get('hosts'), (dict, list)): seen = seen['hosts']
     if isinstance(seen, list): seen = {h.get('id'): h for h in seen if isinstance(h, dict)}
+    seen = dict(seen) if isinstance(seen, dict) else {}
+    # The id is a hash of the fingerprint, so two shards cannot give one id two CPUs. But a shard can give
+    # none: a machine that did units there and never rendered there is not in its run/hosts.json (the
+    # runner notes a machine before it renders). So a shard that gives the CPU wins, whatever the order.
+    for h in shard_hosts or []:
+        if not isinstance(h, dict) or h.get('cpu') is None: continue
+        old = seen.get(h.get('id'))
+        if not (isinstance(old, dict) and old.get('cpu') is not None): seen[h.get('id')] = h
     out = []
     for hid in sorted(units):
         fp = seen.get(hid) if isinstance(seen, dict) else None
         fp = fp if isinstance(fp, dict) else {}
         out.append({'id': hid, 'cpu': fp.get('cpu'), 'flags_sha256': fp.get('flags_sha256'), 'units': units[hid]})
     return out
+
+
+def _host_changes(work):
+    """run/hosts.json's host_change here: each machine accepted with
+    --accept-host-change, in the order recorded; [] when there is none."""
+    hc = _read_json(os.path.join(work, C.HOSTS_FILE), {})
+    got = hc.get('host_change') if isinstance(hc, dict) else None
+    return [c for c in got if isinstance(c, dict)] if isinstance(got, list) else []
+
+
+SCENE_KEYS = ('flat_rgb', 'cell_m', 'deepest_m', 'l_max_m', 'ring3_px')   # build.json's scene, from scene/<level>.json
+
+
+def _scene_summary(work, lv):
+    """build.json's scene summary of a level from its scene/<level>.json here, or None."""
+    sc = _read_json(os.path.join(work, C.scene_path(lv)))
+    return {k: sc.get(k) for k in SCENE_KEYS} if isinstance(sc, dict) else None
+
+
+def _shards_scene(summaries):
+    """A level's scene summary from the shards that carry it: the one they all
+    give, or None when none gives it or they differ (no figure is chosen between them)."""
+    got = [{k: s.get(k) for k in SCENE_KEYS} for s in summaries or [] if isinstance(s, dict)]
+    return got[0] if got and all(s == got[0] for s in got) else None
 
 
 def _sum_or_none(values):
@@ -814,19 +863,27 @@ def alpha_mismatch(recs) -> int | None:
     return _sum_or_none(vals)
 
 
-def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
+def provenance(ctx, recs, figures: TileFigures, files, settings, shard_hosts=None, shard_scenes=None,
+               shard_changes=None) -> dict:
     """build.json (C7): what the files were made from and with, and the
-    build's checks. No times."""
+    build's checks. No times. For a joined build, shard_hosts, shard_scenes and
+    shard_changes are what the shards' shard.json carry (their machines, the
+    scene summaries by level, and their accepted host changes; shard_scenes is
+    None for a build packed here). A joined build's scene for the levels the
+    shards build (C.SHARD_LEVELS) is the shards', never a scene file left in
+    the join folder (verify joins again where there is none); the other levels
+    are the join folder's own."""
     work, cfg = ctx.work, ctx.cfg
     by_step = {}
     for r in recs: by_step.setdefault(r['step'], []).append(r)
     levels = C.build_levels(cfg)
     fp = C.host_fingerprint()
+    joined = shard_scenes is not None
     scene, prep_halo = {}, {}
     for lv in levels:
-        sc = _read_json(os.path.join(work, C.scene_path(lv)))
-        if isinstance(sc, dict):
-            scene[lv] = {k: sc.get(k) for k in ('flat_rgb', 'cell_m', 'deepest_m', 'l_max_m', 'ring3_px')}
+        sc = _shards_scene(shard_scenes.get(lv)) if joined and lv in C.SHARD_LEVELS else _scene_summary(work, lv)
+        if sc is not None:
+            scene[lv] = sc
             past = [_info(r.get('info'), INFO_RENDER_PAST) for r in by_step.get('render', []) if r['unit'].startswith(lv + '/')]
             scene[lv]['blocks_past_ring2'] = None if not past or any(p is None for p in past) else sum(1 for p in past if p)
         else:
@@ -840,7 +897,7 @@ def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
         'lock_sha256': lock_sha256(ctx),
         'config_sha256': C.config_sha256(cfg), 'settings': settings, 'code': code_sha256s(ctx),
         'versions': {**fp['versions'], **fp['libraries']},
-        'hosts': _hosts(work, recs), 'scene': scene,
+        'hosts': _hosts(work, recs, shard_hosts), 'scene': scene,
         # No measured figure (a worker's peak memory differs from run to run): the
         # same inputs give the same build.json. The peak memory stays in the prep
         # records' info and the log.
@@ -865,8 +922,11 @@ def provenance(ctx, recs, figures: TileFigures, files, settings) -> dict:
         'verify': None,
         'files': files,
     }
-    hc = _read_json(os.path.join(work, C.HOSTS_FILE), {})
-    if isinstance(hc, dict) and hc.get('host_change'): rec['host_change'] = hc['host_change']
+    hc = _host_changes(work)
+    if joined:   # the join folder's and every shard's, each once, in one order whatever the order of the shards
+        every = {C.canonical_json(c): c for c in hc + [c for c in shard_changes or [] if isinstance(c, dict)]}
+        hc = [every[k] for k in sorted(every)]
+    if hc: rec['host_change'] = hc
     return rec
 
 
@@ -922,7 +982,8 @@ def _records_bytes(ctx, res, settings, box, records):
     """sources.json and build.json for a packed (or joined) build, as bytes."""
     recs = _all_records(ctx.work, records)
     return (C.json_bytes(sources(ctx, res['figures'], res['files'], settings, box)),
-            C.json_bytes(provenance(ctx, recs, res['figures'], res['files'], settings)))
+            C.json_bytes(provenance(ctx, recs, res['figures'], res['files'], settings, shard_hosts=res.get('hosts'),
+                                    shard_scenes=res.get('scene'), shard_changes=res.get('host_change'))))
 
 
 def _finish(ctx, res, settings, box, outputs, records):
@@ -1098,14 +1159,16 @@ def join(ctx, shard_dirs) -> dict:
 
 def _join_files(ctx, shard_dirs, out_dir):
     """The joined archives and seafloor.json in out_dir (stale ones there removed).
-    Returns (the result as pack_tiles gives it, the shards' records)."""
+    Returns (the result as pack_tiles gives it, with the shards' machines in
+    `hosts`, their scene summaries by level in `scene` and their accepted host
+    changes in `host_change`; the shards' records)."""
     cfg = ctx.cfg
     settings = C.manifest_settings(cfg)
     box = ctx.lock_box()
     bands = settings['pack']['bands']
     if bands == 'auto': raise C.BuildStop(C.EXIT_USAGE, 'joining shards needs pack.bands pinned in config.json, as the shards had.')
     os.makedirs(out_dir, exist_ok=True)
-    got, figs, recs = {}, TileFigures(settings['option']), []
+    got, figs, recs, hosts, scenes, changes = {}, TileFigures(settings['option']), [], [], {}, []
     # build.json's lock and code, and sources.json's credits, are this folder's: every shard must be built from the same.
     own_lock, own_code = lock_sha256(ctx), code_sha256s(ctx)
     own_lic = _licence_outputs(_records_on_disk(ctx.work))
@@ -1128,6 +1191,12 @@ def _join_files(ctx, shard_dirs, out_dir):
             got[k] = (f, data)
         figs.merge(rec['figures'])
         recs += [r for r in rec.get('records') or [] if isinstance(r, dict)]
+        # Its machines, its levels' scenes and its host changes are in its own folder only (a shard made before
+        # they were carried has none).
+        hosts += [h for h in rec.get('hosts') or [] if isinstance(h, dict)]
+        changes += [c for c in rec.get('host_change') or [] if isinstance(c, dict)]
+        sc = rec.get('scene') if isinstance(rec.get('scene'), dict) else {}
+        for lv in sorted(sc): scenes.setdefault(lv, []).append(sc[lv])
     missing = [b for i, b in enumerate(bands, 1) if i not in got]
     if missing: raise C.BuildStop(C.EXIT_MISSING, f'no shard holds bands {missing}.')
     # The seam gates over every block, the shards' and this folder's, before any file is written.
@@ -1165,7 +1234,8 @@ def _join_files(ctx, shard_dirs, out_dir):
     if problems: raise C.BuildStop(C.EXIT_CHECK, 'the joined manifest breaks its contract: ' + '; '.join(problems))
     C.write_json(os.path.join(out_dir, C.MANIFEST_NAME), m)
     _remove_stale(out_dir, set(names) | {C.MANIFEST_NAME})
-    res = {'files': files, 'bands': [got[k][0]['rows'] for k in sorted(got)], 'figures': figs, 'bytes': total, 'manifest': m}
+    res = {'files': files, 'bands': [got[k][0]['rows'] for k in sorted(got)], 'figures': figs, 'bytes': total, 'manifest': m,
+           'hosts': hosts, 'scene': scenes, 'host_change': changes}
     return res, recs
 
 
@@ -1416,7 +1486,7 @@ The unit tests check these still match (`tests/seafloor-files.test.mjs`): if
 def cut_fixture(src_dir, out_dir, views=FIXTURE_VIEWS, left_out=None, log=C.default_log) -> dict:
     """A real fixture cut from a build's files (C7): the tiles around the test
     views, one named water tile left out on purpose, packed into the source's
-    band rows; 3 MB or less; its README records the SHA-256 of every file it
+    band rows; 3.5 MB or less; its README records the SHA-256 of every file it
     was cut from."""
     m = read_manifest(src_dir)
     if 'fixture' in m and m['fixture']['kind'] != 'example':

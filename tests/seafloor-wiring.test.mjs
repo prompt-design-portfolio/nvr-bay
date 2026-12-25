@@ -34,9 +34,10 @@ const FORECAST_ON = piece('const forecastOn = ', ';\n');
 const SEAFLOOR = piece("const seafloor = highOnly('seafloor', ", ";\n");
 
 // The seafloor as map.js makes it, on a stand-in page: the map, the tier,
-// the page's address and the forecast (fc.active()).
+// the page's address and the forecast (fc.drawn(): a layer is on and a
+// colour has been drawn since the forecast came on).
 function page({ on = true } = {}) {
-  const m = fakeStyle(ORDER), fc = { id: null, active: () => fc.id }, imports = [];
+  const m = fakeStyle(ORDER), fc = { id: null, colour: false, active: () => fc.id, drawn: () => !!fc.id && fc.colour }, imports = [];
   const changes = new Set();
   const QUALITY = { on: f => f === 'seafloor' && on, onChange: f => changes.add(f), settled: () => Promise.resolve(), set(v) { on = v; for (const f of changes) f(); } };
   // import('./seafloor.js') is the real module, counted.
@@ -52,14 +53,15 @@ function page({ on = true } = {}) {
 async function withGlobals(run, { reduced = false } = {}) {
   const was = Object.fromEntries(['fetch', 'pmtiles', 'maplibregl', 'matchMedia'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   const asked = { fetch: [], open: [], protocol: [] };
+  class FetchSource { constructor(url) { this.url = url; } }
   class PMTiles {
-    constructor(url) { asked.open.push(url); }
+    constructor(src) { asked.open.push(src.url); asked.noStore = [...(asked.noStore || []), src.chromeWindowsNoCache === true]; }
     async getHeader() { return { tileType: 4 }; }
     async getZxy() { return undefined; }
   }
   const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   set('fetch', async (url, init) => { asked.fetch.push([url, init]); return { ok: true, status: 200, json: async () => example() }; });
-  set('pmtiles', { PMTiles });
+  set('pmtiles', { PMTiles, FetchSource });
   set('maplibregl', { addProtocol: (name, fn) => asked.protocol.push(name) });
   set('matchMedia', q => ({ matches: reduced && q === '(prefers-reduced-motion: reduce)' }));
   try { await run(asked); } finally {
@@ -82,7 +84,7 @@ test('Standard (or no seafloor flag): its code is never loaded, and it answers a
     await load(p, 'chart');
     p.seafloor.forecast(); p.m.fire('idle'); await tick();
     assert.deepEqual(p.imports, []);
-    assert.deepEqual(asked, { fetch: [], open: [], protocol: [] });
+    assert.deepEqual(asked, { fetch: [], open: [], protocol: [] }, 'nothing fetched, opened or registered');
     assert.deepEqual(p.seafloor.state(), { want: false, base: 'chart', state: 'off' });
     assert.equal(p.m.getLayer('seafloor'), undefined);
   });
@@ -101,6 +103,7 @@ test('High: loaded after the first view, its list fetched afresh from seafloor/ 
     const mf = example();
     assert.deepEqual(asked.fetch, [['https://nvr.test/map/seafloor/seafloor.json', { cache: 'no-cache' }]]);
     assert.deepEqual(asked.open, [`https://nvr.test/map/seafloor/${mf.files[0].name}`]);
+    assert.deepEqual(asked.noStore, [true], 'read past the HTTP cache');
     assert.deepEqual(asked.protocol, ['nvrsea']);
     const ids = p.m.ids();
     assert.deepEqual(ids.slice(ids.indexOf('depth'), ids.indexOf('contour') + 1), ['depth', 'seafloor', 'contour'], ids.join(' '));
@@ -117,16 +120,19 @@ test('a forecast layer coming on dims it to the list\'s share, going off brings 
     const p = page();
     await load(p);
     p.m.loadedSources.add('seafloor'); p.m.fire('sourcedata', { sourceId: 'seafloor', isSourceLoaded: true });
-    // forecast.js: active is set, then barChanged (map.js) tells the seafloor.
+    // forecast.js: the layer is on (barChanged): nothing drawn yet, still full.
     p.fc.id = 'fc-wind'; p.seafloor.forecast();
+    assert.equal(paint(p.m, 'raster-opacity'), 1, 'a forecast not drawn yet leaves it full');
+    // Its first colour is drawn (colourChanged): dimmed to the list's share.
+    p.fc.colour = true; p.seafloor.forecast();
     assert.equal(paint(p.m, 'raster-opacity'), example().under_forecast);
     assert.equal(p.seafloor.state().level, 0.35);
-    p.fc.id = null; p.seafloor.forecast();
+    p.fc.id = null; p.fc.colour = false; p.seafloor.forecast();
     assert.equal(paint(p.m, 'raster-opacity'), 1);
   });
   await withGlobals(async () => {
     const p = page();
-    p.fc.id = 'fc-waves'; p.seafloor.forecast(); // before its code is in: nothing to tell
+    p.fc.id = 'fc-waves'; p.fc.colour = true; p.seafloor.forecast(); // before its code is in: nothing to tell
     await load(p);
     p.m.loadedSources.add('seafloor'); p.m.fire('sourcedata', { sourceId: 'seafloor', isSourceLoaded: true });
     assert.equal(paint(p.m, 'raster-opacity'), 0.35, 'fades in straight to the share');
@@ -165,8 +171,11 @@ test('map.js starts it, passes it each background and each forecast change, and 
   const applyBase = piece('function applyBase(b) {', '\n}\n');
   assert.match(applyBase, /depthShade\.applyBase\(b\); shore\.applyBase\(b\); seafloor\.applyBase\(b\);/);
   // forecast.js calls barChanged once a layer is on and once it is off
-  // (setLayer), each time after `active` is set, so fc.active() is current.
+  // (setLayer), each time after `active` is set, and colourChanged when its
+  // first colour is drawn (show), so fc.drawn() is current each time.
   assert.match(JS, /barChanged: \(\) => \{ seafloor\.forecast\(\);/);
+  assert.match(JS, /colourChanged: \(\) => seafloor\.forecast\(\)/);
+  assert.match(JS, /const forecastOn = \(\) => !!fc\.drawn\?\.\(\);/);
   const FC = fs.readFileSync(path.join(ROOT, 'site/map/forecast.js'), 'utf8');
   const s = FC.indexOf('async function setLayer(id, on) {'), e = FC.indexOf('\n  function ', s + 1);
   assert.ok(s >= 0 && e > s, 'forecast.js has setLayer');
@@ -179,6 +188,15 @@ test('map.js starts it, passes it each background and each forecast change, and 
     return true;
   };
   assert.ok(inOrder(onBranch, 'active = id;', 'deps.barChanged?.();', 'await loadMeta()'), 'on: active is set, then barChanged, before the forecast loads');
-  assert.ok(inOrder(offBranch, 'active = null;', 'deps.barChanged?.();'), 'off: active is cleared, then barChanged');
+  assert.ok(inOrder(offBranch, 'active = null;', 'colourDrawn = false;', 'deps.barChanged?.();'), 'off: active and the drawn colour cleared, then barChanged');
+  const sh = FC.indexOf('async function show() {'), she = FC.indexOf('\n  }\n', sh);
+  assert.ok(inOrder(FC.slice(sh, she), 'cur = fr;', 'colourDrawn = true; deps.colourChanged?.();'), 'show: the first frame drawn sets it, then colourChanged');
+  assert.match(FC, /drawn: \(\) => !!active && colourDrawn/);
+  // A layer that cannot be drawn this run (its list failed, or not ok) clears it.
+  // A layer that cannot be drawn this run (not ok) clears it. A list that fails
+  // does not: no colour of this folder can have been drawn, and a stale call's
+  // failure (after a group switch) must not brighten the new group's colour.
+  assert.ok(onBranch.includes('if (!l?.ok) { undrawn();'), 'on: a layer that cannot be drawn clears the drawn colour');
+  assert.ok(!/catch \{[^}]*undrawn\(\)/.test(onBranch), 'a failed list leaves the flag alone');
   assert.match(JS, /window\.nvrQuality = \{[^\n]*seafloor: \(\) => seafloor\.state\(\)/);
 });

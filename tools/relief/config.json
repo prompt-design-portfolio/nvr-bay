@@ -74,7 +74,11 @@
    "interleave_blur_m": 20.0,
    "interleave_share": [0.04, 0.08],
    "interleave_density": [0.01, 0.03],
-   "measured_cut": 1.0
+   "measured_cut": 1.0,
+   "partial": {
+    "sigma_m": 40.0,
+    "tau_m": 0.07
+   }
   }
  },
  "colour": {

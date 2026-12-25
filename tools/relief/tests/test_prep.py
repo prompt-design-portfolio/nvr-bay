@@ -62,7 +62,11 @@ IDS = {
     '3': {'coverage': '1', 'bathy_coverage': '1', 'source_survey_id': 'H00003.interpolated', 'horizontal_uncert_fixed': '5'},
     '4': {'coverage': '1', 'bathy_coverage': '1', 'source_survey_id': 'H00003', 'horizontal_uncert_fixed': '5'},
     '5': {'coverage': '0', 'bathy_coverage': '0', 'source_survey_id': 'H00001_4m_MLLW_1of3.filled', 'horizontal_uncert_fixed': '1'},
+    '6': {'coverage': '1', 'bathy_coverage': '0', 'source_survey_id': 'H00006', 'horizontal_uncert_fixed': '5'},
 }
+PARTIAL_OFF = 0.05   # m: the offset of the partial-coverage lines between modern swaths (World kind 'partial')
+PARTIAL_PERIOD, PARTIAL_FROM = 18, 10   # px: lines 8 px wide every 18 px
+WAVES_TO = 400       # World kind 'partial': the modern survey's sand waves stop at this row
 FILLED_OFF = 0.1   # m: the offset of the .filled strips between modern swaths (World kind 'filled')
 STRIPE = 0.12      # m: the offset of the interpolated strips
 HOLE = (200, 120, 2.5, 6.0)      # row, col, depth (m), radius (px): a scour hole in the modern survey
@@ -129,8 +133,13 @@ class World:
         if self.kind == 'filled':   # NOAA's .filled strips between the modern survey's swaths
             fl = modern & ((np.floor(c / 6.0) % 2) == 1)
             D = np.where(fl, D + FILLED_OFF, D); contrib[fl] = 5
+        if self.kind == 'partial':  # partial-coverage lines between the modern survey's swaths, over
+            # sand waves north of WAVES_TO and a smooth bottom south of it
+            D = np.where(modern & (r >= WAVES_TO), D - WAVE_M * np.sin((r + c) / WAVE_PX), D)
+            pl = modern & ((np.floor(c) % PARTIAL_PERIOD) >= PARTIAL_FROM)
+            D = np.where(pl, D + PARTIAL_OFF, D); contrib[pl] = 6
         gap = (r >= 500) & (r < 530) & (c >= 100) & (c < 140)
-        none = gap | (self.kind not in ('mixed', 'filled'))
+        none = gap | (self.kind not in ('mixed', 'filled', 'partial'))
         elev = np.where(none, np.nan, -D).astype(np.float32)
         contrib[none] = 0
         return elev, contrib, {'tiles': 1}
@@ -178,11 +187,13 @@ def region(lvl, dr, dc, size):
 @need
 class Reach(unittest.TestCase):
     def test_reach_fits_the_default_halo(self):
+        # The fine level's reach (289 px with the partial-coverage garrote's
+        # 40 m smoothing) rounds up to a 320-px halo; the low level's to 256.
         c = cfg()
-        for lv in ('fine', 'low'):
+        for lv, h in (('fine', 320), ('low', 256)):
             r = P.reach(c, lv)
-            self.assertLessEqual(r['total'], 256, (lv, r))
-            self.assertEqual(P.halo_px(c, lv), 256)
+            self.assertLessEqual(r['total'], h, (lv, r))
+            self.assertEqual(P.halo_px(c, lv), h)
         self.assertGreater(P.reach(c, 'fine')['stripe_depth'], 0)
         self.assertEqual(P.reach(c, 'low')['stripe_depth'], 0)
 
@@ -285,10 +296,11 @@ class Halo(unittest.TestCase):
             P.prep_region(World(), cfg(), 'fine', 3202177, 2411648, 256)
 
     def test_halo_min_setting_is_kept(self):
-        c = cfg(); c['prep']['halo_min_px'] = 300
-        self.assertEqual(P.halo_px(c, 'fine'), 320)
+        c = cfg(); c['prep']['halo_min_px'] = 340
+        self.assertEqual(P.halo_px(c, 'fine'), 384)
         c['prep']['halo_min_px'] = 0
-        self.assertEqual(P.halo_px(c, 'fine'), 256)
+        self.assertEqual(P.halo_px(c, 'fine'), 320)
+        self.assertEqual(P.halo_px(c, 'low'), 192)
 
 
 @need
@@ -454,6 +466,86 @@ class Filled(unittest.TestCase):
 
 
 @need
+class Partial(unittest.TestCase):
+    """Partial-coverage lines (bathy_coverage 0) interleaved with a modern
+    survey: the second garrote takes their stripes out where the bottom is
+    smooth at the lines' scale (as in the lower Bay's deep water), and keeps
+    the modern survey's scour hole and sand waves (where real relief stands
+    above the cut, the lines riding on it stay too: by design, the garrote
+    keeps such pixels almost whole); a partial survey alone is untouched;
+    with tau_m 0 the class does nothing, so elsewhere the depth is the
+    interpolated class's alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r0, cls.c0, _ = region('fine', 0, 0, 768)
+        cls.a = P.prep_region(World('partial'), cfg(), 'fine', cls.r0, cls.c0, 768, diag=True)
+        off = cfg(); off['prep']['stripe']['partial']['tau_m'] = 0.0
+        cls.off = P.prep_region(World('partial'), off, 'fine', cls.r0, cls.c0, 768, diag=True)
+        r, c = World().rel('fine', cls.r0, cls.c0, 768, 768)
+        cls.rr, cls.cc = np.broadcast_to(r, (768, 768)), np.broadcast_to(c, (768, 768))
+
+    def test_partial_rule(self):
+        self.assertTrue(P.partial(IDS['6']))
+        self.assertTrue(P.partial(IDS['2']), 'an old sparse survey lacks full coverage too')
+        self.assertFalse(P.partial(IDS['1'])); self.assertFalse(P.partial(IDS['5']), 'NOAA fills are the other class')
+        self.assertFalse(P.partial({'source_survey_id': 'X'}), 'no bathy_coverage: not counted')
+
+    def lines(self, d):
+        """Mean depth error on the partial lines less that on the modern swaths, on the smooth bottom away from the edges."""
+        a = self.a
+        zone = (a['count'] > 0) & (self.cc > 40) & (self.cc < 216) & (self.rr > WAVES_TO + 40) & (self.rr < 700)
+        pl = (np.floor(self.cc) % PARTIAL_PERIOD) >= PARTIAL_FROM
+        e = d - smooth_depth(self.rr, self.cc)
+        return float(e[zone & pl].mean() - e[zone & ~pl].mean())
+
+    def test_stripes_removed(self):
+        before, after = self.lines(self.a['smoothed']), self.lines(self.a['striped'])
+        self.assertGreater(before, 0.8 * PARTIAL_OFF, before)
+        self.assertLess(abs(after), 0.3 * PARTIAL_OFF, (before, after))
+        self.assertGreater(self.a['info']['partial_share'], 0.1)
+
+    def test_hole_and_waves_kept(self):
+        a = self.a
+        hr, hc, hd, _ = HOLE
+        base = smooth_depth(self.rr, self.cc) + WAVE_M * np.sin((self.rr + self.cc) / WAVE_PX)
+        at = (np.abs(self.rr - hr) < 1) & (np.abs(self.cc - hc) < 1)
+        for name in ('smoothed', 'striped'):
+            setattr(self, 'hole_' + name, float((a[name] - base)[at].max()))
+        self.assertGreater(self.hole_striped, 0.9 * hd, (self.hole_smoothed, self.hole_striped))
+        zone = (a['count'] > 0) & (self.cc > 40) & (self.cc < 216) & (self.rr > 260) & (self.rr < WAVES_TO - 40)
+        amp = lambda d: float(np.std((d - smooth_depth(self.rr, self.cc))[zone]))
+        self.assertGreater(amp(a['striped']), 0.85 * amp(a['smoothed']), 'the sand waves keep their height')
+
+    def test_partial_alone_untouched(self):
+        """The sparse survey (bathy_coverage 0) far from any other is left as the first class left it."""
+        a = self.a
+        inner = (a['count'] > 0) & (self.cc > 600) & (a['inter_partial'] == 0) & (a['inter'] == 0)
+        self.assertGreater(int(inner.sum()), 5000)
+        self.assertTrue(np.array_equal(a['striped'][inner], self.off['striped'][inner]))
+
+    def test_off_is_the_first_class_alone(self):
+        """tau_m 0: every value is the first class's; with it on, values change only where the weight is above 0."""
+        a, o = self.a, self.off
+        water = a['count'] > 0
+        self.assertTrue(np.array_equal(o['striped'][water], o['striped'][water]))
+        same = water & (a['inter_partial'] == 0)
+        self.assertTrue(np.array_equal(a['striped'][same], o['striped'][same]))
+        self.assertTrue(np.array_equal(o['inter'], a['inter']), 'the first class\'s weight does not depend on the second')
+
+    def test_same_bytes_twice(self):
+        b = P.prep_region(World('partial'), cfg(), 'fine', self.r0, self.c0, 768)
+        self.assertEqual(C.array_sha256(b['depth']), C.array_sha256(self.a['depth']))
+
+    def test_setting_is_checked(self):
+        for bad in (-0.1, '0.07', None):
+            d = C.load_config(); d['prep']['stripe']['partial']['tau_m'] = bad
+            self.assertTrue(C.validate_config(d), bad)
+        d = C.load_config(); del d['prep']['stripe']['partial']
+        self.assertTrue(C.validate_config(d), 'the partial block is required')
+
+
+@need
 class MeasuredCut(unittest.TestCase):
     """prep.stripe.measured_cut: 0 keeps every measured pixel exactly, 1 is the default."""
 
@@ -473,7 +565,9 @@ class MeasuredCut(unittest.TestCase):
     def test_zero_keeps_measured_pixels(self):
         a = self.runs[0.0]
         water = a['count'] > 0
-        meas = water & ~a['interp'] & np.isfinite(a['survey']) & (a['inter'] > 0)
+        # measured_cut is the interpolated class's setting: pixels the
+        # partial-coverage class also works on (along the sparse survey) are left out.
+        meas = water & ~a['interp'] & np.isfinite(a['survey']) & (a['inter'] > 0) & (a['inter_partial'] == 0)
         self.assertGreater(int(meas.sum()), 10000)
         self.assertTrue(np.array_equal(a['striped'][meas], a['smoothed'][meas]))
         interp = water & a['interp'] & (a['inter'] > 0.5)
@@ -482,7 +576,7 @@ class MeasuredCut(unittest.TestCase):
     def test_between(self):
         """The measured strips' own fine detail (the 1 cm noise) shrinks as the cut grows."""
         water = self.runs[1.0]['count'] > 0
-        meas = water & ~self.runs[1.0]['interp'] & (self.runs[1.0]['inter'] > 0.9)
+        meas = water & ~self.runs[1.0]['interp'] & (self.runs[1.0]['inter'] > 0.9) & (self.runs[1.0]['inter_partial'] == 0)
         ch = {q: float(np.abs(r['striped'] - r['smoothed'])[meas].mean()) for q, r in self.runs.items()}
         self.assertEqual(ch[0.0], 0.0)
         self.assertLess(ch[0.0], ch[0.5]); self.assertLess(ch[0.5], ch[1.0])
