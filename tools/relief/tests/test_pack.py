@@ -662,7 +662,10 @@ class Step(unittest.TestCase):
         """The join folder renders the low level only, and its run/hosts.json knows
         only its own machine. Each shard.json carries its machines (shaped as
         build.json's hosts) and its level's scene summary, and the join puts them
-        in build.json: every machine with its processor, and scene.fine not null."""
+        in build.json: every machine with its processor, and scene.fine not null.
+        A machine that did units in a shard but never rendered there is not in
+        that shard's run/hosts.json (the runner notes a machine before it renders):
+        its processor comes from a shard that knows it, whichever shard is first."""
         tiles = some_tiles()
         cfg = C.load_config()
         cfg['pack']['bands'] = [[388, 393], [394, 396], [397, 399]]
@@ -675,11 +678,13 @@ class Step(unittest.TestCase):
                 w = os.path.join(d, f's{i}')
                 passed = self.work_with_records(w, tiles, cfg)
                 os.remove(os.path.join(w, C.scene_path('low')))   # a shard renders the fine level only
-                C.write_json(os.path.join(w, C.HOSTS_FILE), {'format': 1, 'hosts': {'a' * 16: fp('test CPU', 'f'),
-                                                                                    'b' * 16: fp('shard CPU', 'e')}, 'host_change': []})
+                # Machine b did units in both shards but rendered in the second only: the first does not know its processor.
+                known = {'a' * 16: fp('test CPU', 'f'), **({'b' * 16: fp('shard CPU', 'e')} if i else {})}
+                C.write_json(os.path.join(w, C.HOSTS_FILE), {'format': 1, 'hosts': known, 'host_change': []})
                 P.pack(C.step_context(make_ctx(w, cfg=cfg, rows=rows), 'pack'), passed)
                 sh = read_json(os.path.join(w, C.OUT_SEAFLOOR, 'shard.json'))
-                self.assertEqual(sh.get('hosts'), [host('a', 'test CPU', 'f', 2), host('b', 'shard CPU', 'e', 3)])
+                b = host('b', 'shard CPU', 'e', 3) if i else {'id': 'b' * 16, 'cpu': None, 'flags_sha256': None, 'units': 3}
+                self.assertEqual(sh.get('hosts'), [host('a', 'test CPU', 'f', 2), b])
                 self.assertEqual(sh.get('scene'), {'fine': fine})
                 shards.append(os.path.join(w, C.OUT_SEAFLOOR))
             j = os.path.join(d, 'join')
@@ -702,11 +707,104 @@ class Step(unittest.TestCase):
             P.publish(make_ctx(j, cfg=cfg, repo=repo))
             pub = read_json(os.path.join(repo, 'tools', 'relief', 'build.json'))
             self.assertEqual((pub['hosts'], pub['scene']), (bld['hosts'], bld['scene']))
+            # The shards named in the other order: the same build.json.
+            first = read_bytes(jctx.path(C.OUT_BUILD))
+            P.join(jctx, shards[::-1])
+            self.assertEqual(read_bytes(jctx.path(C.OUT_BUILD)), first)
             # Shards that give the fine scene differently: no figure is chosen between them.
             sj = os.path.join(shards[1], 'shard.json')
             rec = read_json(sj); rec['scene']['fine']['l_max_m'] = 2999.0; C.write_json(sj, rec)
             P.join(jctx, shards)
             self.assertIsNone(read_json(jctx.path(C.OUT_BUILD))['scene']['fine'])
+
+    def test_a_scene_another_build_left_in_a_shard_folder_is_not_in_its_shard_json(self):
+        """A shard builds the fine level only (C.SHARD_LEVELS): a scene/low.json an
+        earlier pilot or whole build left in its folder is not carried. verify packs
+        the shard again in a scratch folder that holds only what the shard's own
+        units made, so the shard.json made there must be the same."""
+        tiles = some_tiles()
+        cfg = C.load_config()
+        cfg['pack']['bands'] = [[388, 393], [394, 396], [397, 399]]
+        with tempfile.TemporaryDirectory() as d:
+            w = os.path.join(d, 'shard')
+            passed = self.work_with_records(w, tiles, cfg)   # scene/fine.json, and scene/low.json as another build left it
+            ctx = make_ctx(w, cfg=cfg, rows=(388, 396))
+            P.pack(C.step_context(ctx, 'pack'), passed)
+            sj = os.path.join(w, C.OUT_SEAFLOOR, 'shard.json')
+            first = read_bytes(sj)
+            self.assertEqual(sorted(read_json(sj)['scene']), ['fine'])
+            os.remove(os.path.join(w, C.scene_path('low')))   # as the scratch folder of verify's pack has it
+            P.pack(C.step_context(ctx, 'pack'), passed)
+            self.assertEqual(read_bytes(sj), first, 'packed again without it: the same shard.json')
+
+    def test_a_fine_scene_left_in_the_join_folder_is_not_the_joined_builds(self):
+        """The join folder builds the low level only: build.json's fine scene is the
+        shards', even when a scene/fine.json an earlier pilot left there says
+        otherwise. verify joins again in a scratch folder that holds only what the
+        top file's units made (no scene/fine.json): the same build.json."""
+        tiles = some_tiles()
+        cfg = C.load_config()
+        cfg['pack']['bands'] = [[388, 393], [394, 396], [397, 399]]
+        with tempfile.TemporaryDirectory() as d:
+            shards = []
+            for i, rows in enumerate(((388, 396), (397, 399))):
+                w = os.path.join(d, f's{i}')
+                P.pack(C.step_context(make_ctx(w, cfg=cfg, rows=rows), 'pack'), self.work_with_records(w, tiles, cfg))
+                shards.append(os.path.join(w, C.OUT_SEAFLOOR))
+            j = os.path.join(d, 'join')
+            self.work_with_records(j, {t: b for t, b in tiles.items() if t[0] <= 11}, cfg)
+            stale = read_json(os.path.join(j, C.scene_path('fine'))); stale['l_max_m'] = 1234.0
+            C.write_json(os.path.join(j, C.scene_path('fine')), stale)
+            jctx = make_ctx(j, cfg=cfg)
+            P.join(jctx, shards)
+            first = read_bytes(jctx.path(C.OUT_BUILD))
+            self.assertEqual(json.loads(first)['scene']['fine']['l_max_m'], 3000.0, 'the shards\' fine scene')
+            self.assertEqual(json.loads(first)['scene']['low']['l_max_m'], 3000.0, 'the join folder\'s own low scene')
+            os.remove(os.path.join(j, C.scene_path('fine')))   # as verify's scratch folder has it
+            P.join(jctx, shards)
+            self.assertEqual(read_bytes(jctx.path(C.OUT_BUILD)), first, 'joined again without it: the same build.json')
+
+    def test_a_host_change_accepted_in_a_shard_is_in_the_joined_build_json(self):
+        """A machine accepted with --accept-host-change is recorded in the
+        run/hosts.json of the folder it rendered in. A shard's shard.json carries
+        that list (`host_change`), and the joined build.json holds the join
+        folder's and every shard's, each once, in the same order whatever the
+        order the shards are named in."""
+        tiles = some_tiles()
+        cfg = C.load_config()
+        cfg['pack']['bands'] = [[388, 393], [394, 396], [397, 399]]
+        fp = lambda cpu, f, probe: {'cpu': cpu, 'flags_sha256': f * 64, 'machine': 'x86_64', 'probe': probe}
+        change = lambda h, unit: {'id': h * 16, 'cpu': f'{h} CPU', 'against': ['a' * 16], 'probe_units': [unit], 'differing': [unit]}
+        in_shard, in_join = change('b', 'fine/13-1-1'), change('c', 'low/10-1-1')
+        with tempfile.TemporaryDirectory() as d:
+            shards, passed = [], []
+            for i, rows in enumerate(((388, 396), (397, 399))):
+                w = os.path.join(d, f's{i}')
+                passed.append(self.work_with_records(w, tiles, cfg))
+                C.write_json(os.path.join(w, C.HOSTS_FILE), {
+                    'format': 1, 'hosts': {'a' * 16: fp('a CPU', 'f', 'first machine'), 'b' * 16: fp('b CPU', 'e', 'accepted')},
+                    'host_change': [in_shard] if i == 0 else []})
+                P.pack(C.step_context(make_ctx(w, cfg=cfg, rows=rows), 'pack'), passed[i])
+                self.assertEqual(read_json(os.path.join(w, C.OUT_SEAFLOOR, 'shard.json')).get('host_change'), [in_shard] if i == 0 else [])
+                shards.append(os.path.join(w, C.OUT_SEAFLOOR))
+            j = os.path.join(d, 'join')
+            self.work_with_records(j, {t: b for t, b in tiles.items() if t[0] <= 11}, cfg)
+            C.write_json(os.path.join(j, C.HOSTS_FILE), {'format': 1, 'hosts': {'c' * 16: fp('c CPU', 'd', 'accepted')},
+                                                         'host_change': [in_join]})
+            jctx = make_ctx(j, cfg=cfg)
+            P.join(jctx, shards)
+            first = read_bytes(jctx.path(C.OUT_BUILD))
+            self.assertEqual(json.loads(first).get('host_change'), sorted([in_shard, in_join], key=C.canonical_json))
+            self.assertTrue(P.pack_again(jctx)['same'], 'joined again: the same build.json')
+            P.join(jctx, shards[::-1])
+            self.assertEqual(read_bytes(jctx.path(C.OUT_BUILD)), first, 'the shards named in the other order: the same build.json')
+            # With no machine accepted anywhere, build.json has no host_change, as a whole build's.
+            for w in [j, os.path.join(d, 's0'), os.path.join(d, 's1')]:
+                rec = read_json(os.path.join(w, C.HOSTS_FILE)); rec['host_change'] = []; C.write_json(os.path.join(w, C.HOSTS_FILE), rec)
+            for i, rows in enumerate(((388, 396), (397, 399))):
+                P.pack(C.step_context(make_ctx(os.path.join(d, f's{i}'), cfg=cfg, rows=rows), 'pack'), passed[i])
+            P.join(jctx, shards)
+            self.assertNotIn('host_change', read_json(jctx.path(C.OUT_BUILD)))
 
     def test_pack_again_holds_for_a_shard_and_a_joined_build(self):
         """verify packs again: a shard (its shard.json carries the records) and a

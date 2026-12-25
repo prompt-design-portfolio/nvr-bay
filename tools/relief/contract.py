@@ -540,6 +540,11 @@ def build_levels(cfg: dict) -> tuple:
     return ('fine', 'low') if cfg['low_zoom'] == 'render' else ('fine',)
 
 
+# The levels a shard (--rows) builds; the top file's folder (--top) builds the others. A joined
+# build's scene for these levels is the shards', whatever scene file the join folder holds.
+SHARD_LEVELS = ('fine',)
+
+
 def load_grid(work: str, lvl) -> dict:
     with open(os.path.join(work, grid_path(lvl)), encoding='utf-8') as f: return json.load(f)
 

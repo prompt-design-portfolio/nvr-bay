@@ -238,7 +238,7 @@ class Plan:
         box = sel.area(box)   # a local pilot works over its own area only
         self.cfg, self.box, self.grids, self.sel = cfg, box, grids, sel
         levels = C.build_levels(cfg)
-        self.levels = ('fine',) if sel.kind == 'shard' else ('low',) if sel.kind == 'top' else levels
+        self.levels = C.SHARD_LEVELS if sel.kind == 'shard' else ('low',) if sel.kind == 'top' else levels
         need = {}
         picked = set()
 
@@ -1262,7 +1262,7 @@ class Runner:
         for rel, h in sorted(rec['outputs'].items()):
             p = os.path.join(self.work, rel)
             if not os.path.isfile(p): return None, f'{rel} is gone since the join: run join again'
-            if rel != C.OUT_BUILD and _file_hash(p) != h:   # verify adds its result to build.json
+            if _file_hash(p) != h:   # out/build.json too: verify writes its result in run/verify.json, not there
                 return None, f'{rel} changed since the join: run join again'
         return rec, None
 
@@ -1659,7 +1659,8 @@ def cmd_inputs(args, cfg, func):
 def cmd_verify(args, cfg):
     """Make parts of a finished build again on the machine that made them and compare
     every byte (C10). It passes only when every planned check ran and none differed;
-    the result goes into run/verify.json and the build's out/build.json."""
+    the result goes into run/verify.json, with the build it checked, for publish to
+    copy into build.json (out/build.json stays as pack or the join wrote it)."""
     run = Runner(args, cfg)
     if not os.path.isdir(run.work): raise C.BuildStop(C.EXIT_MISSING, f'there is no work folder at {run.work}: build first')
     run.take_folder()
@@ -1765,14 +1766,14 @@ def cmd_verify(args, cfg):
         res['compared'] = sum(1 for r in units if r['result'] in ('same', 'different'))
         res['other_machines'] = sorted(h for h in others if h)
         res['passed'] = bool(res['compared']) and not bad and not skipped and not res['not_run']
-        recorded = run.sel.kind != 'shard'   # a shard has no out/build.json: the join's has the verify of its own folder
+        recorded = run.sel.kind != 'shard'   # a shard has no build to name: a joined build's verify is the join folder's
         if recorded:   # pack.record_verify writes run/verify.json with the build it checked, which publish looks for
             msg = run.call(run.call_request('pack', 'record_verify', {'result': res}, roots=[run.work, run.tmpdir]),
                            ('verify', 'all'))[1]
             run.result(('verify', 'all'), msg)
         else:          # a shard's own record: it names no build, and a shard is never published
             C.write_json(os.path.join(run.work, C.VERIFY_FILE), res)
-        where = f'all in {os.path.join(run.work, C.VERIFY_FILE)}' + (f' and {C.OUT_BUILD}' if recorded else '')
+        where = f'all in {os.path.join(run.work, C.VERIFY_FILE)}' + (', for publish to copy into build.json' if recorded else '')
         same = sum(1 for r in units if r['result'] == 'same')
         if bad:
             raise C.BuildStop(C.EXIT_CHECK, f'verify failed: {len(bad)} units gave different bytes when made again, such as '

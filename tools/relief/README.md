@@ -668,8 +668,8 @@ and `settings`. The About page names every CC BY provider in it.
 `settings`, `code` (SHA-256 of every `tools/relief` file in `C.STEPS`, plus
 `contract.py` and `build-relief.py`), `versions`, `hosts` (`id`, `cpu`,
 `flags_sha256`, `units`, sorted by id; in a joined build, the machines only
-a shard knows come from its `shard.json`), `scene` (per level; in a joined
-build, the fine level's comes from the shards), `prep`
+a shard knows come from a `shard.json` that gives their processor), `scene`
+(per level; in a joined build, the fine level's comes from the shards), `prep`
 (`halo_px` per level; no measured figure such as peak memory, which differs
 from run to run: it stays in the prep records' `info` and the log), `counts`,
 `bytes` (per zoom, per file),
@@ -677,7 +677,8 @@ from run to run: it stays in the prep records' `info` and the log), `counts`,
 colours at alpha 255, sRGB), `checks` (`gold_px`, `grey_px`,
 `alpha_mismatch_px`: all 0; `read_back`; `windows_agree`; `seams`), `verify`
 (null until `verify` runs), `files`. When a new machine was accepted with
-`--accept-host-change`, a `host_change` list records it.
+`--accept-host-change`, a `host_change` list records it (in a joined build,
+the join folder's and every shard's, each once, sorted).
 
 **Publish** (`pack.publish(ctx)`, the `publish` command): copy the archives
 into `site/map/seafloor/` first, then `seafloor.json`, then remove the files
@@ -694,14 +695,24 @@ code and `sources.json`'s credits are the join folder's, so they must hold
 for every band. A result recorded in `build.json` names a shard by its rows
 and the hash of its `shard.json`, never by its folder. A shard's
 `shard.json` also carries what only its own folder holds: `hosts`, its
-machines from its `run/hosts.json` (shaped as `build.json`'s `hosts`), and
-`scene`, the summary of each level it has a `scene/<level>.json` for (the
-fine level). The join puts them in `build.json`: every machine's `cpu` and
-`flags_sha256` (the join folder's own `run/hosts.json` first; the units are
-counted over every record, as before), and each level the join folder has
-no scene for from the shards, or null where they differ. Fixed for the next
-build: the 25 Dec 2026 build's shards carried neither, so its `build.json`
-gives the processor only for the joining machine, and `scene.fine` is null.
+machines from its `run/hosts.json` (shaped as `build.json`'s `hosts`);
+`scene`, the summary of the level a shard builds (`C.SHARD_LEVELS`, the fine
+level) from its `scene/fine.json` (a `scene/low.json` another build left in
+the folder is not carried: verify packs the shard again where there is
+none); and `host_change`, the machines accepted there with
+`--accept-host-change` (its `run/hosts.json`'s list, `[]` if none). The join
+puts them in `build.json`. Each machine's `cpu` and `flags_sha256` come from
+the join folder's own `run/hosts.json`, else from any shard that gives them
+(a machine that did units in a shard but never rendered there is not in that
+shard's `run/hosts.json`, so that `shard.json` gives it `cpu` null); the units
+are counted over every record, as before. The fine level's scene is the
+shards' (null where they differ), never a `scene/fine.json` left in the join
+folder, by a pilot there say, since verify joins again where there is none;
+the low level's is the join folder's. The host changes are the join folder's
+and every shard's, each once and sorted, so the order the shards are named in
+changes nothing. Fixed for the next build: the 25 Dec 2026 build's shards
+carried none of these, so its `build.json` gives the processor only for the
+joining machine, `scene.fine` is null, and no shard's host change is in it.
 
 **Stub and fixture** (`pack.py --stub`, `pack.py fixture`): the stub is made
 from `site/map/depth.pmtiles` (depth through the ramp, no light, z12 scaled up
@@ -1118,7 +1129,8 @@ again. On a shared machine, a pilot can run on a copy with 2 threads
   first run renders `verify.probe_blocks` (3) finished blocks again; if any
   differs it stops (exit 1). Carry on only on the same machine type, or with
   `--accept-host-change`, which is recorded in `run/hosts.json` and
-  `build.json`.
+  `build.json` (a shard's reaches the joined `build.json` through its
+  `shard.json`).
 - Every stop prints one plain line: what happened and what to do. The exit
   codes are in C10.
 
@@ -1202,7 +1214,9 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
   named are removed), then writes `tools/relief/sources.json` and
   `tools/relief/build.json` with verify's result (null, and a line in the
   log, if verify was not run). It refuses a pilot, a shard, a test fixture
-  and staged files that do not match their list.
+  and staged files that do not match their list; for a joined build, any
+  file in `out/` that changed since the join, `out/build.json` too (nothing
+  writes it after the join: run join again).
 
 Then, before anything is committed:
 
@@ -1222,12 +1236,12 @@ Then, before anything is committed:
   tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the six
   test views (`FIXTURE_VIEWS` in `pack.py`), leaves the middle z14 tile of
   the GAP view out on purpose, and must be 3.5 MB or less
-  (`FIXTURE_CAP_BYTES`, 3,500,000; about 2.0 MB est. in `pack.py`). Fixed
-  for the next build: the cut from the 25 Dec 2026 build measured 3,114,412
-  bytes, over the 3,000,000 cap that build's code had, so none was
-  committed; the cap is part of the code the build records, so it was
-  raised for the next build, not for that one. The browser tests then use
-  the newest cut instead of the stub.
+  (`FIXTURE_CAP_BYTES`, 3,500,000). Fixed for the next build: the cut from
+  the 25 Dec 2026 build measured 3,114,412 bytes (Stage 1's estimate in
+  `pack.py`, about 2.0 MB, was low), over the 3,000,000 cap that build's code
+  had, so none was committed; the cap is part of the code the build records,
+  so it was raised for the next build, not for that one. The browser tests
+  then use the newest cut instead of the stub.
 - In the top `README.md`: take out "Not built yet" in the `seafloor` row,
   give the real sizes, and measure the data cost at the five views.
 - Commit the files by name: `site/map/seafloor/seafloor.json`, each archive

@@ -1155,10 +1155,21 @@ class Runner(unittest.TestCase):
         # build it checked, so publish records it in build.json (it was once written again without it).
         r = self.run_cmd('verify', work=top, config=config)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f'all in {os.path.join(top, C.VERIFY_FILE)}, for publish to copy into build.json)', r.stderr)
         v = load(top, C.VERIFY_FILE)
         self.assertEqual(v['pack'], {'unit': 'all', 'step': 'join', 'result': 'same'})
         self.assertEqual(v['build'], built(top))
         self.assertIsNone(load(top, C.OUT_BUILD)['verify'], 'out/build.json stays as the join wrote it')
+        # So out/build.json is checked against the join's record like every other file: publish refuses a changed one.
+        bp = os.path.join(top, C.OUT_BUILD)
+        with open(bp, 'rb') as f: kept = f.read()
+        with open(bp, 'ab') as f: f.write(b' ')
+        refused = os.path.join(self.tmp.name, f'refused-join-{self.n}'); os.makedirs(refused)
+        r = self.run_cmd('publish', work=top, config=config, env={'RELIEF_TEST_PUBLISH': refused})
+        self.assertEqual(r.returncode, C.EXIT_MISSING, r.stderr)
+        self.assertIn(f'{C.OUT_BUILD} changed since the join', r.stderr)
+        self.assertEqual(os.listdir(refused), [])
+        with open(bp, 'wb') as f: f.write(kept)
         # A shard's verify keeps its own result there: a shard has no build to name and is never published.
         r = self.run_cmd('verify', work=wa, config=config)
         self.assertEqual(r.returncode, 0, r.stderr)
