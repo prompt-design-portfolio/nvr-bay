@@ -309,7 +309,19 @@ test('High fixed in the address and too slow: half as many, then still arrows af
     await page.evaluate(v => window.nvrJump(v.center, v.zoom + 1), POTOMAC);
     await page.waitForFunction(n => window.nvrForecastStats.get().fades > n, fades, { timeout: 5000 });
     await page.waitForTimeout(1500);
-    f0 = (await stats(page)).frames; a0 = await page.evaluate(() => window.__asks);
+    // The layer's own asks are counted from here, as before. The zoom also
+    // brings new map tiles (on High the seafloor's too, which a slow machine
+    // can still be loading and fading in here), and each one drawn is a
+    // frame: the frames are counted once the map has gone quiet, within a
+    // limit that a fade redrawing for ever would not meet.
+    a0 = await page.evaluate(() => window.__asks);
+    const quietBy = 8000, t0 = Date.now();
+    for (let last = -1, since = Date.now(); Date.now() - t0 < quietBy; await page.waitForTimeout(50)) {
+      const n = (await stats(page)).frames;
+      if (n !== last) { last = n; since = Date.now(); } else if (Date.now() - since >= 400) break;
+    }
+    assert.ok(Date.now() - t0 < quietBy, `after the zoom the map goes quiet within ${quietBy} ms`);
+    f0 = (await stats(page)).frames;
     await page.waitForTimeout(1200);
     assert.ok((await stats(page)).frames - f0 <= 2, 'the fade over, the map is not redrawn');
     assert.ok(await page.evaluate(() => window.__asks) - a0 <= 1, 'and the layer asks for no redraws');
