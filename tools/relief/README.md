@@ -11,13 +11,19 @@ does not use them. Stage 2 (this build) must match their recommended look,
 which the owners approved on 24 Dec 2026: option A with the even shore shadow,
 keep 0.55 and floor 0.25.
 
-**State (25 Dec 2026):** the build runs end to end on real data: a quick
-pilot of four blocks at the Bay Bridge, run four times from nothing, made the
-same seafloor files each time. The whole Bay is not built yet, so
-`site/map/seafloor/` does not exist and the map's High tier shows the depth
-shading as before (it asks for `seafloor/seafloor.json`, finds none and
-stops quietly). The browser tests run on the stub fixture; no real fixture
-is cut yet.
+**State (25 Dec 2026):** the whole Bay is built (build `65d70d7183b579ea`,
+`tools/relief/build.json`) and published in `site/map/seafloor/`: 120.4 MB
+in 12 files. A quick pilot of four blocks at the Bay Bridge, run four times
+from nothing, first made the same seafloor files each time. The whole Bay was
+rendered in five cloud sessions, on three kinds of Intel Xeon processor
+(2.10, 2.30 and 2.60 GHz, `run/hosts.json`), on each of which the probe
+render matched the reference exactly, in six shards (z10 rows
+388 to 392, 393 to 394, 395 to 396, 397, 398 and 399, section 6 below): each
+shard's `verify` passed on its own machine (25, 53, 84, 78, 89 and 75 units
+made again, the same bytes), the 269 blocks two shards both rendered were
+the same byte for byte (`shards`), and the joined build's `verify` passed
+(47 units). The browser tests in CI run on the stub fixture: the real cut
+came to 3.11 MB, over its 3 MB cap (section 7).
 
 This file holds the **contracts** every part of Stage 2 is written against
 (part P0 of the Stage 2 plan), then the **[run guide](#run-guide)** and the
@@ -1176,7 +1182,9 @@ Then, before anything is committed:
   tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the six
   test views (`FIXTURE_VIEWS` in `pack.py`), leaves the middle z14 tile of
   the GAP view out on purpose, and must stay under 3 MB (about 2.0 MB est.
-  in `pack.py`). The browser tests then use the newest cut instead of the
+  in `pack.py`; the cut from the 25 Dec 2026 build measured 3.11 MB, so
+  none was committed: raise `FIXTURE_CAP_BYTES` before the next rebuild's
+  render, as it is part of the code the build records). The browser tests then use the newest cut instead of the
   stub.
 - In the top `README.md`: take out "Not built yet" in the `seafloor` row,
   give the real sizes, and measure the data cost at the five views.
