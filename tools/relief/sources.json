@@ -1,0 +1,522 @@
+{
+ "box": [
+  -77.4749999,
+  36.6,
+  -75.3,
+  39.675
+ ],
+ "built_from": "630 BlueTopo tiles",
+ "bytes": 120364487,
+ "files": [
+  {
+   "bounds": [
+    -77.4749999,
+    36.6,
+    -75.3,
+    39.675
+   ],
+   "bytes": 4811774,
+   "kind": "top",
+   "name": "top-4ef5fa0c.pmtiles",
+   "rows": null,
+   "sha256": "4ef5fa0cc57b08c6944e9d5d50e8cb594cf9e0d21db7815040853d1bd1845bf2",
+   "zooms": [
+    7,
+    11
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    39.3682791,
+    -75.3,
+    39.675
+   ],
+   "bytes": 1816073,
+   "kind": "band",
+   "name": "b1-42b91d77.pmtiles",
+   "rows": [
+    388,
+    389
+   ],
+   "sha256": "42b91d77b4abc67ef57db9f588931c390e5ff09a83b86f058cce9545d249c5aa",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    39.0959629,
+    -75.3,
+    39.3682791
+   ],
+   "bytes": 4637117,
+   "kind": "band",
+   "name": "b2-3dd098fd.pmtiles",
+   "rows": [
+    390,
+    390
+   ],
+   "sha256": "3dd098fdb21da9bc6b307af80d50741ce6e4fccaba560789282c117c683beebd",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    38.822591,
+    -75.3,
+    39.0959629
+   ],
+   "bytes": 6871038,
+   "kind": "band",
+   "name": "b3-a90aa919.pmtiles",
+   "rows": [
+    391,
+    391
+   ],
+   "sha256": "a90aa919fe0e2e0adc93680de34be42b652da5e1b90bca30e909c7c72b13b606",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    38.5481654,
+    -75.3,
+    38.822591
+   ],
+   "bytes": 7808501,
+   "kind": "band",
+   "name": "b4-4d2e2afa.pmtiles",
+   "rows": [
+    392,
+    392
+   ],
+   "sha256": "4d2e2afac54221e48c9db18142be8c765f7f2ef1c843bc1167080a703dba5196",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    38.2726885,
+    -75.3,
+    38.5481654
+   ],
+   "bytes": 8744790,
+   "kind": "band",
+   "name": "b5-22ada7c7.pmtiles",
+   "rows": [
+    393,
+    393
+   ],
+   "sha256": "22ada7c7fb17e0acdb6e754ee827905fbea1cafbf317d91b2a3d138ee5f883a0",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    37.9961627,
+    -75.3,
+    38.2726885
+   ],
+   "bytes": 14645165,
+   "kind": "band",
+   "name": "b6-0487124d.pmtiles",
+   "rows": [
+    394,
+    394
+   ],
+   "sha256": "0487124df0e43f40749445ac64eca5dbc195d5338e66c5b931c17037db529875",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    37.7185903,
+    -75.3,
+    37.9961627
+   ],
+   "bytes": 16023285,
+   "kind": "band",
+   "name": "b7-c26a5bf2.pmtiles",
+   "rows": [
+    395,
+    395
+   ],
+   "sha256": "c26a5bf27138f6bb39fbe049ede16b3078e2016a0b20d9d007fa620435189ff8",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    37.4399741,
+    -75.3,
+    37.7185903
+   ],
+   "bytes": 14052033,
+   "kind": "band",
+   "name": "b8-74270608.pmtiles",
+   "rows": [
+    396,
+    396
+   ],
+   "sha256": "74270608c36740a25584ad2efb63a21cf99324163d1476592b937068c7f4af82",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    37.1603165,
+    -75.3,
+    37.4399741
+   ],
+   "bytes": 15479721,
+   "kind": "band",
+   "name": "b9-5043c77e.pmtiles",
+   "rows": [
+    397,
+    397
+   ],
+   "sha256": "5043c77e3ee5068e1bc3e3bd86ceeda49087ee78d5b989847a7941cd8392ee63",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    36.8796206,
+    -75.3,
+    37.1603165
+   ],
+   "bytes": 17099833,
+   "kind": "band",
+   "name": "b10-4ede8216.pmtiles",
+   "rows": [
+    398,
+    398
+   ],
+   "sha256": "4ede821626217fd7228971e927eb7206eaa09f9aafefad9cc4b57a7bd6179c51",
+   "zooms": [
+    12,
+    14
+   ]
+  },
+  {
+   "bounds": [
+    -77.4749999,
+    36.6,
+    -75.3,
+    36.8796206
+   ],
+   "bytes": 8375157,
+   "kind": "band",
+   "name": "b11-4b5202ae.pmtiles",
+   "rows": [
+    399,
+    399
+   ],
+   "sha256": "4b5202ae2119b5b0e8046be11d89eba5fe0dcaacd1a2008a36a8b83f78acade9",
+   "zooms": [
+    12,
+    14
+   ]
+  }
+ ],
+ "licences": [
+  {
+   "licence": "cc0-1.0",
+   "providers": [],
+   "share_of_cells": 0.992775
+  },
+  {
+   "licence": "cc-by-4.0",
+   "providers": [
+    {
+     "provider": "Dominion Energy",
+     "surveys": [
+      "W00659_MB_50cm_MLLW_1of1",
+      "W00662_MB_50cm_MLLW_1of1"
+     ]
+    },
+    {
+     "provider": "Waterway Surveys & Engineering, Ltd.",
+     "surveys": [
+      "W00563_VB_4m_MLLW_1of1",
+      "W00726_VB_4m_MLLW_1of1",
+      "W00726_VB_4m_MLLW_1of1_interpolated",
+      "W00734_VB_4m_MLLW_1of1",
+      "W00734_VB_4m_MLLW_1of1_interpolated"
+     ]
+    }
+   ],
+   "share_of_cells": 0.006332
+  },
+  {
+   "licence": "none given",
+   "providers": [
+    {
+     "provider": "DOC/NOAA/NOS/OCS -- Office of Coast Survey",
+     "surveys": [
+      "T00813",
+      "T00813.interpolated",
+      "T00814",
+      "T00814.interpolated",
+      "T00815"
+     ]
+    }
+   ],
+   "share_of_cells": 0.000893
+  }
+ ],
+ "settings": {
+  "blank_licence": "ocs_only",
+  "bundle": {
+   "depth_max_m": 60.0,
+   "shade_gamma": 2.2,
+   "shade_max": 2.0
+  },
+  "colour": {
+   "b_highlight": 0.55,
+   "b_shadow": 0.85,
+   "ramp_hex": [
+    "#5fa6c4",
+    "#3f86ab",
+    "#2c6890",
+    "#1d4c72",
+    "#143a5c",
+    "#0e2a47",
+    "#0a1f38",
+    "#06152a"
+   ],
+   "ramp_m": [
+    0,
+    1.5,
+    3.5,
+    7,
+    12,
+    20,
+    30,
+    45
+   ],
+   "shoulder": 0.6
+  },
+  "coverage": "all",
+  "format": 1,
+  "grid": {
+   "ref_lat": 38.1375
+  },
+  "low_zoom": "render",
+  "mesh": {
+   "feather_px": 32,
+   "fine_min_px": 64,
+   "fine_nw_m": 600.0,
+   "fine_se_m": 240.0,
+   "ring2_k": 4,
+   "ring2_nw_m": 3300.0,
+   "ring2_se_m": 800.0
+  },
+  "option": "A",
+  "pack": {
+   "band_target_bytes": 40000000,
+   "bands": [
+    [
+     388,
+     389
+    ],
+    [
+     390,
+     390
+    ],
+    [
+     391,
+     391
+    ],
+    [
+     392,
+     392
+    ],
+    [
+     393,
+     393
+    ],
+    [
+     394,
+     394
+    ],
+    [
+     395,
+     395
+    ],
+    [
+     396,
+     396
+    ],
+    [
+     397,
+     397
+    ],
+    [
+     398,
+     398
+    ],
+    [
+     399,
+     399
+    ]
+   ],
+   "file_cap_bytes": 45000000,
+   "total_cap_bytes": 200000000
+  },
+  "prep": {
+   "coarse_cell_px": 16,
+   "coarse_fill_px": [
+    64,
+    128
+   ],
+   "fill_px": [
+    2,
+    4,
+    8,
+    16
+   ],
+   "gap_sigma_m": 40.0,
+   "halo_min_px": 256,
+   "quality_levels_m": [
+    0,
+    6,
+    15,
+    30,
+    60
+   ],
+   "quality_sigma_max_m": 45.0,
+   "quality_sigma_min_m": 25.0,
+   "quality_sigma_per_uncert": 0.6,
+   "smap_blur_m": 30.0,
+   "stripe": {
+    "interleave_blur_m": 20.0,
+    "interleave_density": [
+     0.01,
+     0.03
+    ],
+    "interleave_share": [
+     0.04,
+     0.08
+    ],
+    "interleave_window_m": 60.0,
+    "mad_window_m": 120.0,
+    "measured_cut": 1.0,
+    "min_zoom": 13,
+    "sigma_m": 22.0,
+    "tau_max_m": 0.4,
+    "tau_min_m": 0.15,
+    "tau_per_mad": 2.5
+   }
+  },
+  "relief": {
+   "bank_m": 12.0,
+   "exag": 60.0,
+   "plateau_m": 2.0,
+   "rim_mean_px": 5,
+   "rim_px": 2
+  },
+  "render": {
+   "albedo": 0.8,
+   "bounces": 2,
+   "denoise": true,
+   "seed": 1,
+   "threads": 4
+  },
+  "samples": 32,
+  "shore": {
+   "floor": 0.25,
+   "keep": 0.55,
+   "mode": "even"
+  },
+  "sky": {
+   "colour": [
+    0.35,
+    0.5,
+    0.75
+   ],
+   "strength": 0.3
+  },
+  "sun": {
+   "angle": 7.0,
+   "azimuth": 315.0,
+   "elevation": 32.0,
+   "energy": 3.0
+  },
+  "webp": {
+   "alpha_quality": 100,
+   "exact": false,
+   "method": 6,
+   "quality": 85
+  }
+ },
+ "zooms": {
+  "10": {
+   "bytes": 1219788,
+   "drawn_pixels": 4920270,
+   "tiles": 58
+  },
+  "11": {
+   "bytes": 2820434,
+   "drawn_pixels": 19299099,
+   "tiles": 192
+  },
+  "12": {
+   "bytes": 10669820,
+   "drawn_pixels": 76673224,
+   "tiles": 640
+  },
+  "13": {
+   "bytes": 29081700,
+   "drawn_pixels": 304994022,
+   "tiles": 2093
+  },
+  "14": {
+   "bytes": 75762620,
+   "drawn_pixels": 1216486650,
+   "tiles": 7165
+  },
+  "7": {
+   "bytes": 69978,
+   "drawn_pixels": 90081,
+   "tiles": 4
+  },
+  "8": {
+   "bytes": 189948,
+   "drawn_pixels": 334513,
+   "tiles": 8
+  },
+  "9": {
+   "bytes": 509478,
+   "drawn_pixels": 1271849,
+   "tiles": 20
+  }
+ }
+}
