@@ -1,7 +1,7 @@
 """The seafloor relief build: one command, run in slices, that carries on after any stop.
 
     python -I tools/relief/build-relief.py build [--max-hours H] [--until STEP] [--jobs N]
-                                                 [--box W,S,E,N | --rows A:B | --top] [--offline]
+                                                 [--box W,S,E,N [--local] | --rows A:B | --top] [--offline]
                                                  [--accept-host-change] [--rerender]
     python -I tools/relief/build-relief.py status [--json]
     python -I tools/relief/build-relief.py lock [--newest] | fetch [--from DIR]... [--offline] | check
@@ -76,6 +76,10 @@ AGGREGATE = ('pyramid', 'pack')          # in a pilot or a shard they read only 
 LEAF_STEPS = tuple(s['name'] for s in C.STEPS if not any(s['name'] in t['needs'] for t in C.STEPS))
 # Needs whose record is read but not their files (pack reads prep's info, not the prep files).
 RECORD_ONLY = {'pack': ('prep',)}
+LOCAL_EDGE = ('finalise', 'compose')        # in a local pilot these read only the blocks it picked ...
+LOCAL_PICKED = ('render', 'aux', 'finalise')  # ... of these steps
+LOCAL_BOXED = ('finalise', 'compose')       # ... and are told its box (ctx.box), so it goes in their keys
+LOCAL_AREA = ('water', 'grid', 'coverage', 'coarse')  # told its area (ctx.box): what their units cover
 RECYCLE_AFTER = ('licence', 'coverage', 'coarse', 'prep', 'scene', 'pyramid', 'pack')  # heavy: a fresh worker next
 RECYCLE_EVERY = 200        # units per worker before it is replaced
 POLL_S = 0.5               # how often a running unit's memory and the signals are looked at
@@ -158,39 +162,65 @@ def _out_path_ok(rel) -> bool:
 
 class Selection:
     """The whole box, a pilot (--box), a shard (--rows) or the top file (--top: the
-    low pass and the pyramid, for joining shards)."""
+    low pass and the pyramid, for joining shards).
 
-    def __init__(self, box=None, rows=None, top=False):
+    A pilot is made exactly as the whole build makes those units (its units are
+    the whole build's own, so a whole build in the same folder carries on from
+    them): the windows that meet the box, the ring of blocks past them that their
+    edges are feathered with, and the inputs over the whole box. A **local**
+    pilot (--box with --local) is a quick look instead: only the wet blocks that
+    meet the box, feathered with no neighbour the pilot did not render, from
+    inputs (water, grid, coverage, coarse layer) over its own area only: the fine
+    windows that meet the box and one window more on every side. A whole build
+    makes its units again (only the water tiles are the same)."""
+
+    def __init__(self, box=None, rows=None, top=False, local=False):
         self.box = tuple(box) if box else None
         self.rows = tuple(rows) if rows else None
         self.top = bool(top) and not self.box and not self.rows
+        self.local = bool(local) and self.box is not None
         self.kind = 'pilot' if self.box else 'shard' if self.rows else 'top' if self.top else 'full'
 
     def args(self):
         """What pyramid and pack are told (ctx.box, ctx.rows), so what goes in their keys."""
-        return {'box': list(self.box) if self.box else None, 'rows': list(self.rows) if self.rows else None}
+        a = {'box': list(self.box) if self.box else None, 'rows': list(self.rows) if self.rows else None}
+        if self.local: a['local'] = True
+        return a
 
     def record(self):
         """The selection as run/last.json keeps it."""
         return {**self.args(), **({'top': True} if self.top else {})}
 
     def describe(self):
-        if self.kind == 'pilot': return 'a pilot over the box ' + ','.join(f'{v:g}' for v in self.box)
+        if self.kind == 'pilot':
+            return ('a local pilot over the box ' if self.local else 'a pilot over the box ') + ','.join(f'{v:g}' for v in self.box)
         if self.kind == 'shard': return f'a shard of z10 rows {self.rows[0]} to {self.rows[1]}'
         if self.kind == 'top': return 'the top file (the low pass and the pyramid, zooms 7 to 11)'
         return 'the whole box'
 
     def meets(self, level, w) -> bool:
         z, x, y = w
-        if self.kind == 'pilot':
-            ww, s, e, n = C.tile_bounds_lonlat(z, x, y)
-            W, S, E, N = self.box
-            return ww < E and e > W and s < N and n > S
+        if self.kind == 'pilot': return C.tile_meets_box(z, x, y, self.box)
         if self.kind == 'shard':
             return self.rows[0] <= C.z10_row(z, y) <= self.rows[1]
         if self.kind == 'top':
             return level == 'low'
         return True
+
+    def area(self, box):
+        """A local pilot's own area inside the lock's box: the fine windows that meet
+        its box and one more on every side, as a lon/lat box just inside their edges
+        (so C.box_tiles gives exactly their tiles). Wide enough for every read of its
+        windows: the render's reach and prep's halo, and ring 3 for shadows up to
+        bundle.depth_max_m deep (about 1,850 fine pixels; a window is 4,096)."""
+        if not self.local: return tuple(box)
+        zw = C.LEVELS['fine'].zw
+        x0, y0, x1, y1 = C.box_tiles(self.box, zw)
+        w, n = C.tile_to_lonlat(x0 - 1, y0 - 1, zw)
+        e, s = C.tile_to_lonlat(x1 + 1, y1 + 1, zw)
+        eps = 1e-7
+        W, S, E, N = box
+        return (max(w + eps, W), max(s + eps, S), min(e - eps, E), min(n - eps, N))
 
 
 class Plan:
@@ -199,17 +229,24 @@ class Plan:
     `grids` None plans only the steps before the wet lists exist (PHASE_A)."""
 
     def __init__(self, cfg, box, grids, sel: Selection, until=None):
+        box = sel.area(box)   # a local pilot works over its own area only
         self.cfg, self.box, self.grids, self.sel = cfg, box, grids, sel
         levels = C.build_levels(cfg)
         self.levels = ('fine',) if sel.kind == 'shard' else ('low',) if sel.kind == 'top' else levels
         need = {}
+        picked = set()
 
         def needs_of(u):
-            if u not in need: need[u] = [tuple(n) for n in C.unit_needs(u[0], u[1], cfg, box, grids or {})]
+            if u not in need:
+                ns = [tuple(n) for n in C.unit_needs(u[0], u[1], cfg, box, grids or {})]
+                if sel.local and u[0] in LOCAL_EDGE:   # a local pilot: no ring past its own blocks
+                    ns = [n for n in ns if n[0] not in LOCAL_PICKED or n in picked]
+                need[u] = ns
             return need[u]
 
         targets = [(s, u) for s in PHASE_A for u in C.units(s, cfg, box, {})]
         if grids is not None: targets += self._phase_b_targets(levels)
+        picked.update(targets)
         closure, stack = set(), [t for t in targets if t[0] not in AGGREGATE]
         while stack:
             u = stack.pop()
@@ -245,6 +282,12 @@ class Plan:
         for lv in self.levels:
             L = C.level(lv)
             wet = {tuple(b) for b in grids[lv]['blocks']}
+            if sel.local:
+                blocks = [tuple(b) for b in C.yx_sorted([tuple(b) for b in grids[lv]['blocks']]) if sel.meets(lv, tuple(b))]
+                for w in C.yx_sorted({(L.zw, *C.window_of_block(b[1], b[2])) for b in blocks}):
+                    out += [('prep', C.unit_id(lv, *w)), ('compose', C.unit_id(lv, *w))]
+                out += [(s, C.unit_id(lv, *b)) for b in blocks for s in ('render', 'aux', 'finalise')]
+                continue
             for w in (tuple(w) for w in grids[lv]['windows']):
                 if not sel.meets(lv, w): continue
                 out += [('prep', C.unit_id(lv, *w)), ('compose', C.unit_id(lv, *w))]
@@ -669,7 +712,8 @@ class Runner:
             needs.append([n[0], n[1], r['outputs']])
         obj = {'step': u[0], 'unit': u[1], 'settings': self.subsets[u[0]], 'code': self.code_sha[u[0]],
                'lock': self.lock_sha if step['lock'] else None, 'needs': needs}
-        if u[0] in AGGREGATE: obj['selection'] = self.sel.args()   # they are told the box or rows (request)
+        if u[0] in AGGREGATE or (self.sel.local and u[0] in LOCAL_BOXED):
+            obj['selection'] = self.sel.args()   # they are told the box or rows (request)
         k = C.sha256_bytes(C.canonical_json(obj))
         self.keys[u] = k
         return k
@@ -703,6 +747,10 @@ class Runner:
             # pyramid and pack read every window or tile of the build, so they are told the
             # selection: a pilot's pyramid uses only the windows that meet ctx.box.
             req.update(self.sel.args())
+        elif self.sel.local and u[0] in LOCAL_BOXED:
+            req['box'] = list(self.sel.box)   # a local pilot's finalise and compose leave out blocks it did not render
+        elif self.sel.local and u[0] in LOCAL_AREA:
+            req['box'] = list(plan.box)       # water, grid, coverage and coarse cover the pilot's own area (water.py)
         if u[0] == 'pack':
             req['records'] = [self.records.get(n) for n in plan.needs[u]]
         return req
@@ -1318,7 +1366,8 @@ def cmd_build(args, cfg):
     box = parse_box(args.box) if args.box else None
     rows = parse_rows(args.rows) if args.rows else None
     run.take_folder()
-    run.sel = Selection(box, rows, args.top)
+    if args.local and not box: raise C.BuildStop(C.EXIT_USAGE, '--local is for a pilot: give --box too')
+    run.sel = Selection(box, rows, args.top, args.local)
     plan, started = None, False
     try:
         run.install_signals()
@@ -1341,7 +1390,8 @@ def cmd_build(args, cfg):
                                             f'in a work folder of its own')
         run.write_last()
         started = True   # from here run/last.json names this build; a build refused before here leaves the last one's
-        if run.sel.kind == 'pilot': C.write_json(os.path.join(run.work, PILOT_FILE), {'format': 1, 'box': list(box)})
+        if run.sel.kind == 'pilot':
+            C.write_json(os.path.join(run.work, PILOT_FILE), {'format': 1, 'box': list(box), **({'local': True} if run.sel.local else {})})
         if run.sel.kind == 'shard' and not os.path.exists(os.path.join(run.work, SHARD_FILE)):
             C.write_json(os.path.join(run.work, SHARD_FILE), {'format': 1, 'rows': list(rows), 'edges': {}})
         if run.sel.kind == 'top': C.write_json(os.path.join(run.work, TOP_FILE), {'format': 1})
@@ -1405,7 +1455,7 @@ def cmd_build(args, cfg):
 def last_selection(work):
     last = _read_json(os.path.join(work, LAST_FILE), {}) or {}
     a = last.get('args') or {}
-    return last, Selection(a.get('box'), a.get('rows'), a.get('top')), a.get('until')
+    return last, Selection(a.get('box'), a.get('rows'), a.get('top'), a.get('local')), a.get('until')
 
 
 def build_plans(run, cfg):
@@ -2068,6 +2118,8 @@ def parse_args(argv):
     s.add_argument('--until', choices=STEP_NAMES, help='stop when every unit of this step is done')
     s.add_argument('--rows', help='a shard: whole bands of z10 rows, first:last')
     s.add_argument('--box', help='a pilot over the windows that meet west,south,east,north')
+    s.add_argument('--local', action='store_true',
+                   help='with --box: a quick pilot of only the blocks that meet the box, from inputs over its own area')
     s.add_argument('--top', action='store_true', help='the top file for joining shards: the low pass and the pyramid only')
     s.add_argument('--jobs', type=int, default=1, help='workers for water, aux, finalise and compose (default 1)')
     s.add_argument('--accept-host-change', action='store_true', help='carry on when this machine renders different bytes')

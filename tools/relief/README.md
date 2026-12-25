@@ -485,6 +485,14 @@ writes.
 - **Hard checks on every tile, read back from its WebP**: option A no pixel
   with alpha above 0 has `min(r, g) > b` (no gold); option B `r = g = b`; the
   alpha equals the expected bytes exactly. Any failure stops the build (exit 1).
+  One mend comes first, for gold the encoder made (a tile gold before encoding
+  always stops): lossy WebP keeps one colour sample per 2 x 2 pixels, so
+  near-black beside a lit floor can read back gold (the Bay Bridge piers'
+  shadows: `[1, 6, 15]` read back as `[6, 6, 4]`). The 2 x 2 blocks that read
+  back gold are lifted towards blue (`b` up by `compose.GOLD_LIFT`, 8, or `r`
+  and `g` down by it where `b` is near 255) and the tile is encoded again, at
+  most `compose.GOLD_ROUNDS` (12) times; the count is the unit's
+  `info.gold_lifted_px`. Alpha and grey faults are never mended.
 
 #### C5.14 `done/<step>/<unit>.json` (P10 writes)
 
@@ -529,7 +537,7 @@ one process under 2.5 GB except prep (about 2.7 GB est., watched by
 | `render` | P7 | `render_block.render_block(ctx, level, z, x, y)` | wet blocks | prep, coarse, scene | `light/...` |
 | `aux` | P8 | `compose.block_aux(ctx, level, z, x, y)` | wet blocks | prep | `bundle/....aux.webp` |
 | `finalise` | P8 | `compose.finalise_block(ctx, level, z, x, y)` | wet blocks | lights of the block and its wet neighbours, scene | `bundle/....shade.webp` |
-| `compose` | P8 | `compose.compose_window(ctx, level, z, x, y)` | wet windows | the 16 blocks' bundles, coverage | tiles at `pz` to `pz - 2`, `sums/...` |
+| `compose` | P8 | `compose.compose_window(ctx, level, z, x, y)` | wet windows | the 16 blocks' bundles, coverage (a local pilot: only the blocks that meet `ctx.box`) | tiles at `pz` to `pz - 2`, `sums/...` |
 | `pyramid` | P8 | `compose.pyramid(ctx)` | `all` | sums | tiles from `zw` down to 7 |
 | `pack` | P9 | `pack.pack(ctx)` | `all` | tiles, done records | `out/...` |
 
@@ -753,7 +761,7 @@ takes `--config PATH` (default `tools/relief/config.json`), `--work DIR`
 | `lock` | `--newest` | write `inputs.lock.json` from the scheme in the cache, or from NOAA's newest (`--newest`, the only network read of the scheme) |
 | `fetch` | `--from DIR`, `--offline` | move files from `DIR` (same disk) into the cache with `mv`, check each GeoTIFF and RAT against the lock, download what is missing or wrong to `.part`, check, move into place; a file NOAA has replaced stops with "run lock" |
 | `check` | | check the cache against the lock and run the licence gate; print the tally; write nothing |
-| `build` | `--offline`, `--max-hours H`, `--until STEP`, `--rows A:B`, `--box W,S,E,N`, `--jobs N`, `--accept-host-change` | run every unit not yet done, in `C.STEPS` order, through `pack` (staged in `out/`) |
+| `build` | `--offline`, `--max-hours H`, `--until STEP`, `--rows A:B`, `--box W,S,E,N` (with `--local`), `--jobs N`, `--accept-host-change` | run every unit not yet done, in `C.STEPS` order, through `pack` (staged in `out/`) |
 | `verify` | | pack again, prep `verify.prep_windows` windows with twice the halo and shifted by one, re-render `verify.render_windows` windows and their ring (at most `verify.max_blocks` blocks) and recompose; every byte must match; result in `run/verify.json`. The halo and shift check is `prep.windows_agree(ctx, level, z, x, y)`, returning `{"agree": true or false, ...}` (P6; noted as not run while prep.py has none) |
 | `status` | `--json` | blocks done, blocks left, time left, why it last stopped |
 | `publish` | | `pack.publish` (C7) |
@@ -764,8 +772,25 @@ takes `--config PATH` (default `tools/relief/config.json`), `--work DIR`
   of whole bands (z10 rows A to B); it renders one block row past each edge,
   which must match the next shard byte for byte; it packs only its bands, not
   the top file. `--box`: a pilot over the windows that meet the box, marked in
-  `run/pilot.json`; publish refuses it. `--jobs N` (default 1): parallel workers
-  for water, aux, finalise and compose; Blender runs one block at a time.
+  `run/pilot.json`; publish refuses it. Its units are the whole build's own
+  (inputs over the whole box, the ring of blocks past its windows rendered for
+  their edges), so a whole build in the same folder carries on from it.
+  `--box ... --local`: a quick pilot (a test fixture, a smoke test on real data)
+  of only the wet blocks that meet the box and the windows that hold them. Its
+  water, grid, coverage and coarse layer cover its own area only (the fine
+  windows that meet the box and one more on every side: `ctx.box` is that area
+  for those steps), no block past its own is rendered, its finalise and compose
+  are told its box (`ctx.box`, in their keys) and leave the others out. Only its
+  fine water tiles are the whole build's own; a whole build makes the rest
+  again. `run/pilot.json` then holds `"local": true`. Measured on 25 Dec 2026:
+  four z13 blocks over the Bay Bridge piers (box
+  `-76.4208974,38.9594098,-76.3330088,39.0277178`), `--jobs 2`, Blender at 2
+  threads, a shared 4-CPU machine: 65 units in 8 min, the largest worker
+  (render) 2.2 GB. Runs from nothing gave the same tiles, manifest and
+  `sources.json`; `build.json` once differed in `prep.max_vmhwm_mb` alone
+  (1604 against 1605), a measured figure.
+  `--jobs N` (default 1): parallel workers for water, aux, finalise and
+  compose; Blender runs one block at a time.
 - `--max-hours H`: no unit starts after H hours. A `STOP` file in the work
   folder stops after the unit in hand. SIGTERM stops the child (Blender)
   and drops the unit in hand. Each of these exits 75; running the same command

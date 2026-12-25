@@ -386,6 +386,14 @@ def tile_bounds_lonlat(z, x, y):
     return w, s, e, n
 
 
+def tile_meets_box(z, x, y, box) -> bool:
+    """True when the tile and the lon/lat box (w, s, e, n) share more than an edge:
+    which windows and blocks a pilot (--box) takes."""
+    w, s, e, n = tile_bounds_lonlat(z, x, y)
+    W, S, E, N = box
+    return w < E and e > W and s < N and n > S
+
+
 def tile_bounds_merc(z, x, y):
     """x0, y0, x1, y1 of a tile in Web Mercator metres (as tools/depth tile_bounds)."""
     n = 2 ** z; s = WORLD / n

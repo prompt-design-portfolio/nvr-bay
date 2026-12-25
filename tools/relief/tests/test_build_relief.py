@@ -177,7 +177,7 @@ def water_tile(ctx, level, z, x, y):
 
 def grid(ctx, level):
     hook(ctx, 'grid', 'start')
-    L = C.level(level); box = ctx.lock_box()
+    L = C.level(level); box = ctx.box or ctx.lock_box()   # as water.py: a local pilot's area, else the lock's box
     wet = [t for t in C.water_tiles(box, level) if os.path.exists(ctx.path(C.water_path(level, *t)))]
     bx0, by0, bx1, by1 = C.box_tiles(box, L.zb)
     blocks = C.yx_sorted({b for t in wet for b in C.children(*t, L.zb)
@@ -193,7 +193,7 @@ def grid(ctx, level):
 
 
 def _fine_water(ctx):
-    return [read(ctx, C.water_path('fine', *t)) for t in C.water_tiles(ctx.lock_box(), 'fine')
+    return [read(ctx, C.water_path('fine', *t)) for t in C.water_tiles(ctx.box or ctx.lock_box(), 'fine')
             if os.path.exists(ctx.path(C.water_path('fine', *t)))]
 
 
@@ -294,7 +294,9 @@ def finalise_block(ctx, level, z, x, y):
         n = sum(len(fs) for _, _, fs in os.walk(ctx.path('prep')))   # prep files on disk now, in the real work folder
         with open(ctx.path(os.path.join(C.TMP_DIR, 'prep-count')), 'a') as f: f.write(f'{n}\n')   # the worker writes only in the work folder
     wet = _wet(ctx, level)
-    lights = [read(ctx, C.light_path(level, z, bx, by)) for bx, by in [(x, y)] + C.neighbours(x, y) if (z, bx, by) in wet]
+    # As compose.py: in a pilot told its box, a neighbour with no light is left out (the pilot did not render it).
+    lights = [read(ctx, C.light_path(level, z, bx, by)) for bx, by in [(x, y)] + C.neighbours(x, y) if (z, bx, by) in wet
+              and not (ctx.box is not None and (bx, by) != (x, y) and not os.path.exists(ctx.path(C.light_path(level, z, bx, by))))]
     d = digest('finalise', level, z, x, y, ctx.cfg['bundle'], ctx.cfg['mesh'], read(ctx, C.scene_path(level)), *lights)
     rel = C.shade_path(level, z, x, y)
     hook(ctx, 'finalise', 'mid', rel)
@@ -311,6 +313,7 @@ def compose_window(ctx, level, z, x, y):
     parts = []
     for bx, by in C.blocks_of_window(x, y):
         if (L.zb, bx, by) not in wet: continue
+        if ctx.box is not None and not C.tile_meets_box(L.zb, bx, by, ctx.box): continue   # as compose.py: a local pilot
         b = digest(read(ctx, C.shade_path(level, L.zb, bx, by)), read(ctx, C.aux_path(level, L.zb, bx, by)))
         parts.append(b)
         t = (L.pz, bx * 2, by * 2)
@@ -1037,6 +1040,51 @@ class Runner(unittest.TestCase):
         self.build(w, '--box', f'{box[0]},{s1 + 1e-6},{box[2]},{box[3]}', '--rerender', config=config)
         self.assertNotEqual(load(w, 'done', 'pyramid', 'all.json')['key'], key)
         self.assertEqual(load(w, 'done', 'pyramid', 'all.json')['info'], {'windows': 2})
+
+    def test_a_local_pilot_renders_only_its_blocks_from_its_own_area(self):
+        """--box with --local: only the wet blocks that meet the box are rendered (no
+        ring past them), from water, grid, coverage and coarse layer over the pilot's
+        own area (its windows and one more each way, inside the lock's box). Twice
+        from nothing gives the same bytes; the water tiles are the whole build's own."""
+        g = load(self.ref[0], 'grid', 'fine.json')
+        wet = {tuple(b) for b in g['blocks']}
+        # Two wet blocks side by side in the first row of windows (z11 y 776).
+        pair = next((b, (13, b[1] + 1, b[2])) for b in C.yx_sorted(wet)
+                    if (13, b[1] + 1, b[2]) in wet and C.window_of_block(b[1], b[2]) == C.window_of_block(b[1] + 1, b[2])
+                    and C.window_of_block(b[1], b[2])[1] == 776)
+        w0, n0 = C.tile_to_lonlat(pair[0][1], pair[0][2], 13)
+        e0, s0 = C.tile_to_lonlat(pair[1][1] + 1, pair[1][2] + 1, 13)
+        box = f'{w0 + 1e-6},{s0 + 1e-6},{e0 - 1e-6},{n0 - 1e-6}'
+        r = self.build(self.new_work(), '--local', code=2)
+        self.assertIn('--local is for a pilot', r.stderr)
+        w = self.new_work('local')
+        r = self.build(w, '--box', box, '--local')
+        self.assertIn('pilot done', r.stderr)
+        self.assertEqual(load(w, 'run', 'pilot.json'), {'format': 1, 'box': [float(v) for v in box.split(',')], 'local': True})
+        fine = lambda step: [u for u in records(w, step) if u.startswith('fine/')]
+        want = sorted(C.unit_id('fine', *b) for b in pair)
+        self.assertEqual(fine('render'), want, 'only the blocks that meet the box, no ring')
+        self.assertEqual(fine('finalise'), want)
+        self.assertEqual(fine('aux'), want)
+        win = C.unit_id('fine', 11, *C.window_of_block(pair[0][1], pair[0][2]))
+        self.assertEqual(fine('prep'), [win]); self.assertEqual(fine('compose'), [win])
+        # Its own area: windows y 775 to 777 inside the lock's box, so z12 rows 1552 to 1555 only.
+        area_rows = {C.parse_unit(u)[3] for u in records(w, 'water') if u.startswith('fine/')}
+        self.assertEqual(area_rows, {1552, 1553, 1554, 1555})
+        self.assertEqual({tuple(b[1:]) for b in load(w, 'grid', 'fine.json')['windows']} - {(583, 776), (583, 777)}, set())
+        for u in records(w, 'water'):   # the fine water tiles are the whole build's own units
+            if not u.startswith('fine/'): continue
+            self.assertEqual(load(w, 'done', 'water', u + '.json')['key'], load(self.ref[0], 'done', 'water', u + '.json')['key'], u)
+        self.assertNotEqual(load(w, 'done', 'grid', 'fine.json')['key'], load(self.ref[0], 'done', 'grid', 'fine.json')['key'])
+        self.assertEqual(files_under(w, 'light'), []); self.assertEqual(files_under(w, 'prep'), [])
+        self.assertTrue(os.path.exists(os.path.join(w, 'out', 'seafloor', 'seafloor.json')))
+        # The same command from nothing gives the same bytes.
+        w2 = self.new_work('local')
+        self.build(w2, '--box', box, '--local')
+        self.assertEqual(snapshot(w2), snapshot(w))
+        # A whole build in the same folder makes what the local pilot's inputs changed.
+        self.build(w, '--rerender')
+        self.assertSameAsRef(w)
 
     def test_shards_and_the_top_file_join_into_the_whole_build(self):
         cfg = copy.deepcopy(self.cfg); cfg['pack']['bands'] = [[388, 388], [389, 389]]

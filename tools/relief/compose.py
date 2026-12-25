@@ -21,7 +21,7 @@ the seam figures (which build.json keeps). Sums are summed in a fixed order; the
 pyramid is exact integer sums.
 
 Constants this module keeps for itself (hand-over: P12 may move them into config.json):
-GREY_TOLERANCE, SEAM_BASE_SRGB, SEAM_PERCENTILE, SEAM_DIGITS, LUMA.
+GREY_TOLERANCE, SEAM_BASE_SRGB, SEAM_PERCENTILE, SEAM_DIGITS, LUMA, GOLD_LIFT, GOLD_ROUNDS.
 
 Hand-over (P12, at the pilot): webp.method 6 (config.json) encoded one 512 px tile 35
 to 40 times slower than method 4, for 1 to 3% fewer bytes (two measurements on a
@@ -52,6 +52,18 @@ GREY_TOLERANCE = 1
 SEAM_BASE_SRGB = (29, 76, 114)
 SEAM_PERCENTILE = 99.9
 SEAM_DIGITS = 4
+# Lossy WebP keeps colour at half resolution (one chroma sample per 2 x 2 pixels), so
+# at a hard edge between near-black shadow and a lit floor a decoded pixel can come
+# back with min(r, g) > b (measured on the Bay Bridge piers: [1, 6, 15] read back as
+# [6, 6, 4]). Before a tile is refused for gold, its 2 x 2 colour blocks that read
+# back gold are lifted towards blue (b up by GOLD_LIFT, or r and g down by it where b
+# is near the top) and the tile is encoded again, at most GOLD_ROUNDS times. Only
+# gold the encoder made is mended this way: a tile that is gold before encoding, and
+# alpha and grey faults, stop the build as before. The
+# lifted pixels stay b >= g >= r, are counted in info['gold_lifted_px'], and the
+# read-back check still has the last word.
+GOLD_LIFT = 8
+GOLD_ROUNDS = 12
 
 
 # --- Curves, built with Python's math -------------------------------------------------
@@ -368,6 +380,26 @@ def read_back_faults(rgba, data: bytes, grey: bool) -> dict:
     return out
 
 
+def lift_gold(rgba, data: bytes):
+    """The tile with every 2 x 2 colour block that reads back gold from `data`
+    lifted towards blue by GOLD_LIFT (b up, or r and g down where b would pass 255),
+    and how many pixels changed. Keeps b >= g >= r wherever it held."""
+    back = C.decode_webp(data)
+    H, W = rgba.shape[:2]
+    a = back[..., 3] if back.shape[-1] == 4 else np.full((H, W), 255, np.uint8)
+    d = back[..., :3].astype(np.int16)
+    gold = (np.minimum(d[..., 0], d[..., 1]) > d[..., 2]) & (a > 0)
+    blk = gold.reshape(H // 2, 2, W // 2, 2).any(axis=(1, 3))
+    m = np.repeat(np.repeat(blk, 2, axis=0), 2, axis=1)
+    out = rgba.astype(np.int16)
+    up = m & (out[..., 2] <= 255 - GOLD_LIFT)
+    down = m & ~up
+    out[..., 2][up] += GOLD_LIFT
+    out[..., 1][down] = np.maximum(out[..., 1][down] - GOLD_LIFT, 0)
+    out[..., 0][down] = np.maximum(out[..., 0][down] - GOLD_LIFT, 0)
+    return out.astype(np.uint8), int(m.sum())
+
+
 class TileWriter:
     """Encodes, checks and writes one unit's tiles, and keeps its records."""
 
@@ -376,12 +408,21 @@ class TileWriter:
         self.outputs, self.written = {}, set()
         self.tiles, self.bytes, self.drawn = {}, {}, {}
         self.checks = {'gold_px': 0, 'grey_px': 0, 'alpha_mismatch_px': 0}
+        self.lifted = 0
 
     def put(self, z: int, x: int, y: int, rgba, grey: bool):
         if not (rgba[..., 3] > 0).any(): return          # nothing drawn: no file (the map answers the empty tile)
         rgba = fill_clear(np.ascontiguousarray(rgba))
         data = C.encode_tile(rgba, self.webp)
         bad = read_back_faults(rgba, data, grey)
+        rounds = 0
+        m = rgba[..., :3].astype(np.int16)
+        clean = not ((np.minimum(m[..., 0], m[..., 1]) > m[..., 2]) & (rgba[..., 3] > 0)).any()   # gold before encoding is a bug: never mended
+        while clean and not grey and bad['gold_px'] and not bad['alpha_mismatch_px'] and rounds < GOLD_ROUNDS:
+            rgba, n = lift_gold(rgba, data)
+            self.lifted += n; rounds += 1
+            data = C.encode_tile(rgba, self.webp)
+            bad = read_back_faults(rgba, data, grey)
         if any(bad.values()):
             for k, v in bad.items(): self.checks[k] += v
             what = ', '.join(f'{v} {k[:-3].replace("_", " ")} pixels' for k, v in sorted(bad.items()) if v)
@@ -406,7 +447,9 @@ class TileWriter:
         return gone
 
     def info(self) -> dict:
-        return {'tiles': self.tiles, 'bytes': self.bytes, 'drawn_px': self.drawn, 'checks': dict(self.checks)}
+        out = {'tiles': self.tiles, 'bytes': self.bytes, 'drawn_px': self.drawn, 'checks': dict(self.checks)}
+        if self.lifted: out['gold_lifted_px'] = self.lifted
+        return out
 
 
 def extremes(rgba) -> list | None:
@@ -548,7 +591,10 @@ def coverage_keep(cov: dict, L, r0, c0, s):
 def compose_window(ctx, level, z, x, y):
     """compose (C5.12, C5.13): the window's tiles at pz, pz - 1 and pz - 2, and its
     own tile at zw as integer sums. pz comes from the bundles; every lower zoom from
-    exact integer sums of the pz RGBA, never from a decoded WebP."""
+    exact integer sums of the pz RGBA, never from a decoded WebP. In a local pilot
+    (ctx.box set: the runner tells only a local pilot's compose its box) only the wet
+    blocks that meet the box are drawn; the others count as dry and are listed in
+    info as outside_box."""
     cfg, L = ctx.cfg, C.level(level)
     _expect_zoom(z, L.zw, 'compose')
     luts = Luts(cfg)
@@ -561,8 +607,11 @@ def compose_window(ctx, level, z, x, y):
     stats = {'water_px': 0, 'clip_px': 0, 'order_clamped_px': 0}
     blocks, ext = [], None
     cov = C.load_arrays(ctx.path(C.COVERAGE_FILE)) if cfg['coverage'] == 'bay' else None
+    outside = []
     for bx, by in C.blocks_of_window(x, y):
         if (L.zb, bx, by) not in wet: continue
+        if ctx.box is not None and not C.tile_meets_box(L.zb, bx, by, ctx.box):
+            outside.append([bx, by]); continue
         blocks.append([bx, by])
         shade = C.decode_webp(_read(ctx.path(C.shade_path(L, L.zb, bx, by))))
         aux = C.decode_webp(_read(ctx.path(C.aux_path(L, L.zb, bx, by))))
@@ -594,6 +643,7 @@ def compose_window(ctx, level, z, x, y):
     outputs.update(tw.outputs)
     info = {'blocks': blocks, 'luts': luts.sha256, 'extremes': ext, 'option': cfg['option'],
             'cleared_tiles': cleared, **stats, **tw.info()}
+    if outside: info['outside_box'] = outside
     return {'outputs': outputs, 'info': info}
 
 

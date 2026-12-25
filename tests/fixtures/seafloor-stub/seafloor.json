@@ -5,7 +5,7 @@
   -75.3,
   39.675
  ],
- "build": "03104cc3a8a35b34",
+ "build": "0bb87e4baced1a04",
  "files": [
   {
    "bounds": [
@@ -14,11 +14,11 @@
     -75.3,
     39.675
    ],
-   "bytes": 305634,
+   "bytes": 305643,
    "kind": "top",
-   "name": "top-8a543867.pmtiles",
+   "name": "top-7ba6f537.pmtiles",
    "rows": null,
-   "sha256": "8a5438677d5d2606340bf0926fe33835bc80fced0b9110b5c6915182a21bfeb1",
+   "sha256": "7ba6f5372541916ae1ab4422905a600ff257f4e165512e17daeb865a79c797a6",
    "zooms": [
     7,
     11
@@ -31,14 +31,14 @@
     -75.3,
     39.675
    ],
-   "bytes": 114585,
+   "bytes": 114593,
    "kind": "band",
-   "name": "b1-cb404820.pmtiles",
+   "name": "b1-a8757eda.pmtiles",
    "rows": [
     388,
     391
    ],
-   "sha256": "cb404820df19f2b9a7e1210781101cb3396adb47d8ce0113988ee0e335440fe3",
+   "sha256": "a8757edadcef2e665479d211dd154b9127be1e6a589929c505a558b83fb26fcd",
    "zooms": [
     12,
     14
@@ -51,14 +51,14 @@
     -75.3,
     38.822591
    ],
-   "bytes": 147251,
+   "bytes": 147258,
    "kind": "band",
-   "name": "b2-69bb41b1.pmtiles",
+   "name": "b2-b5845000.pmtiles",
    "rows": [
     392,
     395
    ],
-   "sha256": "69bb41b1607c1fb53d22ed2929123d19c08e645696e86ee11cb695e3a6870d52",
+   "sha256": "b584500029a19318194c8987c1b057c80abb26b95bad15ba8d07b42b4ab03f7e",
    "zooms": [
     12,
     14
@@ -71,14 +71,14 @@
     -75.3,
     37.7185903
    ],
-   "bytes": 73038,
+   "bytes": 73045,
    "kind": "band",
-   "name": "b3-9c663596.pmtiles",
+   "name": "b3-b5713d7e.pmtiles",
    "rows": [
     396,
     399
    ],
-   "sha256": "9c66359653841f8cf5e85d6d96a61259e7506ee16d5c7890c084cefb346b48c4",
+   "sha256": "b5713d7e18f1fedbb09a426856b3872a37b3e33d138b3f790023414fd80353db",
    "zooms": [
     12,
     14
@@ -202,6 +202,7 @@
     ],
     "interleave_window_m": 60.0,
     "mad_window_m": 120.0,
+    "measured_cut": 1.0,
     "min_zoom": 13,
     "sigma_m": 22.0,
     "tau_max_m": 0.4,

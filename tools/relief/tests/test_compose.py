@@ -339,6 +339,73 @@ class Gold(unittest.TestCase):
 
 # --- The shore shadow ------------------------------------------------------------------------------
 
+class GoldLift(unittest.TestCase):
+    """Lossy WebP keeps one colour sample per 2 x 2 pixels, so near-black next to a
+    lit floor can read back with min(r, g) > b (the Bay Bridge piers, pilot of
+    24 Dec 2026). The tile writer lifts those blocks towards blue and encodes again;
+    the read-back check still decides."""
+
+    WEBP = {'quality': 85, 'alpha_quality': 100, 'method': 4, 'exact': False}
+
+    @staticmethod
+    def pattern():
+        rng = np.random.default_rng(1)
+        t = np.zeros((512, 512, 4), np.uint8); t[..., 3] = 255; t[..., :3] = (0, 0, 1)
+        t[rng.random((512, 512)) < 0.3, :3] = (95, 166, 196)   # Stage 1's shallowest blue over near-black
+        t[:8, :8, 3] = 0                                       # and a clear corner, so the tile keeps its alpha
+        return t
+
+    def test_a_tile_that_reads_back_gold_is_lifted_until_it_does_not(self):
+        t = self.pattern()
+        f = M.fill_clear(t)
+        self.assertGreater(M.read_back_faults(f, C.encode_tile(f, self.WEBP), False)['gold_px'], 0,
+                           'the pattern reads back gold before the lift')
+        outs = []
+        for _ in range(2):
+            with tempfile.TemporaryDirectory() as w:
+                tw = M.TileWriter(C.Context(work=w, cache=w, cfg={}), self.WEBP)
+                tw.put(14, 1, 1, t, False)
+                with open(os.path.join(w, C.tile_path(14, 1, 1)), 'rb') as fh: data = fh.read()
+                back = C.decode_webp(data).astype(np.int16)
+                self.assertEqual(int(((np.minimum(back[..., 0], back[..., 1]) > back[..., 2]) & (back[..., 3] > 0)).sum()), 0)
+                self.assertTrue(np.array_equal(back[..., 3], t[..., 3]), 'the alpha is exact')
+                info = tw.info()
+                self.assertGreater(info['gold_lifted_px'], 0)
+                self.assertEqual(info['checks'], {'gold_px': 0, 'grey_px': 0, 'alpha_mismatch_px': 0})
+                outs.append(data)
+        self.assertEqual(outs[0], outs[1], 'the same tile twice gives the same bytes')
+
+    def test_the_lift_keeps_blue_first_and_moves_only_gold_blocks(self):
+        t = M.fill_clear(self.pattern())
+        data = C.encode_tile(t, self.WEBP)
+        out, n = M.lift_gold(t, data)
+        o = out.astype(np.int16)
+        self.assertTrue(((o[..., 2] >= o[..., 1]) & (o[..., 1] >= o[..., 0])).all())
+        changed = (out != t).any(-1)
+        self.assertLessEqual(int(changed.sum()), n)
+        self.assertTrue(np.array_equal(out[..., 3], t[..., 3]))
+        top = t.copy(); top[..., :3] = (250, 252, 255)         # b at the top: r and g go down instead
+        o2, _ = M.lift_gold(top, data)
+        moved = (o2 != top).any(-1)
+        if moved.any(): self.assertTrue((o2[moved][:, 2] == 255).all() and (o2[moved][:, 1] < 252).all())
+
+    def test_a_tile_gold_before_encoding_is_never_mended(self):
+        t = M.fill_clear(self.pattern()); t[200:204, 200:204, :3] = (40, 41, 39)   # one level of gold, made upstream
+        with tempfile.TemporaryDirectory() as w:
+            tw = M.TileWriter(C.Context(work=w, cache=w, cfg={}), self.WEBP)
+            with self.assertRaises(C.BuildStop) as e: tw.put(14, 1, 1, t, False)
+            self.assertIn('gold', e.exception.message)
+            self.assertEqual(tw.lifted, 0)
+            self.assertFalse(os.path.exists(os.path.join(w, C.tile_path(14, 1, 1))))
+
+    def test_a_clean_tile_is_not_lifted(self):
+        t = np.zeros((512, 512, 4), np.uint8); t[..., 3] = 255; t[..., :3] = (29, 76, 114); t[:4, :4, 3] = 0
+        with tempfile.TemporaryDirectory() as w:
+            tw = M.TileWriter(C.Context(work=w, cache=w, cfg={}), self.WEBP)
+            tw.put(14, 1, 1, t, False)
+            self.assertNotIn('gold_lifted_px', tw.info())
+
+
 class Shore(unittest.TestCase):
     def setUp(self):
         self.cfg = config(); self.cell = C.cell_m(self.cfg, 'fine')
