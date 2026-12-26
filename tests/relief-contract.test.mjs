@@ -1,6 +1,6 @@
 // The seafloor relief build's contracts (tools/relief/README.md, Contracts):
-// the settings' defaults are the owners' recommendations and are marked as not
-// yet confirmed, every setting is documented, and the example manifest the
+// the settings are the owners' choices of 24 Dec 2026 and are marked as
+// confirmed, every setting is documented, and the example manifest the
 // map module and the browser suite are written against keeps the contract
 // (tools/relief/examples/, made by tools/relief/contract.py). Needs no Python.
 import test from 'node:test';
@@ -16,7 +16,7 @@ const example = () => json(relief('examples/seafloor.json'));
 const notes = o => (o && typeof o === 'object' && !Array.isArray(o)
   ? Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith('_')).map(([k, v]) => [k, notes(v)])) : o);
 
-test('the settings\' defaults are the owners\' recommendations, not yet confirmed by them', () => {
+test('the settings are the owners\' choices of 24 Dec 2026, marked confirmed', () => {
   assert.equal(config.option, 'A');
   assert.deepEqual(config.shore, { mode: 'even', keep: 0.55, floor: 0.25 });
   assert.equal(config.coverage, 'all');

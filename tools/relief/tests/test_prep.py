@@ -465,6 +465,16 @@ class Filled(unittest.TestCase):
         self.assertLess(abs(offset(a['striped'])), 0.3 * FILLED_OFF)
 
 
+class _NoPartial(World):
+    """World('partial') with bathy_coverage 1 in every contributor row, so no
+    survey is in the second stripe class; nothing else prep reads changes."""
+
+    def __init__(self): super().__init__('partial')
+
+    def contributors(self):
+        return {k: {**v, 'bathy_coverage': '1'} for k, v in IDS.items()}
+
+
 @need
 class Partial(unittest.TestCase):
     """Partial-coverage lines (bathy_coverage 0) interleaved with a modern
@@ -482,6 +492,7 @@ class Partial(unittest.TestCase):
         cls.a = P.prep_region(World('partial'), cfg(), 'fine', cls.r0, cls.c0, 768, diag=True)
         off = cfg(); off['prep']['stripe']['partial']['tau_m'] = 0.0
         cls.off = P.prep_region(World('partial'), off, 'fine', cls.r0, cls.c0, 768, diag=True)
+        cls.none = P.prep_region(_NoPartial(), cfg(), 'fine', cls.r0, cls.c0, 768, diag=True)
         r, c = World().rel('fine', cls.r0, cls.c0, 768, 768)
         cls.rr, cls.cc = np.broadcast_to(r, (768, 768)), np.broadcast_to(c, (768, 768))
 
@@ -525,10 +536,13 @@ class Partial(unittest.TestCase):
         self.assertTrue(np.array_equal(a['striped'][inner], self.off['striped'][inner]))
 
     def test_off_is_the_first_class_alone(self):
-        """tau_m 0: every value is the first class's; with it on, values change only where the weight is above 0."""
-        a, o = self.a, self.off
+        """tau_m 0: every value is the first class's, as in a run with no partial
+        survey at all; with it on, values change only where the weight is above 0."""
+        a, o, n = self.a, self.off, self.none
         water = a['count'] > 0
-        self.assertTrue(np.array_equal(o['striped'][water], o['striped'][water]))
+        self.assertEqual(float(n['inter_partial'].max()), 0.0, 'no partial survey: no weight')
+        self.assertFalse(np.array_equal(a['striped'][water], n['striped'][water]), 'with the class on, the lines change')
+        self.assertTrue(np.array_equal(o['striped'][water], n['striped'][water]))
         same = water & (a['inter_partial'] == 0)
         self.assertTrue(np.array_equal(a['striped'][same], o['striped'][same]))
         self.assertTrue(np.array_equal(o['inter'], a['inter']), 'the first class\'s weight does not depend on the second')

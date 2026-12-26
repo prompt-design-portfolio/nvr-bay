@@ -35,7 +35,8 @@
 #                 none): loaded only after the map is ready and still, never
 #                 holding it up, over the depth and under the contours,
 #                 forecast and land, dimmed under a forecast colour and under
-#                 the heat zoomed out (the gold still reads), none of it on
+#                 the heat zoomed out (the gold still reads), the spots' glow
+#                 past zoom 11 still gold over it, none of it on
 #                 Standard, ?fx=-seafloor or save-data, hidden on the Map
 #                 background, its step down and failures, no gold, the shore
 #                 and the forecast colours on the real tiles, and no blank
@@ -63,11 +64,17 @@ on:
       - 'tests/fixtures/water-va-*/**'
       - 'tests/fixtures/seafloor-*/**'
       - 'tests/*.browser.mjs'
-      # The seafloor's build and its unit tests (the fourth job runs npm test).
+      # The seafloor's build and its unit tests (the fourth job runs npm test),
+      # with the files those tests read: the PMTiles header reader, the
+      # licence fixture, the depth build's rules and box, and the groups.
       - 'tools/relief/**'
       - 'site/map/seafloor/**'
       - 'tests/seafloor*.mjs'
       - 'tests/relief-*.mjs'
+      - 'tests/pm-header.mjs'
+      - 'tests/fixtures/relief-*/**'
+      - 'tools/depth/**'
+      - 'config/groups/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/map-browser.yml'

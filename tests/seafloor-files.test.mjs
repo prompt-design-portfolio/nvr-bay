@@ -5,9 +5,11 @@
 // a clustered WebP archive of its zooms inside the charts' box, holding only
 // tiles the router sends to it; no metadata holds a depth figure; the site's
 // files match tools/relief/sources.json and build.json, and its settings are
-// config.json's; a fixture is small, leaves its named tile out, and was cut
-// from the files that are in the site now. Before the seafloor is built,
-// site/map/seafloor/ is absent and its tests skip with a note.
+// config.json's; a fixture is small, leaves its named tile out, and a cut was
+// made from the files and the manifest that are in the site now. Before the
+// seafloor is built, site/map/seafloor/ is absent and its tests skip with a
+// note; once tools/relief/build.json records a build's files, or a cut is in
+// tests/fixtures/, a missing site/map/seafloor/ fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import zlib from 'node:zlib';
@@ -87,6 +89,15 @@ for (const n of fs.existsSync(FIX) ? fs.readdirSync(FIX).sort() : []) {
   if (/^seafloor-/.test(n) && fs.existsSync(path.join(FIX, n, 'seafloor.json'))) folders.push({ label: `tests/fixtures/${n}`, dir: path.join(FIX, n), site: false });
 }
 const groups = fs.readdirSync(path.join(ROOT, 'config/groups')).filter(f => f.endsWith('.json')).map(f => json(path.join(ROOT, 'config/groups', f)));
+// build.json records the build that is in the site, and a cut is made from the
+// site's files: with either, a missing site/map/seafloor/ is a fault, not a
+// seafloor not built yet.
+const RECORD = path.join(ROOT, 'tools', 'relief', 'build.json');
+const record = fs.existsSync(RECORD) ? json(RECORD) : null;
+const cuts = folders.filter(f => !f.site && json(path.join(f.dir, 'seafloor.json')).fixture?.kind === 'cut');
+const missing = folders.some(f => f.site) ? null
+  : Array.isArray(record?.files) && record.files.length > 0 ? `tools/relief/build.json records build ${record.build} but site/map/seafloor/seafloor.json is missing`
+  : cuts.length > 0 ? `${cuts[0].label} is a cut of the built files but site/map/seafloor/seafloor.json is missing` : null;
 
 test('the PMTiles header reader gives the clustered and compression bytes', () => {
   const d = pmHeader(path.join(ROOT, 'site', 'map', 'depth.pmtiles'));
@@ -110,7 +121,10 @@ test('the Hilbert tile ids decode as the PMTiles spec says', () => {
   assert.deepEqual(zxy(138161355), [14, 4715, 6293]); // the stub's tile left out (pmtiles.tile.zxy_to_tileid)
 });
 
-if (!folders.some(f => f.site)) test('site/map/seafloor/ is not built yet', t => t.skip('no site/map/seafloor/seafloor.json: the seafloor is not built yet (tools/relief/README.md)'));
+if (!folders.some(f => f.site)) test('site/map/seafloor/ is there once a build is recorded or cut', t => {
+  if (missing) assert.fail(missing);
+  t.skip('no site/map/seafloor/seafloor.json, and build.json lists no files: the seafloor is not built yet (tools/relief/README.md)');
+});
 
 for (const { label, dir, site } of folders) {
   const m = json(path.join(dir, 'seafloor.json'));
@@ -187,7 +201,7 @@ for (const { label, dir, site } of folders) {
       assert.deepEqual(extra, [], 'files the manifest does not list');
     });
   } else {
-    test(`${label}: leaves its named tile out, and was made from the files there are now`, t => {
+    test(`${label}: leaves its named tile out, and was made from the files and the manifest there are now`, () => {
       const left = m.fixture.left_out;
       assert.ok(Array.isArray(left), 'a fixture leaves one water tile out on purpose');
       const file = route(m, ...left);
@@ -203,13 +217,25 @@ for (const { label, dir, site } of folders) {
           'site/map/depth.pmtiles changed: make the stub again (python -I tools/relief/pack.py stub)');
         return;
       }
-      if (!folders.some(f => f.site)) return t.skip('site/map/seafloor/ is not built yet: the cut\'s sources cannot be compared');
+      if (!folders.some(f => f.site)) assert.fail(missing);
       const live = json(path.join(SITE, 'seafloor.json'));
+      const again = 'cut it again (python -I tools/relief/pack.py fixture)';
       for (const s of sources) {
         const f = live.files.find(x => x.name === path.basename(s.file));
         assert.ok(f && f.sha256 === s.sha && s.file.startsWith('site/map/seafloor/'),
-          `${label} was cut from ${s.file}, which is not in site/map/seafloor/ now: cut it again (python -I tools/relief/pack.py fixture)`);
+          `${label} was cut from ${s.file}, which is not in site/map/seafloor/ now: ${again}`);
       }
+      // Its manifest is the site's, but for its own build id (made from its own
+      // file names), its own files, its fixture note, and settings.pack.bands,
+      // which pack.py sets to the build's band rows.
+      assert.ok(typeof m.fixture.from === 'string' && m.fixture.from.startsWith(`build ${live.build} `),
+        `${label} says it was cut from "${m.fixture.from}", not from the site's build ${live.build}: ${again}`);
+      assert.deepEqual(Object.keys(m).sort(), [...Object.keys(live), 'fixture'].sort(), `${label}: its manifest's keys are not the site's`);
+      for (const k of Object.keys(live).filter(x => !['build', 'files', 'settings'].includes(x))) {
+        assert.deepEqual(m[k], live[k], `${label}: its ${k} is not the site's: ${again}`);
+      }
+      const bands = live.files.filter(f => f.rows != null).map(f => f.rows);
+      assert.deepEqual(m.settings, { ...live.settings, pack: { ...live.settings.pack, bands } }, `${label}: its settings are not the site's: ${again}`);
     });
   }
 }

@@ -764,8 +764,10 @@ test('gold: the seafloor alone has no pixel with min(r, g) above b', async t => 
 // full; still gold 94.6% against 83.7%, the strong gold 100% against 99.2%.
 // The share lost at 0.35 is the glow's faint edge. (A first figure, 97.6%,
 // was measured on the stub, which has no light, and set a bar of 95% the
-// built files do not meet; at 0.25 they keep 96.1%, at 0.3 95.3%.)
-const HEAT_DE_CAP = 2, HEAT_GOLD_MIN = 0.93, HEAT_STRONG_MIN = 0.99;
+// built files do not meet; at 0.25 they keep 96.1%, at 0.3 95.3%.) The bar
+// for the strong gold, 99.5%, sits between the two figures, 100% at 0.35 and
+// 99.2% at full, so it fails if the seafloor is not dimmed under the heat.
+const HEAT_DE_CAP = 2, HEAT_GOLD_MIN = 0.93, HEAT_STRONG_MIN = 0.995;
 test('under the heat: dimmed where the heat is full, full again by zoom 11, and the gold still reads', async t => {
   const u = M.under_forecast;
   const ctx = await context({ view: MID, reduced: true, store: { 'nvr-hot-view': { center: MID.center, zoom: MID.zoom, layers: [], heat: true } } });
@@ -817,6 +819,51 @@ test('under the heat: dimmed where the heat is full, full again by zoom 11, and 
     // A forecast colour wins: flat at the share, then the ramp again.
     await setState(page, STATES.find(x => x.id === 'wind'));
     await page.waitForFunction(w => window.__nvrMap().getPaintProperty('seafloor', 'raster-opacity') === w, u, { timeout: 20000 });
+    assert.deepEqual(page.errors, []);
+  } finally { await ctx.close(); }
+});
+
+// 11c. The spots' glow over the seafloor at full. Past zoom 11 the heat's wide
+// glow is gone and the seafloor is at full, but hotgl.js still draws a small
+// gold glow round each Very good and Prime spot. At the Bay Bridge (2x, the
+// heat on) the glow's pixels are those the heat changes by more than 12
+// levels with the seafloor hidden (today's map); of them, the share gold
+// (min(r, g) over b by more than 30) with the seafloor may fall by at most
+// GLOW_GOLD_DROP, and its strong gold (over b by more than 60, the glow's
+// middle) must all stay gold. Measured on the built files (26 Dec 2026, build
+// ccec4552e7b8470c, 2x): BRIDGE at zoom 12.5, 1,254 glow pixels, gold 52.5%
+// today and 51.0% with the seafloor, its 368 strong pixels all gold in both;
+// at zoom 11.2 50.4% and 48.0%; Tangier Sound at zoom 12 70.0% and 70.0%. The
+// rest of the glow is its faint edge, not gold today either. Real pictures only.
+const GLOW_GOLD_DROP = 0.05;
+test('the spots\' glow: gold over the seafloor at full, past zoom 11', async t => {
+  if (!REAL) return t.skip(`the ${FIX.kind} has no light: the glow is checked on a real cut or the built files`);
+  const ctx = await context({ view: BRIDGE, reduced: true, dpr: 2, store: { 'nvr-hot-view': { center: BRIDGE.center, zoom: BRIDGE.zoom, layers: [], heat: true } } });
+  try {
+    const page = await open(ctx);
+    await shown(page);
+    const grab = async k => { await settle(page); await frames(page, 4); await page.evaluate(n => window.__sf.grab(n), k); };
+    assert.ok(Math.abs((await sea(page)).level - 1) < 0.005, 'the seafloor is at full here');
+    await grab('hs');
+    await page.evaluate(() => window.__nvrMap().setLayoutProperty('seafloor', 'visibility', 'none'));
+    await grab('h0');
+    await page.click('#heat-btn');
+    await grab('n0');
+    const r = await page.evaluate(() => {
+      const S = window.__sf, HS = S.shots.hs.d, H0 = S.shots.h0.d, N0 = S.shots.n0.d;
+      const over = (d, i) => Math.min(d[i], d[i + 1]) - d[i + 2];
+      let n = 0, g0 = 0, gs = 0, ns = 0, s0 = 0, ss = 0;
+      for (let i = 0; i < H0.length; i += 4) {
+        if (Math.max(Math.abs(H0[i] - N0[i]), Math.abs(H0[i + 1] - N0[i + 1]), Math.abs(H0[i + 2] - N0[i + 2])) <= 12) continue;
+        n++; if (over(H0, i) > 30) g0++; if (over(HS, i) > 30) gs++;
+        if (over(H0, i) > 60) { ns++; if (over(H0, i) > 30) s0++; if (over(HS, i) > 30) ss++; }
+      }
+      return { n, today: g0 / n, with: gs / n, ns, strongToday: ns ? s0 / ns : 0, strongWith: ns ? ss / ns : 0 };
+    });
+    t.diagnostic(`BRIDGE z${BRIDGE.zoom} 2x, ${r.n} glow pixels: gold ${(100 * r.today).toFixed(1)}% today, ${(100 * r.with).toFixed(1)}% with the seafloor; ${r.ns} strong, ${(100 * r.strongWith).toFixed(1)}% still gold`);
+    assert.ok(r.n > 500, `the glow is drawn (${r.n} px)`);
+    assert.ok(r.with >= r.today - GLOW_GOLD_DROP, `the glow's gold: ${(100 * r.with).toFixed(1)}% with the seafloor against ${(100 * r.today).toFixed(1)}% today (at most ${100 * GLOW_GOLD_DROP} points less)`);
+    assert.ok(r.ns > 100 && r.strongWith >= 0.995, `${(100 * r.strongWith).toFixed(1)}% of the glow's ${r.ns} strong pixels still gold`);
     assert.deepEqual(page.errors, []);
   } finally { await ctx.close(); }
 });

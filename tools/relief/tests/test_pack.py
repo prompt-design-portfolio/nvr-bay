@@ -949,9 +949,11 @@ class Fixtures(unittest.TestCase):
             with self.assertRaises(C.BuildStop): P.cut_fixture(out, os.path.join(d, 'fx4'), log=quiet)
 
     def test_the_cap_holds_the_cut_of_the_built_files(self):
-        """The cut from the 25 Dec 2026 build's files measured 3,114,412 bytes
-        (tools/relief/README.md, section 7): the cap is above it, and the browser
-        suite's check of a fixture (tests/seafloor-files.test.mjs) states the same cap."""
+        """The first 25 Dec 2026 build's cut (65d70d7183b579ea, never committed)
+        measured 3,114,412 bytes, the published build's (ccec4552e7b8470c)
+        2,941,681 (tools/relief/README.md, section 7): the cap is above both, and
+        the browser suite's check of a fixture (tests/seafloor-files.test.mjs)
+        states the same cap."""
         self.assertGreater(P.FIXTURE_CAP_BYTES, 3_114_412)
         js = read_bytes(os.path.join(C.REPO, 'tests', 'seafloor-files.test.mjs')).decode()
         self.assertEqual(float(re.search(r'\bFIXTURE_CAP = ([0-9.e]+)', js).group(1)), P.FIXTURE_CAP_BYTES)
