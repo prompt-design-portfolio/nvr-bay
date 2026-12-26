@@ -18,9 +18,11 @@ keep 0.55 and floor 0.25.
 times from nothing, first made the same seafloor files each time. The whole
 Bay was built twice that day, and the second build is the one published.
 The first (build `65d70d7183b579ea`, 120,364,487 bytes in 12 files) showed
-faint straight survey stripes in places (dense north-south lines in the
-lower Bay's deep water, where a survey without full coverage meets another), and
-its code had four faults: `verify`'s result lost its build (section 7), the
+dense north-south survey stripes in the lower Bay's deep water, where a
+survey without full coverage is interleaved with another (fainter lines
+elsewhere are not changed by the new class: the Lower Potomac's, and survey
+H13516's at the Bay Bridge, BlueTopo contributor 105748), and its code had
+four faults: `verify`'s result lost its build (section 7), the
 join did not carry each shard's machines, scene and host changes into
 `build.json` (C7, Join), the licence text in each archive left out Coast
 Survey's surveys with no licence given (C7, Metadata), and the fixture cap
@@ -130,7 +132,7 @@ previews the owners judged were rendered at 32.
 | `shore.floor` | 0.25: the light left in full shore shadow (sky only) | 0 to 1 | compose | recompose |
 | `coverage` | `all`: all charted water | `bay`: the Bay only, cut at the mouth line | compose | recompose (alpha only) |
 | `blank_licence` | `ocs_only`: a survey with no licence is accepted only from NOAA's Office of Coast Survey (the whole provider name: `OWN_SURVEYS` in `licence.py`) | `never` (stops today's build: T00813 to T00815) | licence | to `never`: the licence step stops at once. A change that passes runs the licence step and pack again, minutes: coarse and prep keep their keys, which hold only the licence files they read (none for coarse, the contributor table for prep: `KEY_FILES` in `build-relief.py`), and the setting changes only `licences.json` |
-| `under_forecast` | 0.35: the seafloor's opacity from the first forecast colour drawn until the forecast goes off or a layer that cannot be drawn this run comes on (C8, `forecastOn`) | 0 to 1 | the map (manifest) | rewrite the manifest only |
+| `under_forecast` | 0.35: the seafloor's opacity from the first forecast colour drawn until the forecast goes off or a layer that cannot be drawn this run comes on (C8, `forecastOn`). With no forecast colour, the same number is its opacity under the gold heat at zoom 9 and out, back to 1 by zoom 11 (C8, `heatOn`, `heatZooms`) | 0 to 1 | the map (manifest) | rewrite the manifest, and cut the fixture again |
 | `low_zoom` | `render`: z7 to z11 from their own coarse render, as in Stage 1 | `halve`: from the fine render's sums | runner, pyramid | about 1 h |
 | `samples` | 32 | any whole number from 1 | render | full re-render (16 saves about 9 h) |
 | `grid` | | | | |
@@ -186,7 +188,7 @@ previews the owners judged were rendered at 32.
 | `prep.stripe.interleave_share` | [0.04, 0.08]: [start, width]: weight `clip((min(f, 1 - f) - start) / width, 0, 1)` | | prep | re-prep and re-render |
 | `prep.stripe.interleave_density` | [0.01, 0.03]: [start, width] of the edge-density weight | | prep | re-prep and re-render |
 | `prep.stripe.measured_cut` | 1: inside interleaved areas, the cut on measured pixels as a share of the cut on interpolated ones. 1 is Stage 1's method (approved): the measured strips' own texture under the cut goes with the stripes, so the area loses about half its fine texture and meets untouched texture at its outline. 0 keeps every measured pixel exactly and leaves more stripe. Figures under the table | 0 to 1 (owners' choice) | prep | re-prep and re-render |
-| `prep.stripe.partial` | the second class: surveys without full bathymetric coverage (`bathy_coverage` 0, not NOAA's own fills) interleaved with another survey, found by the same detector (`interleave_*` above). Their flats and ramps between the other survey's swaths are a few centimetres; raised 60 times they shade as stripes (the lower Bay's deep water). It runs after the first class, on its output; where none are interleaved every value stays exactly as the first class left it | | | |
+| `prep.stripe.partial` | the second class: surveys without full bathymetric coverage (`bathy_coverage` 0, not the fills `prep.interpolated()` matches: NOAA's ids ending `.interpolated` or `.filled`) interleaved with another survey, found by the same detector (`interleave_*` above). Today it also holds 32 fills by other providers named with an underscore (ids ending `_interp_1of1`, `_interp_1of2`, `_interp_2of2`, `_interp_2of3`, `_interp_3of3`, `_1of1_interp` or `_1of1_interpolated`), which `prep.interpolated()` does not match (section 7, For the next rebuild). Their flats and ramps between the other survey's swaths are a few centimetres; raised 60 times they shade as stripes (the lower Bay's deep water). It runs after the first class, on its output; where none are interleaved every value stays exactly as the first class left it | | | |
 | `prep.stripe.partial.sigma_m` | 40: smoothing across those lines' spacing (about 70 m in the lower Bay) | | prep | re-prep and re-render |
 | `prep.stripe.partial.tau_m` | 0.07: a fixed cut, just above the stripes' height: detail under it goes, real relief over it keeps almost all its height (a 0.3 m edge keeps 0.28 m). 0 turns the class off. Chosen on the lower Bay and checked on the Bay Bridge (25 Dec 2026): a cut that follows the relief, as the first class's does, rose to 0.4 m on the Bay mouth's ridges and rounded their edges | 0 (off) or more | prep | re-prep and re-render |
 | `colour` | | | | |
@@ -694,7 +696,11 @@ from run to run: it stays in the prep records' `info` and the log), `counts`,
 `shade_clip_share`, `palette` (`option`, `extremes`: the darkest and lightest
 colours at alpha 255, sRGB), `checks` (`gold_px`, `grey_px`,
 `alpha_mismatch_px`: all 0; `read_back`; `windows_agree`; `seams`), `verify`
-(null until `verify` runs), `files`. When a new machine was accepted with
+(null until `verify` runs), `files`. `checks.windows_agree` is
+`pack.windows_agree`, which reads a `windows_agree` key in the prep records'
+`info`; prep.py writes none, so it always reads "not run". The real result
+is verify's, in `verify.windows_agree` (the published build: three windows,
+all `agree`). When a new machine was accepted with
 `--accept-host-change`, a `host_change` list records it (in a joined build,
 the join folder's and every shard's, each once, sorted).
 
@@ -928,8 +934,9 @@ and `'seafloor'` in the save-data list. sw.js: `SHELL` `nvr-hot-shell-v61`,
 - `npm test` runs each file through
   [`tests/relief-python.test.mjs`](../../tests/relief-python.test.mjs) with
   `C.DETERMINISTIC_ENV`, when the Python is there: `RELIEF_PYTHON`, else
-  `.venv-relief/bin/python`. Otherwise each file is skipped with a note (CI has
-  no venv).
+  `.venv-relief/bin/python`. Otherwise the three files that need only the
+  standard library (`STDLIB_FILES`) run with the PATH's `python3 -I -S`, and
+  the others are skipped with a note (CI has no venv).
 - Synthetic data in a `tempfile.TemporaryDirectory()`; never write inside the
   repository. A test that needs real BlueTopo reads the cache from
   `RELIEF_CACHE`, Stage 1 outputs from `RELIEF_STAGE1`, and skips itself
@@ -950,7 +957,7 @@ takes `--config PATH` (default `tools/relief/config.json`), `--work DIR`
 | `fetch` | `--from DIR`, `--offline` | move files from `DIR` (same disk) into the cache with `mv`, check each GeoTIFF and RAT against the lock, download what is missing or wrong to `.part`, check, move into place; a file NOAA has replaced stops with "run lock" |
 | `check` | | check the cache against the lock and run the licence gate; print the tally; write nothing |
 | `build` | `--offline`, `--max-hours H`, `--until STEP`, `--rows A:B`, `--box W,S,E,N` (with `--local`), `--top`, `--jobs N`, `--accept-host-change`, `--rerender` | run every unit not yet done, in `C.STEPS` order, through `pack` (staged in `out/`); `--top`: only the low level and the pyramid (zooms 7 to 11), in a folder of its own, for `join`; `--rerender`: accept rendering or prepping finished blocks and windows again whose files were deleted (without it the build says how many and about how long, and stops with exit 2) |
-| `verify` | | pack again, prep `verify.prep_windows` windows with twice the halo and shifted by one, re-render `verify.render_windows` windows and their ring (at most `verify.max_blocks` blocks) and recompose; every byte must match; result in `run/verify.json`. The halo and shift check is `prep.windows_agree(ctx, level, z, x, y)`, returning `{"agree": true or false, ...}` (P6; noted as not run while prep.py has none) |
+| `verify` | | pack again, prep `verify.prep_windows` windows with twice the halo and shifted by one, re-render `verify.render_windows` windows and their ring (at most `verify.max_blocks` blocks) and recompose; every byte must match; result in `run/verify.json`. The halo and shift check is `prep.windows_agree(ctx, level, z, x, y)`, returning `{"agree": true or false, ...}` (P6); each window's answer, `agree` or `differ` with the detail, is in the result's `windows_agree`, and so in `build.json`'s `verify.windows_agree` (not in `checks.windows_agree`: C7) |
 | `status` | `--json` | blocks done, blocks left, time left, why it last stopped |
 | `publish` | | `pack.publish` (C7) |
 | `clean` | `--all` | remove `tmp/` and the lights and prep files no unit still needs; `--all` also removes everything but `done/`, `bundle/`, `out/`, `run/`, `log/` and `grid/` |
@@ -1028,7 +1035,7 @@ How it is checked:
 | Check | Where |
 |---|---|
 | a step's output twice from the same input | each part's `test_<module>.py` |
-| windows agree: a core is the same with twice the halo and from a window shifted by one | `test_prep.py`, `verify`, a build-time check |
+| windows agree: a core is the same with twice the halo and from a window shifted by one | `test_prep.py`; `verify`, recorded in `build.json`'s `verify.windows_agree` (`checks.windows_agree` always reads "not run": C7) |
 | the feather does not depend on the order blocks finished | `test_compose.py` |
 | one block rendered twice gives the same light | `test_render_block.py` (needs `bpy`) |
 | two packs give the same bytes; read-back catches a corrupted tile | `test_pack.py` |
@@ -1097,7 +1104,8 @@ says what it rests on. Times and sizes are gathered in
   block reads it.
 - `npm test` also runs the build's Python tests (`tests/relief-python.test.mjs`)
   with `.venv-relief/bin/python`, or the Python that `RELIEF_PYTHON` names;
-  with neither it skips them.
+  with neither, only the three standard-library files run, with the system
+  `python3`.
 
 ### 2. The settings for a run
 
@@ -1257,7 +1265,7 @@ Then, before anything is committed:
 
 - Cut the test fixture from the built files: `.venv-relief/bin/python -I
   tools/relief/pack.py fixture --from site/map/seafloor --out
-  tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the six
+  tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the seven
   test views (`FIXTURE_VIEWS` in `pack.py`), leaves the middle z14 tile of
   the GAP view out on purpose, and must be 3.5 MB or less, its archives and
   its `seafloor.json` together (`FIXTURE_CAP_BYTES`, 3,500,000). The cut
@@ -1267,7 +1275,8 @@ Then, before anything is committed:
   cut instead of the stub. Remove the previous cut in the same commit (`git
   rm -r tests/fixtures/seafloor-2026-12-25/`, or whichever is there): `npm
   test` checks every `tests/fixtures/seafloor-*` cut against
-  `site/map/seafloor/` and fails on one cut from files no longer there. The
+  `site/map/seafloor/` and fails on one cut from files, or a manifest, no
+  longer there. The
   cut from the first build of 25 Dec 2026 measured 3,114,412 bytes (Stage
   1's estimate in `pack.py`, about 2.0 MB, was low), over the 3,000,000 cap
   that build's code had, so none was committed for it; the cap is part of
@@ -1282,7 +1291,8 @@ Then, before anything is committed:
   pilot's printed figure (0.15 against its 12.65%); if the whole build
   prints a higher share, look at the forecast colours over it before
   raising the cap. The heat check is barred by `HEAT_GOLD_MIN` (0.93) and
-  `HEAT_STRONG_MIN` (0.99) in the same file, set from the built files of
+  `HEAT_STRONG_MIN` (0.995, between the 100% at 0.35 and the 99.2% at
+  full) in the same file, set from the built files of
   build `ccec4552e7b8470c`; if a new build prints less, look at the heat
   over it before lowering them. The shore check counts land covered past the
   coast ring (C8).
@@ -1294,6 +1304,34 @@ Then, before anything is committed:
   it lists, `tools/relief/sources.json`, `tools/relief/build.json`, the new
   fixture, and the removal of the old one. New seafloor files need no
   `SHELL` bump in `site/map/sw.js`; a change to `site/map/seafloor.js` does.
+
+**For the next rebuild.** Each of these is in code the build records
+(`build.json` `code`), so it waits for a build that is made again anyway:
+
+- **Join order.** `_join_files` (`pack.py` line 1193) adds the shards'
+  records in the order the shards are given, and `_all_records` (lines 638
+  to 651) keeps the last record for a (step, unit) two shards share. So
+  `build.json`'s `hosts[].units` depends on the shard order when `pack.py
+  join` is run directly. `build-relief.py join` sorts the shards first (line
+  1833), so the documented path gives the same file each time; sort them
+  inside `pack.join` too.
+- **Fills with an underscore.** `prep.interpolated()` (`prep.py` lines 518
+  to 521) matches only ids ending `.interpolated` or `.filled`. It misses 32
+  fills by other providers with ids ending `_interp_1of1`, `_interp_1of2`,
+  `_interp_2of2`, `_interp_2of3`, `_interp_3of3`, `_1of1_interp` or
+  `_1of1_interpolated`; with `bathy_coverage` 0,
+  `partial()` (lines 524 to 530) puts them in the second stripe class, with
+  its fixed 0.07 m cut, instead of the first. Widen the pattern and add rows
+  for those names to `test_filled_is_interpolated_and_not_smoothed` in
+  `tests/test_prep.py`.
+- **The fixture's figure.** `pack.py`'s comments (lines 93 to 94, and 103 on
+  `FIXTURE_CAP_BYTES`) give 3,114,412 bytes as "the 25 Dec 2026 build's"
+  cut. That was the first build's (`65d70d7183b579ea`), never committed;
+  the published build's cut is 2,941,681 bytes.
+- **`checks.windows_agree`.** `pack.windows_agree` (`pack.py` lines 845 to
+  851) reads a key prep never writes, so it always reads "not run" (C7).
+  Fill it from verify's result (`verify.windows_agree`) when publish copies
+  that in.
 
 ### 8. Cleaning up
 
@@ -1345,7 +1383,7 @@ means the whole build again, as long as the first.
 | `shore.floor` | 0.25: the light left in full shore shadow | 0 to 1 | recompose |
 | `coverage` | `all`: all the water the map shades, the Atlantic coast and the Bay mouth too | `bay`: the Bay only, cut at the mouth line | recompose (alpha only) |
 | `blank_licence` | `ocs_only`: a survey with no licence named only from NOAA's Office of Coast Survey (0.09% of the cells) | `never`: stops today's build at the licence step (T00813 to T00815) | to `never`: the build stops at once. A change that passes: the licence step and pack again, minutes; nothing is prepped or rendered again (C2) |
-| `under_forecast` | 0.35: the seafloor's strength under a forecast colour | 0 to 1 | pack again: the archives keep their bytes and names; only `seafloor.json` changes, and phones take it on their next load |
+| `under_forecast` | 0.35: the seafloor's strength under a forecast colour, and under the gold heat at zoom 9 and out (back to full by zoom 11) | 0 to 1 | pack again: the archives keep their bytes and names; only `seafloor.json` changes; cut the test fixture again too (`pack.py fixture`, section 7): `npm test` compares its `seafloor.json` with the site's. Phones take it on their next load. Run the heat check again after a change ("under the heat" in `tests/seafloor.browser.mjs`): its bars were set at 0.35 |
 | `low_zoom` | `render`: zooms 7 to 11 from their own coarse render, as in Stage 1 | `halve`: from the fine render's sums | about 1 h est. (C2). `halve` cannot be built across machines: `build --top` refuses it |
 | `samples` | 32: what the owners judged in the previews | any whole number from 1 (the plan's 16) | full re-render; 16 would save about 9 h of a one-machine build est. |
 | `webp.quality` | 85 | 0 to 100 | recompose |

@@ -27,14 +27,19 @@
 // heatZooms[0] and out) and comes back to full as the heat fades out (by
 // heatZooms[1]), a ramp on the zoom in MapLibre itself: lit relief under the
 // gold made it read khaki and green (25 Dec 2026), and the relief's detail
-// shows from zoom 11, where the heat is gone. On the Map background it is hidden; on
+// shows from zoom 11, where the heat's wide glow is gone. The small glow round
+// each Very good and Prime spot goes on past zoom 11, over the seafloor at
+// full, and keeps its gold (measured 26 Dec 2026; tests/seafloor.browser.mjs,
+// the spots' glow). On the Map background it is hidden; on
 // Satellite and Dark it shows. Relative depth only, with no numbers: BlueTopo
 // is on NAVD88, not chart datum, and is not for navigation.
 //
 // Under a forecast colour means from the first forecast colour drawn until
 // the forecast goes off (forecast.js drawn()), not frame by frame: playing the
 // hours through, an hour with no frame would otherwise make the relief flash
-// bright and dim. A forecast that cannot be drawn at all leaves it bright.
+// bright and dim. A forecast that cannot be drawn at all leaves the seafloor
+// at the level it has without a forecast: full, or the heat's ramp on the
+// zoom while the heat is drawn.
 //
 // If the list or the top file fails to load at the start, or a file answers
 // that it is gone (a newer seafloor was published while the page was open),

@@ -127,7 +127,12 @@ const shore = highOnly('shore', () => import('./shore.js').then(({ createShore }
 // in seafloor/seafloor.json. It goes over the depth shading and under the
 // contours, and dims once a forecast colour is drawn (the forecast tells it
 // through colourChanged, and barChanged when it goes off), so the forecast's
-// colours still read. A forecast that cannot be drawn leaves it bright.
+// colours still read. Under the gold heat, zoomed out, it dims the same way
+// where the heat is full and comes back to full as the heat fades out
+// (heatOn and HEAT_FADE_ZOOMS; seafloor.forecast() is called when the heat's
+// points or switch change), so the gold reads as gold. A forecast that cannot
+// be drawn leaves it at the level it has without a forecast: full, or the
+// heat's ramp on the zoom while the heat is drawn.
 const forecastOn = () => !!fc.drawn?.();
 const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) =>
   createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn,
