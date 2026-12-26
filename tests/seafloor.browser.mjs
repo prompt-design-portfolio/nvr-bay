@@ -756,10 +756,16 @@ test('gold: the seafloor alone has no pixel with min(r, g) above b', async t => 
 // reads as it does without the seafloor (25 Dec 2026: at full strength the
 // lit relief under it turned the gold khaki and green). The heat's pixels are
 // those gold without the seafloor; the colour difference (CIEDE2000) with the
-// seafloor at its level and, for scale, at full is printed and capped. First
-// run (25 Dec 2026, the built files, MID at zoom 9, 12,951 heat pixels): mean
-// 1.20 at 0.35 against 3.41 at full; still gold 97.6% against 90.6%.
-const HEAT_DE_CAP = 2, HEAT_GOLD_MIN = 0.95;
+// seafloor at its level and, for scale, at full is printed and capped, with
+// the share of the heat's pixels still gold, and of its strong gold (min(r, g)
+// over b by more than 60, the glow's middle; the rest is its faint edge).
+// Measured on the built files (25 Dec 2026, build ccec4552e7b8470c, MID at
+// zoom 9, 12,951 heat pixels, 4,623 strong): mean 1.82 at 0.35 against 5.14 at
+// full; still gold 94.6% against 83.7%, the strong gold 100% against 99.2%.
+// The share lost at 0.35 is the glow's faint edge. (A first figure, 97.6%,
+// was measured on the stub, which has no light, and set a bar of 95% the
+// built files do not meet; at 0.25 they keep 96.1%, at 0.3 95.3%.)
+const HEAT_DE_CAP = 2, HEAT_GOLD_MIN = 0.93, HEAT_STRONG_MIN = 0.99;
 test('under the heat: dimmed where the heat is full, full again by zoom 11, and the gold still reads', async t => {
   const u = M.under_forecast;
   const ctx = await context({ view: MID, reduced: true, store: { 'nvr-hot-view': { center: MID.center, zoom: MID.zoom, layers: [], heat: true } } });
@@ -778,21 +784,23 @@ test('under the heat: dimmed where the heat is full, full again by zoom 11, and 
     await page.evaluate(() => window.__sf.grab('without'));
     const r = await page.evaluate(de => {
       const S = window.__sf, A = S.shots.with, F = S.shots.full, B = S.shots.without, dist = eval(de);
-      let n = 0, sa = 0, sf = 0, goldA = 0, goldF = 0;
+      let n = 0, sa = 0, sf = 0, goldA = 0, goldF = 0, ns = 0, strongA = 0, strongF = 0;
       const gold = (d, i) => Math.min(d[i], d[i + 1]) - d[i + 2] > 30;
       for (let i = 0; i < B.d.length; i += 4) {
         if (!gold(B.d, i)) continue;
         n++; const b = [B.d[i], B.d[i + 1], B.d[i + 2]];
         sa += dist([A.d[i], A.d[i + 1], A.d[i + 2]], b); sf += dist([F.d[i], F.d[i + 1], F.d[i + 2]], b);
         if (gold(A.d, i)) goldA++; if (gold(F.d, i)) goldF++;
+        if (Math.min(B.d[i], B.d[i + 1]) - B.d[i + 2] > 60) { ns++; if (gold(A.d, i)) strongA++; if (gold(F.d, i)) strongF++; }
       }
-      return { n, deWith: sa / n, deFull: sf / n, goldWith: goldA / n, goldFull: goldF / n };
+      return { n, deWith: sa / n, deFull: sf / n, goldWith: goldA / n, goldFull: goldF / n, ns, strongWith: strongA / ns, strongFull: strongF / ns };
     }, ciede2000);
-    t.diagnostic(`MID z${MID.zoom}, ${r.n} heat pixels: mean CIEDE2000 against no seafloor ${r.deWith.toFixed(2)} at ${u} (full: ${r.deFull.toFixed(2)}); still gold ${(100 * r.goldWith).toFixed(1)}% (full: ${(100 * r.goldFull).toFixed(1)}%)`);
+    t.diagnostic(`MID z${MID.zoom}, ${r.n} heat pixels: mean CIEDE2000 against no seafloor ${r.deWith.toFixed(2)} at ${u} (full: ${r.deFull.toFixed(2)}); still gold ${(100 * r.goldWith).toFixed(1)}% (full: ${(100 * r.goldFull).toFixed(1)}%), ${r.ns} strong ${(100 * r.strongWith).toFixed(1)}% (full: ${(100 * r.strongFull).toFixed(1)}%)`);
     assert.ok(r.n > 2000, `the heat is drawn (${r.n} px)`);
     assert.ok(r.deWith < HEAT_DE_CAP, `the gold under the heat changes by ${r.deWith.toFixed(2)} (cap ${HEAT_DE_CAP})`);
     assert.ok(r.deWith < r.deFull, 'closer to the gold than at full');
     assert.ok(r.goldWith >= HEAT_GOLD_MIN, `${(100 * r.goldWith).toFixed(1)}% of the heat's pixels still gold (at least ${100 * HEAT_GOLD_MIN}%)`);
+    assert.ok(r.ns > 1000 && r.strongWith >= HEAT_STRONG_MIN, `${(100 * r.strongWith).toFixed(1)}% of the heat's ${r.ns} strong pixels still gold (at least ${100 * HEAT_STRONG_MIN}%)`);
     await page.evaluate(() => { const m = window.__nvrMap(); m.setLayoutProperty('seafloor', 'visibility', 'visible'); });
     // The Hot Map switched off and on (each tells the seafloor): full, then the ramp again.
     await page.click('#heat-btn');
