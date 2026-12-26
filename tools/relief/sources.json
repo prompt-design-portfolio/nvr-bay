@@ -6,7 +6,7 @@
   39.675
  ],
  "built_from": "630 BlueTopo tiles",
- "bytes": 120364487,
+ "bytes": 112580880,
  "files": [
   {
    "bounds": [
@@ -15,11 +15,11 @@
     -75.3,
     39.675
    ],
-   "bytes": 4811774,
+   "bytes": 4811838,
    "kind": "top",
-   "name": "top-4ef5fa0c.pmtiles",
+   "name": "top-ed6429be.pmtiles",
    "rows": null,
-   "sha256": "4ef5fa0cc57b08c6944e9d5d50e8cb594cf9e0d21db7815040853d1bd1845bf2",
+   "sha256": "ed6429bec64bf94ade8aeaa795d3f8736d33309ad85cfe473844ce0ecc9a49d4",
    "zooms": [
     7,
     11
@@ -32,14 +32,14 @@
     -75.3,
     39.675
    ],
-   "bytes": 1816073,
+   "bytes": 1816348,
    "kind": "band",
-   "name": "b1-42b91d77.pmtiles",
+   "name": "b1-50fb6092.pmtiles",
    "rows": [
     388,
     389
    ],
-   "sha256": "42b91d77b4abc67ef57db9f588931c390e5ff09a83b86f058cce9545d249c5aa",
+   "sha256": "50fb6092af011a419e01f1ac64891afc32a47ff537c491229f9bb374e6c24fb3",
    "zooms": [
     12,
     14
@@ -52,14 +52,14 @@
     -75.3,
     39.3682791
    ],
-   "bytes": 4637117,
+   "bytes": 4635916,
    "kind": "band",
-   "name": "b2-3dd098fd.pmtiles",
+   "name": "b2-998675e5.pmtiles",
    "rows": [
     390,
     390
    ],
-   "sha256": "3dd098fdb21da9bc6b307af80d50741ce6e4fccaba560789282c117c683beebd",
+   "sha256": "998675e519d275d30dbba8b1e68054a02ad06abcd0710eee8c25d69a0c3cf360",
    "zooms": [
     12,
     14
@@ -72,14 +72,14 @@
     -75.3,
     39.0959629
    ],
-   "bytes": 6871038,
+   "bytes": 6808958,
    "kind": "band",
-   "name": "b3-a90aa919.pmtiles",
+   "name": "b3-abbfe6dd.pmtiles",
    "rows": [
     391,
     391
    ],
-   "sha256": "a90aa919fe0e2e0adc93680de34be42b652da5e1b90bca30e909c7c72b13b606",
+   "sha256": "abbfe6dd89d68761851740e0521e6b88883db4c0d62b535d043a2026b89b9948",
    "zooms": [
     12,
     14
@@ -92,14 +92,14 @@
     -75.3,
     38.822591
    ],
-   "bytes": 7808501,
+   "bytes": 7543520,
    "kind": "band",
-   "name": "b4-4d2e2afa.pmtiles",
+   "name": "b4-ef2b06e6.pmtiles",
    "rows": [
     392,
     392
    ],
-   "sha256": "4d2e2afac54221e48c9db18142be8c765f7f2ef1c843bc1167080a703dba5196",
+   "sha256": "ef2b06e6c1011bf438fcd4c05fba922dee30957b1d5acfa33c47f7a2fc1e1c0d",
    "zooms": [
     12,
     14
@@ -112,14 +112,14 @@
     -75.3,
     38.5481654
    ],
-   "bytes": 8744790,
+   "bytes": 8311816,
    "kind": "band",
-   "name": "b5-22ada7c7.pmtiles",
+   "name": "b5-ec334c0d.pmtiles",
    "rows": [
     393,
     393
    ],
-   "sha256": "22ada7c7fb17e0acdb6e754ee827905fbea1cafbf317d91b2a3d138ee5f883a0",
+   "sha256": "ec334c0d629e1199ddb85afe9b7e5b25ff4f922288f25a80c685e0b8047d230f",
    "zooms": [
     12,
     14
@@ -132,14 +132,14 @@
     -75.3,
     38.2726885
    ],
-   "bytes": 14645165,
+   "bytes": 13672746,
    "kind": "band",
-   "name": "b6-0487124d.pmtiles",
+   "name": "b6-ab069c3d.pmtiles",
    "rows": [
     394,
     394
    ],
-   "sha256": "0487124df0e43f40749445ac64eca5dbc195d5338e66c5b931c17037db529875",
+   "sha256": "ab069c3d82888081df9bae7f081cab3fadf0f31b49a5cb57b6044e267e8c561e",
    "zooms": [
     12,
     14
@@ -152,14 +152,14 @@
     -75.3,
     37.9961627
    ],
-   "bytes": 16023285,
+   "bytes": 14564307,
    "kind": "band",
-   "name": "b7-c26a5bf2.pmtiles",
+   "name": "b7-58f92a89.pmtiles",
    "rows": [
     395,
     395
    ],
-   "sha256": "c26a5bf27138f6bb39fbe049ede16b3078e2016a0b20d9d007fa620435189ff8",
+   "sha256": "58f92a89ca5fe1e728c96ddefbfd2602ba414feac2a9771c4c53894716980838",
    "zooms": [
     12,
     14
@@ -172,14 +172,14 @@
     -75.3,
     37.7185903
    ],
-   "bytes": 14052033,
+   "bytes": 12914229,
    "kind": "band",
-   "name": "b8-74270608.pmtiles",
+   "name": "b8-4f565d56.pmtiles",
    "rows": [
     396,
     396
    ],
-   "sha256": "74270608c36740a25584ad2efb63a21cf99324163d1476592b937068c7f4af82",
+   "sha256": "4f565d569f0e2c612cdb1ea716cd43d5fabd1c4a71321df33d3142fbdefec83b",
    "zooms": [
     12,
     14
@@ -192,14 +192,14 @@
     -75.3,
     37.4399741
    ],
-   "bytes": 15479721,
+   "bytes": 14530184,
    "kind": "band",
-   "name": "b9-5043c77e.pmtiles",
+   "name": "b9-77096650.pmtiles",
    "rows": [
     397,
     397
    ],
-   "sha256": "5043c77e3ee5068e1bc3e3bd86ceeda49087ee78d5b989847a7941cd8392ee63",
+   "sha256": "77096650af362182c41af80f573fdcdbe927df9c96d22c0cd6a06b6d9a9f74ad",
    "zooms": [
     12,
     14
@@ -212,14 +212,14 @@
     -75.3,
     37.1603165
    ],
-   "bytes": 17099833,
+   "bytes": 14980334,
    "kind": "band",
-   "name": "b10-4ede8216.pmtiles",
+   "name": "b10-0818dae4.pmtiles",
    "rows": [
     398,
     398
    ],
-   "sha256": "4ede821626217fd7228971e927eb7206eaa09f9aafefad9cc4b57a7bd6179c51",
+   "sha256": "0818dae49be42b7fc2c1e4cfc3864335470016899527d26b9883a05963255ff0",
    "zooms": [
     12,
     14
@@ -232,14 +232,14 @@
     -75.3,
     36.8796206
    ],
-   "bytes": 8375157,
+   "bytes": 7990684,
    "kind": "band",
-   "name": "b11-4b5202ae.pmtiles",
+   "name": "b11-14718abc.pmtiles",
    "rows": [
     399,
     399
    ],
-   "sha256": "4b5202ae2119b5b0e8046be11d89eba5fe0dcaacd1a2008a36a8b83f78acade9",
+   "sha256": "14718abcae4ba7e84d50cb3414bb884c4d9a3e2d88ec95c5d116b9f4ad9988d2",
    "zooms": [
     12,
     14
@@ -430,6 +430,10 @@
     "mad_window_m": 120.0,
     "measured_cut": 1.0,
     "min_zoom": 13,
+    "partial": {
+     "sigma_m": 40.0,
+     "tau_m": 0.07
+    },
     "sigma_m": 22.0,
     "tau_max_m": 0.4,
     "tau_min_m": 0.15,
@@ -489,17 +493,17 @@
    "tiles": 192
   },
   "12": {
-   "bytes": 10669820,
+   "bytes": 10251854,
    "drawn_pixels": 76673224,
    "tiles": 640
   },
   "13": {
-   "bytes": 29081700,
+   "bytes": 27348668,
    "drawn_pixels": 304994022,
    "tiles": 2093
   },
   "14": {
-   "bytes": 75762620,
+   "bytes": 70129426,
    "drawn_pixels": 1216486650,
    "tiles": 7165
   },
