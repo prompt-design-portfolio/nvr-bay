@@ -5,10 +5,13 @@
 // hashes each part. tests/golden-md.test.mjs compares the hashes with
 // expected.json, made by make.mjs on the code as it was before Virginia.
 //
-// The one approved change is D8: the Tidal Potomac's striped bass line and
-// link name PRFC instead of Maryland DNR. Those two values are taken out of
-// every part (replaced by a marker, so where they appear stays pinned) and
-// checked on their own against EXPECTED_D8 in the test.
+// The approved changes are checked on their own in the test. D8: the Tidal
+// Potomac's striped bass line and link name PRFC instead of Maryland DNR;
+// those two values are taken out of every part (replaced by a marker, so
+// where they appear stays pinned) and checked against EXPECTED_D8. D8b: the
+// VMRC keys are taken out (takeD8b). The caption's warning headlines printed
+// once (26 Dec 2026): the caption is hashed as rebuilt from before the change
+// (captionBefore) and the change is checked against EXPECTED_ONCE.
 //
 // D8b (17 Dec 2026), approved with D8: Maryland places in Virginia water
 // follow VMRC for the striped bass season (config/groups/md.json
@@ -29,6 +32,7 @@ import { loadRules, buildRatings } from '../../../src/hotmap.mjs';
 import { slotFor, readGz } from '../../../src/runs.mjs';
 import { previousReport, previousRatings, writeMapData, agenciesOf, placeAgenciesOf } from '../../../src/run.mjs';
 import { loadGroup } from '../../../src/groups.mjs';
+import { isCancel } from '../../../site/when.js';
 
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(HERE, '..', '..', '..');
@@ -80,7 +84,25 @@ function takeD8b(regions, where, d8b) {
   }
 }
 
-// One archived update rebuilt. Returns { id, parts: { name: hash }, d8: [...], d8b: { entries, places } }.
+// The caption's approved change (Corey, 26 Dec 2026): each warning headline
+// is printed once. The caption as it was before, one line per alert that is
+// not a cancellation, is rebuilt from the new one, so the hashes stay those
+// in expected.json, and the test checks the change on its own. (make.mjs,
+// if it is ever run again, would therefore still pin this rebuilt caption.)
+function captionBefore(report, cap) {
+  if (!report.alerts) return cap;
+  const lines = cap.split('\n');
+  let n = 1;
+  while (n < lines.length && lines[n].startsWith('\u26a0\ufe0f ')) n++;
+  return [lines[0], ...report.alerts.filter(a => !isCancel(a)).map(a => `\u26a0\ufe0f ${a.headline}`), ...lines.slice(n)].join('\n');
+}
+// A caption with each repeated warning line left out after its first.
+export function warningsOnce(text) {
+  const seen = new Set();
+  return text.split('\n').filter(l => !l.startsWith('\u26a0\ufe0f ') || (!seen.has(l) && seen.add(l))).join('\n');
+}
+
+// One archived update rebuilt. Returns { id, parts: { name: hash }, d8: [...], d8b: { entries, places }, once }.
 export function rebuildOne(rel) {
   const dir = path.join(ROOT, 'archive', rel);
   const kept = readJson(path.join(dir, 'report.json'));
@@ -90,6 +112,7 @@ export function rebuildOne(rel) {
   const calendar = kept.season?.calendar || readJson(FALLBACK_CALENDAR);
   const { config } = loadGroup(ROOT, 'md');
   const d8 = [], d8b = { entries: [], places: [] };
+  let once = null;
   const parts = {};
 
   // The report, as runDay builds it.
@@ -106,9 +129,11 @@ export function rebuildOne(rel) {
     // it is drawn from this SVG).
     const address = config.page_address || '';
     const cap = caption(report, { address });
+    const before = captionBefore(report, cap);
+    once = { rel, removed: before.split('\n').length - cap.split('\n').length, same: warningsOnce(before) === cap };
     const svg = cardSvg(report, { address });
-    report.card = { caption: cap, fingerprint: null, image: `archive/${run.day.replaceAll('-', '/')}/card.png` };
-    parts.caption = sha(cap);
+    report.card = { caption: before, fingerprint: null, image: `archive/${run.day.replaceAll('-', '/')}/card.png` };
+    parts.caption = sha(before);
     parts.card_svg = sha(svg);
   } else {
     const d = readJson(path.join(ROOT, 'archive', rel.split('/runs/')[0], 'report.json'));
@@ -149,18 +174,19 @@ export function rebuildOne(rel) {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  return { id: rel, parts, d8, d8b };
+  return { id: rel, parts, d8, d8b, once };
 }
 
 export const fileHash = rel => sha(fs.readFileSync(path.join(ROOT, rel)));
 
 // Everything: { runs: { rel: { part: hash } }, static, page, d8: [distinct { line, link }], d8_count }.
 export function computeAll() {
-  const runs = {}, d8 = new Map(), d8bEntries = new Map(), d8bPlaces = new Map();
+  const runs = {}, d8 = new Map(), d8bEntries = new Map(), d8bPlaces = new Map(), once = [];
   let count = 0, d8bCount = 0;
   for (const rel of RUNS) {
     const one = rebuildOne(rel);
     runs[rel] = one.parts;
+    if (one.once) once.push(one.once);
     for (const x of one.d8) { count++; d8.set(`${x.line}\n${x.link}`, { line: x.line, link: x.link }); }
     for (const x of one.d8b.entries) { d8bCount++; const e = { key: x.key, status: x.status, ...(x.line ? { line: x.line, link: x.link } : {}) }; d8bEntries.set(JSON.stringify(e), e); }
     for (const x of one.d8b.places) d8bPlaces.set(`${x.file} ${x.id}`, { file: x.file, id: x.id, sa: x.sa, rated: Math.max(d8bPlaces.get(`${x.file} ${x.id}`)?.rated || 0, x.rated_hours), peak: x.peak ?? d8bPlaces.get(`${x.file} ${x.id}`)?.peak ?? null });
@@ -172,5 +198,6 @@ export function computeAll() {
     d8: [...d8.values()],
     d8_count: count,
     d8b: { entries: [...d8bEntries.values()], places: [...d8bPlaces.values()].sort((a, b) => a.id.localeCompare(b.id)), count: d8bCount },
+    once,
   };
 }

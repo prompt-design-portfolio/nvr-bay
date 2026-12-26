@@ -12,6 +12,10 @@ import { calendarOf } from '../../../src/run.mjs';
 // The calendar the 14 Dec report is rebuilt with (golden.mjs explains).
 if (!fs.existsSync(FALLBACK_CALENDAR)) fs.writeFileSync(FALLBACK_CALENDAR, JSON.stringify(calendarOf({}, ROOT), null, 1) + '\n');
 const all = computeAll();
+// The caption is hashed as rebuilt from before 26 Dec 2026 (golden.mjs,
+// captionBefore); `once` and `d8b` are checked by the test, not pinned here.
+delete all.once;
+delete all.d8b;
 const out = {
   _about: 'Hashes of Maryland\u2019s output rebuilt from seven archived updates (golden.mjs). Made by make.mjs on the code before Virginia, 17 Dec 2026. d8 is what the Potomac striped bass line and link said then; the test checks them against EXPECTED_D8.',
   ...all,

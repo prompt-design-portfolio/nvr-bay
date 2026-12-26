@@ -5,8 +5,9 @@
 // positions, and the map's places, zones, labels, tiles and water mask) must
 // hash as it did before Virginia (tests/fixtures/golden-md/expected.json).
 //
-// The one approved change, D8, is checked on its own: the Tidal Potomac's
-// striped bass line and link. The page's code is reported when it differs,
+// The approved changes are checked on their own: D8, the Tidal Potomac's
+// striped bass line and link, and each warning headline printed once in the
+// caption (Corey, 26 Dec 2026). The page's code is reported when it differs,
 // never failed: later stages change it on purpose.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,6 +72,21 @@ test('D8b: Maryland places in Virginia water follow VMRC for the striped bass se
   const md = JSON.parse(fs.readFileSync(path.join(HERE, '..', '..', '..', 'config', 'groups', 'md.json'), 'utf8'));
   assert.deepEqual(md.place_agency.map(p => p.id).sort(), EXPECTED_D8B.places);
   assert.ok(md.place_agency.every(p => p.agency === 'vmrc' && p.name && p.why));
+});
+
+// The caption prints each warning headline once (Corey, 26 Dec 2026): the
+// Weather Service sends one alert per area, often with the same headline,
+// which does not name the area. golden.mjs rebuilds the caption as it was
+// before, one line per alert that is not a cancellation, which hashes as in
+// expected.json (the test above); left without its repeated warning lines,
+// it must be the caption now, so nothing else in it changes. Lines left out
+// of each day's caption as rebuilt here (15 Dec's archived caption.txt also
+// printed its cancellations, from before the 16 Dec rule):
+export const EXPECTED_ONCE = [['2026/12/14', 1], ['2026/12/15', 6], ['2026/12/16', 4], ['2026/12/17', 0]];
+test('the caption prints each warning headline once, and nothing else in it changes', () => {
+  const once = all().once;
+  assert.deepEqual(once.map(x => [x.rel, x.removed]), EXPECTED_ONCE);
+  for (const x of once) assert.equal(x.same, true, x.rel);
 });
 
 test('the page\u2019s code (reported, not failed: later stages change it)', () => {

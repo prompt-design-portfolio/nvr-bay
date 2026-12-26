@@ -17,7 +17,12 @@ export function hashtags(report) {
 // on nvrbaits.com is open to the public (config page_address).
 export function caption(report, { address = '' } = {}) {
   const out = [report.title + '.'];
-  for (const a of (report.alerts || []).filter(x => !isCancel(x))) out.push(`⚠️ ${a.headline}`); // a cancellation is not a warning
+  // Each warning's headline once. The Weather Service sends one alert per
+  // area, often with the same headline, and the headline does not name the
+  // area, so the same line would print several times (six times for one Gale
+  // Watch on 26 Dec 2026). A cancellation is not a warning.
+  const headlines = [...new Set((report.alerts || []).filter(x => !isCancel(x)).map(a => a.headline))];
+  for (const line of headlines) out.push(`⚠️ ${line}`);
   if (!report.alerts) out.push('⚠️ The Weather Service advisories could not be read: check weather.gov before you go.');
   out.push('');
   for (const r of report.regions) {

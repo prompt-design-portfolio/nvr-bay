@@ -85,6 +85,31 @@ test('an advisory in force goes at the top, in the Weather Service\'s own headli
   assert.match(cardSvg(r), /Gale Watch in effect/);
 });
 
+test('the caption prints each warning headline once, in the order the Weather Service sent them', () => {
+  // As on 26 Dec 2026: the Weather Service sends one alert per area, and six
+  // areas' Gale Watch alerts all carried the same headline.
+  const r = make();
+  const gale = r.alerts[0];
+  const sca = { ...gale, id: 'sca-1', event: 'Small Craft Advisory', headline: 'Small Craft Advisory issued December 12 at 9:10PM EST until December 13 at 6:00AM EST by NWS Baltimore MD/Washington DC' };
+  const zones = ['ANZ530', 'ANZ531', 'ANZ532', 'ANZ533', 'ANZ534', 'ANZ537'];
+  // The Small Craft Advisory comes first, so a caption that sorted the
+  // headlines would put them the wrong way round.
+  r.alerts = [
+    sca,
+    ...zones.slice(0, 3).map((z, i) => ({ ...gale, id: `gale-${i}`, area: z, regions: [z] })),
+    { ...sca, id: 'sca-2', area: 'ANZ535', regions: ['ANZ535'] },
+    ...zones.slice(3).map((z, i) => ({ ...gale, id: `gale-${i + 3}`, area: z, regions: [z] })),
+    { ...sca, id: 'sca-3', messageType: 'Cancel', headline: 'The Small Craft Advisory has been cancelled.' },
+  ];
+  const cap = caption(r).split('\n');
+  assert.deepEqual(cap.slice(1, 4), [`⚠️ ${sca.headline}`, `⚠️ ${gale.headline}`, ''], 'each headline once, in the order sent, no cancellation');
+  assert.equal(cap.filter(l => l.startsWith('⚠️')).length, 2);
+  // Nothing else in the caption changes.
+  const one = make();
+  one.alerts = [sca, gale];
+  assert.equal(caption(r), caption(one));
+});
+
 test('no advisories in force: none shown, and the post can still go', () => {
   const x = raw();
   x['nws:alerts'].body = JSON.stringify({ type: 'FeatureCollection', features: [] });

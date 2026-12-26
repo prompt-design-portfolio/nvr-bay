@@ -119,7 +119,10 @@ readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm
   warning "has been cancelled", as the 15 Dec 2026 records say) is never
   shown as in force and takes away the warning it cancels; an 'Update'
   replaces the earlier issue (`when.js` `alertsInForce`, 16 Dec 2026). The
-  card and caption leave cancellations out too.
+  card and caption leave cancellations out too. The caption prints each
+  headline once: the Weather Service sends one alert per area, often with
+  the same headline, which does not name the area (one Gale Watch printed six
+  times in the 26 Dec 2026 caption).
 - The marine forecast is whatever api.weather.gov serves for each zone at the
   time of the update, labelled with its own issue time.
 - The striped bass line comes only from `season/striped-bass.json` (read from
@@ -1156,7 +1159,9 @@ job after Maryland's.
 - **Graded on its own.** Each group has its own report and ratings run, so
   Virginia can never move Maryland's cut points, partial caps, Bay median
   temperature or nearest stations. `tests/golden-md.test.mjs` rebuilds seven
-  archived Maryland updates and checks every part is unchanged.
+  archived Maryland updates and checks every part is unchanged, apart from
+  the approved changes, which it checks on their own: D8 and D8b below, and
+  each warning headline printed once in the caption (26 Dec 2026).
 - **Season by agency.** Each region follows one agency
   (`config/agencies.json`): Maryland DNR for the Maryland Bay, PRFC for the
   Tidal Potomac main stem, VMRC for the Virginia Bay. A calendar period names
@@ -1168,7 +1173,7 @@ job after Maryland's.
   rules" with VMRC's link, and shows no striped bass heat. Each agency's
   "checked" stamp is `checked_by_agency: { vmrc: { at, by } }` in the
   calendar (Maryland DNR keeps `checked_at` and `checked_by`).
-- **The one Maryland change (D8).** The Tidal Potomac's striped bass line and
+- **Maryland's one season change (D8).** The Tidal Potomac's striped bass line and
   link name PRFC ("check PRFC's current rules", prfc.us) instead of
   Maryland DNR, on the map, the report, the card and the caption.
 - **Rules.** Virginia reads each species file with
