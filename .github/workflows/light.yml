@@ -44,7 +44,13 @@ jobs:
       # The job's start, for the time check before the upload.
       - name: Note the start time
         run: date +%s > "$RUNNER_TEMP/light-started"
+      # Main as it is when this starts, not the commit that started it (as
+      # bay-report.yml, pages.yml and spots.yml do): a refresh that waited in
+      # the queue behind a full update then sees that update in the archive,
+      # instead of skipping its hour as if the update were not in yet.
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 22

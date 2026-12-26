@@ -238,6 +238,20 @@ test('the update, the code publish and the light refresh share one queue that ne
   }
 });
 
+// A start that waited in the queue behind a running update (the owners'
+// 4:38 am start on 21, 23, 24, 25 and 26 Dec 2026) must find that update
+// saved: from the commit that started it, it built the same update again
+// and its save clashed with the other one's.
+test('the update reads main as it is when it starts, so a start that waited behind a running update changes nothing', () => {
+  const steps = wf('bay-report.yml').jobs.report.steps;
+  const co = steps.filter(s => s.uses?.startsWith('actions/checkout'));
+  assert.equal(co.length, 1);
+  assert.equal(co[0].with?.ref, 'main');
+  assert.equal(steps.indexOf(co[0]), 0, 'before anything reads the archive');
+  assert.equal(steps.findIndex(s => s.id === 'due') > 0, true);
+  assert.equal(steps.find(s => s.id === 'due').run, 'node src/runs.mjs --due');
+});
+
 test('each workflow\u2019s top comment says what updates when', () => {
   const line1 = 'Ratings, report and forecast: 4:30 am, 12:30 pm and 7:45 pm';
   const line2 = 'Measured readings and Weather Service warnings: every hour from 5:30 am';

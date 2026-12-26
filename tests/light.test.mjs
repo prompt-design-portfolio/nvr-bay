@@ -631,6 +631,13 @@ test('a slow GitHub never holds up a full update: the light history step has its
   assert.equal(s['continue-on-error'], true);
 });
 
+test('a light refresh reads main as it is when it starts, so one queued behind a full update sees it saved', () => {
+  const co = job.steps.filter(x => x.uses?.startsWith('actions/checkout'));
+  assert.equal(co.length, 1);
+  assert.equal(co[0].with?.ref, 'main');
+  assert.ok(job.steps.indexOf(co[0]) < job.steps.findIndex(s => s.id === 'should'), 'before the check that reads the archive');
+});
+
 test('a code publish builds main as it is when it starts, so a queued one never puts back an older update', () => {
   const steps = YAML.parse(fs.readFileSync(path.join(ROOT, '.github/workflows/pages.yml'), 'utf8')).jobs.publish.steps;
   const co = steps.filter(x => x.uses?.startsWith('actions/checkout'));

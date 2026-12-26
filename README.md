@@ -36,8 +36,16 @@ readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm
 - GitHub's timer starts those runs hours late (3 to 10.5 hours in the week to
   18 Dec 2026), so each update is started on time from outside: the owners'
   Claude scheduled tasks start the job at 4:31 am, 12:31 pm and 7:46 pm, and
-  once more at 4:38, 12:38 and 7:53 if that run failed. The timer stays as a
-  backstop; its late firings find the update done and change nothing.
+  once more at 4:38, 12:38 and 7:53, meant for when that run failed (the 4:38
+  start in fact came every day from 21 to 26 Dec 2026, also while the first
+  run was still going). The timer stays as a backstop; its late firings find the update done and change nothing. The job
+  reads main as it is when it starts, not as it was when it was started
+  (`ref: main`, as the code publish does): a start that comes while an update
+  is still running waits its turn in the queue, then finds that update saved
+  and changes nothing. Before this, the 4:38 am start on 21, 23, 24, 25 and
+  26 Dec 2026 rebuilt the 4:30 update from the older commit and failed when
+  saving it. The light refresh reads main the same way, so one that waited
+  behind an update sees it saved instead of skipping its hour.
 - To be live within minutes, the update is kept short (owners, 18 Dec 2026):
   - The tests do not run inside it when main's code already passed them:
     they run on every push to main that changes the code

@@ -26,8 +26,11 @@
 # GitHub's own timer starts these runs hours late (3 to 10.5 hours in the
 # week to 18 Dec 2026), so each update is started on time from outside, by
 # the owners' Claude scheduled tasks at 4:31 am, 12:31 pm and 7:46 pm, which
-# start it once more at 4:38, 12:38 and 7:53 if the first run failed. The
-# timer below stays as a backstop.
+# start it once more at 4:38, 12:38 and 7:53, meant for when the first run
+# failed (the 4:38 start in fact came every day from 21 to 26 Dec 2026, also
+# while the first run was still going). The timer below stays as a backstop.
+# A start that comes while an update is still running waits its turn, then
+# finds that update saved and changes nothing.
 #
 # To be live within minutes (owners, 18 Dec 2026) the run is kept short:
 # - the tests are not run here when main's code already passed them: they
@@ -74,7 +77,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
     steps:
+      # Main as it is when this starts, not the commit that started it (as
+      # pages.yml and spots.yml do). A run started while another was still
+      # going waits in the queue; from the older commit it would not see the
+      # update the other one has just saved, build it again and clash with it
+      # in the archive (the 4:38 am start on 21, 23, 24, 25 and 26 Dec 2026).
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
