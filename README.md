@@ -638,7 +638,7 @@ The new visuals and their flags (`FLAGS` in `quality.js`). Set a flag to
 | `fade` | New satellite tiles fade in (0.25 s for the sharp copy, 0.15 s as before for `base-img`; none with reduced motion), and the ground under the satellite picture is the picture's typical land colour (`GROUND`, #6a715c) instead of dark grey, so a tile still loading does not flash dark. |
 | `depth` | The Bay's water shaded by depth from NOAA's BlueTopo (`depth.js`, layer `depth`, our own `depth.pmtiles`), on Satellite and Dark (not on Map): the charts' own shallow, middle and deep blues, then two deeper navies in the channels, so channels, flats, shoals and drop-offs read at a glance. It goes over the charts' water and under the charts' depth contour lines, the forecast colour, the land, the names, the heat and the spots, so the contours read as on Standard, gold stays the heat's alone and the forecast colour still shows (a group whose charts come onto the map later is put in the same order). It stops a pixel or two short of the shore; the chart's water shows there. A gap in the depth beside deep water is stored at the deep end of the scale (beside shallow water, at the shallow end), so the map's blending into a gap never draws a light ring that would look like a shoal. Added once the first view has loaded and the tier is settled, it fades in over 0.4 s when its tiles for the view are in (at once with reduced motion). If its file fails to load it is taken away and the chart's water shows, as on Standard. Not loaded for a browser set to save data. Relative depth only, no numbers: BlueTopo is not on chart datum. With `seafloor` on, the sculpted seafloor is drawn over it (below), and the depth shows wherever the seafloor has not loaded or has failed. |
 | `shore` | A crisp shoreline over the satellite picture (`shore.js`, layers `shorewater` and `shorewater-va`, our own `shore.pmtiles` and `shore-va.pmtiles`). Over open water USGS has no picture, so the map draws water there from a navy fill picture (`water-fill.png`) whose pixels are about 100 m across: close in, its edge was a blur that ran onto the land in steps. On High, the coarse chart's water outside the fine chart is drawn as vector water in the chart's own blues, sharp at every zoom, and the fill is swapped for a copy taken back 2 pixels from the land (`water-fill-hd.png`, `water-fill-va-hd.png`), so its blur never reaches the shore. The chart tiles carry depth areas and land but not dredged channels, so each channel is a gap in the charts' water: a fill pixel within half a pixel of such a gap keeps its water, as on Standard (the map blends each fill pixel into its neighbours), so a channel never shows the picture under the water as a strip across it; the cost is a little of the old soft edge where a channel meets the land. Maryland's and Virginia's fills overlap (37.36 to 38.9), so where a group is taken back every other fill leaves out the water that group's charts reach (`water-fill-va-xmd.png`, `water-fill-xva.png`), and where both are taken back and both groups chart the water, Maryland's draws it (`water-fill-hd-xva.png`, `water-fill-va-hd-xmd.png`): otherwise the other fill's blur came back over the land once a visitor zoomed out past the Bay's mouth or visited Virginia. The order never leaves water undrawn: the vector water loads on every background (seen only on Satellite, so it is ready when the visitor switches), a fill is taken back only once those tiles are in, a fill leaves out another group's water only while that group draws it, and on a step down every fill is whole again before the vector water goes. A picture that fails to load is tried again (three times) and the one before stays drawn, with the vector water kept over it. The vector water is only for a group whose charts are on the map; on Dark the chart's own land draws the edge, and Map has no fill. If a shore file or tile fails, that group goes back to its full fill. Not loaded for a browser set to save data. |
-| `seafloor` | The sculpted seafloor (`seafloor.js`, layer and source `seafloor`, our own files in `site/map/seafloor/`): NOAA's BlueTopo depths with their gaps filled, the coarser surveys smoothed and the stripes some surveys leave reduced, the heights exaggerated 60 times and lit by one sun from the north-west in Blender, then coloured from light to dark blue by depth and cut into map tiles, all on a computer beforehand (`tools/relief/`, below), so the shape of the bottom shows. On Satellite and Dark; on Map it is hidden and asks for no tiles (a visit that starts on Map still loads its code, its list and the top file's header once, about 27 KB as sent, est.: the 20.9 KB module, about 8 KB compressed (est.), and the list and the first 16 KB of the top file, 2,232 and 16,683 bytes as sent (measured at the whole Bay), so switching back needs no new header). It goes just over the depth shading and the charts' water, and under the charts' depth contour lines, the forecast colour, the land, the shore lines, the names, the heat and the spots, so the contours read as before and gold stays the heat's alone (the build stops if any seafloor pixel is gold); a group whose charts come onto the map later is put in the same order. While a forecast colour (wind, waves or current) is on, it fades to the share the build set in `seafloor/seafloor.json` (`under_forecast`, 35%), so the forecast's colours still read, and back to full when the forecast goes off (0.4 s each way; at once with reduced motion). Under the gold heat, zoomed out, it is at that same share where the heat is full (zoom 9 and out) and comes back to full as the heat fades out by zoom 11, following the zoom, so the gold reads as gold; with the heat switched off it is full (at the whole Bay, measured on 25 Dec 2026: the heat's colour changes by 1.2 (CIEDE2000) against 3.4 with the seafloor full, and 97.6% of its pixels stay gold against 90.6%; `npm run test:seafloor`). Its code is loaded only on High, after the first view has loaded and the tier is settled, and it fades in over 0.4 s once its tiles for the view are in (at once with reduced motion); new tiles fade in over 0.3 s as the map moves (none with reduced motion). Until then the depth shading shows. The tiles are in several files, each under the size GitHub allows: a top file for zooms 7 to 11 and bands of whole tile rows, north to south, for zooms 12 to 14, listed in `seafloor.json`. The page sends each tile to the one file that holds it, and answers a square no file holds (land, outside the box) with an empty picture, so the map always finishes loading. If the list or a file fails to load, the seafloor fades out over 0.4 s (at once with reduced motion) and is taken away for the rest of the visit, and the depth shading shows, as without it; a single tile that fails leaves its square to the depth. On a step down to Standard it fades out over 0.4 s and is taken away. Switching from Map back to Satellite or Dark, the background's crossfade (`basefade`) waits for the seafloor's tiles as for the others', at most its 0.8 s. Not loaded for a browser set to save data. Relative depth only, with no depth numbers anywhere: BlueTopo is not on chart datum. Built on 25 Dec 2026 (build `65d70d7183b579ea`): 120.4 MB in 12 files (sizes and data cost below). |
+| `seafloor` | The sculpted seafloor (`seafloor.js`, layer and source `seafloor`, our own files in `site/map/seafloor/`): NOAA's BlueTopo depths with their gaps filled, the coarser surveys smoothed and the stripes some surveys leave reduced, the heights exaggerated 60 times and lit by one sun from the north-west in Blender, then coloured from light to dark blue by depth and cut into map tiles, all on a computer beforehand (`tools/relief/`, below), so the shape of the bottom shows. On Satellite and Dark; on Map it is hidden and asks for no tiles (a visit that starts on Map still loads its code, its list and the top file's header once, about 27 KB as sent, est.: the 20.9 KB module, about 8 KB compressed (est.), and the list and the first 16 KB of the top file, 2,232 and 16,683 bytes as sent (measured at the whole Bay), so switching back needs no new header). It goes just over the depth shading and the charts' water, and under the charts' depth contour lines, the forecast colour, the land, the shore lines, the names, the heat and the spots, so the contours read as before and gold stays the heat's alone (the build stops if any seafloor pixel is gold); a group whose charts come onto the map later is put in the same order. While a forecast colour (wind, waves or current) is on, it fades to the share the build set in `seafloor/seafloor.json` (`under_forecast`, 35%), so the forecast's colours still read, and back to full when the forecast goes off (0.4 s each way; at once with reduced motion). Under the gold heat, zoomed out, it is at that same share where the heat is full (zoom 9 and out) and comes back to full as the heat fades out by zoom 11, following the zoom, so the gold reads as gold; with the heat switched off it is full (mid-Bay at zoom 9, measured on 25 Dec 2026 on the published build `ccec4552e7b8470c`: the heat's colour changes by 1.82 (CIEDE2000) against 5.14 with the seafloor full, and 94.6% of its pixels stay gold against 83.7%, with 100% of its strong gold, the glow's middle, against 99.2%: the share lost is the glow's faint edge; `npm run test:seafloor`, under the heat in `tests/seafloor.browser.mjs`). Its code is loaded only on High, after the first view has loaded and the tier is settled, and it fades in over 0.4 s once its tiles for the view are in (at once with reduced motion); new tiles fade in over 0.3 s as the map moves (none with reduced motion). Until then the depth shading shows. The tiles are in several files, each under the size GitHub allows: a top file for zooms 7 to 11 and bands of whole tile rows, north to south, for zooms 12 to 14, listed in `seafloor.json`. The page sends each tile to the one file that holds it, and answers a square no file holds (land, outside the box) with an empty picture, so the map always finishes loading. If the list or a file fails to load, the seafloor fades out over 0.4 s (at once with reduced motion) and is taken away for the rest of the visit, and the depth shading shows, as without it; a single tile that fails leaves its square to the depth. On a step down to Standard it fades out over 0.4 s and is taken away. Switching from Map back to Satellite or Dark, the background's crossfade (`basefade`) waits for the seafloor's tiles as for the others', at most its 0.8 s. Not loaded for a browser set to save data. Relative depth only, with no depth numbers anywhere: BlueTopo is not on chart datum. Built on 25 Dec 2026 (build `ccec4552e7b8470c`, the second whole-Bay build that day and the one published): 112.6 MB in 12 files (sizes and data cost below). |
 | `camera` | Camera moves timed by their length and eased in and out (`camera.js`). A move to a spot, a forecast table or a region whose target is in view (at least 24 px inside its edges) and within 1.5 zoom levels eases there without zooming out (from 0.4 s); any other move flies, taking 0.4 to 1.4 s by its path length (`MOVE`). Under the old speed (1.6) a hop of 1 km took about 0.1 s at the zoom used for spots (12.5), a jump, and the whole Bay to a reef 1.6 s. A move started while the sheet opens or closes waits for the map's new size (0.28 s), so it lands in the middle of the map the visitor sees. Small nudges that keep a spot in view take 0.3 to 0.45 s. A drag, pinch or wheel stops a move at once. Under reduced motion every move is instant, as on Standard (MapLibre's own rule). On Standard the moves are today's (`flyTo` speed 1.6, `fitBounds`, `panBy`). |
 | `xfade` | Switching a forecast layer, a station layer or the Hot Map crossfades instead of cutting (`xfade.js`): a copy of the map's last frame is laid over the map and fades out over the new one, 0.4 s when a layer comes on and 0.25 s when it goes off (`XFADE`). The copy sits under the station labels and the forecast numbers; the satellite, water, spot dots, names, heat and forecast colour are all part of the faded picture. A forecast layer waits up to 1 s for its first hour's picture before the fade starts; on a slow connection, if the picture is not in by then, the fade goes ahead and the colour comes in when it arrives, as on Standard. The copy starts to fade at most 1 s after the change (0.8 s for the background) and is gone 0.25 to 0.45 s later; a forecast whose picture is slow can keep it up to about 2 s after the tick. A second change while a copy is held runs under the same copy, which then waits for both (each at most its own 1 s). Unticking a forecast that is still on its way leaves no forecast on, as on Standard, and a change of part of the Bay meanwhile keeps the latest choice. The layer's tick and the saved view show the choice at once. If the visitor moves the map, the copy drops away in 0.12 s rather than slide against the map, and at once if it is already fading out. None under reduced motion (the change is instant, with no wait), in a hidden tab, or before the map is ready; on a step down to Standard a fade in progress ends at once. |
 | `basefade` | Switching the background (Satellite, Map, Dark) crossfades the same way, holding the old background's copy until the new background's tiles for the view are in, at most 0.8 s, then fading over 0.4 s. On a connection where the tiles take longer than that, the tiles still loading show as they do on Standard. Its own flag: `-basefade` turns it off with `xfade` still on, and the other way round. |
@@ -740,19 +740,28 @@ repository. A phone downloads only the tiles of the view it shows (below),
 and nothing of them on Standard. The `.pmtiles` files go
 round the service worker, as the charts do.
 
-**Sizes of the seafloor** (built 25 Dec 2026, build `65d70d7183b579ea`,
+**Sizes of the seafloor** (built 25 Dec 2026, build `ccec4552e7b8470c`,
 `tools/relief/build.json`). Option A over all the charts' water:
-120,364,487 bytes (120.4 MB; MB here are 1,000,000 bytes) in 12 files,
-with the 6,465-byte list `seafloor.json`: a top file of 4.8 MB (zooms 7 to 11) and eleven bands of
-1.8 to 17.1 MB (zooms 12 to 14, one or two z10 tile rows each, north to
-south), each under the 45 MB the build allows and GitHub's 100 MB. Stage 1
+112,580,880 bytes (112.6 MB; MB here are 1,000,000 bytes) in 12 files,
+with the 6,530-byte list `seafloor.json`: a top file of 4.8 MB (zooms 7 to 11) and eleven bands of
+1.8 to 15.0 MB (zooms 12 to 14, one or two z10 tile rows each, north to
+south), each under the 45 MB the build allows and GitHub's 100 MB. It is the
+second whole-Bay build of that day, and the one published: the first (build
+`65d70d7183b579ea`, 120,364,487 bytes in 12 files, with a 6,465-byte list)
+showed faint straight survey stripes in places, so prep gained a second
+stripe class, four faults in the build's code were fixed, and the Bay was
+built again (`tools/relief/README.md`, State). Stage 1
 estimated about 124 MB, and the build's own estimate before the render was
 about 150 MB, up to about 245 MB at the high end; the owners accepted about
 125 MB, up to about 195 MB (24 Dec 2026), and the build stops past 200 MB.
 The tracked files under `site/` were 56.1 MB before it (25 Dec 2026), about
-176.5 MB with it. A file is named after its own bytes, so a rebuild adds to
-the git history only the files whose tiles changed: up to about 120 MB when
-every tile changes, nothing when none does. The `.pmtiles` files go
+168.7 MB with it. A file is named after its own bytes, so a rebuild adds to
+the git history every file whose bytes changed, through its tiles or through
+its metadata (the licence text, the settings): up to about the build's whole
+size, nothing when none does. The second build added all 12 files (about
+112.6 MB): the top file only because its metadata changed (the licence text
+and the new stripe setting), since its tiles are the same, byte for byte; in
+the bands about half the tiles changed too. The `.pmtiles` files go
 round the service worker and `seafloor.json` comes from the network first,
 so new seafloor files need no `SHELL` bump (a change to `seafloor.js` itself
 does). Every publish uploads the whole site, these files included: on 25 Dec
@@ -851,7 +860,11 @@ bytes, `build.json` included (it holds no measured time or memory).
 The whole Bay is about 30 to 37 hours on one 4-CPU machine at the owners'
 32 samples (est.: the plan's 29 to 35 hours for Stage 1's 2,004 blocks, times
 1.044 for today's 2,093), or roughly a fifth of that per machine across five, plus
-about an hour of set-up each (est.; `build --rows`, then `join`). Rebuild it
+about an hour of set-up each (est.; `build --rows`, then `join`). Measured
+on 25 Dec 2026, the second build: 2.0 to 5.5 hours of build a shard in five
+cloud sessions, and on the joining machine the top file (0.77 h) then row
+398 (3.86 h); all started at 16:40 UTC and the build was published at 23:01
+UTC (`tools/relief/README.md`, Time, size and memory). Rebuild it
 when the owners want NOAA's newer BlueTopo (`lock --newest`, then `fetch`)
 or the charts change (`lock`, which takes their new SHA-256).
 
@@ -918,13 +931,15 @@ the first load.
     npm run test:seafloor          # the sculpted seafloor on a test fixture: nothing asked for before the
                                    # map is ready and still, never holding it up, over the depth and under
                                    # the contours, forecast and land (both groups), dimmed under a forecast,
-                                   # none of it on Standard, ?fx=-seafloor or save-data, hidden on Map, the
-                                   # step down, files that fail, no gold, no blank frame from file to file;
-                                   # the shore and forecast-colour pictures are checked only on a real cut
-                                   # or the built files (SEAFLOOR_FIXTURE=site): no land covered past the
-                                   # coast ring (the first land pixel, where the relief's soft edge is
-                                   # expected), and at most 15% of the water changing its forecast step
-                                   # (WASH_CHANGE_CAP, from the Bay Bridge pilot's 12.65%)
+                                   # and under the gold heat zoomed out (full again by zoom 11, the heat
+                                   # still gold), none of it on Standard, ?fx=-seafloor or save-data, hidden
+                                   # on Map, the step down, files that fail, no gold, no blank frame from
+                                   # file to file; on the committed real cut (the default) or the built
+                                   # files (SEAFLOOR_FIXTURE=site) also the shore and forecast-colour
+                                   # pictures (on the stub they are printed and skipped): no land covered
+                                   # past the coast ring (the first land pixel, where the relief's soft
+                                   # edge is expected), and at most 15% of the water changing its forecast
+                                   # step (WASH_CHANGE_CAP, from the Bay Bridge pilot's 12.65%)
 
 `.github/workflows/map-browser.yml` runs `test:visual`, `test:quality`,
 `test:water` and `test:motion` in one job, `test:streaks`, `test:wash` and
@@ -934,22 +949,28 @@ changes the map's code, the seafloor's build or these tests, as a check of
 its own; it publishes nothing. That job has no `.venv-relief`, so the
 build's Python unit tests (`tools/relief/tests/`) are skipped there and run
 only on a computer with `.venv-relief` or `RELIEF_PYTHON`; the licence
-stop's own test runs with the runner's `python3`. Until a real fixture is cut
-(`tests/fixtures/seafloor-<date>/`, `tools/relief/pack.py fixture`),
-`test:seafloor` runs on the stub (`tests/fixtures/seafloor-stub/`: the depth
-tiles through the seafloor's colours, with no light), and its shore and
-forecast-colour pictures are measured, printed and skipped. The cut from
-the 25 Dec 2026 build came to 3,114,412 bytes, over the fixture's cap of
-3,000,000 in that build's code (`pack.py fixture --from site/map/seafloor
---out <a scratch folder>` printed the figure and stopped), so none is
-committed. The cap is in the build's own code, which the build records in
-`tools/relief/build.json` (shards built from other code do not join), so it
-was raised for the next rebuild: `FIXTURE_CAP_BYTES` in
-`tools/relief/pack.py` is now 3,500,000. Until a cut is committed,
+stop's own test runs with the runner's `python3`. `test:seafloor` runs on
+the newest real cut (`tests/fixtures/seafloor-<date>/`,
+`tools/relief/pack.py fixture`), the shore and forecast-colour pictures
+included: `tests/fixtures/seafloor-2026-12-25/`, cut from the published build
+(`ccec4552e7b8470c`) with `pack.py fixture --from site/map/seafloor --out
+tests/fixtures/seafloor-2026-12-25` (its own list carries its own id,
+`eb9b13ab544648d1`, made from its file names, which the suite prints;
+`fixture.from` names the build it was cut from), 12 archives and its
+`seafloor.json`, 2,941,681 bytes together, under the fixture's cap of
+3,500,000, which counts both (`FIXTURE_CAP_BYTES` in `tools/relief/pack.py`),
+with tile 14/4715/6293 left out on purpose. With no cut it would run on the
+stub (`tests/fixtures/seafloor-stub/`: the depth tiles through the
+seafloor's colours, with no light), where the shore and forecast-colour
+pictures are measured, printed and skipped. The first build of 25 Dec 2026
+had no cut committed: its cut came to 3,114,412 bytes, over the 3,000,000
+cap in that build's code. The cap is in the build's own code, which the
+build records in `tools/relief/build.json` (shards built from other code do
+not join), so it was raised for the second build.
 `SEAFLOOR_FIXTURE=site npm run test:seafloor` runs the suite on the built
-files themselves, the shore and forecast-colour pictures included: 17 of its
-18 tests, as the one that checks a fixture's coverage is skipped, and the
-built files leave no tile out, so the left-out-tile case is not run.
+files themselves: every test but the one that checks a fixture's coverage,
+which is skipped, and the built files leave no tile out, so the
+left-out-tile case is not run.
 
 ### The forecast files (`site/map/fc/`, data contract)
 

@@ -11,29 +11,43 @@ does not use them. Stage 2 (this build) must match their recommended look,
 which the owners approved on 24 Dec 2026: option A with the even shore shadow,
 keep 0.55 and floor 0.25.
 
-**State (25 Dec 2026):** the whole Bay is built (build `65d70d7183b579ea`,
-`tools/relief/build.json`) and published in `site/map/seafloor/`: 120.4 MB
-in 12 files. A quick pilot of four blocks at the Bay Bridge, run four times
-from nothing, first made the same seafloor files each time. The whole Bay was
-rendered in five cloud sessions, on three kinds of Intel Xeon processor
-(2.10, 2.30 and 2.60 GHz, in each shard's own `run/hosts.json`, kept on the
-branches `claude/seafloor-render-1` to `-4`, and row 398's in the joining
-machine's work folder, not committed; `build.json` lists the machines by id, with the processor only for
-the one that joined), on each of which the probe render matched the
-reference exactly, in six shards (z10 rows 388 to 392, 393 to 394, 395 to
-396, 397, 398 and 399, section 6 below): each
-shard's `verify` passed on its own machine (25, 53, 84, 78, 89 and 75 units
-made again, the same bytes), the 269 blocks two shards both rendered were
-the same byte for byte (`shards`), and the joined build's `verify` passed
-(47 units, with the three windows agreeing; in `build.json`'s `verify`, put
-back by hand: section 7). The browser tests in CI run on the stub fixture:
-the real cut came to 3,114,412 bytes, over the cap of 3,000,000 it was built
-with (section 7). Four faults that build's code had are fixed for the next
-build: `verify`'s result keeps its build (section 7), the join carries each
-shard's machines and scene into `build.json` (C7, Join), the licence text in
-each archive names Coast Survey's surveys with no licence given (C7,
-Metadata), and the fixture cap is 3,500,000 (section 7). Each is in the code
-the build records, so none of them was fixed in the 25 Dec 2026 files.
+**State (25 Dec 2026):** the whole Bay is built (build `ccec4552e7b8470c`,
+`tools/relief/build.json`) and published in `site/map/seafloor/`:
+112,580,880 bytes (112.6 MB) in 12 files, with the 6,530-byte list
+`seafloor.json`. A quick pilot of four blocks at the Bay Bridge, run four
+times from nothing, first made the same seafloor files each time. The whole
+Bay was built twice that day, and the second build is the one published.
+The first (build `65d70d7183b579ea`, 120,364,487 bytes in 12 files) showed
+faint straight survey stripes in places (dense north-south lines in the
+lower Bay's deep water, where a survey without full coverage meets another), and
+its code had four faults: `verify`'s result lost its build (section 7), the
+join did not carry each shard's machines, scene and host changes into
+`build.json` (C7, Join), the licence text in each archive left out Coast
+Survey's surveys with no licence given (C7, Metadata), and the fixture cap
+of 3,000,000 was under the real cut of 3,114,412 bytes (section 7). Each is
+in the code the build records, so none could be fixed in that build's
+files. Prep gained a second stripe class, for the lines of surveys without
+full bathymetric coverage (`prep.stripe.partial`, C2), the four faults were
+fixed along with a review's findings on the fix, and the whole Bay was
+built again with that code. The second build was rendered in five cloud
+sessions and on the joining machine, on two kinds of Intel Xeon processor
+(2.10 GHz: z10 rows 388 to 392, 395 to 396, 397 and 399; 2.60 GHz: rows 393
+to 394, row 398 and the top file), with no host change, in six shards (z10
+rows 388 to 392, 393 to 394, 395 to 396, 397, 398 and 399, section 6
+below). Each shard's `run/hosts.json` and `run/verify.json` are kept on the
+branches `claude/seafloor-render-1` to `-5`, in
+`seafloor-shards-2/rows-A-B/` (the first build's stay in `seafloor-shards/`
+on `-1` to `-4`), and row 398's in the joining machine's work folder, not
+committed. Each shard's `verify` passed on its own machine (25, 53, 84, 78,
+89 and 75 units made again, the same bytes), the 269 blocks two shards both
+rendered were the same byte for byte (`shards`), and the joined build's
+`verify` passed (47 units, with the three windows agreeing), which
+`publish` copied into `build.json`'s `verify` itself. `build.json` names
+both machines' processors (`hosts`) and holds the fine level's scene. The
+test fixture cut from it, `tests/fixtures/seafloor-2026-12-25/` (12 archives
+and its `seafloor.json`, 2,941,681 bytes together, under the cap of
+3,500,000, which counts both), is committed, so the browser
+tests, in CI too, run on the real cut, not the stub (section 7).
 
 This file holds the **contracts** every part of Stage 2 is written against
 (part P0 of the Stage 2 plan), then the **[run guide](#run-guide)** and the
@@ -233,11 +247,12 @@ the files' metadata, so changing them makes no new file names.
 **The seam gates are not set yet.** The Bay Bridge pilot finalised 5 blocks
 with 4 pairs of neighbours (p99.9 at most 6.76, maximum 8.21 CIEDE2000):
 too few pairs to set a limit for 2,093 blocks, whose highest figures can
-only be higher. Set them before the join (an owners' choice, with the look
-sheets), from the first shard's finalise records (`done/finalise/`,
-`info.seams`) or a larger pilot's `build.json` (`checks.seams`). A gate set
-too low stops only pack or the join, never the render: raise it and pack
-again.
+only be higher. Both whole builds of 25 Dec 2026 were joined with them unset
+(record only). The published build's `build.json` (`checks.seams`) gives
+3,807 pairs over 2,151 blocks, p99.9 at most 6.7599 and maximum 9.7207
+CIEDE2000, the same as the first build's: the figures to set them from, an
+owners' choice with the look sheets. A gate set too low stops only pack or
+the join, never the render: raise it and pack again.
 
 ### C3. The grid
 
@@ -420,7 +435,9 @@ then the coarse layer's `filled`, then DRVAL1. Never 0 m in place of a missing
 depth: a water pixel still without one stops the build (exit 1) with its
 position. No stripe filter below `prep.stripe.min_zoom`, and above it only
 where NOAA's interpolated strips (`.interpolated`, `.filled`) are interleaved
-with measured ones.
+with measured ones and, the second class (`prep.stripe.partial`), where
+surveys without full bathymetric coverage are interleaved with another
+survey.
 
 `prep.windows_agree(ctx, level, z, x, y)` (for `verify`) preps the window
 with its halo and with twice the halo, and the next window east (west if that
@@ -625,8 +642,9 @@ chart datum; not for navigation or measurement"), `format`, `kind`,
 `licence` (`LICENCE` in `pack.py`: BlueTopo CC0 1.0, with some surveys
 under CC BY 4.0 and some from DOC/NOAA/NOS/OCS -- Office of Coast Survey
 with no licence given, "none given" as `sources.json` has it; the providers
-are in `sources.json`. Fixed for the next build: the 25 Dec 2026 build's
-archives name CC0 1.0 and CC BY 4.0 only), `name` ("NVR seafloor"), `rows`, `settings`
+are in `sources.json`. The published build's archives carry this text; the
+first build of 25 Dec 2026 (`65d70d7183b579ea`) named CC0 1.0 and CC BY 4.0
+only), `name` ("NVR seafloor"), `rows`, `settings`
 (`C.manifest_settings`), `zooms`. **No build id**: the build id is made from
 the file names, which are made from the files' bytes, so no file can hold it.
 No depth figure: `/\d\s*(m|ft|metres|meters|feet)\b/i` must not match the
@@ -710,15 +728,17 @@ shards' (null where they differ), never a `scene/fine.json` left in the join
 folder, by a pilot there say, since verify joins again where there is none;
 the low level's is the join folder's. The host changes are the join folder's
 and every shard's, each once and sorted, so the order the shards are named in
-changes nothing. Fixed for the next build: the 25 Dec 2026 build's shards
-carried none of these, so its `build.json` gives the processor only for the
-joining machine, `scene.fine` is null, and no shard's host change is in it.
+changes nothing. The published build's `build.json` has them: both
+machines' processors and the fine level's scene (no shard had a host change).
+The first build's shards (25 Dec 2026, `65d70d7183b579ea`) carried none
+of these, so its `build.json` gave the processor only for the joining
+machine and `scene.fine` null.
 
 **Stub and fixture** (`pack.py --stub`, `pack.py fixture`): the stub is made
 from `site/map/depth.pmtiles` (depth through the ramp, no light, z12 scaled up
 to z13 and z14) into `tests/fixtures/seafloor-stub/`, with `fixture.kind`
 `stub`; the real cut (`kind` `cut`) is 3.5 MB or less (`FIXTURE_CAP_BYTES`,
-3,500,000; the 25 Dec 2026 build's code had 3,000,000), leaves one named water
+3,500,000; the first build's code, 25 Dec 2026, had 3,000,000), leaves one named water
 tile out on purpose (`left_out`), and its `README.md` records the SHA-256 of
 the files it was cut from. A fixture folder has the shape of
 `site/map/seafloor/`: `seafloor.json`, the archives it lists and a
@@ -1033,7 +1053,7 @@ How it is checked:
 | P9 pack | `pack.py`, `tests/test_pack.py`, `tests/fixtures/seafloor-stub/`, `tests/seafloor-files.test.mjs` (the files, fixture and settings tests), `tests/pm-header.mjs` (bytes 96 and 97) |
 | P10 runner | `build-relief.py`, `tests/test_build_relief.py` |
 | P11 docs | the top `README.md`, the run guide and owners' settings table below the contracts here, `.gitignore` (`.venv*/`) |
-| P12 integration | generated: `sources.json`, `build.json`, `site/map/seafloor/`, `tests/fixtures/seafloor-<date>/`; `config.json`'s `pack.bands` and `gates` once the pilot has measured them; `WASH_CHANGE_CAP` in `tests/seafloor.browser.mjs` from the pilot's printed figure (set: 0.15, from the Bay Bridge pilot's 12.65%) |
+| P12 integration | generated: `sources.json`, `build.json`, `site/map/seafloor/`, `tests/fixtures/seafloor-<date>/`; `config.json`'s `pack.bands` (pinned) and the seam gates (`gates.seam_p999_de` and `gates.seam_max_de`, still null: set from the whole build's `checks.seams`, an owners' choice); `WASH_CHANGE_CAP` in `tests/seafloor.browser.mjs` from the pilot's printed figure (set: 0.15, from the Bay Bridge pilot's 12.65%) |
 
 Paths without a folder are in `tools/relief/`; `tests/test_*.py` are in
 `tools/relief/tests/`, `tests/*.mjs` in the top `tests/`. A part that needs a
@@ -1171,10 +1191,13 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
    397: 309, 398: 246, 399: 161 (2,093). The five shards, balanced by block
    count: `388:392` (470 blocks), `393:394` (434), `395:396` (473), `397:397`
    (309), `398:399` (407), each plus the block row it renders past each edge.
-   On 25 Dec 2026 the `398:399` session was moved to a machine with another
-   processor and its probe no longer matched, so it pushed nothing: row 399
-   was rendered by the `397` session and row 398 on the joining machine, six
-   shards in all.
+   In the first build of 25 Dec 2026 the `398:399` session was moved to a
+   machine with another processor and its probe no longer matched, so it
+   pushed nothing: row 399 was rendered by the `397` session and row 398 on
+   the joining machine, six shards in all. The second (published) build kept
+   those six shards: `388:392`, `393:394`, `395:396`, `397:397` and
+   `399:399` in five sessions, pushed to `claude/seafloor-render-1` to `-5`
+   in that order, and `398:398` and the top file on the joining machine.
 2. On each machine, after section 1: `RUN build --rows A:B --max-hours 1.5`,
    again and again until it prints "shard of z10 rows A to B done". A starts
    a band and B ends one. A shard also renders one block row past each of its
@@ -1214,12 +1237,13 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
   (`pack.record_verify`), for `publish` to copy into `build.json`; publish
   writes `verify: null` for a result that names another build or none. A
   shard's result names no build (a shard has no build of its own and is
-  never published) and stays in that shard's folder. Fixed for the next
-  build: `verify` wrote the file a second time without the build, so publish
-  could not tell it was this build's. For the 25 Dec 2026 build the first
-  write was put back by hand (the same result with `build` added, as
-  `record_verify` writes it), and publish was run again: only `build.json`
-  changed.
+  never published) and stays in that shard's folder. For the published
+  build publish copied the joined build's result itself. In the first
+  build's code (25 Dec 2026), `verify` wrote the file a second time without
+  the build, so publish could not tell it was this build's: its first write
+  was put back by hand (the same result with `build` added, as
+  `record_verify` writes it), and publish was run again. Fixed for the
+  second build.
 - `publish` copies the staged archives into `site/map/seafloor/` (the
   archives first, `seafloor.json` last, then the files only the old list
   named are removed), then writes `tools/relief/sources.json` and
@@ -1231,34 +1255,45 @@ shard is whole bands of z10 rows; the box (the lock's) covers rows 388 to
 
 Then, before anything is committed:
 
-- `npm test`: the files themselves (`tests/seafloor-files.test.mjs`) and the
-  About page's credit, now against the new `tools/relief/sources.json`. A
-  CC BY provider that is new in BlueTopo makes the credit test fail until
-  `site/map/about.html` names it.
+- Cut the test fixture from the built files: `.venv-relief/bin/python -I
+  tools/relief/pack.py fixture --from site/map/seafloor --out
+  tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the six
+  test views (`FIXTURE_VIEWS` in `pack.py`), leaves the middle z14 tile of
+  the GAP view out on purpose, and must be 3.5 MB or less, its archives and
+  its `seafloor.json` together (`FIXTURE_CAP_BYTES`, 3,500,000). The cut
+  from the published build, `tests/fixtures/seafloor-2026-12-25/`, is 12
+  archives and its `seafloor.json`, 2,941,681 bytes together, with tile
+  14/4715/6293 left out, and is committed; the browser tests use the newest
+  cut instead of the stub. Remove the previous cut in the same commit (`git
+  rm -r tests/fixtures/seafloor-2026-12-25/`, or whichever is there): `npm
+  test` checks every `tests/fixtures/seafloor-*` cut against
+  `site/map/seafloor/` and fails on one cut from files no longer there. The
+  cut from the first build of 25 Dec 2026 measured 3,114,412 bytes (Stage
+  1's estimate in `pack.py`, about 2.0 MB, was low), over the 3,000,000 cap
+  that build's code had, so none was committed for it; the cap is part of
+  the code the build records, so it was raised for the second build.
+- `npm test`: the files themselves (`tests/seafloor-files.test.mjs`), the
+  new cut against them, and the About page's credit, now against the new
+  `tools/relief/sources.json`. A CC BY provider that is new in BlueTopo
+  makes the credit test fail until `site/map/about.html` names it.
 - `SEAFLOOR_FIXTURE=site npm run test:seafloor`: the browser tests on the
   built files themselves. The wash spot check is capped by
   `WASH_CHANGE_CAP` in `tests/seafloor.browser.mjs`, set from the Bay Bridge
   pilot's printed figure (0.15 against its 12.65%); if the whole build
   prints a higher share, look at the forecast colours over it before
-  raising the cap. The shore check counts land covered past the coast ring
-  (C8).
-- Cut the test fixture from the built files: `.venv-relief/bin/python -I
-  tools/relief/pack.py fixture --from site/map/seafloor --out
-  tests/fixtures/seafloor-<date>/`. It keeps zooms 7 and 8 whole and the six
-  test views (`FIXTURE_VIEWS` in `pack.py`), leaves the middle z14 tile of
-  the GAP view out on purpose, and must be 3.5 MB or less
-  (`FIXTURE_CAP_BYTES`, 3,500,000). Fixed for the next build: the cut from
-  the 25 Dec 2026 build measured 3,114,412 bytes (Stage 1's estimate in
-  `pack.py`, about 2.0 MB, was low), over the 3,000,000 cap that build's code
-  had, so none was committed; the cap is part of the code the build records,
-  so it was raised for the next build, not for that one. The browser tests
-  then use the newest cut instead of the stub.
-- In the top `README.md`: take out "Not built yet" in the `seafloor` row,
-  give the real sizes, and measure the data cost at the five views.
+  raising the cap. The heat check is barred by `HEAT_GOLD_MIN` (0.93) and
+  `HEAT_STRONG_MIN` (0.99) in the same file, set from the built files of
+  build `ccec4552e7b8470c`; if a new build prints less, look at the heat
+  over it before lowering them. The shore check counts land covered past the
+  coast ring (C8).
+- In the top `README.md`: give the new build's id and sizes in the
+  `seafloor` row (with the heat figures the suite prints) and in Sizes of
+  the seafloor (with the tracked size of `site/`), and measure the data cost
+  at the five views again.
 - Commit the files by name: `site/map/seafloor/seafloor.json`, each archive
-  it lists, `tools/relief/sources.json`, `tools/relief/build.json` and the
-  fixture. New seafloor files need no `SHELL` bump in `site/map/sw.js`; a
-  change to `site/map/seafloor.js` does.
+  it lists, `tools/relief/sources.json`, `tools/relief/build.json`, the new
+  fixture, and the removal of the old one. New seafloor files need no
+  `SHELL` bump in `site/map/sw.js`; a change to `site/map/seafloor.js` does.
 
 ### 8. Cleaning up
 
@@ -1285,9 +1320,12 @@ re-render.
 | Whole Bay, one machine | about 30 to 37 h | est. | plan: 20 to 26 h at 16 samples, plus about 9 h for 32 (29 to 35 h), for Stage 1's 2,004 blocks; times 1.044 for today's 2,093 (C3). At the pilot's block times (2 threads, shared machine) the fine render alone would be 24 to 44 h; 4 threads on a machine of its own is not measured |
 | Whole Bay, five machines | about 7 to 8.5 h each, then the top file (about 1 h) and the join | est. | the one-machine figure over five, plus about 1 h of set-up each; at the pilot's block times the fine render alone would be 5 to 9 h a shard |
 | `verify` | about 1 to 2 h | est. | up to 72 blocks at the pilot's 42 to 76 s, and 3 prep windows made several times |
+| Whole Bay, the second build | build hours a shard: 4.6 (z10 rows 388 to 392), 5.5 (393 to 394), 5.15 (395 to 396), 3.5 (397), 2.0 (399); on the joining machine the top file 0.77 h, then row 398 3.86 h. All started at 16:40 UTC; join 22:43:22 to 22:43:30, publish 23:01:30 | measured, 25 Dec 2026 | the runs' logs; five sessions and the joining machine, on 2.10 and 2.60 GHz Xeons |
+| `verify`, the second build | 0.3 to 0.9 h a shard; the joined build's 22:43:30 to 23:01:18 UTC (47 units) | measured, 25 Dec 2026 | the runs' logs |
 | Peak memory | about 5 GB | est. | plan: prep about 2.7 GB, Blender about 1.3 GB and the runner; a unit starts only with 4 GB available (`guards`) |
 | New disk use | about 3.2 to 4.5 GB, besides the cache | est. | plan: venv 1.2 GB, bundles 1 to 2, lights 0.3 to 0.5, prep files 0.3 to 0.4, tiles 0.15, output 0.25 |
 | Seafloor files | about 150 MB, about 245 MB at the high end: over the 200 MB cap | est. | Stage 1's 124 and 200 MB, times 1.055 for today's 7,165 z14 tiles against Stage 1's 6,792, and times 1.155 for quality 85 with a lossless edge (the pilot's 13,059 bytes a z14 tile against Stage 1's 11,304 at the same Bay Bridge view, 16 tiles); top `README.md`, Sizes of the seafloor |
+| Seafloor files, built | 120,364,487 bytes (the first build), 112,580,880 (the second, published), 12 files each | measured, 25 Dec 2026 | `build.json` `bytes.files` |
 
 ## The owners' settings
 
