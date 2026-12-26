@@ -72,9 +72,24 @@ readings and Weather Service warnings: every hour from 5:30 am to 6:30 pm
   fork's pull request; the same for the light history) and only if its update files
   match the live page byte for byte (`src/light-site.mjs`), adds only the
   light files and publishes. If anything fails, nothing is published and the
-  page stays as it was; it never retries. Its fetches stop at 90 seconds, and
-  it publishes nothing once 150 of its 240 seconds are used, so a publish is
-  never cut off half way. It never commits: each run's
+  page stays as it was, and the next hour tries again. The one second try is
+  the publish itself: GitHub sometimes refuses a publish that comes straight
+  after its upload ("No artifacts named github-pages were found"; 8 of the 95
+  publishing runs from 14 Dec to 10:31 am on 26 Dec 2026, each published by a
+  second try 2 minutes later), so a failed first try is followed by one more
+  with the same upload, up to 2 minutes later. Its fetches stop at 90 seconds;
+  it uploads nothing once 150 of its 240 seconds are used and starts no
+  publish after 175. Each try stops waiting for GitHub at a set time and
+  cancels its publish: the first try about 110 seconds into the job (at least
+  45 seconds), the second after 45 seconds, starting by 150 seconds and only
+  with at least 20 seconds to wait. A publish normally takes 6 to 12 seconds
+  (in the 121 publishing runs from 13 Dec to 10:31 am on 26 Dec 2026, no try
+  took between 28 seconds and 5 minutes); until this change (26 Dec 2026) the
+  one try could wait until the job's limit, so a publish GitHub takes longer
+  than these waits to finish is now cancelled instead. With GitHub answering
+  normally a publish is never cut off half way by the job's limit; if GitHub
+  stalls, the limit stops the job and the publish is cancelled. It never
+  commits: each run's
   trimmed answers (the buoys' newest day of rows) and light files are kept 3 days
   as a GitHub artifact, and the next update saves each finished day's in
   `archive/YYYY/MM/DD/light.json.gz` in its own commit (`src/light-day.mjs`;
@@ -778,13 +793,14 @@ round the service worker and `seafloor.json` comes from the network first,
 so new seafloor files need no `SHELL` bump (a change to `seafloor.js` itself
 does). Every publish uploads the whole site, these files included: on 25 Dec
 2026, before them, the full update's upload took 4 s and its publish 12 s,
-and the light refresh's one publish so far (19 Dec 2026, run 50482058339)
+and the light refresh's first publish (19 Dec 2026, run 50482058339)
 took 40 s in all: 7 s to download the live site, 3 s to upload it and 6 s to
-publish it, with 26 s used at its check before the upload (it publishes
-nothing past 150 of its 240 s, `light.yml`). Estimated (not measured), taking
-the download, the upload and the publish at three times as long with about
-three times the bytes, and the other steps as they were: about 40 s at that
-check and about 70 s in all.
+publish it, with 25 s used at its check before the upload (it uploads
+nothing past 150 of its 240 s and starts no publish past 175, `light.yml`).
+With these files, the four light refreshes on 26 Dec 2026 from 8:31 to 11:31
+am (runs 51954787104, 51961597488, 51968610916 and 51975783179) took 46 to
+57 s in all: 8 to 13 s to find and download the live site, 7 s to upload it
+and 6 to 7 s to publish it, with 28 to 37 s used at that check.
 
 **Data cost** of the depth and the crisp shoreline: depth tiles, shore
 tiles and the taken-back fill for one screen at 390 x 844 (2x), from first

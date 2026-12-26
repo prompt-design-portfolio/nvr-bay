@@ -521,7 +521,8 @@ test('a code publish carries a light file forward only when it sits on the publi
   assert.ok(!fs.existsSync(path.join(site2, 'data/live.json')));
 });
 
-// The workflow. Nothing in it can publish after a failure.
+// The workflow. Nothing in it can publish after a failure, except the one
+// second try of a failed publish, with the same upload.
 const wf = YAML.parse(fs.readFileSync(path.join(ROOT, '.github/workflows/light.yml'), 'utf8'));
 const job = wf.jobs.light;
 
@@ -537,11 +538,12 @@ test('light.yml: started by hand or by the owners\u2019 scheduled task only, in 
   assert.doesNotMatch(runs, /npm (test|ci|install)|python|pip /, 'no tests and no Python');
 });
 
-test('light.yml: should-run gates every later step; a failure skips the rest; the publish has no second try', () => {
+test('light.yml: should-run gates every later step; a failure skips the rest; only a failed publish gets one second try', () => {
   const steps = job.steps;
   const at = steps.findIndex(s => s.id === 'should');
   assert.equal(steps[at].run, 'node src/light.mjs --should-run');
-  for (const s of steps.slice(at + 1)) {
+  const pub = steps.findIndex(s => s.id === 'deploy');
+  for (const s of steps.slice(at + 1, pub)) {
     assert.equal(s.if, "steps.should.outputs.go == 'true'", `${s.name || s.uses} runs only when go is true`);
     assert.equal(s['continue-on-error'], undefined, `${s.name || s.uses} stops the job when it fails`);
   }
@@ -550,8 +552,65 @@ test('light.yml: should-run gates every later step; a failure skips the rest; th
   const idx = order.map(o => steps.findIndex(s => (s.run || s.uses || '').startsWith(o)));
   assert.ok(idx.every(i => i > at), JSON.stringify(idx));
   assert.deepEqual([...idx].sort((a, b) => a - b), idx, 'in this order');
-  assert.equal(steps.filter(s => s.uses?.startsWith('actions/deploy-pages')).length, 1, 'published once, never retried');
-  // Nothing is uploaded or published with more than 150 of the 240 seconds used.
+  // The publish: a failed first try is followed by one more with the same
+  // upload, after a wait of up to 2 minutes (the wait that worked for all 8
+  // refused publishes, 14 to 26 Dec 2026). Nothing else is retried.
+  const pubs = steps.filter(s => s.uses?.startsWith('actions/deploy-pages'));
+  assert.equal(pubs.length, 2, 'a first try and one second try');
+  assert.equal(steps[pub], pubs[0]);
+  assert.equal(steps[pub].uses, 'actions/deploy-pages@v4');
+  assert.equal(steps[pub].if, "steps.should.outputs.go == 'true'");
+  assert.equal(steps[pub]['continue-on-error'], true, 'a failed first try leaves room for the second');
+  const still = steps[pub - 1], wait = steps[pub + 1], again = steps[pub + 2];
+  assert.equal(steps.length, pub + 3, 'the second try is the last step');
+  assert.equal(still.name, 'Still time to publish');
+  assert.equal(still.if, "steps.should.outputs.go == 'true'");
+  assert.ok(steps.indexOf(still) > steps.findIndex(s => s.uses?.startsWith('actions/upload-pages-artifact')), 'after the uploads');
+  const failed = "steps.should.outputs.go == 'true' && steps.deploy.outcome == 'failure'";
+  assert.equal(wait.name, 'Wait before the second try');
+  assert.equal(wait.if, failed);
+  assert.equal(wait['continue-on-error'], undefined, 'too late for a second try fails the job');
+  assert.equal(again, pubs[1]);
+  assert.equal(again.id, 'deploy2');
+  assert.equal(again.if, failed);
+  assert.equal(again['continue-on-error'], undefined, 'a second failure fails the job');
+  assert.equal(job.environment.url, '${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}');
+  const used = /used=\$\(\( \$\(date \+%s\) - \$\(cat "\$RUNNER_TEMP\/light-started"\) \)\)/;
+  for (const x of [still, wait]) assert.match(x.run, used);
+  assert.equal(still.id, 'still');
+  assert.match(still.run, /if \[ "\$used" -gt \d+ \]; then .*exit 1; fi\n\s*wait=\$\(\( \d+ - used \)\); if \[ "\$wait" -lt \d+ \]; then wait=\d+; fi\n[^\n]*\n\s*echo "timeout=\$\(\( wait \* 1000 \)\)" >> "\$GITHUB_OUTPUT"\s*$/);
+  assert.match(wait.run, /if \[ "\$used" -gt \d+ \]; then .*exit 1; fi\n\s*wait=\$\(\( \d+ - used \)\); if \[ "\$wait" -gt \d+ \]; then wait=\d+; fi\n[^\n]*\n\s*sleep "\$wait"\s*$/);
+  assert.deepEqual(steps[pub].with, { timeout: '${{ steps.still.outputs.timeout }}' }, 'the first try waits as long as the check says');
+  assert.deepEqual(Object.keys(again.with), ['timeout']);
+  // The numbers, read from the steps.
+  const num = (re, t) => Number(re.exec(t)[1]);
+  const lastFirst = num(/-gt (\d+) \]/, still.run);             // no first try after this many seconds
+  const firstUntil = num(/wait=\$\(\( (\d+) - used/, still.run);  // the first try waits until about here
+  const firstMin = num(/-lt (\d+) \]/, still.run);              // and at least this long
+  const lastSecond = num(/-gt (\d+) \]/, wait.run);             // no second try after a first try ending later
+  const secondBy = num(/wait=\$\(\( (\d+) - used/, wait.run);    // the second try starts by here
+  const nap = num(/then wait=(\d+); fi/, wait.run);              // waiting at most this long
+  const secondFor = again.with.timeout / 1000;
+  assert.equal(nap, 120, 'the wait that published all 8 refused publishes, 14 to 26 Dec 2026');
+  // What each try can add to its own wait, the largest seen from 14 to 26
+  // Dec 2026: up to 3.5 s from the job's start to the start note, 1 s of
+  // rounding, up to 2.3 s before deploy-pages makes the publish and starts
+  // its clock, then its timeout, checked only after each 5 s pause and
+  // status request (up to about 0.6 s), then the cancel (about 0.3 s). With
+  // GitHub answering normally; if it stalls, the job's limit stops it.
+  const extra = 3.5 + 1 + 2.3 + 5.6 + 0.3;
+  const limit = job['timeout-minutes'] * 60;
+  // The first try: from its latest start with its shortest wait, and from
+  // an early start with its longest wait.
+  assert.ok(lastFirst + firstMin + extra <= limit - 5, `a late first try ends by ${lastFirst + firstMin + extra} s`);
+  const earlyEnd = firstUntil + extra;
+  assert.ok(earlyEnd <= limit - 5, `an early first try ends by ${earlyEnd} s`);
+  assert.ok(earlyEnd - 3.5 <= lastSecond, 'an early first try still leaves time for the second');
+  // The second try.
+  assert.ok(secondBy + 1 + secondFor + extra <= limit - 5, `the second try ends by ${secondBy + 1 + secondFor + extra} s`);
+  assert.ok(secondBy - lastSecond >= 20, 'a second try waits at least 20 s');
+  assert.ok(firstMin >= 45 && secondFor >= 45, 'each try waits at least 45 s (a normal publish takes 6 to 12)');
+  // Nothing is uploaded with more than 150 of the 240 seconds used.
   assert.equal(steps[0].run, 'date +%s > "$RUNNER_TEMP/light-started"');
   const late = steps.findIndex(s => s.name === 'Enough time left to publish');
   assert.ok(late > idx[2] && late < idx[3], 'after the check, before the uploads');

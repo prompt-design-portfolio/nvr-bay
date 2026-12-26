@@ -13,8 +13,10 @@
 # archive/YYYY/MM/DD/light.json.gz. No AI anywhere in it.
 #
 # If anything fails, every later step is skipped and nothing is published, so
-# the live page stays exactly as it was. It never retries a publish: the next
-# hour tries again.
+# the live page stays exactly as it was, and the next hour tries again. The
+# one second try is the publish itself: when the first try fails, the same
+# upload is sent once more, up to 2 minutes later, only with enough of the
+# job's time left for it to finish.
 #
 # There is no GitHub schedule (GitHub's timer starts runs hours late): the
 # owners' Claude scheduled task starts it at :31 past each slot. It shares
@@ -39,9 +41,9 @@ jobs:
     timeout-minutes: 4
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
     steps:
-      # The job's start, for the time check before the upload.
+      # The job's start, for the time checks before the upload and the publish.
       - name: Note the start time
         run: date +%s > "$RUNNER_TEMP/light-started"
       # Main as it is when this starts, not the commit that started it (as
@@ -97,14 +99,67 @@ jobs:
           path: ${{ runner.temp }}/light-history/${{ steps.should.outputs.day }}/${{ steps.should.outputs.key }}.json.gz
           retention-days: 3
           if-no-files-found: error
-      # Published once. A refused publish leaves the live page as it was.
+      # Uploaded once. A failed publish leaves the live page as it was.
       - name: Upload the site
         if: steps.should.outputs.go == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/site
           retention-days: 3
+      # The publish. Each try stops waiting for GitHub at a set time and
+      # cancels its publish (deploy-pages' own timeout, counted from when the
+      # publish is made and checked every 5 seconds or so). The first try
+      # waits until about 110 seconds into the job, and at least 45 seconds;
+      # the second waits 45 seconds. A publish normally takes 6 to 12 seconds:
+      # in the 121 publishing runs from 13 Dec to 10:31 am on 26 Dec 2026, no
+      # try took between 28 seconds and 5 minutes, and two on 13 Dec took over
+      # 5 minutes, longer than this job could ever wait. Until this change
+      # (26 Dec 2026) the one try could wait until the job's limit, so a
+      # publish GitHub takes longer than these waits to finish used to go
+      # through and is now cancelled. No first try starts with
+      # more than 175 seconds used and no second try after about 151, so with
+      # GitHub answering normally each ends before the job's 240-second limit
+      # and the log says whether the page went live. If GitHub stalls, the
+      # limit stops the job and deploy-pages cancels the publish.
+      - id: still
+        name: Still time to publish
+        if: steps.should.outputs.go == 'true'
+        run: |
+          used=$(( $(date +%s) - $(cat "$RUNNER_TEMP/light-started") ))
+          echo "$used of the job's 240 seconds used"
+          if [ "$used" -gt 175 ]; then echo "The uploads took too long to publish safely; nothing published."; exit 1; fi
+          wait=$(( 110 - used )); if [ "$wait" -lt 45 ]; then wait=45; fi
+          echo "The first try waits up to $wait seconds for GitHub"
+          echo "timeout=$(( wait * 1000 ))" >> "$GITHUB_OUTPUT"
       - id: deploy
         name: Publish
         if: steps.should.outputs.go == 'true'
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with:
+          timeout: ${{ steps.still.outputs.timeout }}
+      # GitHub sometimes refuses a publish that comes straight after its
+      # upload ("No artifacts named github-pages were found"; no publish is
+      # made then). From 14 Dec to 10:31 am on 26 Dec 2026 that happened to 8
+      # of the 95 publishing runs (5 code publishes, 3 full updates), and each was published
+      # by a second try 2 minutes later. So a failed first try is followed by
+      # one more with the same upload, which can only publish this same site:
+      # 2 minutes later, or sooner so that it starts by 150 seconds into the
+      # job, and only with at least 20 seconds to wait (no more than 130
+      # seconds used). Otherwise, or if it fails too, nothing is published
+      # and the next light refresh tries again.
+      - name: Wait before the second try
+        if: steps.should.outputs.go == 'true' && steps.deploy.outcome == 'failure'
+        run: |
+          used=$(( $(date +%s) - $(cat "$RUNNER_TEMP/light-started") ))
+          echo "The first try failed; $used of the job's 240 seconds used"
+          if [ "$used" -gt 130 ]; then echo "Too little time left for a second try; nothing published."; exit 1; fi
+          wait=$(( 150 - used )); if [ "$wait" -gt 120 ]; then wait=120; fi
+          echo "Trying again in $wait seconds"
+          sleep "$wait"
+      - id: deploy2
+        name: Publish, second try
+        if: steps.should.outputs.go == 'true' && steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          timeout: 45000
