@@ -143,9 +143,9 @@ test('High: the heat is summed at the screen\'s full size, in half floats where 
 });
 
 // High with its other new pictures off (sharper imagery, colour grade, depth,
-// sharp shoreline), so the map under the heat is the same as Standard's and
-// only the heat differs.
-const ONLY_HEAT = 'fx=-hd,-underlay,-grade,-depth,-shore';
+// sharp shoreline, seafloor), so the map under the heat is the same as
+// Standard's and only the heat differs.
+const ONLY_HEAT = 'fx=-hd,-underlay,-grade,-depth,-shore,-seafloor';
 test('High: more distinct gold levels and fewer flat bands at the rim of the heat than Standard', async t => {
   const res = {}, offs = {};
   for (const q of ['standard', 'high']) {

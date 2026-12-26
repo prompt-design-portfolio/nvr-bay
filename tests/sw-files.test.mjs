@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const MAP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'site', 'map');
 const read = f => fs.readFileSync(path.join(MAP, f), 'utf8');
@@ -65,7 +66,67 @@ test('every module map.js imports, and every one they import, is asked for at on
 test('a new list of kept files comes with a new version', () => {
   // The version names the cache, so a phone that kept an older list fetches
   // it again. v55 went live without Stage 3's five modules (the UI polish),
-  // so the list with them is at least v56.
+  // so the list with them is at least v56; the seafloor's wiring (map.js,
+  // quality.js, about.html) is v61.
   const v = Number(read('sw.js').match(/nvr-hot-shell-v(\d+)/)?.[1]);
-  assert.ok(v >= 56, `shell version ${v}`);
+  assert.ok(v >= 61, `shell version ${v}`);
+});
+
+// The seafloor (High only) is loaded by dynamic import once the first view is
+// in and the tier is settled, so the first load and the Standard tier never
+// ask for its code: it is not imported, preloaded or kept up front. With no
+// signal the page still opens (the depth colours under it are the map).
+test('the seafloor\'s code is loaded only by dynamic import: never imported up front, preloaded or kept at install', () => {
+  const js = read('map.js'), html = read('index.html');
+  assert.doesNotMatch(js, /^\s*(import|export)\s[^;]*['"]\.\/seafloor\.js['"]/m, 'no static import of seafloor.js');
+  assert.match(js, /highOnly\('seafloor', \(\) => import\('\.\/seafloor\.js'\)/);
+  assert.doesNotMatch(html, /seafloor/, 'index.html neither loads nor preloads it');
+  assert.ok(![...files()].some(f => /seafloor/.test(f)), 'not in sw.js FILES: kept when first fetched, under this version\'s cache');
+});
+
+// sw.js run with a stand-in for the browser's worker: which requests it
+// answers, and from where.
+function worker() {
+  const on = {}, opened = [], net = [];
+  const store = new Map(); // cache name -> Map(key -> Response)
+  const cache = name => {
+    if (!store.has(name)) store.set(name, new Map());
+    const c = store.get(name), key = r => (typeof r === 'string' ? r : r.url);
+    return { match: async r => c.get(key(r))?.clone(), put: async (r, res) => { c.set(key(r), res); }, addAll: async () => {}, keys: async () => [], delete: async () => true };
+  };
+  let online = true;
+  const sandbox = {
+    self: { addEventListener: (t, f) => { on[t] = f; }, skipWaiting: () => {}, clients: { claim: () => {} } },
+    location: { origin: 'https://nvr.test' },
+    caches: { open: async name => { opened.push(name); return cache(name); }, match: async () => undefined, keys: async () => [], delete: async () => true },
+    fetch: async r => { net.push([r.url, r.cache]); if (!online) throw new TypeError('offline'); return new Response('{}', { status: 200 }); },
+    Request, Response, URL,
+  };
+  vm.runInNewContext(read('sw.js'), sandbox);
+  async function ask(p, init) {
+    const e = { request: new Request(`https://nvr.test${p}`, init), answer: null, respondWith(x) { this.answer = x; } };
+    on.fetch(e);
+    return e.answer && (await e.answer);
+  }
+  return { ask, opened, net, offline: () => { online = false; } };
+}
+
+test('the service worker sends the seafloor\'s archives straight to the server and takes its list from the network first', async () => {
+  const w = worker();
+  // Range requests for the archives: not answered by the worker at all.
+  assert.equal(await w.ask('/map/seafloor/top-576f76cd.pmtiles', { headers: { range: 'bytes=0-16383' } }), null);
+  assert.equal(await w.ask('/map/seafloor/b1-c37a0ad0.pmtiles'), null);
+  assert.deepEqual(w.net, []);
+  // The list, as seafloor.js asks for it (cache: 'no-cache'): from the
+  // network, revalidated, never from the shell cache, so a rebuild's new
+  // file names are seen at once.
+  const res = await w.ask('/map/seafloor/seafloor.json', { cache: 'no-cache' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(w.net, [['https://nvr.test/map/seafloor/seafloor.json', 'no-cache']]);
+  assert.ok(!w.opened.some(n => n.startsWith('nvr-hot-shell')), `the list never comes from the shell cache (${w.opened.join(', ')})`);
+  // With no signal, the copy kept from the last visit, marked as kept.
+  w.offline();
+  await new Promise(r => setTimeout(r, 0));
+  const kept = await w.ask('/map/seafloor/seafloor.json', { cache: 'no-cache' });
+  assert.ok(kept.headers.get('x-nvr-cached'), 'marked as a kept copy');
 });

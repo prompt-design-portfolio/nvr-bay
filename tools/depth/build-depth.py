@@ -69,7 +69,8 @@ FULL = 0.98          # share of a pixel that must be chart water to count as who
 MAX_R = 240          # deepest stored depth, 60 m (deeper is stored as 60 m)
 DEEP_EDGE = 7.0      # a pixel not drawn beside water this deep or deeper is stored as 255
 ALLOWED = {'cc0-1.0', 'cc-by-4.0'}
-OWN_SURVEYS = re.compile(r'NOAA/NOS/OCS|Office of Coast Survey')
+# The whole provider name, not a part of it: 'Acme (not NOAA/NOS/OCS)' is not Coast Survey.
+OWN_SURVEYS = re.compile(r'(DOC/)?NOAA/NOS/OCS( -- Office of Coast Survey)?|(NOAA )?Office of Coast Survey')
 R = 6378137.0
 WORLD = 2 * math.pi * R
 
@@ -187,7 +188,7 @@ def licences(tifs):
     # A survey with no licence named is accepted only if it is NOAA Coast
     # Survey's own: all data Coast Survey acquires is dedicated to the public
     # domain (CC0), https://nauticalcharts.noaa.gov/data/data-licensing.html
-    bad += [f'none given ({p})' for p in who.get('none given', {}) if not OWN_SURVEYS.search(p)]
+    bad += [f'none given ({p})' for p in who.get('none given', {}) if not OWN_SURVEYS.fullmatch(p)]
     return out, bad
 
 

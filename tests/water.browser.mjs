@@ -11,7 +11,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { serveFixtures, phoneContext, openMap, settle, setState, STATES, REPO, DATA, launchChromium } from '../tools/visual/page.mjs';
+import { serveFixtures, phoneContext, openMap, settle, setState, fxOff, STATES, REPO, DATA, launchChromium } from '../tools/visual/page.mjs';
 import { png, USGS } from '../tools/visual/tiles.mjs';
 
 const require = createRequire(import.meta.url);
@@ -39,7 +39,9 @@ async function context({ store = {}, route = null } = {}) {
   return ctx;
 }
 const at = view => ({ 'nvr-hot-view': { center: view.center, zoom: view.zoom, layers: [], heat: false } });
-const open = (ctx, query) => openMap(ctx, `${server.url}/map/?${query}&waves=0&tour=0`);
+// Without the seafloor (?fx=-seafloor): it fades in over the depth after the
+// first view, and has its own suite (tests/seafloor.browser.mjs).
+const open = (ctx, query) => openMap(ctx, `${server.url}/map/?${fxOff(query, 'seafloor')}&waves=0&tour=0`);
 const ready = page => page.waitForFunction(() => {
   const d = window.nvrQuality.depth(), s = window.nvrQuality.shore();
   return d.state === 'shown' && s.settled && Object.keys(s.groups).length > 0 && Object.values(s.groups).every(x => x === 'shown');

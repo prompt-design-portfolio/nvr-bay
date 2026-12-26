@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
 import { createDepth, DEPTH_RAMP, DEPTH_ENCODING, DEPTH_LAYER, DEPTH_SOURCE } from '../site/map/depth.js';
+import { createSeafloor, SEAFLOOR_LAYER } from '../site/map/seafloor.js';
 import { fakeStyle, fakeQuality, tick } from './fake-style.mjs';
 import { pmHeader } from './pm-header.mjs';
 
@@ -145,4 +146,63 @@ test('a depth file that fails: the depth is taken away and not tried again; one 
   m.loadedSources.add(DEPTH_SOURCE); m.fire('idle'); await tick(80);
   q.set({}); q.set({ depth: true }); await tick(80);
   assert.equal(m.getLayer(DEPTH_LAYER), undefined); assert.equal(d.state().state, 'failed');
+});
+
+// ---------- with the seafloor (site/map/seafloor.js) over it ----------
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+// As map.js addGroupMap does: the new group's water (deep4, deep5, contour)
+// just after every group's water, in getStyle() order (which leaves the
+// forecast colour out), then the forecast colour moved back just under the
+// first land (forecastUnderLand).
+function addGroup(m, suf) {
+  const order = m.getStyle().layers.map(l => l.id);
+  let after = Math.max(...order.map((x, i) => (/^(deep4|deep5|contour)(-|$)/.test(x) ? i : -1)));
+  for (const id of ['deep4', 'deep5', 'contour'].map(x => `${x}${suf}`)) { m.addLayer({ id }, order[after + 1]); order.splice(++after, 0, id); }
+  const land = m.getStyle().layers.find(l => /^land4(-|$)/.test(l.id))?.id;
+  if (land && m.getLayer('fc-gl')) m.moveLayer('fc-gl', land);
+}
+
+test('with the seafloor, whichever starts and loads first and whenever another group\'s charts come: chart water < depth < seafloor < contour lines < forecast colour < land, and it settles', async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/relief/examples/seafloor.json'), 'utf8'));
+  const want = ['deep4', 'deep5', 'deep4-va', 'deep5-va', DEPTH_LAYER, SEAFLOOR_LAYER, 'contour', 'contour-va', 'fc-gl', 'land4'];
+  for (const first of ['depth', 'seafloor']) for (const loads of ['depth', 'seafloor']) for (const va of ['before', 'between', 'after']) {
+    const at = `started ${first} first, ${loads} loaded first, Virginia's charts ${va}`;
+    const m = fakeStyle(ORDER), q = fakeQuality({ depth: true, seafloor: true });
+    // Each module's tier settles when the test says, so either can load first.
+    const gate = { depth: deferred(), seafloor: deferred() };
+    const mods = {
+      depth: createDepth({ getMap: () => m, quality: { ...q, settled: () => gate.depth.promise }, url: 'pmtiles://x/depth.pmtiles', reduced: () => true }),
+      seafloor: createSeafloor({ getMap: () => m, quality: { ...q, settled: () => gate.seafloor.promise }, manifestUrl: 'https://nvr.test/map/seafloor/seafloor.json',
+        forecastOn: () => false, reduced: () => true, fetchJson: async () => structuredClone(manifest), addProtocol: () => {},
+        PMTiles: class { getHeader() { return Promise.resolve({ tileType: 4 }); } getZxy() { return Promise.resolve(undefined); } } }),
+    };
+    for (const k of first === 'depth' ? ['depth', 'seafloor'] : ['seafloor', 'depth']) { mods[k].applyBase('sat'); mods[k].start(); }
+    m.fire('idle'); await tick();
+    if (va === 'before') { addGroup(m, '-va'); m.fire('styledata'); }
+    for (const k of loads === 'depth' ? ['depth', 'seafloor'] : ['seafloor', 'depth']) {
+      gate[k].resolve(); await tick();
+      // MapLibre tells of the style change on its next frame.
+      m.fire('styledata');
+      if (va === 'between' && k === loads) { addGroup(m, '-va'); m.fire('styledata'); }
+    }
+    if (va === 'after') { addGroup(m, '-va'); m.fire('styledata'); }
+    assert.equal(mods.depth.state().state, 'adding', at); assert.equal(mods.seafloor.state().state, 'adding', at);
+    const ids = m.ids();
+    assert.deepEqual(ids.slice(ids.indexOf('deep4'), ids.indexOf('land4') + 1), want, `${at}: ${ids.join(' ')}`);
+    // Settled: more style changes move nothing.
+    const moves = m.log.filter(x => x.startsWith('~')).length;
+    for (let i = 0; i < 3; i++) m.fire('styledata');
+    assert.equal(m.log.filter(x => x.startsWith('~')).length, moves, at);
+  }
+});
+
+test('the depth puts the contour lines over the seafloor, not between the two', async () => {
+  // The depth's own place() alone, with the seafloor just over it: a contour
+  // line that comes in under the depth goes over the seafloor.
+  const { m } = await started({ depth: true });
+  m.addLayer({ id: SEAFLOOR_LAYER }, 'contour');
+  m.addLayer({ id: 'contour-va' }, DEPTH_LAYER);
+  m.fire('styledata');
+  const ids = m.ids();
+  assert.deepEqual(ids.slice(ids.indexOf(DEPTH_LAYER), ids.indexOf('fc-gl') + 1), [DEPTH_LAYER, SEAFLOOR_LAYER, 'contour-va', 'contour', 'fc-gl'], ids.join(' '));
 });

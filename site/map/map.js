@@ -12,7 +12,7 @@ import { compareBy } from './order.js';
 import { withTerms, initGlossary } from '../glossary.js';
 import { WATER, WATER_FILL } from './water.js';
 import { setWater, waterImage } from './watermask.js';
-import { createHotGl } from './hotgl.js';
+import { createHotGl, HEAT_FADE_ZOOMS } from './hotgl.js';
 import { createQuality } from './quality.js';
 import { createImagery, IMG_SOURCES } from './imagery.js';
 import { moveTo as camMove, nudge as camNudge } from './camera.js';
@@ -104,6 +104,8 @@ function highOnly(flag, load, off) {
       }));
     },
     applyBase(x) { b = x; mod?.applyBase(x); },
+    // A forecast colour or the heat came on or went off (the seafloor dims under them).
+    forecast() { mod?.forecast?.(); },
     state: () => (mod ? mod.state() : { want: QUALITY.on(flag), base: b, ...off() }),
   };
 }
@@ -120,6 +122,21 @@ const shoreGroups = () => allGroups().filter(g => map?.getSource(`waterfill${SUF
   id: g.id, suf: SUF(g), tiles: g.files.tiles ? new URL(gfile('tiles', g), location.href).href : null, charts: !!(g.files.tiles && map.getSource(`bay${SUF(g)}`)) }));
 const shore = highOnly('shore', () => import('./shore.js').then(({ createShore }) => createShore({ getMap: () => map, quality: QUALITY, groups: shoreGroups })),
   () => ({ groups: {}, failed: [], settled: true, fills: Object.fromEntries(shoreGroups().map(g => [g.suf, map.getSource(`waterfill${g.suf}`).url.split('/').pop()])) }));
+// The sculpted seafloor on the high tier (seafloor.js): NOAA's BlueTopo, lit
+// in Blender and cut into our own tiles (tools/relief/build-relief.py), listed
+// in seafloor/seafloor.json. It goes over the depth shading and under the
+// contours, and dims once a forecast colour is drawn (the forecast tells it
+// through colourChanged, and barChanged when it goes off), so the forecast's
+// colours still read. Under the gold heat, zoomed out, it dims the same way
+// where the heat is full and comes back to full as the heat fades out
+// (heatOn and HEAT_FADE_ZOOMS; seafloor.forecast() is called when the heat's
+// points or switch change), so the gold reads as gold. A forecast that cannot
+// be drawn leaves it at the level it has without a forecast: full, or the
+// heat's ramp on the zoom while the heat is drawn.
+const forecastOn = () => !!fc.drawn?.();
+const seafloor = highOnly('seafloor', () => import('./seafloor.js').then(({ createSeafloor }) =>
+  createSeafloor({ getMap: () => map, quality: QUALITY, manifestUrl: new URL('seafloor/seafloor.json', location.href).href, forecastOn,
+    heatOn: () => hot.heatDrawn(), heatZooms: HEAT_FADE_ZOOMS })), () => ({ state: 'off' }));
 // What the visitor was looking at, kept on this device between visits (red
 // team P12): the hour they chose (only while it is still ahead), the open
 // spot, the layers and the Hot Map switch, and the map's position and zoom.
@@ -741,11 +758,11 @@ function initMap() {
   map.on('load', () => {
     applyBase(base);
     // Measure this phone once the map is first still, then the sharp picture (high tier).
-    QUALITY.start(map); imagery.start(); depthShade.start(); shore.start();
+    QUALITY.start(map); imagery.start(); depthShade.start(); shore.start(); seafloor.start();
     map.addSource('zones', { type: 'geojson', data: zonesGeo() });
     const sg = spotsGeo();
     map.addSource('spots', { type: 'geojson', data: sg });
-    hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big, pa: f.properties.pa })));
+    hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big, pa: f.properties.pa }))); seafloor.forecast();
     map.addSource('stations', { type: 'geojson', data: stationsGeo() });
     map.addSource('tidest', { type: 'geojson', data: predGeo('tide') });
     map.addSource('curst', { type: 'geojson', data: predGeo('current') });
@@ -809,7 +826,7 @@ function initMap() {
       // already in, they would pop in on their own (review, 20 Dec 2026).
       const BUOYS = ['buoy', 'buoy-dot'];
       for (const id of [...HEAT_LAYERS, ...BUOYS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
-      hot.setVisible(false);
+      hot.setVisible(false); seafloor.forecast();
       const fcOn = LAYERS.find(l => l.fc && l.on), pre = fcOn ? Promise.race([fc.preload(fcOn.id).catch(() => {}), new Promise(r => setTimeout(r, XFADE.hold))]) : null;
       const show = () => { for (const id of BUOYS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible'); showLayers(); };
       intro.reveal(tilesLoaded(map), () => Promise.resolve(pre).then(() => xf.crossfade(marksIn(show), { kind: 'layer', ms: XFADE.off })));
@@ -931,7 +948,7 @@ function refreshMap() {
   if (!map?.getSource('spots')) return;
   const sg = spotsGeo();
   map.getSource('spots').setData(sg);
-  hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big, pa: f.properties.pa })));
+  hot.setPoints(sg.features.filter(f => f.properties.rated).map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], g: f.properties.g, big: f.properties.big, pa: f.properties.pa }))); seafloor.forecast();
   map.getSource('zones').setData(zonesGeo());
   map.getSource('tidest')?.setData(predGeo('tide'));
   map.getSource('curst')?.setData(predGeo('current'));
@@ -2964,7 +2981,7 @@ const fc = createForecast({ h, $, fmtTime, fmtDay, link, store, getMap: () => ma
   liveReading: (id, kind) => (report?.live ? report.regions.flatMap(g => g.stations).find(s => s.id === id && s.readings?.[kind]?.live)?.readings[kind] || null : null),
   timeline: () => TL,
   // A tap on a column of the forecast table moves the time bar to its hour.
-  pickTime: ms => { const i = TL.indexOf(ms); if (i < 0) return false; if (playing) play(); setTi(i); return true; }, barChanged: () => { if (playing && !fc.active()) play(); if (R) renderBar(); }, panelFull: () => sheet === 'full' && !wide(),
+  pickTime: ms => { const i = TL.indexOf(ms); if (i < 0) return false; if (playing) play(); setTi(i); return true; }, barChanged: () => { seafloor.forecast(); if (playing && !fc.active()) play(); if (R) renderBar(); }, colourChanged: () => seafloor.forecast(), panelFull: () => sheet === 'full' && !wide(),
   // Where the Hot Map's gold dots are on screen, so the forecast's numbers keep off them.
   dotPoints: () => (heatOn && map?.getLayer?.('spot-fc') && map.getZoom() < 10.5 ? map.queryRenderedFeatures({ layers: ['spot-fc'] }).map(f => map.project(f.geometry.coordinates)) : []),
   // Where the landmark, city and town names are on screen, so the numbers
@@ -3007,7 +3024,7 @@ let base = ['sat', 'topo', 'chart'].includes(store.get(BASE_KEY)) ? store.get(BA
 function applyBase(b) {
   base = b; if (!map?.getLayer) return;
   const vis = (ids, on) => { for (const id of ALLG(ids)) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
-  imagery.applyBase(b); depthShade.applyBase(b); shore.applyBase(b); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
+  imagery.applyBase(b); depthShade.applyBase(b); shore.applyBase(b); seafloor.applyBase(b); vis(['base-topo'], b === 'topo'); vis(['base-fill'], b !== 'topo');
   vis(['land4', 'land5'], b === 'chart');
   // Over the satellite, NOAA's coarse chart (band 4) is left out: it runs over
   // land that only the fine chart's land covers. The navy fill covers that water.
@@ -3044,7 +3061,7 @@ function applyHeatButton() {
 function applyHeat() {
   applyHeatButton();
   document.body.classList.toggle('heat-off', !heatOn);
-  hot.setVisible(heatOn);
+  hot.setVisible(heatOn); seafloor.forecast();
   if (!map?.getLayer) return;
   for (const id of HEAT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', heatOn ? 'visible' : 'none');
   fc.moved();
@@ -3178,7 +3195,8 @@ window.nvrBestIn = rg => {
   return out;
 };
 window.nvrRated = () => (R && hour != null ? { rated: R.spots.filter(s => s.sc[hour] != null).length, partial: R.spots.filter(s => s.sc[hour] != null && partAt(s)).length } : null);
-// For the tests: the gold heat alone on or off (the dots stay), and the map's layer order.
+// For the tests: the gold heat alone on or off (the dots stay, and so does
+// the seafloor's level: only the heat changes), and the map's layer order.
 window.nvrHeatOnly = on => hot.setVisible(on);
 window.nvrLabelBoxes = () => labelBoxes();
 // For the tests: where the open spot is on screen (page coordinates).
@@ -3199,7 +3217,7 @@ window.nvrFly = c => map?.jumpTo({ center: c });
 // For the warnings tests: a centre and a zoom, as a visitor looking at one part of the Bay.
 window.nvrJump = (c, zoom) => map?.jumpTo({ center: c, zoom });
 // The quality tier: how it was chosen and every step down (tests, ?quality=probe).
-window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), depth: () => depthShade.state(), shore: () => shore.state(), stepDown: why => QUALITY.stepDown(why) };
+window.nvrQuality = { info: () => QUALITY.info(), imagery: () => imagery.state(), depth: () => depthShade.state(), shore: () => shore.state(), seafloor: () => seafloor.state(), stepDown: why => QUALITY.stepDown(why) };
 // The crossfades (xfade.js): running, how many have ended, the last one.
 window.nvrXfade = { state: () => xf.state() };
 // For the tests: whether the marks fade on this visit, and whether the spot dots have High's paint (Stage 4).

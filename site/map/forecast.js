@@ -272,6 +272,14 @@ export function createForecast(deps) {
     note.append(h('span.tx', STILL[stillWhy]), x);
   }
   let cur = null, showing = 0;
+  // A forecast colour has been drawn since the forecast was switched on (any
+  // of its layers): the seafloor on the high tier dims under it (map.js). It
+  // stays set through an hour with no frame and a switch to another layer that
+  // can be drawn, so the relief does not flash, and is cleared when the
+  // forecast goes off or a layer that cannot be drawn this run comes on.
+  let colourDrawn = false;
+  // The layer now on cannot be drawn at all this run: no colour is drawn.
+  function undrawn() { if (colourDrawn) { colourDrawn = false; deps.colourChanged?.(); } }
   async function show() {
     if (!active || !meta) return;
     const name = LAYER_OF[active], f = exactFrame(name, barMs), mine = ++showing;
@@ -286,6 +294,7 @@ export function createForecast(deps) {
     // picture and numbers go too, so they are never shown as this hour's.
     if (!fr) { if (cur) { cur = null; clearBubbles(); if (glCfg) { glw.setLayer(glCfg); glw.afterGap(); } } return; }
     cur = fr;
+    if (!colourDrawn) { colourDrawn = true; deps.colourChanged?.(); }
     glw.setFrame(fr, vectors(fr, name));
     renderBubbles();
     prefetch(name);
@@ -557,7 +566,7 @@ export function createForecast(deps) {
       const stops = [b[0] / 2, ...b.slice(1).map((x, i) => (x + b[i]) / 2), b[b.length - 1] * 1.15];
       glCfg = { name, ...DRAW[name], vmax, colors: WASH, stops, alpha: WASH_ALPHA, grid: meta.grid, stride: l?.stride || 1 };
       glw.setLayer(glCfg);
-      if (!l?.ok) { renderBar(); return false; }
+      if (!l?.ok) { undrawn(); renderBar(); return false; }
       loadMeasured().then(() => { if (active === id) renderBubbles(); });
       if (reduced) setStill(true, 'reduced');
       else if (!glw.canDrawMarks()) setStill(true, 'nomarks');
@@ -565,7 +574,7 @@ export function createForecast(deps) {
       await show();
       return true;
     } else if (active === id) {
-      active = null; cur = null; glCfg = null; showing++; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
+      active = null; cur = null; glCfg = null; colourDrawn = false; showing++; document.body.classList.remove('fc-on'); $('#fc-legend').hidden = true;
       clearBubbles(); renderStill();
       glw.stop(); glw.setLayer(null); renderBar(); deps.barChanged?.();
     }
@@ -1218,7 +1227,7 @@ export function createForecast(deps) {
   }
   // Frame timings, for the tests that measure how smoothly the layer draws.
   window.nvrForecastStats = { get: () => glw.stats(), reset: () => glw.resetStats(), holdMoving: on => glw.holdMoving(on) };
-  return { refreshHead, reset, setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, nearestReporting, loadMeasured, measured: () => measured, reporting, active: () => active, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
+  return { refreshHead, reset, setLayer, moved, moving, tapCard, valuesAt, section, rowAt, conditionsDetail, nearestReporting, loadMeasured, measured: () => measured, reporting, active: () => active, drawn: () => !!active && colourDrawn, clearBand, settings, loadMeta, setTime, placeNumbers: () => placeBubbles(),
     // For the page's time bar: does the shown layer have a frame for hour t;
     // the forecast's run id and when it was made; the last hour it covers.
     hasFrame: t => !!active && exactFrame(LAYER_OF[active], t) != null, meta: () => meta, lastHour,

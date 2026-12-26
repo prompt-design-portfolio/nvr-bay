@@ -28,8 +28,22 @@
 #                 edge never past today's, and its fades (tests/heat.browser.mjs).
 #   test:marks    the spot dots, forecast numbers and station labels fading
 #                 instead of popping, with nothing moved (tests/marks.browser.mjs).
-# It runs when the map's code or these tests change, on any branch, so work
-# is checked before it reaches main. It never publishes or saves anything;
+# A fourth job checks the High tier's sculpted seafloor. It runs the unit
+# tests first (npm test), then, whatever they found:
+#   test:seafloor the seafloor on the newest cut of the built files
+#                 (tests/fixtures/seafloor-<date>/; the stub only if there is
+#                 none): loaded only after the map is ready and still, never
+#                 holding it up, over the depth and under the contours,
+#                 forecast and land, dimmed under a forecast colour and under
+#                 the heat zoomed out (the gold still reads), the spots' glow
+#                 past zoom 11 still gold over it, none of it on
+#                 Standard, ?fx=-seafloor or save-data, hidden on the Map
+#                 background, its step down and failures, no gold, the shore
+#                 and the forecast colours on the real tiles, and no blank
+#                 frame when the zoom moves from one file to another
+#                 (tests/seafloor.browser.mjs).
+# It runs when the map's code, the seafloor's build or these tests change,
+# on any branch, so work is checked before it reaches main. It never publishes or saves anything;
 # a failure here does not stop the Bay report or a publish.
 name: Map browser tests
 on:
@@ -48,7 +62,19 @@ on:
       - 'tests/fixtures/visual-*/**'
       - 'tests/fixtures/forecast-2026-12-19/**'
       - 'tests/fixtures/water-va-*/**'
+      - 'tests/fixtures/seafloor-*/**'
       - 'tests/*.browser.mjs'
+      # The seafloor's build and its unit tests (the fourth job runs npm test),
+      # with the files those tests read: the PMTiles header reader, the
+      # licence fixture, the depth build's rules and box, and the groups.
+      - 'tools/relief/**'
+      - 'site/map/seafloor/**'
+      - 'tests/seafloor*.mjs'
+      - 'tests/relief-*.mjs'
+      - 'tests/pm-header.mjs'
+      - 'tests/fixtures/relief-*/**'
+      - 'tools/depth/**'
+      - 'config/groups/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/map-browser.yml'
@@ -168,5 +194,40 @@ jobs:
           test "$(fc-match -f '%{family[0]}' system-ui)" = Inter
       - name: The High gold heat
         run: npm run test:heat
+        env:
+          VISUAL_SETTLE_MS: '150000'
+  seafloor:
+    # The machine the baselines were taken on: Ubuntu 24.04, fonts-inter 4.0.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      # The unit tests, the seafloor's among them (no browser).
+      - name: The unit tests
+        run: npm test
+      # Playwright is not one of the site's packages; the version these
+      # tests were written and checked with.
+      - run: npm i --no-save --no-audit --no-fund playwright@1.63.0
+        if: ${{ !cancelled() }}
+      - run: npx playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
+      # The fallback font the boxes were measured with (tests/visual/fonts.conf).
+      # The browser's text switches are in tools/visual/page.mjs.
+      - name: The baselines' fallback font
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends fonts-inter
+          sudo cp tests/visual/fonts.conf /etc/fonts/conf.d/56-nvr-visual.conf
+          fc-cache -f
+          fc-match system-ui
+          test "$(fc-match -f '%{family[0]}' system-ui)" = Inter
+      - name: The High sculpted seafloor
+        if: ${{ !cancelled() }}
+        run: npm run test:seafloor
         env:
           VISUAL_SETTLE_MS: '150000'
