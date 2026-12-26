@@ -252,9 +252,12 @@ too few pairs to set a limit for 2,093 blocks, whose highest figures can
 only be higher. Both whole builds of 25 Dec 2026 were joined with them unset
 (record only). The published build's `build.json` (`checks.seams`) gives
 3,807 pairs over 2,151 blocks, p99.9 at most 6.7599 and maximum 9.7207
-CIEDE2000, the same as the first build's: the figures to set them from, an
-owners' choice with the look sheets. A gate set too low stops only pack or
-the join, never the render: raise it and pack again.
+CIEDE2000, the same as the first build's. The owners chose (26 Dec 2026)
+7 for `gates.seam_p999_de` and 10 for `gates.seam_max_de`, to be set at the
+next build: set now, they would change `config.json` and so its
+`config_sha256` in the published `build.json` (For the next rebuild,
+section 7). A gate set too low stops only pack or the join, never the
+render: raise it and pack again.
 
 ### C3. The grid
 
@@ -1332,6 +1335,16 @@ Then, before anything is committed:
   851) reads a key prep never writes, so it always reads "not run" (C7).
   Fill it from verify's result (`verify.windows_agree`) when publish copies
   that in.
+- **The seam gates.** Set `gates.seam_p999_de` to 7 and `gates.seam_max_de`
+  to 10 in `config.json` (the owners' choice, 26 Dec 2026). The published
+  build's highest figures are 6.7599 and 9.7207, so a build like it passes.
+- **Faint survey lines in the lower Bay's deep water.** The second stripe
+  class removed the dense lines, but faint straight lines are left in parts
+  of the lower Bay's deep water, with a faint grid of lines and dotted
+  cross-lines near 37.72 N, 76.10 W (seen at zoom 11.5 and closer). Test a
+  stronger filter there first, on the worst windows and on the Bay mouth's
+  ridges, so that it does not flatten real features. The owners chose not to
+  rebuild for these alone (26 Dec 2026): do it with the next build.
 
 ### 8. Cleaning up
 
@@ -1389,3 +1402,17 @@ means the whole build again, as long as the first.
 | `webp.quality` | 85 | 0 to 100 | recompose |
 | `pack.file_cap_bytes` | 45000000: every file under 45 MB | under 50000000 (GitHub warns at 50 MB) | pack again; a lower cap can stop the build |
 | `pack.total_cap_bytes` | 200000000: about 125 MB accepted, up to about 195 MB | | pack again; a lower cap can stop the build |
+
+**The owners' Stage 2 decisions (26 Dec 2026),** each the Stage 2 report's
+recommendation, accepted with the merge of the seafloor into the live map:
+
+- `under_forecast` stays 0.35, under a forecast colour and under the gold
+  heat from zoom 9 out.
+- "No depth numbers" is met as built: none is shown on the map or the About
+  page. The colour stops in metres (`colour.ramp_m`) stay in `seafloor.json`
+  and each file's metadata as settings that are never shown, as the depth
+  shading's own do.
+- The seam gates: 7 and 10, set at the next build (section C2, the gates).
+- No third build for now. The faint lower-Bay lines and the four code faults
+  under "For the next rebuild" (section 7) wait for a build made for another
+  reason, such as new NOAA surveys.
