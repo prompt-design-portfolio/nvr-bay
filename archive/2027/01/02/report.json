@@ -1,0 +1,7498 @@
+{
+ "format": 1,
+ "day": "2027-01-02",
+ "title": "Chesapeake Bay report, Sat 2 Jan",
+ "generated_at": "2027-01-02T04:32:15-05:00",
+ "alerts": [
+  {
+   "event": "Small Craft Advisory",
+   "headline": "Small Craft Advisory issued January 2 at 1:18AM EST until January 3 at 6:00PM EST by NWS Baltimore MD/Washington DC",
+   "severity": "Minor",
+   "area": "Chesapeake Bay from Pooles Island to Sandy Point MD; Chesapeake Bay from Sandy Point to North Beach MD; Chesapeake Bay from North Beach to Drum Point MD; Chesapeake Bay from Drum Point MD to Smith Point VA; Tidal Potomac from Cobb Island MD to Smith Point VA; Chester River to Queenstown MD; Eastern Bay; Choptank River to Cambridge MD and the Little Choptank River; Patuxent River to Broomes Island MD; Tangier Sound and the inland waters surrounding Bloodsworth Island",
+   "zones": [
+    "ANZ531",
+    "ANZ532",
+    "ANZ533",
+    "ANZ534",
+    "ANZ537",
+    "ANZ539",
+    "ANZ540",
+    "ANZ541",
+    "ANZ542",
+    "ANZ543"
+   ],
+   "ends": "2027-01-03T18:00:00-05:00",
+   "expires": "2027-01-02T10:00:00-05:00",
+   "until": "2027-01-03T18:00:00-05:00",
+   "sent": "2027-01-02T01:18:00-05:00",
+   "ids": [
+    "urn:oid:2.49.0.1.840.0.4870f45c44f59dd6b89f0cd96660539b6dcf0d1c.001.1"
+   ],
+   "messageType": "Update",
+   "refs": [
+    "urn:oid:2.49.0.1.840.0.1e16a0fbe9e9cd31c61c6f829e2ca79bacc2e0dd.001.1"
+   ],
+   "regions": [
+    "upper",
+    "middle",
+    "lower",
+    "potomac"
+   ],
+   "link": "https://forecast.weather.gov/shmrn.php?mz=anz531"
+  },
+  {
+   "event": "Small Craft Advisory",
+   "headline": "Small Craft Advisory issued January 2 at 1:18AM EST until January 3 at 10:00AM EST by NWS Baltimore MD/Washington DC",
+   "severity": "Minor",
+   "area": "Chesapeake Bay north of Pooles Island MD; Tidal Potomac from Key Bridge to Indian Head MD; Tidal Potomac from Indian Head to Cobb Island MD; Patapsco River including Baltimore Harbor",
+   "zones": [
+    "ANZ530",
+    "ANZ535",
+    "ANZ536",
+    "ANZ538"
+   ],
+   "ends": "2027-01-03T10:00:00-05:00",
+   "expires": "2027-01-02T10:00:00-05:00",
+   "until": "2027-01-03T10:00:00-05:00",
+   "sent": "2027-01-02T01:18:00-05:00",
+   "ids": [
+    "urn:oid:2.49.0.1.840.0.4870f45c44f59dd6b89f0cd96660539b6dcf0d1c.002.1"
+   ],
+   "messageType": "Update",
+   "refs": [
+    "urn:oid:2.49.0.1.840.0.1e16a0fbe9e9cd31c61c6f829e2ca79bacc2e0dd.001.1"
+   ],
+   "regions": [
+    "upper",
+    "potomac"
+   ],
+   "link": "https://forecast.weather.gov/shmrn.php?mz=anz530"
+  }
+ ],
+ "alerts_error": null,
+ "regions": [
+  {
+   "id": "upper",
+   "name": "Upper Bay and Baltimore",
+   "stations": [
+    {
+     "id": "8573364",
+     "name": "Tolchester Beach",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8573364",
+     "lat": null,
+     "lon": null,
+     "readings": {
+      "water_temperature": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "wind": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "air_pressure": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "water_level": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      }
+     },
+     "tide": {
+      "ok": false,
+      "why": "answered 504"
+     }
+    },
+    {
+     "id": "8574680",
+     "name": "Baltimore",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8574680",
+     "lat": null,
+     "lon": null,
+     "readings": {
+      "water_temperature": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "wind": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "air_pressure": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "salinity": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "water_level": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      }
+     },
+     "tide": {
+      "ok": false,
+      "why": "answered 504"
+     }
+    },
+    {
+     "id": "44043",
+     "name": "Patapsco buoy",
+     "source": "ndbc",
+     "link": "https://www.ndbc.noaa.gov/station_page.php?station=44043",
+     "lat": 39.152,
+     "lon": -76.391,
+     "readings": {
+      "water_temperature": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "wind": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "waves": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "salinity": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "oxygen": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "turbidity": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      }
+     },
+     "tide": null
+    },
+    {
+     "id": "44057",
+     "name": "Susquehanna buoy",
+     "source": "ndbc",
+     "link": "https://www.ndbc.noaa.gov/station_page.php?station=44057",
+     "lat": 39.54,
+     "lon": -76.074,
+     "readings": {
+      "water_temperature": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "wind": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "waves": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "salinity": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "oxygen": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "turbidity": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      }
+     },
+     "tide": null
+    }
+   ],
+   "river": {
+    "ok": true,
+    "name": "Susquehanna River at Conowingo",
+    "link": "https://waterdata.usgs.gov/monitoring-location/01578310/",
+    "at": "2027-01-02T09:15:00.000Z",
+    "value": 127000,
+    "unit": "cfs",
+    "provisional": true,
+    "text": "Susquehanna River at Conowingo: 127,000 cubic feet a second at 4:15 am (provisional)"
+   },
+   "forecast": {
+    "ok": true,
+    "zone": "ANZ531",
+    "updated": "2027-01-02T08:57:00.000Z",
+    "periods": [
+     {
+      "name": "Rest Of The Overnight",
+      "text": "W winds 10 kt. Waves flat. Isolated showers."
+     },
+     {
+      "name": "Today",
+      "text": "N winds 10 to 15 kt with gusts to 20 kt. Waves 1 to 2 ft. Scattered showers."
+     },
+     {
+      "name": "Tonight",
+      "text": "N winds 10 to 15 kt with gusts to 20 kt. Waves 2 ft."
+     }
+    ],
+    "link": "https://forecast.weather.gov/shmrn.php?mz=anz531"
+   },
+   "season": {
+    "status": "unknown",
+    "line": "Striped bass: check Maryland DNR’s current rules.",
+    "link": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+    "covered": false,
+    "flag": "The season calendar has no entry covering 2027-01-02."
+   },
+   "sun": {
+    "rise": "2027-01-02T12:24:57.445Z",
+    "set": "2027-01-02T21:53:39.654Z",
+    "at": "Patapsco buoy"
+   },
+   "lines": {
+    "water": "Water temperature: not reporting since Wed 30 Dec, 4:24 am",
+    "week": null,
+    "month": null,
+    "tide": "Tide: not reporting",
+    "forecast_wind": "Forecast (Today): N winds 10 to 15 kt with gusts to 20 kt.",
+    "waves": null,
+    "oxygen": null,
+    "turbidity": null,
+    "level": null,
+    "wind": "Wind: not reporting since Wed 30 Dec, 4:24 am",
+    "salinity": null,
+    "sun": "Sunrise 7:24 am, sunset 4:53 pm"
+   },
+   "has": {
+    "water": false,
+    "tide": false,
+    "wind": false,
+    "forecast_wind": true
+   },
+   "tides_today": []
+  },
+  {
+   "id": "middle",
+   "name": "Middle Bay",
+   "stations": [
+    {
+     "id": "8575512",
+     "name": "Annapolis",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8575512",
+     "lat": null,
+     "lon": null,
+     "readings": {
+      "water_temperature": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "wind": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "air_pressure": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      },
+      "water_level": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-30T09:24:00.000Z",
+       "text": "not reporting since Wed 30 Dec, 4:24 am"
+      }
+     },
+     "tide": {
+      "ok": false,
+      "why": "answered 504"
+     }
+    },
+    {
+     "id": "TPLM2",
+     "name": "Thomas Point Light",
+     "source": "ndbc",
+     "link": "https://www.ndbc.noaa.gov/station_page.php?station=tplm2",
+     "lat": 38.899,
+     "lon": -76.436,
+     "readings": {
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:00:00.000Z",
+       "speed": 4.0820724,
+       "gust": 5.0539944,
+       "dir": "W",
+       "deg": 260,
+       "unit": "kn",
+       "converted": true
+      },
+      "air_pressure": {
+       "ok": true,
+       "at": "2027-01-02T09:00:00.000Z",
+       "value": 1016.8,
+       "unit": "mb"
+      },
+      "water_temperature": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      }
+     },
+     "tide": null
+    },
+    {
+     "id": "8571892",
+     "name": "Cambridge",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8571892",
+     "lat": 38.5725,
+     "lon": -76.0617,
+     "readings": {
+      "water_temperature": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-31T09:30:00.000Z",
+       "text": "not reporting since Thu 31 Dec, 4:30 am"
+      },
+      "wind": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-31T09:30:00.000Z",
+       "text": "not reporting since Thu 31 Dec, 4:30 am"
+      },
+      "air_pressure": {
+       "ok": false,
+       "why": "answered 504",
+       "last_good": "2026-12-31T09:30:00.000Z",
+       "text": "not reporting since Thu 31 Dec, 4:30 am"
+      },
+      "water_level": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 0.721,
+       "unit": "ft",
+       "flagged": false
+      }
+     },
+     "tide": {
+      "ok": true,
+      "next": {
+       "at": "2027-01-02T10:48:00.000Z",
+       "ft": -0.269,
+       "type": "low"
+      },
+      "events": [
+       {
+        "at": "2027-01-02T10:48:00.000Z",
+        "ft": -0.269,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-02T17:12:00.000Z",
+        "ft": 1.502,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-02T23:55:00.000Z",
+        "ft": 0.101,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-03T05:15:00.000Z",
+        "ft": 1.181,
+        "type": "high"
+       }
+      ],
+      "curve": [
+       [
+        "2027-01-02T05:00:00.000Z",
+        1.157
+       ],
+       [
+        "2027-01-02T05:06:00.000Z",
+        1.144
+       ],
+       [
+        "2027-01-02T05:12:00.000Z",
+        1.129
+       ],
+       [
+        "2027-01-02T05:18:00.000Z",
+        1.113
+       ],
+       [
+        "2027-01-02T05:24:00.000Z",
+        1.095
+       ],
+       [
+        "2027-01-02T05:30:00.000Z",
+        1.075
+       ],
+       [
+        "2027-01-02T05:36:00.000Z",
+        1.054
+       ],
+       [
+        "2027-01-02T05:42:00.000Z",
+        1.031
+       ],
+       [
+        "2027-01-02T05:48:00.000Z",
+        1.007
+       ],
+       [
+        "2027-01-02T05:54:00.000Z",
+        0.981
+       ],
+       [
+        "2027-01-02T06:00:00.000Z",
+        0.955
+       ],
+       [
+        "2027-01-02T06:06:00.000Z",
+        0.927
+       ],
+       [
+        "2027-01-02T06:12:00.000Z",
+        0.898
+       ],
+       [
+        "2027-01-02T06:18:00.000Z",
+        0.868
+       ],
+       [
+        "2027-01-02T06:24:00.000Z",
+        0.838
+       ],
+       [
+        "2027-01-02T06:30:00.000Z",
+        0.806
+       ],
+       [
+        "2027-01-02T06:36:00.000Z",
+        0.774
+       ],
+       [
+        "2027-01-02T06:42:00.000Z",
+        0.741
+       ],
+       [
+        "2027-01-02T06:48:00.000Z",
+        0.708
+       ],
+       [
+        "2027-01-02T06:54:00.000Z",
+        0.674
+       ],
+       [
+        "2027-01-02T07:00:00.000Z",
+        0.64
+       ],
+       [
+        "2027-01-02T07:06:00.000Z",
+        0.605
+       ],
+       [
+        "2027-01-02T07:12:00.000Z",
+        0.571
+       ],
+       [
+        "2027-01-02T07:18:00.000Z",
+        0.536
+       ],
+       [
+        "2027-01-02T07:24:00.000Z",
+        0.501
+       ],
+       [
+        "2027-01-02T07:30:00.000Z",
+        0.467
+       ],
+       [
+        "2027-01-02T07:36:00.000Z",
+        0.432
+       ],
+       [
+        "2027-01-02T07:42:00.000Z",
+        0.398
+       ],
+       [
+        "2027-01-02T07:48:00.000Z",
+        0.364
+       ],
+       [
+        "2027-01-02T07:54:00.000Z",
+        0.33
+       ],
+       [
+        "2027-01-02T08:00:00.000Z",
+        0.297
+       ],
+       [
+        "2027-01-02T08:06:00.000Z",
+        0.264
+       ],
+       [
+        "2027-01-02T08:12:00.000Z",
+        0.232
+       ],
+       [
+        "2027-01-02T08:18:00.000Z",
+        0.2
+       ],
+       [
+        "2027-01-02T08:24:00.000Z",
+        0.169
+       ],
+       [
+        "2027-01-02T08:30:00.000Z",
+        0.138
+       ],
+       [
+        "2027-01-02T08:36:00.000Z",
+        0.109
+       ],
+       [
+        "2027-01-02T08:42:00.000Z",
+        0.079
+       ],
+       [
+        "2027-01-02T08:48:00.000Z",
+        0.051
+       ],
+       [
+        "2027-01-02T08:54:00.000Z",
+        0.024
+       ],
+       [
+        "2027-01-02T09:00:00.000Z",
+        -0.003
+       ],
+       [
+        "2027-01-02T09:06:00.000Z",
+        -0.029
+       ],
+       [
+        "2027-01-02T09:12:00.000Z",
+        -0.053
+       ],
+       [
+        "2027-01-02T09:18:00.000Z",
+        -0.077
+       ],
+       [
+        "2027-01-02T09:24:00.000Z",
+        -0.1
+       ],
+       [
+        "2027-01-02T09:30:00.000Z",
+        -0.121
+       ],
+       [
+        "2027-01-02T09:36:00.000Z",
+        -0.142
+       ],
+       [
+        "2027-01-02T09:42:00.000Z",
+        -0.161
+       ],
+       [
+        "2027-01-02T09:48:00.000Z",
+        -0.178
+       ],
+       [
+        "2027-01-02T09:54:00.000Z",
+        -0.195
+       ],
+       [
+        "2027-01-02T10:00:00.000Z",
+        -0.21
+       ],
+       [
+        "2027-01-02T10:06:00.000Z",
+        -0.223
+       ],
+       [
+        "2027-01-02T10:12:00.000Z",
+        -0.235
+       ],
+       [
+        "2027-01-02T10:18:00.000Z",
+        -0.245
+       ],
+       [
+        "2027-01-02T10:24:00.000Z",
+        -0.253
+       ],
+       [
+        "2027-01-02T10:30:00.000Z",
+        -0.26
+       ],
+       [
+        "2027-01-02T10:36:00.000Z",
+        -0.265
+       ],
+       [
+        "2027-01-02T10:42:00.000Z",
+        -0.268
+       ],
+       [
+        "2027-01-02T10:48:00.000Z",
+        -0.269
+       ],
+       [
+        "2027-01-02T10:54:00.000Z",
+        -0.268
+       ],
+       [
+        "2027-01-02T11:00:00.000Z",
+        -0.265
+       ],
+       [
+        "2027-01-02T11:06:00.000Z",
+        -0.26
+       ],
+       [
+        "2027-01-02T11:12:00.000Z",
+        -0.253
+       ],
+       [
+        "2027-01-02T11:18:00.000Z",
+        -0.244
+       ],
+       [
+        "2027-01-02T11:24:00.000Z",
+        -0.233
+       ],
+       [
+        "2027-01-02T11:30:00.000Z",
+        -0.219
+       ],
+       [
+        "2027-01-02T11:36:00.000Z",
+        -0.204
+       ],
+       [
+        "2027-01-02T11:42:00.000Z",
+        -0.186
+       ],
+       [
+        "2027-01-02T11:48:00.000Z",
+        -0.166
+       ],
+       [
+        "2027-01-02T11:54:00.000Z",
+        -0.144
+       ],
+       [
+        "2027-01-02T12:00:00.000Z",
+        -0.121
+       ],
+       [
+        "2027-01-02T12:06:00.000Z",
+        -0.095
+       ],
+       [
+        "2027-01-02T12:12:00.000Z",
+        -0.067
+       ],
+       [
+        "2027-01-02T12:18:00.000Z",
+        -0.038
+       ],
+       [
+        "2027-01-02T12:24:00.000Z",
+        -0.006
+       ],
+       [
+        "2027-01-02T12:30:00.000Z",
+        0.027
+       ],
+       [
+        "2027-01-02T12:36:00.000Z",
+        0.061
+       ],
+       [
+        "2027-01-02T12:42:00.000Z",
+        0.097
+       ],
+       [
+        "2027-01-02T12:48:00.000Z",
+        0.135
+       ],
+       [
+        "2027-01-02T12:54:00.000Z",
+        0.173
+       ],
+       [
+        "2027-01-02T13:00:00.000Z",
+        0.213
+       ],
+       [
+        "2027-01-02T13:06:00.000Z",
+        0.254
+       ],
+       [
+        "2027-01-02T13:12:00.000Z",
+        0.295
+       ],
+       [
+        "2027-01-02T13:18:00.000Z",
+        0.338
+       ],
+       [
+        "2027-01-02T13:24:00.000Z",
+        0.381
+       ],
+       [
+        "2027-01-02T13:30:00.000Z",
+        0.425
+       ],
+       [
+        "2027-01-02T13:36:00.000Z",
+        0.469
+       ],
+       [
+        "2027-01-02T13:42:00.000Z",
+        0.513
+       ],
+       [
+        "2027-01-02T13:48:00.000Z",
+        0.558
+       ],
+       [
+        "2027-01-02T13:54:00.000Z",
+        0.602
+       ],
+       [
+        "2027-01-02T14:00:00.000Z",
+        0.646
+       ],
+       [
+        "2027-01-02T14:06:00.000Z",
+        0.691
+       ],
+       [
+        "2027-01-02T14:12:00.000Z",
+        0.735
+       ],
+       [
+        "2027-01-02T14:18:00.000Z",
+        0.778
+       ],
+       [
+        "2027-01-02T14:24:00.000Z",
+        0.821
+       ],
+       [
+        "2027-01-02T14:30:00.000Z",
+        0.863
+       ],
+       [
+        "2027-01-02T14:36:00.000Z",
+        0.905
+       ],
+       [
+        "2027-01-02T14:42:00.000Z",
+        0.946
+       ],
+       [
+        "2027-01-02T14:48:00.000Z",
+        0.985
+       ],
+       [
+        "2027-01-02T14:54:00.000Z",
+        1.024
+       ],
+       [
+        "2027-01-02T15:00:00.000Z",
+        1.062
+       ],
+       [
+        "2027-01-02T15:06:00.000Z",
+        1.099
+       ],
+       [
+        "2027-01-02T15:12:00.000Z",
+        1.134
+       ],
+       [
+        "2027-01-02T15:18:00.000Z",
+        1.168
+       ],
+       [
+        "2027-01-02T15:24:00.000Z",
+        1.201
+       ],
+       [
+        "2027-01-02T15:30:00.000Z",
+        1.232
+       ],
+       [
+        "2027-01-02T15:36:00.000Z",
+        1.262
+       ],
+       [
+        "2027-01-02T15:42:00.000Z",
+        1.29
+       ],
+       [
+        "2027-01-02T15:48:00.000Z",
+        1.317
+       ],
+       [
+        "2027-01-02T15:54:00.000Z",
+        1.342
+       ],
+       [
+        "2027-01-02T16:00:00.000Z",
+        1.365
+       ],
+       [
+        "2027-01-02T16:06:00.000Z",
+        1.387
+       ],
+       [
+        "2027-01-02T16:12:00.000Z",
+        1.407
+       ],
+       [
+        "2027-01-02T16:18:00.000Z",
+        1.425
+       ],
+       [
+        "2027-01-02T16:24:00.000Z",
+        1.441
+       ],
+       [
+        "2027-01-02T16:30:00.000Z",
+        1.455
+       ],
+       [
+        "2027-01-02T16:36:00.000Z",
+        1.468
+       ],
+       [
+        "2027-01-02T16:42:00.000Z",
+        1.478
+       ],
+       [
+        "2027-01-02T16:48:00.000Z",
+        1.487
+       ],
+       [
+        "2027-01-02T16:54:00.000Z",
+        1.494
+       ],
+       [
+        "2027-01-02T17:00:00.000Z",
+        1.498
+       ],
+       [
+        "2027-01-02T17:06:00.000Z",
+        1.501
+       ],
+       [
+        "2027-01-02T17:12:00.000Z",
+        1.502
+       ],
+       [
+        "2027-01-02T17:18:00.000Z",
+        1.502
+       ],
+       [
+        "2027-01-02T17:24:00.000Z",
+        1.499
+       ],
+       [
+        "2027-01-02T17:30:00.000Z",
+        1.494
+       ],
+       [
+        "2027-01-02T17:36:00.000Z",
+        1.488
+       ],
+       [
+        "2027-01-02T17:42:00.000Z",
+        1.48
+       ],
+       [
+        "2027-01-02T17:48:00.000Z",
+        1.47
+       ],
+       [
+        "2027-01-02T17:54:00.000Z",
+        1.458
+       ],
+       [
+        "2027-01-02T18:00:00.000Z",
+        1.445
+       ],
+       [
+        "2027-01-02T18:06:00.000Z",
+        1.43
+       ],
+       [
+        "2027-01-02T18:12:00.000Z",
+        1.414
+       ],
+       [
+        "2027-01-02T18:18:00.000Z",
+        1.397
+       ],
+       [
+        "2027-01-02T18:24:00.000Z",
+        1.378
+       ],
+       [
+        "2027-01-02T18:30:00.000Z",
+        1.357
+       ],
+       [
+        "2027-01-02T18:36:00.000Z",
+        1.336
+       ],
+       [
+        "2027-01-02T18:42:00.000Z",
+        1.313
+       ],
+       [
+        "2027-01-02T18:48:00.000Z",
+        1.29
+       ],
+       [
+        "2027-01-02T18:54:00.000Z",
+        1.265
+       ],
+       [
+        "2027-01-02T19:00:00.000Z",
+        1.24
+       ],
+       [
+        "2027-01-02T19:06:00.000Z",
+        1.214
+       ],
+       [
+        "2027-01-02T19:12:00.000Z",
+        1.187
+       ],
+       [
+        "2027-01-02T19:18:00.000Z",
+        1.159
+       ],
+       [
+        "2027-01-02T19:24:00.000Z",
+        1.131
+       ],
+       [
+        "2027-01-02T19:30:00.000Z",
+        1.103
+       ],
+       [
+        "2027-01-02T19:36:00.000Z",
+        1.074
+       ],
+       [
+        "2027-01-02T19:42:00.000Z",
+        1.045
+       ],
+       [
+        "2027-01-02T19:48:00.000Z",
+        1.015
+       ],
+       [
+        "2027-01-02T19:54:00.000Z",
+        0.985
+       ],
+       [
+        "2027-01-02T20:00:00.000Z",
+        0.955
+       ],
+       [
+        "2027-01-02T20:06:00.000Z",
+        0.925
+       ],
+       [
+        "2027-01-02T20:12:00.000Z",
+        0.895
+       ],
+       [
+        "2027-01-02T20:18:00.000Z",
+        0.865
+       ],
+       [
+        "2027-01-02T20:24:00.000Z",
+        0.835
+       ],
+       [
+        "2027-01-02T20:30:00.000Z",
+        0.805
+       ],
+       [
+        "2027-01-02T20:36:00.000Z",
+        0.775
+       ],
+       [
+        "2027-01-02T20:42:00.000Z",
+        0.745
+       ],
+       [
+        "2027-01-02T20:48:00.000Z",
+        0.715
+       ],
+       [
+        "2027-01-02T20:54:00.000Z",
+        0.685
+       ],
+       [
+        "2027-01-02T21:00:00.000Z",
+        0.656
+       ],
+       [
+        "2027-01-02T21:06:00.000Z",
+        0.627
+       ],
+       [
+        "2027-01-02T21:12:00.000Z",
+        0.598
+       ],
+       [
+        "2027-01-02T21:18:00.000Z",
+        0.569
+       ],
+       [
+        "2027-01-02T21:24:00.000Z",
+        0.541
+       ],
+       [
+        "2027-01-02T21:30:00.000Z",
+        0.513
+       ],
+       [
+        "2027-01-02T21:36:00.000Z",
+        0.486
+       ],
+       [
+        "2027-01-02T21:42:00.000Z",
+        0.458
+       ],
+       [
+        "2027-01-02T21:48:00.000Z",
+        0.432
+       ],
+       [
+        "2027-01-02T21:54:00.000Z",
+        0.406
+       ],
+       [
+        "2027-01-02T22:00:00.000Z",
+        0.381
+       ],
+       [
+        "2027-01-02T22:06:00.000Z",
+        0.356
+       ],
+       [
+        "2027-01-02T22:12:00.000Z",
+        0.332
+       ],
+       [
+        "2027-01-02T22:18:00.000Z",
+        0.309
+       ],
+       [
+        "2027-01-02T22:24:00.000Z",
+        0.286
+       ],
+       [
+        "2027-01-02T22:30:00.000Z",
+        0.265
+       ],
+       [
+        "2027-01-02T22:36:00.000Z",
+        0.244
+       ],
+       [
+        "2027-01-02T22:42:00.000Z",
+        0.225
+       ],
+       [
+        "2027-01-02T22:48:00.000Z",
+        0.207
+       ],
+       [
+        "2027-01-02T22:54:00.000Z",
+        0.19
+       ],
+       [
+        "2027-01-02T23:00:00.000Z",
+        0.174
+       ],
+       [
+        "2027-01-02T23:06:00.000Z",
+        0.159
+       ],
+       [
+        "2027-01-02T23:12:00.000Z",
+        0.146
+       ],
+       [
+        "2027-01-02T23:18:00.000Z",
+        0.135
+       ],
+       [
+        "2027-01-02T23:24:00.000Z",
+        0.125
+       ],
+       [
+        "2027-01-02T23:30:00.000Z",
+        0.117
+       ],
+       [
+        "2027-01-02T23:36:00.000Z",
+        0.11
+       ],
+       [
+        "2027-01-02T23:42:00.000Z",
+        0.106
+       ],
+       [
+        "2027-01-02T23:48:00.000Z",
+        0.103
+       ],
+       [
+        "2027-01-02T23:54:00.000Z",
+        0.101
+       ],
+       [
+        "2027-01-03T00:00:00.000Z",
+        0.102
+       ],
+       [
+        "2027-01-03T00:06:00.000Z",
+        0.104
+       ],
+       [
+        "2027-01-03T00:12:00.000Z",
+        0.109
+       ],
+       [
+        "2027-01-03T00:18:00.000Z",
+        0.115
+       ],
+       [
+        "2027-01-03T00:24:00.000Z",
+        0.123
+       ],
+       [
+        "2027-01-03T00:30:00.000Z",
+        0.133
+       ],
+       [
+        "2027-01-03T00:36:00.000Z",
+        0.145
+       ],
+       [
+        "2027-01-03T00:42:00.000Z",
+        0.158
+       ],
+       [
+        "2027-01-03T00:48:00.000Z",
+        0.173
+       ],
+       [
+        "2027-01-03T00:54:00.000Z",
+        0.19
+       ],
+       [
+        "2027-01-03T01:00:00.000Z",
+        0.209
+       ],
+       [
+        "2027-01-03T01:06:00.000Z",
+        0.229
+       ],
+       [
+        "2027-01-03T01:12:00.000Z",
+        0.25
+       ],
+       [
+        "2027-01-03T01:18:00.000Z",
+        0.273
+       ],
+       [
+        "2027-01-03T01:24:00.000Z",
+        0.298
+       ],
+       [
+        "2027-01-03T01:30:00.000Z",
+        0.323
+       ],
+       [
+        "2027-01-03T01:36:00.000Z",
+        0.35
+       ],
+       [
+        "2027-01-03T01:42:00.000Z",
+        0.377
+       ],
+       [
+        "2027-01-03T01:48:00.000Z",
+        0.406
+       ],
+       [
+        "2027-01-03T01:54:00.000Z",
+        0.435
+       ],
+       [
+        "2027-01-03T02:00:00.000Z",
+        0.465
+       ],
+       [
+        "2027-01-03T02:06:00.000Z",
+        0.496
+       ],
+       [
+        "2027-01-03T02:12:00.000Z",
+        0.527
+       ],
+       [
+        "2027-01-03T02:18:00.000Z",
+        0.558
+       ],
+       [
+        "2027-01-03T02:24:00.000Z",
+        0.589
+       ],
+       [
+        "2027-01-03T02:30:00.000Z",
+        0.621
+       ],
+       [
+        "2027-01-03T02:36:00.000Z",
+        0.653
+       ],
+       [
+        "2027-01-03T02:42:00.000Z",
+        0.684
+       ],
+       [
+        "2027-01-03T02:48:00.000Z",
+        0.716
+       ],
+       [
+        "2027-01-03T02:54:00.000Z",
+        0.747
+       ],
+       [
+        "2027-01-03T03:00:00.000Z",
+        0.778
+       ],
+       [
+        "2027-01-03T03:06:00.000Z",
+        0.808
+       ],
+       [
+        "2027-01-03T03:12:00.000Z",
+        0.838
+       ],
+       [
+        "2027-01-03T03:18:00.000Z",
+        0.867
+       ],
+       [
+        "2027-01-03T03:24:00.000Z",
+        0.895
+       ],
+       [
+        "2027-01-03T03:30:00.000Z",
+        0.922
+       ],
+       [
+        "2027-01-03T03:36:00.000Z",
+        0.948
+       ],
+       [
+        "2027-01-03T03:42:00.000Z",
+        0.974
+       ],
+       [
+        "2027-01-03T03:48:00.000Z",
+        0.998
+       ],
+       [
+        "2027-01-03T03:54:00.000Z",
+        1.021
+       ],
+       [
+        "2027-01-03T04:00:00.000Z",
+        1.042
+       ],
+       [
+        "2027-01-03T04:06:00.000Z",
+        1.063
+       ],
+       [
+        "2027-01-03T04:12:00.000Z",
+        1.082
+       ],
+       [
+        "2027-01-03T04:18:00.000Z",
+        1.099
+       ],
+       [
+        "2027-01-03T04:24:00.000Z",
+        1.115
+       ],
+       [
+        "2027-01-03T04:30:00.000Z",
+        1.129
+       ],
+       [
+        "2027-01-03T04:36:00.000Z",
+        1.142
+       ],
+       [
+        "2027-01-03T04:42:00.000Z",
+        1.153
+       ],
+       [
+        "2027-01-03T04:48:00.000Z",
+        1.162
+       ],
+       [
+        "2027-01-03T04:54:00.000Z",
+        1.17
+       ]
+      ],
+      "vs_prediction": {
+       "diff": 0.842,
+       "at": "2027-01-02T09:30:00.000Z"
+      }
+     }
+    },
+    {
+     "id": "44063",
+     "name": "Annapolis buoy",
+     "source": "ndbc",
+     "link": "https://www.ndbc.noaa.gov/station_page.php?station=44063",
+     "lat": 38.963,
+     "lon": -76.448,
+     "readings": {
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "speed": 7.775376,
+       "gust": 9.71922,
+       "dir": "W",
+       "deg": 280,
+       "unit": "kn",
+       "converted": true
+      },
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "value": 44.239999999999995,
+       "unit": "°F",
+       "converted": true
+      },
+      "waves": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "value": 0.32808400000000004,
+       "unit": "ft",
+       "converted": true
+      },
+      "salinity": {
+       "ok": true,
+       "at": "2027-01-02T09:18:00.000Z",
+       "value": 4.71,
+       "unit": "PSU"
+      },
+      "oxygen": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "turbidity": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      }
+     },
+     "tide": null
+    },
+    {
+     "id": "44062",
+     "name": "Gooses Reef buoy",
+     "source": "ndbc",
+     "link": "https://www.ndbc.noaa.gov/station_page.php?station=44062",
+     "lat": 38.556,
+     "lon": -76.415,
+     "readings": {
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:06:00.000Z",
+       "speed": 3.887688,
+       "gust": 5.831531999999999,
+       "dir": "WSW",
+       "deg": 250,
+       "unit": "kn",
+       "converted": true
+      },
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:06:00.000Z",
+       "value": 44.96,
+       "unit": "°F",
+       "converted": true
+      },
+      "waves": {
+       "ok": true,
+       "at": "2027-01-02T09:06:00.000Z",
+       "value": 0.32808400000000004,
+       "unit": "ft",
+       "converted": true
+      },
+      "salinity": {
+       "ok": true,
+       "at": "2027-01-02T09:06:00.000Z",
+       "value": 8.84,
+       "unit": "PSU"
+      },
+      "oxygen": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "turbidity": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      }
+     },
+     "tide": null
+    }
+   ],
+   "river": null,
+   "forecast": {
+    "ok": true,
+    "zone": "ANZ532",
+    "updated": "2027-01-02T08:57:00.000Z",
+    "periods": [
+     {
+      "name": "Rest Of The Overnight",
+      "text": "W winds 10 kt. Waves flat. Isolated showers."
+     },
+     {
+      "name": "Today",
+      "text": "NW winds 15 to 20 kt with gusts to 25 kt. Waves 2 ft. Scattered showers."
+     },
+     {
+      "name": "Tonight",
+      "text": "N winds 10 to 15 kt with gusts to 20 kt. Waves 2 ft."
+     }
+    ],
+    "link": "https://forecast.weather.gov/shmrn.php?mz=anz532"
+   },
+   "season": {
+    "status": "unknown",
+    "line": "Striped bass: check Maryland DNR’s current rules.",
+    "link": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+    "covered": false,
+    "flag": "The season calendar has no entry covering 2027-01-02."
+   },
+   "sun": {
+    "rise": "2027-01-02T12:24:24.330Z",
+    "set": "2027-01-02T21:54:34.375Z",
+    "at": "Thomas Point Light"
+   },
+   "lines": {
+    "water": "Water 44.2°F at Annapolis buoy, 4:12 am",
+    "week": null,
+    "month": null,
+    "tide": "Tides at Cambridge: low 5:48 am, high 12:12 pm, low 6:55 pm",
+    "forecast_wind": "Forecast (Today): NW winds 15 to 20 kt with gusts to 25 kt.",
+    "waves": "Waves 0.3 ft at Annapolis buoy, 4:12 am (converted from metres)",
+    "oxygen": null,
+    "turbidity": null,
+    "level": "Water level 0.8 ft above the prediction at 4:30 am",
+    "wind": "Wind W 4.1 kn, gusts 5.1 kn at Thomas Point Light, 4:00 am (converted from NDBC's metric units)",
+    "salinity": "Salinity 4.7 PSU at Annapolis buoy, 4:18 am",
+    "sun": "Sunrise 7:24 am, sunset 4:54 pm"
+   },
+   "has": {
+    "water": true,
+    "tide": true,
+    "wind": true,
+    "forecast_wind": true
+   },
+   "tides_today": [
+    {
+     "type": "low",
+     "at": "2027-01-02T10:48:00.000Z",
+     "ft": -0.269
+    },
+    {
+     "type": "high",
+     "at": "2027-01-02T17:12:00.000Z",
+     "ft": 1.502
+    },
+    {
+     "type": "low",
+     "at": "2027-01-02T23:55:00.000Z",
+     "ft": 0.101
+    }
+   ]
+  },
+  {
+   "id": "lower",
+   "name": "Lower Bay (Maryland)",
+   "stations": [
+    {
+     "id": "8577330",
+     "name": "Solomons Island",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8577330",
+     "lat": 38.3167,
+     "lon": -76.4517,
+     "readings": {
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 47.1,
+       "unit": "°F",
+       "flagged": false,
+       "week_ago": {
+        "value": 49.8,
+        "at": "2026-12-26T09:00:00.000Z"
+       },
+       "month_ago": {
+        "value": 54.5,
+        "at": "2026-12-03T09:00:00.000Z"
+       }
+      },
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "speed": 1.56,
+       "gust": 2.92,
+       "dir": "SSW",
+       "deg": 206,
+       "unit": "kn",
+       "flagged": false
+      },
+      "air_pressure": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 1014.9,
+       "unit": "mb",
+       "flagged": false
+      },
+      "water_level": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 0.731,
+       "unit": "ft",
+       "flagged": false
+      }
+     },
+     "tide": {
+      "ok": true,
+      "next": {
+       "at": "2027-01-02T15:16:00.000Z",
+       "ft": 0.922,
+       "type": "high"
+      },
+      "events": [
+       {
+        "at": "2027-01-02T08:45:00.000Z",
+        "ft": -0.303,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-02T15:16:00.000Z",
+        "ft": 0.922,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-02T21:39:00.000Z",
+        "ft": -0.081,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-03T03:21:00.000Z",
+        "ft": 0.766,
+        "type": "high"
+       }
+      ],
+      "curve": [
+       [
+        "2027-01-02T05:00:00.000Z",
+        0.4
+       ],
+       [
+        "2027-01-02T05:06:00.000Z",
+        0.376
+       ],
+       [
+        "2027-01-02T05:12:00.000Z",
+        0.351
+       ],
+       [
+        "2027-01-02T05:18:00.000Z",
+        0.327
+       ],
+       [
+        "2027-01-02T05:24:00.000Z",
+        0.302
+       ],
+       [
+        "2027-01-02T05:30:00.000Z",
+        0.277
+       ],
+       [
+        "2027-01-02T05:36:00.000Z",
+        0.251
+       ],
+       [
+        "2027-01-02T05:42:00.000Z",
+        0.226
+       ],
+       [
+        "2027-01-02T05:48:00.000Z",
+        0.201
+       ],
+       [
+        "2027-01-02T05:54:00.000Z",
+        0.176
+       ],
+       [
+        "2027-01-02T06:00:00.000Z",
+        0.151
+       ],
+       [
+        "2027-01-02T06:06:00.000Z",
+        0.126
+       ],
+       [
+        "2027-01-02T06:12:00.000Z",
+        0.101
+       ],
+       [
+        "2027-01-02T06:18:00.000Z",
+        0.077
+       ],
+       [
+        "2027-01-02T06:24:00.000Z",
+        0.052
+       ],
+       [
+        "2027-01-02T06:30:00.000Z",
+        0.028
+       ],
+       [
+        "2027-01-02T06:36:00.000Z",
+        0.004
+       ],
+       [
+        "2027-01-02T06:42:00.000Z",
+        -0.019
+       ],
+       [
+        "2027-01-02T06:48:00.000Z",
+        -0.042
+       ],
+       [
+        "2027-01-02T06:54:00.000Z",
+        -0.064
+       ],
+       [
+        "2027-01-02T07:00:00.000Z",
+        -0.086
+       ],
+       [
+        "2027-01-02T07:06:00.000Z",
+        -0.108
+       ],
+       [
+        "2027-01-02T07:12:00.000Z",
+        -0.128
+       ],
+       [
+        "2027-01-02T07:18:00.000Z",
+        -0.148
+       ],
+       [
+        "2027-01-02T07:24:00.000Z",
+        -0.167
+       ],
+       [
+        "2027-01-02T07:30:00.000Z",
+        -0.185
+       ],
+       [
+        "2027-01-02T07:36:00.000Z",
+        -0.202
+       ],
+       [
+        "2027-01-02T07:42:00.000Z",
+        -0.218
+       ],
+       [
+        "2027-01-02T07:48:00.000Z",
+        -0.233
+       ],
+       [
+        "2027-01-02T07:54:00.000Z",
+        -0.246
+       ],
+       [
+        "2027-01-02T08:00:00.000Z",
+        -0.259
+       ],
+       [
+        "2027-01-02T08:06:00.000Z",
+        -0.27
+       ],
+       [
+        "2027-01-02T08:12:00.000Z",
+        -0.279
+       ],
+       [
+        "2027-01-02T08:18:00.000Z",
+        -0.287
+       ],
+       [
+        "2027-01-02T08:24:00.000Z",
+        -0.293
+       ],
+       [
+        "2027-01-02T08:30:00.000Z",
+        -0.298
+       ],
+       [
+        "2027-01-02T08:36:00.000Z",
+        -0.302
+       ],
+       [
+        "2027-01-02T08:42:00.000Z",
+        -0.303
+       ],
+       [
+        "2027-01-02T08:48:00.000Z",
+        -0.303
+       ],
+       [
+        "2027-01-02T08:54:00.000Z",
+        -0.301
+       ],
+       [
+        "2027-01-02T09:00:00.000Z",
+        -0.298
+       ],
+       [
+        "2027-01-02T09:06:00.000Z",
+        -0.293
+       ],
+       [
+        "2027-01-02T09:12:00.000Z",
+        -0.286
+       ],
+       [
+        "2027-01-02T09:18:00.000Z",
+        -0.277
+       ],
+       [
+        "2027-01-02T09:24:00.000Z",
+        -0.267
+       ],
+       [
+        "2027-01-02T09:30:00.000Z",
+        -0.256
+       ],
+       [
+        "2027-01-02T09:36:00.000Z",
+        -0.243
+       ],
+       [
+        "2027-01-02T09:42:00.000Z",
+        -0.228
+       ],
+       [
+        "2027-01-02T09:48:00.000Z",
+        -0.212
+       ],
+       [
+        "2027-01-02T09:54:00.000Z",
+        -0.195
+       ],
+       [
+        "2027-01-02T10:00:00.000Z",
+        -0.177
+       ],
+       [
+        "2027-01-02T10:06:00.000Z",
+        -0.157
+       ],
+       [
+        "2027-01-02T10:12:00.000Z",
+        -0.136
+       ],
+       [
+        "2027-01-02T10:18:00.000Z",
+        -0.114
+       ],
+       [
+        "2027-01-02T10:24:00.000Z",
+        -0.092
+       ],
+       [
+        "2027-01-02T10:30:00.000Z",
+        -0.068
+       ],
+       [
+        "2027-01-02T10:36:00.000Z",
+        -0.044
+       ],
+       [
+        "2027-01-02T10:42:00.000Z",
+        -0.019
+       ],
+       [
+        "2027-01-02T10:48:00.000Z",
+        0.007
+       ],
+       [
+        "2027-01-02T10:54:00.000Z",
+        0.033
+       ],
+       [
+        "2027-01-02T11:00:00.000Z",
+        0.06
+       ],
+       [
+        "2027-01-02T11:06:00.000Z",
+        0.087
+       ],
+       [
+        "2027-01-02T11:12:00.000Z",
+        0.114
+       ],
+       [
+        "2027-01-02T11:18:00.000Z",
+        0.141
+       ],
+       [
+        "2027-01-02T11:24:00.000Z",
+        0.169
+       ],
+       [
+        "2027-01-02T11:30:00.000Z",
+        0.197
+       ],
+       [
+        "2027-01-02T11:36:00.000Z",
+        0.225
+       ],
+       [
+        "2027-01-02T11:42:00.000Z",
+        0.253
+       ],
+       [
+        "2027-01-02T11:48:00.000Z",
+        0.281
+       ],
+       [
+        "2027-01-02T11:54:00.000Z",
+        0.309
+       ],
+       [
+        "2027-01-02T12:00:00.000Z",
+        0.337
+       ],
+       [
+        "2027-01-02T12:06:00.000Z",
+        0.365
+       ],
+       [
+        "2027-01-02T12:12:00.000Z",
+        0.393
+       ],
+       [
+        "2027-01-02T12:18:00.000Z",
+        0.42
+       ],
+       [
+        "2027-01-02T12:24:00.000Z",
+        0.447
+       ],
+       [
+        "2027-01-02T12:30:00.000Z",
+        0.474
+       ],
+       [
+        "2027-01-02T12:36:00.000Z",
+        0.501
+       ],
+       [
+        "2027-01-02T12:42:00.000Z",
+        0.527
+       ],
+       [
+        "2027-01-02T12:48:00.000Z",
+        0.553
+       ],
+       [
+        "2027-01-02T12:54:00.000Z",
+        0.578
+       ],
+       [
+        "2027-01-02T13:00:00.000Z",
+        0.603
+       ],
+       [
+        "2027-01-02T13:06:00.000Z",
+        0.628
+       ],
+       [
+        "2027-01-02T13:12:00.000Z",
+        0.651
+       ],
+       [
+        "2027-01-02T13:18:00.000Z",
+        0.675
+       ],
+       [
+        "2027-01-02T13:24:00.000Z",
+        0.697
+       ],
+       [
+        "2027-01-02T13:30:00.000Z",
+        0.719
+       ],
+       [
+        "2027-01-02T13:36:00.000Z",
+        0.74
+       ],
+       [
+        "2027-01-02T13:42:00.000Z",
+        0.76
+       ],
+       [
+        "2027-01-02T13:48:00.000Z",
+        0.779
+       ],
+       [
+        "2027-01-02T13:54:00.000Z",
+        0.797
+       ],
+       [
+        "2027-01-02T14:00:00.000Z",
+        0.814
+       ],
+       [
+        "2027-01-02T14:06:00.000Z",
+        0.83
+       ],
+       [
+        "2027-01-02T14:12:00.000Z",
+        0.845
+       ],
+       [
+        "2027-01-02T14:18:00.000Z",
+        0.859
+       ],
+       [
+        "2027-01-02T14:24:00.000Z",
+        0.871
+       ],
+       [
+        "2027-01-02T14:30:00.000Z",
+        0.882
+       ],
+       [
+        "2027-01-02T14:36:00.000Z",
+        0.892
+       ],
+       [
+        "2027-01-02T14:42:00.000Z",
+        0.901
+       ],
+       [
+        "2027-01-02T14:48:00.000Z",
+        0.908
+       ],
+       [
+        "2027-01-02T14:54:00.000Z",
+        0.913
+       ],
+       [
+        "2027-01-02T15:00:00.000Z",
+        0.918
+       ],
+       [
+        "2027-01-02T15:06:00.000Z",
+        0.921
+       ],
+       [
+        "2027-01-02T15:12:00.000Z",
+        0.922
+       ],
+       [
+        "2027-01-02T15:18:00.000Z",
+        0.922
+       ],
+       [
+        "2027-01-02T15:24:00.000Z",
+        0.921
+       ],
+       [
+        "2027-01-02T15:30:00.000Z",
+        0.919
+       ],
+       [
+        "2027-01-02T15:36:00.000Z",
+        0.915
+       ],
+       [
+        "2027-01-02T15:42:00.000Z",
+        0.909
+       ],
+       [
+        "2027-01-02T15:48:00.000Z",
+        0.903
+       ],
+       [
+        "2027-01-02T15:54:00.000Z",
+        0.895
+       ],
+       [
+        "2027-01-02T16:00:00.000Z",
+        0.887
+       ],
+       [
+        "2027-01-02T16:06:00.000Z",
+        0.877
+       ],
+       [
+        "2027-01-02T16:12:00.000Z",
+        0.866
+       ],
+       [
+        "2027-01-02T16:18:00.000Z",
+        0.854
+       ],
+       [
+        "2027-01-02T16:24:00.000Z",
+        0.841
+       ],
+       [
+        "2027-01-02T16:30:00.000Z",
+        0.827
+       ],
+       [
+        "2027-01-02T16:36:00.000Z",
+        0.813
+       ],
+       [
+        "2027-01-02T16:42:00.000Z",
+        0.798
+       ],
+       [
+        "2027-01-02T16:48:00.000Z",
+        0.782
+       ],
+       [
+        "2027-01-02T16:54:00.000Z",
+        0.765
+       ],
+       [
+        "2027-01-02T17:00:00.000Z",
+        0.748
+       ],
+       [
+        "2027-01-02T17:06:00.000Z",
+        0.73
+       ],
+       [
+        "2027-01-02T17:12:00.000Z",
+        0.711
+       ],
+       [
+        "2027-01-02T17:18:00.000Z",
+        0.693
+       ],
+       [
+        "2027-01-02T17:24:00.000Z",
+        0.673
+       ],
+       [
+        "2027-01-02T17:30:00.000Z",
+        0.654
+       ],
+       [
+        "2027-01-02T17:36:00.000Z",
+        0.634
+       ],
+       [
+        "2027-01-02T17:42:00.000Z",
+        0.613
+       ],
+       [
+        "2027-01-02T17:48:00.000Z",
+        0.592
+       ],
+       [
+        "2027-01-02T17:54:00.000Z",
+        0.571
+       ],
+       [
+        "2027-01-02T18:00:00.000Z",
+        0.55
+       ],
+       [
+        "2027-01-02T18:06:00.000Z",
+        0.528
+       ],
+       [
+        "2027-01-02T18:12:00.000Z",
+        0.506
+       ],
+       [
+        "2027-01-02T18:18:00.000Z",
+        0.484
+       ],
+       [
+        "2027-01-02T18:24:00.000Z",
+        0.462
+       ],
+       [
+        "2027-01-02T18:30:00.000Z",
+        0.439
+       ],
+       [
+        "2027-01-02T18:36:00.000Z",
+        0.416
+       ],
+       [
+        "2027-01-02T18:42:00.000Z",
+        0.394
+       ],
+       [
+        "2027-01-02T18:48:00.000Z",
+        0.371
+       ],
+       [
+        "2027-01-02T18:54:00.000Z",
+        0.348
+       ],
+       [
+        "2027-01-02T19:00:00.000Z",
+        0.324
+       ],
+       [
+        "2027-01-02T19:06:00.000Z",
+        0.301
+       ],
+       [
+        "2027-01-02T19:12:00.000Z",
+        0.278
+       ],
+       [
+        "2027-01-02T19:18:00.000Z",
+        0.255
+       ],
+       [
+        "2027-01-02T19:24:00.000Z",
+        0.233
+       ],
+       [
+        "2027-01-02T19:30:00.000Z",
+        0.21
+       ],
+       [
+        "2027-01-02T19:36:00.000Z",
+        0.188
+       ],
+       [
+        "2027-01-02T19:42:00.000Z",
+        0.166
+       ],
+       [
+        "2027-01-02T19:48:00.000Z",
+        0.144
+       ],
+       [
+        "2027-01-02T19:54:00.000Z",
+        0.123
+       ],
+       [
+        "2027-01-02T20:00:00.000Z",
+        0.103
+       ],
+       [
+        "2027-01-02T20:06:00.000Z",
+        0.083
+       ],
+       [
+        "2027-01-02T20:12:00.000Z",
+        0.065
+       ],
+       [
+        "2027-01-02T20:18:00.000Z",
+        0.046
+       ],
+       [
+        "2027-01-02T20:24:00.000Z",
+        0.029
+       ],
+       [
+        "2027-01-02T20:30:00.000Z",
+        0.013
+       ],
+       [
+        "2027-01-02T20:36:00.000Z",
+        -0.002
+       ],
+       [
+        "2027-01-02T20:42:00.000Z",
+        -0.016
+       ],
+       [
+        "2027-01-02T20:48:00.000Z",
+        -0.028
+       ],
+       [
+        "2027-01-02T20:54:00.000Z",
+        -0.04
+       ],
+       [
+        "2027-01-02T21:00:00.000Z",
+        -0.05
+       ],
+       [
+        "2027-01-02T21:06:00.000Z",
+        -0.059
+       ],
+       [
+        "2027-01-02T21:12:00.000Z",
+        -0.066
+       ],
+       [
+        "2027-01-02T21:18:00.000Z",
+        -0.072
+       ],
+       [
+        "2027-01-02T21:24:00.000Z",
+        -0.076
+       ],
+       [
+        "2027-01-02T21:30:00.000Z",
+        -0.079
+       ],
+       [
+        "2027-01-02T21:36:00.000Z",
+        -0.081
+       ],
+       [
+        "2027-01-02T21:42:00.000Z",
+        -0.081
+       ],
+       [
+        "2027-01-02T21:48:00.000Z",
+        -0.079
+       ],
+       [
+        "2027-01-02T21:54:00.000Z",
+        -0.077
+       ],
+       [
+        "2027-01-02T22:00:00.000Z",
+        -0.072
+       ],
+       [
+        "2027-01-02T22:06:00.000Z",
+        -0.067
+       ],
+       [
+        "2027-01-02T22:12:00.000Z",
+        -0.059
+       ],
+       [
+        "2027-01-02T22:18:00.000Z",
+        -0.051
+       ],
+       [
+        "2027-01-02T22:24:00.000Z",
+        -0.042
+       ],
+       [
+        "2027-01-02T22:30:00.000Z",
+        -0.031
+       ],
+       [
+        "2027-01-02T22:36:00.000Z",
+        -0.019
+       ],
+       [
+        "2027-01-02T22:42:00.000Z",
+        -0.006
+       ],
+       [
+        "2027-01-02T22:48:00.000Z",
+        0.008
+       ],
+       [
+        "2027-01-02T22:54:00.000Z",
+        0.023
+       ],
+       [
+        "2027-01-02T23:00:00.000Z",
+        0.039
+       ],
+       [
+        "2027-01-02T23:06:00.000Z",
+        0.056
+       ],
+       [
+        "2027-01-02T23:12:00.000Z",
+        0.073
+       ],
+       [
+        "2027-01-02T23:18:00.000Z",
+        0.091
+       ],
+       [
+        "2027-01-02T23:24:00.000Z",
+        0.11
+       ],
+       [
+        "2027-01-02T23:30:00.000Z",
+        0.129
+       ],
+       [
+        "2027-01-02T23:36:00.000Z",
+        0.149
+       ],
+       [
+        "2027-01-02T23:42:00.000Z",
+        0.169
+       ],
+       [
+        "2027-01-02T23:48:00.000Z",
+        0.189
+       ],
+       [
+        "2027-01-02T23:54:00.000Z",
+        0.21
+       ],
+       [
+        "2027-01-03T00:00:00.000Z",
+        0.231
+       ],
+       [
+        "2027-01-03T00:06:00.000Z",
+        0.253
+       ],
+       [
+        "2027-01-03T00:12:00.000Z",
+        0.274
+       ],
+       [
+        "2027-01-03T00:18:00.000Z",
+        0.296
+       ],
+       [
+        "2027-01-03T00:24:00.000Z",
+        0.318
+       ],
+       [
+        "2027-01-03T00:30:00.000Z",
+        0.34
+       ],
+       [
+        "2027-01-03T00:36:00.000Z",
+        0.362
+       ],
+       [
+        "2027-01-03T00:42:00.000Z",
+        0.384
+       ],
+       [
+        "2027-01-03T00:48:00.000Z",
+        0.406
+       ],
+       [
+        "2027-01-03T00:54:00.000Z",
+        0.428
+       ],
+       [
+        "2027-01-03T01:00:00.000Z",
+        0.449
+       ],
+       [
+        "2027-01-03T01:06:00.000Z",
+        0.471
+       ],
+       [
+        "2027-01-03T01:12:00.000Z",
+        0.492
+       ],
+       [
+        "2027-01-03T01:18:00.000Z",
+        0.513
+       ],
+       [
+        "2027-01-03T01:24:00.000Z",
+        0.533
+       ],
+       [
+        "2027-01-03T01:30:00.000Z",
+        0.553
+       ],
+       [
+        "2027-01-03T01:36:00.000Z",
+        0.573
+       ],
+       [
+        "2027-01-03T01:42:00.000Z",
+        0.592
+       ],
+       [
+        "2027-01-03T01:48:00.000Z",
+        0.61
+       ],
+       [
+        "2027-01-03T01:54:00.000Z",
+        0.628
+       ],
+       [
+        "2027-01-03T02:00:00.000Z",
+        0.645
+       ],
+       [
+        "2027-01-03T02:06:00.000Z",
+        0.661
+       ],
+       [
+        "2027-01-03T02:12:00.000Z",
+        0.676
+       ],
+       [
+        "2027-01-03T02:18:00.000Z",
+        0.69
+       ],
+       [
+        "2027-01-03T02:24:00.000Z",
+        0.703
+       ],
+       [
+        "2027-01-03T02:30:00.000Z",
+        0.715
+       ],
+       [
+        "2027-01-03T02:36:00.000Z",
+        0.726
+       ],
+       [
+        "2027-01-03T02:42:00.000Z",
+        0.736
+       ],
+       [
+        "2027-01-03T02:48:00.000Z",
+        0.744
+       ],
+       [
+        "2027-01-03T02:54:00.000Z",
+        0.751
+       ],
+       [
+        "2027-01-03T03:00:00.000Z",
+        0.757
+       ],
+       [
+        "2027-01-03T03:06:00.000Z",
+        0.761
+       ],
+       [
+        "2027-01-03T03:12:00.000Z",
+        0.764
+       ],
+       [
+        "2027-01-03T03:18:00.000Z",
+        0.766
+       ],
+       [
+        "2027-01-03T03:24:00.000Z",
+        0.766
+       ],
+       [
+        "2027-01-03T03:30:00.000Z",
+        0.764
+       ],
+       [
+        "2027-01-03T03:36:00.000Z",
+        0.761
+       ],
+       [
+        "2027-01-03T03:42:00.000Z",
+        0.756
+       ],
+       [
+        "2027-01-03T03:48:00.000Z",
+        0.751
+       ],
+       [
+        "2027-01-03T03:54:00.000Z",
+        0.743
+       ],
+       [
+        "2027-01-03T04:00:00.000Z",
+        0.734
+       ],
+       [
+        "2027-01-03T04:06:00.000Z",
+        0.724
+       ],
+       [
+        "2027-01-03T04:12:00.000Z",
+        0.713
+       ],
+       [
+        "2027-01-03T04:18:00.000Z",
+        0.7
+       ],
+       [
+        "2027-01-03T04:24:00.000Z",
+        0.687
+       ],
+       [
+        "2027-01-03T04:30:00.000Z",
+        0.672
+       ],
+       [
+        "2027-01-03T04:36:00.000Z",
+        0.656
+       ],
+       [
+        "2027-01-03T04:42:00.000Z",
+        0.639
+       ],
+       [
+        "2027-01-03T04:48:00.000Z",
+        0.621
+       ],
+       [
+        "2027-01-03T04:54:00.000Z",
+        0.602
+       ]
+      ],
+      "vs_prediction": {
+       "diff": 0.987,
+       "at": "2027-01-02T09:30:00.000Z"
+      }
+     }
+    },
+    {
+     "id": "8571421",
+     "name": "Bishops Head",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8571421",
+     "lat": 38.22,
+     "lon": -76.0383,
+     "readings": {
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 44.1,
+       "unit": "°F",
+       "flagged": false,
+       "week_ago": {
+        "value": 44.4,
+        "at": "2026-12-26T09:00:00.000Z"
+       },
+       "month_ago": {
+        "value": 50,
+        "at": "2026-12-03T09:00:00.000Z"
+       }
+      },
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "speed": 3.89,
+       "gust": 6.22,
+       "dir": "SSW",
+       "deg": 210,
+       "unit": "kn",
+       "flagged": false
+      },
+      "air_pressure": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 1015.2,
+       "unit": "mb",
+       "flagged": false
+      },
+      "water_level": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 0.932,
+       "unit": "ft",
+       "flagged": false
+      }
+     },
+     "tide": {
+      "ok": true,
+      "next": {
+       "at": "2027-01-02T14:28:00.000Z",
+       "ft": 1.535,
+       "type": "high"
+      },
+      "events": [
+       {
+        "at": "2027-01-02T08:15:00.000Z",
+        "ft": -0.261,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-02T14:28:00.000Z",
+        "ft": 1.535,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-02T21:24:00.000Z",
+        "ft": -0.188,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-03T02:50:00.000Z",
+        "ft": 1.124,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-03T09:08:00.000Z",
+        "ft": -0.272,
+        "type": "low"
+       }
+      ],
+      "curve": [
+       [
+        "2027-01-02T05:00:00.000Z",
+        0.456
+       ],
+       [
+        "2027-01-02T05:06:00.000Z",
+        0.422
+       ],
+       [
+        "2027-01-02T05:12:00.000Z",
+        0.389
+       ],
+       [
+        "2027-01-02T05:18:00.000Z",
+        0.355
+       ],
+       [
+        "2027-01-02T05:24:00.000Z",
+        0.322
+       ],
+       [
+        "2027-01-02T05:30:00.000Z",
+        0.29
+       ],
+       [
+        "2027-01-02T05:36:00.000Z",
+        0.257
+       ],
+       [
+        "2027-01-02T05:42:00.000Z",
+        0.226
+       ],
+       [
+        "2027-01-02T05:48:00.000Z",
+        0.195
+       ],
+       [
+        "2027-01-02T05:54:00.000Z",
+        0.164
+       ],
+       [
+        "2027-01-02T06:00:00.000Z",
+        0.134
+       ],
+       [
+        "2027-01-02T06:06:00.000Z",
+        0.105
+       ],
+       [
+        "2027-01-02T06:12:00.000Z",
+        0.077
+       ],
+       [
+        "2027-01-02T06:18:00.000Z",
+        0.049
+       ],
+       [
+        "2027-01-02T06:24:00.000Z",
+        0.022
+       ],
+       [
+        "2027-01-02T06:30:00.000Z",
+        -0.004
+       ],
+       [
+        "2027-01-02T06:36:00.000Z",
+        -0.029
+       ],
+       [
+        "2027-01-02T06:42:00.000Z",
+        -0.054
+       ],
+       [
+        "2027-01-02T06:48:00.000Z",
+        -0.077
+       ],
+       [
+        "2027-01-02T06:54:00.000Z",
+        -0.099
+       ],
+       [
+        "2027-01-02T07:00:00.000Z",
+        -0.12
+       ],
+       [
+        "2027-01-02T07:06:00.000Z",
+        -0.14
+       ],
+       [
+        "2027-01-02T07:12:00.000Z",
+        -0.159
+       ],
+       [
+        "2027-01-02T07:18:00.000Z",
+        -0.176
+       ],
+       [
+        "2027-01-02T07:24:00.000Z",
+        -0.192
+       ],
+       [
+        "2027-01-02T07:30:00.000Z",
+        -0.207
+       ],
+       [
+        "2027-01-02T07:36:00.000Z",
+        -0.22
+       ],
+       [
+        "2027-01-02T07:42:00.000Z",
+        -0.231
+       ],
+       [
+        "2027-01-02T07:48:00.000Z",
+        -0.241
+       ],
+       [
+        "2027-01-02T07:54:00.000Z",
+        -0.249
+       ],
+       [
+        "2027-01-02T08:00:00.000Z",
+        -0.255
+       ],
+       [
+        "2027-01-02T08:06:00.000Z",
+        -0.259
+       ],
+       [
+        "2027-01-02T08:12:00.000Z",
+        -0.261
+       ],
+       [
+        "2027-01-02T08:18:00.000Z",
+        -0.261
+       ],
+       [
+        "2027-01-02T08:24:00.000Z",
+        -0.259
+       ],
+       [
+        "2027-01-02T08:30:00.000Z",
+        -0.254
+       ],
+       [
+        "2027-01-02T08:36:00.000Z",
+        -0.248
+       ],
+       [
+        "2027-01-02T08:42:00.000Z",
+        -0.239
+       ],
+       [
+        "2027-01-02T08:48:00.000Z",
+        -0.228
+       ],
+       [
+        "2027-01-02T08:54:00.000Z",
+        -0.214
+       ],
+       [
+        "2027-01-02T09:00:00.000Z",
+        -0.199
+       ],
+       [
+        "2027-01-02T09:06:00.000Z",
+        -0.18
+       ],
+       [
+        "2027-01-02T09:12:00.000Z",
+        -0.16
+       ],
+       [
+        "2027-01-02T09:18:00.000Z",
+        -0.137
+       ],
+       [
+        "2027-01-02T09:24:00.000Z",
+        -0.112
+       ],
+       [
+        "2027-01-02T09:30:00.000Z",
+        -0.085
+       ],
+       [
+        "2027-01-02T09:36:00.000Z",
+        -0.055
+       ],
+       [
+        "2027-01-02T09:42:00.000Z",
+        -0.024
+       ],
+       [
+        "2027-01-02T09:48:00.000Z",
+        0.01
+       ],
+       [
+        "2027-01-02T09:54:00.000Z",
+        0.045
+       ],
+       [
+        "2027-01-02T10:00:00.000Z",
+        0.083
+       ],
+       [
+        "2027-01-02T10:06:00.000Z",
+        0.121
+       ],
+       [
+        "2027-01-02T10:12:00.000Z",
+        0.162
+       ],
+       [
+        "2027-01-02T10:18:00.000Z",
+        0.204
+       ],
+       [
+        "2027-01-02T10:24:00.000Z",
+        0.247
+       ],
+       [
+        "2027-01-02T10:30:00.000Z",
+        0.291
+       ],
+       [
+        "2027-01-02T10:36:00.000Z",
+        0.336
+       ],
+       [
+        "2027-01-02T10:42:00.000Z",
+        0.382
+       ],
+       [
+        "2027-01-02T10:48:00.000Z",
+        0.428
+       ],
+       [
+        "2027-01-02T10:54:00.000Z",
+        0.475
+       ],
+       [
+        "2027-01-02T11:00:00.000Z",
+        0.522
+       ],
+       [
+        "2027-01-02T11:06:00.000Z",
+        0.57
+       ],
+       [
+        "2027-01-02T11:12:00.000Z",
+        0.617
+       ],
+       [
+        "2027-01-02T11:18:00.000Z",
+        0.664
+       ],
+       [
+        "2027-01-02T11:24:00.000Z",
+        0.711
+       ],
+       [
+        "2027-01-02T11:30:00.000Z",
+        0.758
+       ],
+       [
+        "2027-01-02T11:36:00.000Z",
+        0.804
+       ],
+       [
+        "2027-01-02T11:42:00.000Z",
+        0.849
+       ],
+       [
+        "2027-01-02T11:48:00.000Z",
+        0.894
+       ],
+       [
+        "2027-01-02T11:54:00.000Z",
+        0.937
+       ],
+       [
+        "2027-01-02T12:00:00.000Z",
+        0.98
+       ],
+       [
+        "2027-01-02T12:06:00.000Z",
+        1.021
+       ],
+       [
+        "2027-01-02T12:12:00.000Z",
+        1.061
+       ],
+       [
+        "2027-01-02T12:18:00.000Z",
+        1.1
+       ],
+       [
+        "2027-01-02T12:24:00.000Z",
+        1.138
+       ],
+       [
+        "2027-01-02T12:30:00.000Z",
+        1.174
+       ],
+       [
+        "2027-01-02T12:36:00.000Z",
+        1.209
+       ],
+       [
+        "2027-01-02T12:42:00.000Z",
+        1.242
+       ],
+       [
+        "2027-01-02T12:48:00.000Z",
+        1.273
+       ],
+       [
+        "2027-01-02T12:54:00.000Z",
+        1.303
+       ],
+       [
+        "2027-01-02T13:00:00.000Z",
+        1.331
+       ],
+       [
+        "2027-01-02T13:06:00.000Z",
+        1.358
+       ],
+       [
+        "2027-01-02T13:12:00.000Z",
+        1.382
+       ],
+       [
+        "2027-01-02T13:18:00.000Z",
+        1.405
+       ],
+       [
+        "2027-01-02T13:24:00.000Z",
+        1.426
+       ],
+       [
+        "2027-01-02T13:30:00.000Z",
+        1.446
+       ],
+       [
+        "2027-01-02T13:36:00.000Z",
+        1.463
+       ],
+       [
+        "2027-01-02T13:42:00.000Z",
+        1.479
+       ],
+       [
+        "2027-01-02T13:48:00.000Z",
+        1.492
+       ],
+       [
+        "2027-01-02T13:54:00.000Z",
+        1.504
+       ],
+       [
+        "2027-01-02T14:00:00.000Z",
+        1.514
+       ],
+       [
+        "2027-01-02T14:06:00.000Z",
+        1.522
+       ],
+       [
+        "2027-01-02T14:12:00.000Z",
+        1.528
+       ],
+       [
+        "2027-01-02T14:18:00.000Z",
+        1.532
+       ],
+       [
+        "2027-01-02T14:24:00.000Z",
+        1.534
+       ],
+       [
+        "2027-01-02T14:30:00.000Z",
+        1.535
+       ],
+       [
+        "2027-01-02T14:36:00.000Z",
+        1.533
+       ],
+       [
+        "2027-01-02T14:42:00.000Z",
+        1.529
+       ],
+       [
+        "2027-01-02T14:48:00.000Z",
+        1.524
+       ],
+       [
+        "2027-01-02T14:54:00.000Z",
+        1.517
+       ],
+       [
+        "2027-01-02T15:00:00.000Z",
+        1.507
+       ],
+       [
+        "2027-01-02T15:06:00.000Z",
+        1.496
+       ],
+       [
+        "2027-01-02T15:12:00.000Z",
+        1.484
+       ],
+       [
+        "2027-01-02T15:18:00.000Z",
+        1.469
+       ],
+       [
+        "2027-01-02T15:24:00.000Z",
+        1.453
+       ],
+       [
+        "2027-01-02T15:30:00.000Z",
+        1.435
+       ],
+       [
+        "2027-01-02T15:36:00.000Z",
+        1.416
+       ],
+       [
+        "2027-01-02T15:42:00.000Z",
+        1.395
+       ],
+       [
+        "2027-01-02T15:48:00.000Z",
+        1.372
+       ],
+       [
+        "2027-01-02T15:54:00.000Z",
+        1.348
+       ],
+       [
+        "2027-01-02T16:00:00.000Z",
+        1.323
+       ],
+       [
+        "2027-01-02T16:06:00.000Z",
+        1.297
+       ],
+       [
+        "2027-01-02T16:12:00.000Z",
+        1.269
+       ],
+       [
+        "2027-01-02T16:18:00.000Z",
+        1.24
+       ],
+       [
+        "2027-01-02T16:24:00.000Z",
+        1.211
+       ],
+       [
+        "2027-01-02T16:30:00.000Z",
+        1.18
+       ],
+       [
+        "2027-01-02T16:36:00.000Z",
+        1.149
+       ],
+       [
+        "2027-01-02T16:42:00.000Z",
+        1.117
+       ],
+       [
+        "2027-01-02T16:48:00.000Z",
+        1.084
+       ],
+       [
+        "2027-01-02T16:54:00.000Z",
+        1.05
+       ],
+       [
+        "2027-01-02T17:00:00.000Z",
+        1.016
+       ],
+       [
+        "2027-01-02T17:06:00.000Z",
+        0.982
+       ],
+       [
+        "2027-01-02T17:12:00.000Z",
+        0.947
+       ],
+       [
+        "2027-01-02T17:18:00.000Z",
+        0.912
+       ],
+       [
+        "2027-01-02T17:24:00.000Z",
+        0.877
+       ],
+       [
+        "2027-01-02T17:30:00.000Z",
+        0.841
+       ],
+       [
+        "2027-01-02T17:36:00.000Z",
+        0.805
+       ],
+       [
+        "2027-01-02T17:42:00.000Z",
+        0.77
+       ],
+       [
+        "2027-01-02T17:48:00.000Z",
+        0.734
+       ],
+       [
+        "2027-01-02T17:54:00.000Z",
+        0.698
+       ],
+       [
+        "2027-01-02T18:00:00.000Z",
+        0.662
+       ],
+       [
+        "2027-01-02T18:06:00.000Z",
+        0.626
+       ],
+       [
+        "2027-01-02T18:12:00.000Z",
+        0.591
+       ],
+       [
+        "2027-01-02T18:18:00.000Z",
+        0.555
+       ],
+       [
+        "2027-01-02T18:24:00.000Z",
+        0.52
+       ],
+       [
+        "2027-01-02T18:30:00.000Z",
+        0.485
+       ],
+       [
+        "2027-01-02T18:36:00.000Z",
+        0.45
+       ],
+       [
+        "2027-01-02T18:42:00.000Z",
+        0.415
+       ],
+       [
+        "2027-01-02T18:48:00.000Z",
+        0.381
+       ],
+       [
+        "2027-01-02T18:54:00.000Z",
+        0.347
+       ],
+       [
+        "2027-01-02T19:00:00.000Z",
+        0.313
+       ],
+       [
+        "2027-01-02T19:06:00.000Z",
+        0.28
+       ],
+       [
+        "2027-01-02T19:12:00.000Z",
+        0.248
+       ],
+       [
+        "2027-01-02T19:18:00.000Z",
+        0.216
+       ],
+       [
+        "2027-01-02T19:24:00.000Z",
+        0.184
+       ],
+       [
+        "2027-01-02T19:30:00.000Z",
+        0.153
+       ],
+       [
+        "2027-01-02T19:36:00.000Z",
+        0.123
+       ],
+       [
+        "2027-01-02T19:42:00.000Z",
+        0.094
+       ],
+       [
+        "2027-01-02T19:48:00.000Z",
+        0.065
+       ],
+       [
+        "2027-01-02T19:54:00.000Z",
+        0.038
+       ],
+       [
+        "2027-01-02T20:00:00.000Z",
+        0.012
+       ],
+       [
+        "2027-01-02T20:06:00.000Z",
+        -0.013
+       ],
+       [
+        "2027-01-02T20:12:00.000Z",
+        -0.037
+       ],
+       [
+        "2027-01-02T20:18:00.000Z",
+        -0.06
+       ],
+       [
+        "2027-01-02T20:24:00.000Z",
+        -0.081
+       ],
+       [
+        "2027-01-02T20:30:00.000Z",
+        -0.1
+       ],
+       [
+        "2027-01-02T20:36:00.000Z",
+        -0.118
+       ],
+       [
+        "2027-01-02T20:42:00.000Z",
+        -0.134
+       ],
+       [
+        "2027-01-02T20:48:00.000Z",
+        -0.148
+       ],
+       [
+        "2027-01-02T20:54:00.000Z",
+        -0.16
+       ],
+       [
+        "2027-01-02T21:00:00.000Z",
+        -0.17
+       ],
+       [
+        "2027-01-02T21:06:00.000Z",
+        -0.178
+       ],
+       [
+        "2027-01-02T21:12:00.000Z",
+        -0.183
+       ],
+       [
+        "2027-01-02T21:18:00.000Z",
+        -0.187
+       ],
+       [
+        "2027-01-02T21:24:00.000Z",
+        -0.188
+       ],
+       [
+        "2027-01-02T21:30:00.000Z",
+        -0.187
+       ],
+       [
+        "2027-01-02T21:36:00.000Z",
+        -0.183
+       ],
+       [
+        "2027-01-02T21:42:00.000Z",
+        -0.177
+       ],
+       [
+        "2027-01-02T21:48:00.000Z",
+        -0.169
+       ],
+       [
+        "2027-01-02T21:54:00.000Z",
+        -0.158
+       ],
+       [
+        "2027-01-02T22:00:00.000Z",
+        -0.146
+       ],
+       [
+        "2027-01-02T22:06:00.000Z",
+        -0.13
+       ],
+       [
+        "2027-01-02T22:12:00.000Z",
+        -0.113
+       ],
+       [
+        "2027-01-02T22:18:00.000Z",
+        -0.093
+       ],
+       [
+        "2027-01-02T22:24:00.000Z",
+        -0.072
+       ],
+       [
+        "2027-01-02T22:30:00.000Z",
+        -0.048
+       ],
+       [
+        "2027-01-02T22:36:00.000Z",
+        -0.022
+       ],
+       [
+        "2027-01-02T22:42:00.000Z",
+        0.005
+       ],
+       [
+        "2027-01-02T22:48:00.000Z",
+        0.034
+       ],
+       [
+        "2027-01-02T22:54:00.000Z",
+        0.065
+       ],
+       [
+        "2027-01-02T23:00:00.000Z",
+        0.097
+       ],
+       [
+        "2027-01-02T23:06:00.000Z",
+        0.13
+       ],
+       [
+        "2027-01-02T23:12:00.000Z",
+        0.164
+       ],
+       [
+        "2027-01-02T23:18:00.000Z",
+        0.2
+       ],
+       [
+        "2027-01-02T23:24:00.000Z",
+        0.236
+       ],
+       [
+        "2027-01-02T23:30:00.000Z",
+        0.273
+       ],
+       [
+        "2027-01-02T23:36:00.000Z",
+        0.31
+       ],
+       [
+        "2027-01-02T23:42:00.000Z",
+        0.348
+       ],
+       [
+        "2027-01-02T23:48:00.000Z",
+        0.386
+       ],
+       [
+        "2027-01-02T23:54:00.000Z",
+        0.425
+       ],
+       [
+        "2027-01-03T00:00:00.000Z",
+        0.463
+       ],
+       [
+        "2027-01-03T00:06:00.000Z",
+        0.501
+       ],
+       [
+        "2027-01-03T00:12:00.000Z",
+        0.539
+       ],
+       [
+        "2027-01-03T00:18:00.000Z",
+        0.576
+       ],
+       [
+        "2027-01-03T00:24:00.000Z",
+        0.613
+       ],
+       [
+        "2027-01-03T00:30:00.000Z",
+        0.649
+       ],
+       [
+        "2027-01-03T00:36:00.000Z",
+        0.684
+       ],
+       [
+        "2027-01-03T00:42:00.000Z",
+        0.719
+       ],
+       [
+        "2027-01-03T00:48:00.000Z",
+        0.753
+       ],
+       [
+        "2027-01-03T00:54:00.000Z",
+        0.786
+       ],
+       [
+        "2027-01-03T01:00:00.000Z",
+        0.817
+       ],
+       [
+        "2027-01-03T01:06:00.000Z",
+        0.847
+       ],
+       [
+        "2027-01-03T01:12:00.000Z",
+        0.877
+       ],
+       [
+        "2027-01-03T01:18:00.000Z",
+        0.904
+       ],
+       [
+        "2027-01-03T01:24:00.000Z",
+        0.931
+       ],
+       [
+        "2027-01-03T01:30:00.000Z",
+        0.956
+       ],
+       [
+        "2027-01-03T01:36:00.000Z",
+        0.979
+       ],
+       [
+        "2027-01-03T01:42:00.000Z",
+        1.001
+       ],
+       [
+        "2027-01-03T01:48:00.000Z",
+        1.021
+       ],
+       [
+        "2027-01-03T01:54:00.000Z",
+        1.039
+       ],
+       [
+        "2027-01-03T02:00:00.000Z",
+        1.056
+       ],
+       [
+        "2027-01-03T02:06:00.000Z",
+        1.071
+       ],
+       [
+        "2027-01-03T02:12:00.000Z",
+        1.084
+       ],
+       [
+        "2027-01-03T02:18:00.000Z",
+        1.096
+       ],
+       [
+        "2027-01-03T02:24:00.000Z",
+        1.105
+       ],
+       [
+        "2027-01-03T02:30:00.000Z",
+        1.113
+       ],
+       [
+        "2027-01-03T02:36:00.000Z",
+        1.119
+       ],
+       [
+        "2027-01-03T02:42:00.000Z",
+        1.122
+       ],
+       [
+        "2027-01-03T02:48:00.000Z",
+        1.124
+       ],
+       [
+        "2027-01-03T02:54:00.000Z",
+        1.124
+       ],
+       [
+        "2027-01-03T03:00:00.000Z",
+        1.122
+       ],
+       [
+        "2027-01-03T03:06:00.000Z",
+        1.118
+       ],
+       [
+        "2027-01-03T03:12:00.000Z",
+        1.112
+       ],
+       [
+        "2027-01-03T03:18:00.000Z",
+        1.104
+       ],
+       [
+        "2027-01-03T03:24:00.000Z",
+        1.094
+       ],
+       [
+        "2027-01-03T03:30:00.000Z",
+        1.082
+       ],
+       [
+        "2027-01-03T03:36:00.000Z",
+        1.068
+       ],
+       [
+        "2027-01-03T03:42:00.000Z",
+        1.053
+       ],
+       [
+        "2027-01-03T03:48:00.000Z",
+        1.036
+       ],
+       [
+        "2027-01-03T03:54:00.000Z",
+        1.017
+       ],
+       [
+        "2027-01-03T04:00:00.000Z",
+        0.996
+       ],
+       [
+        "2027-01-03T04:06:00.000Z",
+        0.974
+       ],
+       [
+        "2027-01-03T04:12:00.000Z",
+        0.95
+       ],
+       [
+        "2027-01-03T04:18:00.000Z",
+        0.926
+       ],
+       [
+        "2027-01-03T04:24:00.000Z",
+        0.899
+       ],
+       [
+        "2027-01-03T04:30:00.000Z",
+        0.872
+       ],
+       [
+        "2027-01-03T04:36:00.000Z",
+        0.843
+       ],
+       [
+        "2027-01-03T04:42:00.000Z",
+        0.814
+       ],
+       [
+        "2027-01-03T04:48:00.000Z",
+        0.783
+       ],
+       [
+        "2027-01-03T04:54:00.000Z",
+        0.752
+       ]
+      ],
+      "vs_prediction": {
+       "diff": 1.0170000000000001,
+       "at": "2027-01-02T09:30:00.000Z"
+      }
+     }
+    },
+    {
+     "id": "44042",
+     "name": "Potomac buoy (river mouth)",
+     "source": "ndbc",
+     "link": "https://www.ndbc.noaa.gov/station_page.php?station=44042",
+     "lat": 38.033,
+     "lon": -76.335,
+     "readings": {
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "speed": 3.887688,
+       "gust": 5.831531999999999,
+       "dir": "WSW",
+       "deg": 240,
+       "unit": "kn",
+       "converted": true
+      },
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "value": 45.5,
+       "unit": "°F",
+       "converted": true
+      },
+      "waves": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "value": 0.32808400000000004,
+       "unit": "ft",
+       "converted": true
+      },
+      "salinity": {
+       "ok": true,
+       "at": "2027-01-02T09:18:00.000Z",
+       "value": 10.61,
+       "unit": "PSU"
+      },
+      "oxygen": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "turbidity": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      }
+     },
+     "tide": null
+    }
+   ],
+   "river": null,
+   "forecast": {
+    "ok": true,
+    "zone": "ANZ534",
+    "updated": "2027-01-02T08:57:00.000Z",
+    "periods": [
+     {
+      "name": "Rest Of The Overnight",
+      "text": "SW winds 10 kt. Waves 1 ft."
+     },
+     {
+      "name": "Today",
+      "text": "NW winds 15 to 20 kt. Gusts up to 25 kt... increasing to 30 kt in the afternoon. Waves 2 to 3 ft. Scattered showers."
+     },
+     {
+      "name": "Tonight",
+      "text": "N winds 15 to 20 kt with gusts to 30 kt. Waves 3 ft."
+     }
+    ],
+    "link": "https://forecast.weather.gov/shmrn.php?mz=anz534"
+   },
+   "season": {
+    "status": "unknown",
+    "line": "Striped bass: check Maryland DNR’s current rules.",
+    "link": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+    "covered": false,
+    "flag": "The season calendar has no entry covering 2027-01-02."
+   },
+   "sun": {
+    "rise": "2027-01-02T12:22:48.356Z",
+    "set": "2027-01-02T21:56:17.888Z",
+    "at": "Solomons Island"
+   },
+   "lines": {
+    "water": "Water 47.1°F at Solomons Island, 4:30 am",
+    "week": "3° colder than a week ago",
+    "month": "7° colder than a month ago",
+    "tide": "Tides at Solomons Island: low 3:45 am, high 10:16 am, low 4:39 pm, high 10:21 pm",
+    "forecast_wind": "Forecast (Today): NW winds 15 to 20 kt.",
+    "waves": "Waves 0.3 ft at Potomac buoy (river mouth), 4:12 am (converted from metres)",
+    "oxygen": null,
+    "turbidity": null,
+    "level": "Water level 1.0 ft above the prediction at 4:30 am",
+    "wind": "Wind SSW 1.6 kn, gusts 2.9 kn at Solomons Island, 4:30 am",
+    "salinity": "Salinity 10.6 PSU at Potomac buoy (river mouth), 4:18 am",
+    "sun": "Sunrise 7:22 am, sunset 4:56 pm"
+   },
+   "has": {
+    "water": true,
+    "tide": true,
+    "wind": true,
+    "forecast_wind": true
+   },
+   "tides_today": [
+    {
+     "type": "low",
+     "at": "2027-01-02T08:45:00.000Z",
+     "ft": -0.303
+    },
+    {
+     "type": "high",
+     "at": "2027-01-02T15:16:00.000Z",
+     "ft": 0.922
+    },
+    {
+     "type": "low",
+     "at": "2027-01-02T21:39:00.000Z",
+     "ft": -0.081
+    },
+    {
+     "type": "high",
+     "at": "2027-01-03T03:21:00.000Z",
+     "ft": 0.766
+    }
+   ]
+  },
+  {
+   "id": "potomac",
+   "name": "Tidal Potomac",
+   "stations": [
+    {
+     "id": "8594900",
+     "name": "Washington DC",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8594900",
+     "lat": 38.8733,
+     "lon": -77.0217,
+     "readings": {
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:24:00.000Z",
+       "value": 44.6,
+       "unit": "°F",
+       "flagged": false,
+       "week_ago": {
+        "value": 45.7,
+        "at": "2026-12-26T09:00:00.000Z"
+       },
+       "month_ago": {
+        "value": 49.3,
+        "at": "2026-12-03T09:00:00.000Z"
+       }
+      },
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:24:00.000Z",
+       "speed": 2.72,
+       "gust": 5.05,
+       "dir": "NNW",
+       "deg": 341,
+       "unit": "kn",
+       "flagged": false
+      },
+      "air_pressure": {
+       "ok": true,
+       "at": "2027-01-02T09:24:00.000Z",
+       "value": 1015.4,
+       "unit": "mb",
+       "flagged": false
+      },
+      "water_level": {
+       "ok": true,
+       "at": "2027-01-02T09:24:00.000Z",
+       "value": 2.938,
+       "unit": "ft",
+       "flagged": false
+      }
+     },
+     "tide": {
+      "ok": true,
+      "next": {
+       "at": "2027-01-02T15:16:00.000Z",
+       "ft": -0.226,
+       "type": "low"
+      },
+      "events": [
+       {
+        "at": "2027-01-02T08:37:00.000Z",
+        "ft": 2.042,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-02T15:16:00.000Z",
+        "ft": -0.226,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-02T21:03:00.000Z",
+        "ft": 2.393,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-03T04:10:00.000Z",
+        "ft": -0.19,
+        "type": "low"
+       }
+      ],
+      "curve": [
+       [
+        "2027-01-02T05:00:00.000Z",
+        0.471
+       ],
+       [
+        "2027-01-02T05:06:00.000Z",
+        0.535
+       ],
+       [
+        "2027-01-02T05:12:00.000Z",
+        0.599
+       ],
+       [
+        "2027-01-02T05:18:00.000Z",
+        0.663
+       ],
+       [
+        "2027-01-02T05:24:00.000Z",
+        0.728
+       ],
+       [
+        "2027-01-02T05:30:00.000Z",
+        0.793
+       ],
+       [
+        "2027-01-02T05:36:00.000Z",
+        0.857
+       ],
+       [
+        "2027-01-02T05:42:00.000Z",
+        0.92
+       ],
+       [
+        "2027-01-02T05:48:00.000Z",
+        0.983
+       ],
+       [
+        "2027-01-02T05:54:00.000Z",
+        1.045
+       ],
+       [
+        "2027-01-02T06:00:00.000Z",
+        1.106
+       ],
+       [
+        "2027-01-02T06:06:00.000Z",
+        1.165
+       ],
+       [
+        "2027-01-02T06:12:00.000Z",
+        1.224
+       ],
+       [
+        "2027-01-02T06:18:00.000Z",
+        1.28
+       ],
+       [
+        "2027-01-02T06:24:00.000Z",
+        1.336
+       ],
+       [
+        "2027-01-02T06:30:00.000Z",
+        1.39
+       ],
+       [
+        "2027-01-02T06:36:00.000Z",
+        1.443
+       ],
+       [
+        "2027-01-02T06:42:00.000Z",
+        1.494
+       ],
+       [
+        "2027-01-02T06:48:00.000Z",
+        1.544
+       ],
+       [
+        "2027-01-02T06:54:00.000Z",
+        1.591
+       ],
+       [
+        "2027-01-02T07:00:00.000Z",
+        1.637
+       ],
+       [
+        "2027-01-02T07:06:00.000Z",
+        1.682
+       ],
+       [
+        "2027-01-02T07:12:00.000Z",
+        1.724
+       ],
+       [
+        "2027-01-02T07:18:00.000Z",
+        1.764
+       ],
+       [
+        "2027-01-02T07:24:00.000Z",
+        1.802
+       ],
+       [
+        "2027-01-02T07:30:00.000Z",
+        1.838
+       ],
+       [
+        "2027-01-02T07:36:00.000Z",
+        1.871
+       ],
+       [
+        "2027-01-02T07:42:00.000Z",
+        1.902
+       ],
+       [
+        "2027-01-02T07:48:00.000Z",
+        1.93
+       ],
+       [
+        "2027-01-02T07:54:00.000Z",
+        1.955
+       ],
+       [
+        "2027-01-02T08:00:00.000Z",
+        1.977
+       ],
+       [
+        "2027-01-02T08:06:00.000Z",
+        1.996
+       ],
+       [
+        "2027-01-02T08:12:00.000Z",
+        2.012
+       ],
+       [
+        "2027-01-02T08:18:00.000Z",
+        2.025
+       ],
+       [
+        "2027-01-02T08:24:00.000Z",
+        2.034
+       ],
+       [
+        "2027-01-02T08:30:00.000Z",
+        2.04
+       ],
+       [
+        "2027-01-02T08:36:00.000Z",
+        2.042
+       ],
+       [
+        "2027-01-02T08:42:00.000Z",
+        2.04
+       ],
+       [
+        "2027-01-02T08:48:00.000Z",
+        2.036
+       ],
+       [
+        "2027-01-02T08:54:00.000Z",
+        2.027
+       ],
+       [
+        "2027-01-02T09:00:00.000Z",
+        2.016
+       ],
+       [
+        "2027-01-02T09:06:00.000Z",
+        2
+       ],
+       [
+        "2027-01-02T09:12:00.000Z",
+        1.982
+       ],
+       [
+        "2027-01-02T09:18:00.000Z",
+        1.961
+       ],
+       [
+        "2027-01-02T09:24:00.000Z",
+        1.936
+       ],
+       [
+        "2027-01-02T09:30:00.000Z",
+        1.909
+       ],
+       [
+        "2027-01-02T09:36:00.000Z",
+        1.878
+       ],
+       [
+        "2027-01-02T09:42:00.000Z",
+        1.846
+       ],
+       [
+        "2027-01-02T09:48:00.000Z",
+        1.811
+       ],
+       [
+        "2027-01-02T09:54:00.000Z",
+        1.773
+       ],
+       [
+        "2027-01-02T10:00:00.000Z",
+        1.734
+       ],
+       [
+        "2027-01-02T10:06:00.000Z",
+        1.693
+       ],
+       [
+        "2027-01-02T10:12:00.000Z",
+        1.65
+       ],
+       [
+        "2027-01-02T10:18:00.000Z",
+        1.606
+       ],
+       [
+        "2027-01-02T10:24:00.000Z",
+        1.56
+       ],
+       [
+        "2027-01-02T10:30:00.000Z",
+        1.513
+       ],
+       [
+        "2027-01-02T10:36:00.000Z",
+        1.465
+       ],
+       [
+        "2027-01-02T10:42:00.000Z",
+        1.416
+       ],
+       [
+        "2027-01-02T10:48:00.000Z",
+        1.367
+       ],
+       [
+        "2027-01-02T10:54:00.000Z",
+        1.317
+       ],
+       [
+        "2027-01-02T11:00:00.000Z",
+        1.266
+       ],
+       [
+        "2027-01-02T11:06:00.000Z",
+        1.215
+       ],
+       [
+        "2027-01-02T11:12:00.000Z",
+        1.164
+       ],
+       [
+        "2027-01-02T11:18:00.000Z",
+        1.113
+       ],
+       [
+        "2027-01-02T11:24:00.000Z",
+        1.062
+       ],
+       [
+        "2027-01-02T11:30:00.000Z",
+        1.011
+       ],
+       [
+        "2027-01-02T11:36:00.000Z",
+        0.961
+       ],
+       [
+        "2027-01-02T11:42:00.000Z",
+        0.911
+       ],
+       [
+        "2027-01-02T11:48:00.000Z",
+        0.861
+       ],
+       [
+        "2027-01-02T11:54:00.000Z",
+        0.812
+       ],
+       [
+        "2027-01-02T12:00:00.000Z",
+        0.764
+       ],
+       [
+        "2027-01-02T12:06:00.000Z",
+        0.716
+       ],
+       [
+        "2027-01-02T12:12:00.000Z",
+        0.669
+       ],
+       [
+        "2027-01-02T12:18:00.000Z",
+        0.623
+       ],
+       [
+        "2027-01-02T12:24:00.000Z",
+        0.578
+       ],
+       [
+        "2027-01-02T12:30:00.000Z",
+        0.534
+       ],
+       [
+        "2027-01-02T12:36:00.000Z",
+        0.491
+       ],
+       [
+        "2027-01-02T12:42:00.000Z",
+        0.449
+       ],
+       [
+        "2027-01-02T12:48:00.000Z",
+        0.408
+       ],
+       [
+        "2027-01-02T12:54:00.000Z",
+        0.368
+       ],
+       [
+        "2027-01-02T13:00:00.000Z",
+        0.329
+       ],
+       [
+        "2027-01-02T13:06:00.000Z",
+        0.291
+       ],
+       [
+        "2027-01-02T13:12:00.000Z",
+        0.254
+       ],
+       [
+        "2027-01-02T13:18:00.000Z",
+        0.218
+       ],
+       [
+        "2027-01-02T13:24:00.000Z",
+        0.183
+       ],
+       [
+        "2027-01-02T13:30:00.000Z",
+        0.149
+       ],
+       [
+        "2027-01-02T13:36:00.000Z",
+        0.115
+       ],
+       [
+        "2027-01-02T13:42:00.000Z",
+        0.083
+       ],
+       [
+        "2027-01-02T13:48:00.000Z",
+        0.052
+       ],
+       [
+        "2027-01-02T13:54:00.000Z",
+        0.021
+       ],
+       [
+        "2027-01-02T14:00:00.000Z",
+        -0.008
+       ],
+       [
+        "2027-01-02T14:06:00.000Z",
+        -0.036
+       ],
+       [
+        "2027-01-02T14:12:00.000Z",
+        -0.063
+       ],
+       [
+        "2027-01-02T14:18:00.000Z",
+        -0.089
+       ],
+       [
+        "2027-01-02T14:24:00.000Z",
+        -0.113
+       ],
+       [
+        "2027-01-02T14:30:00.000Z",
+        -0.135
+       ],
+       [
+        "2027-01-02T14:36:00.000Z",
+        -0.156
+       ],
+       [
+        "2027-01-02T14:42:00.000Z",
+        -0.174
+       ],
+       [
+        "2027-01-02T14:48:00.000Z",
+        -0.19
+       ],
+       [
+        "2027-01-02T14:54:00.000Z",
+        -0.204
+       ],
+       [
+        "2027-01-02T15:00:00.000Z",
+        -0.214
+       ],
+       [
+        "2027-01-02T15:06:00.000Z",
+        -0.221
+       ],
+       [
+        "2027-01-02T15:12:00.000Z",
+        -0.225
+       ],
+       [
+        "2027-01-02T15:18:00.000Z",
+        -0.226
+       ],
+       [
+        "2027-01-02T15:24:00.000Z",
+        -0.222
+       ],
+       [
+        "2027-01-02T15:30:00.000Z",
+        -0.215
+       ],
+       [
+        "2027-01-02T15:36:00.000Z",
+        -0.203
+       ],
+       [
+        "2027-01-02T15:42:00.000Z",
+        -0.187
+       ],
+       [
+        "2027-01-02T15:48:00.000Z",
+        -0.167
+       ],
+       [
+        "2027-01-02T15:54:00.000Z",
+        -0.142
+       ],
+       [
+        "2027-01-02T16:00:00.000Z",
+        -0.113
+       ],
+       [
+        "2027-01-02T16:06:00.000Z",
+        -0.079
+       ],
+       [
+        "2027-01-02T16:12:00.000Z",
+        -0.04
+       ],
+       [
+        "2027-01-02T16:18:00.000Z",
+        0.002
+       ],
+       [
+        "2027-01-02T16:24:00.000Z",
+        0.049
+       ],
+       [
+        "2027-01-02T16:30:00.000Z",
+        0.1
+       ],
+       [
+        "2027-01-02T16:36:00.000Z",
+        0.154
+       ],
+       [
+        "2027-01-02T16:42:00.000Z",
+        0.212
+       ],
+       [
+        "2027-01-02T16:48:00.000Z",
+        0.273
+       ],
+       [
+        "2027-01-02T16:54:00.000Z",
+        0.337
+       ],
+       [
+        "2027-01-02T17:00:00.000Z",
+        0.403
+       ],
+       [
+        "2027-01-02T17:06:00.000Z",
+        0.471
+       ],
+       [
+        "2027-01-02T17:12:00.000Z",
+        0.541
+       ],
+       [
+        "2027-01-02T17:18:00.000Z",
+        0.612
+       ],
+       [
+        "2027-01-02T17:24:00.000Z",
+        0.684
+       ],
+       [
+        "2027-01-02T17:30:00.000Z",
+        0.757
+       ],
+       [
+        "2027-01-02T17:36:00.000Z",
+        0.83
+       ],
+       [
+        "2027-01-02T17:42:00.000Z",
+        0.903
+       ],
+       [
+        "2027-01-02T17:48:00.000Z",
+        0.975
+       ],
+       [
+        "2027-01-02T17:54:00.000Z",
+        1.047
+       ],
+       [
+        "2027-01-02T18:00:00.000Z",
+        1.118
+       ],
+       [
+        "2027-01-02T18:06:00.000Z",
+        1.189
+       ],
+       [
+        "2027-01-02T18:12:00.000Z",
+        1.258
+       ],
+       [
+        "2027-01-02T18:18:00.000Z",
+        1.325
+       ],
+       [
+        "2027-01-02T18:24:00.000Z",
+        1.392
+       ],
+       [
+        "2027-01-02T18:30:00.000Z",
+        1.457
+       ],
+       [
+        "2027-01-02T18:36:00.000Z",
+        1.52
+       ],
+       [
+        "2027-01-02T18:42:00.000Z",
+        1.581
+       ],
+       [
+        "2027-01-02T18:48:00.000Z",
+        1.641
+       ],
+       [
+        "2027-01-02T18:54:00.000Z",
+        1.699
+       ],
+       [
+        "2027-01-02T19:00:00.000Z",
+        1.756
+       ],
+       [
+        "2027-01-02T19:06:00.000Z",
+        1.81
+       ],
+       [
+        "2027-01-02T19:12:00.000Z",
+        1.863
+       ],
+       [
+        "2027-01-02T19:18:00.000Z",
+        1.914
+       ],
+       [
+        "2027-01-02T19:24:00.000Z",
+        1.962
+       ],
+       [
+        "2027-01-02T19:30:00.000Z",
+        2.009
+       ],
+       [
+        "2027-01-02T19:36:00.000Z",
+        2.054
+       ],
+       [
+        "2027-01-02T19:42:00.000Z",
+        2.096
+       ],
+       [
+        "2027-01-02T19:48:00.000Z",
+        2.136
+       ],
+       [
+        "2027-01-02T19:54:00.000Z",
+        2.174
+       ],
+       [
+        "2027-01-02T20:00:00.000Z",
+        2.209
+       ],
+       [
+        "2027-01-02T20:06:00.000Z",
+        2.241
+       ],
+       [
+        "2027-01-02T20:12:00.000Z",
+        2.271
+       ],
+       [
+        "2027-01-02T20:18:00.000Z",
+        2.297
+       ],
+       [
+        "2027-01-02T20:24:00.000Z",
+        2.321
+       ],
+       [
+        "2027-01-02T20:30:00.000Z",
+        2.341
+       ],
+       [
+        "2027-01-02T20:36:00.000Z",
+        2.359
+       ],
+       [
+        "2027-01-02T20:42:00.000Z",
+        2.372
+       ],
+       [
+        "2027-01-02T20:48:00.000Z",
+        2.383
+       ],
+       [
+        "2027-01-02T20:54:00.000Z",
+        2.39
+       ],
+       [
+        "2027-01-02T21:00:00.000Z",
+        2.393
+       ],
+       [
+        "2027-01-02T21:06:00.000Z",
+        2.393
+       ],
+       [
+        "2027-01-02T21:12:00.000Z",
+        2.389
+       ],
+       [
+        "2027-01-02T21:18:00.000Z",
+        2.382
+       ],
+       [
+        "2027-01-02T21:24:00.000Z",
+        2.372
+       ],
+       [
+        "2027-01-02T21:30:00.000Z",
+        2.358
+       ],
+       [
+        "2027-01-02T21:36:00.000Z",
+        2.341
+       ],
+       [
+        "2027-01-02T21:42:00.000Z",
+        2.32
+       ],
+       [
+        "2027-01-02T21:48:00.000Z",
+        2.297
+       ],
+       [
+        "2027-01-02T21:54:00.000Z",
+        2.271
+       ],
+       [
+        "2027-01-02T22:00:00.000Z",
+        2.243
+       ],
+       [
+        "2027-01-02T22:06:00.000Z",
+        2.212
+       ],
+       [
+        "2027-01-02T22:12:00.000Z",
+        2.179
+       ],
+       [
+        "2027-01-02T22:18:00.000Z",
+        2.143
+       ],
+       [
+        "2027-01-02T22:24:00.000Z",
+        2.106
+       ],
+       [
+        "2027-01-02T22:30:00.000Z",
+        2.067
+       ],
+       [
+        "2027-01-02T22:36:00.000Z",
+        2.026
+       ],
+       [
+        "2027-01-02T22:42:00.000Z",
+        1.984
+       ],
+       [
+        "2027-01-02T22:48:00.000Z",
+        1.941
+       ],
+       [
+        "2027-01-02T22:54:00.000Z",
+        1.897
+       ],
+       [
+        "2027-01-02T23:00:00.000Z",
+        1.851
+       ],
+       [
+        "2027-01-02T23:06:00.000Z",
+        1.805
+       ],
+       [
+        "2027-01-02T23:12:00.000Z",
+        1.758
+       ],
+       [
+        "2027-01-02T23:18:00.000Z",
+        1.711
+       ],
+       [
+        "2027-01-02T23:24:00.000Z",
+        1.663
+       ],
+       [
+        "2027-01-02T23:30:00.000Z",
+        1.615
+       ],
+       [
+        "2027-01-02T23:36:00.000Z",
+        1.567
+       ],
+       [
+        "2027-01-02T23:42:00.000Z",
+        1.518
+       ],
+       [
+        "2027-01-02T23:48:00.000Z",
+        1.469
+       ],
+       [
+        "2027-01-02T23:54:00.000Z",
+        1.421
+       ],
+       [
+        "2027-01-03T00:00:00.000Z",
+        1.372
+       ],
+       [
+        "2027-01-03T00:06:00.000Z",
+        1.323
+       ],
+       [
+        "2027-01-03T00:12:00.000Z",
+        1.275
+       ],
+       [
+        "2027-01-03T00:18:00.000Z",
+        1.227
+       ],
+       [
+        "2027-01-03T00:24:00.000Z",
+        1.179
+       ],
+       [
+        "2027-01-03T00:30:00.000Z",
+        1.132
+       ],
+       [
+        "2027-01-03T00:36:00.000Z",
+        1.085
+       ],
+       [
+        "2027-01-03T00:42:00.000Z",
+        1.038
+       ],
+       [
+        "2027-01-03T00:48:00.000Z",
+        0.992
+       ],
+       [
+        "2027-01-03T00:54:00.000Z",
+        0.946
+       ],
+       [
+        "2027-01-03T01:00:00.000Z",
+        0.9
+       ],
+       [
+        "2027-01-03T01:06:00.000Z",
+        0.855
+       ],
+       [
+        "2027-01-03T01:12:00.000Z",
+        0.81
+       ],
+       [
+        "2027-01-03T01:18:00.000Z",
+        0.766
+       ],
+       [
+        "2027-01-03T01:24:00.000Z",
+        0.722
+       ],
+       [
+        "2027-01-03T01:30:00.000Z",
+        0.678
+       ],
+       [
+        "2027-01-03T01:36:00.000Z",
+        0.635
+       ],
+       [
+        "2027-01-03T01:42:00.000Z",
+        0.591
+       ],
+       [
+        "2027-01-03T01:48:00.000Z",
+        0.548
+       ],
+       [
+        "2027-01-03T01:54:00.000Z",
+        0.505
+       ],
+       [
+        "2027-01-03T02:00:00.000Z",
+        0.463
+       ],
+       [
+        "2027-01-03T02:06:00.000Z",
+        0.42
+       ],
+       [
+        "2027-01-03T02:12:00.000Z",
+        0.378
+       ],
+       [
+        "2027-01-03T02:18:00.000Z",
+        0.336
+       ],
+       [
+        "2027-01-03T02:24:00.000Z",
+        0.294
+       ],
+       [
+        "2027-01-03T02:30:00.000Z",
+        0.252
+       ],
+       [
+        "2027-01-03T02:36:00.000Z",
+        0.211
+       ],
+       [
+        "2027-01-03T02:42:00.000Z",
+        0.171
+       ],
+       [
+        "2027-01-03T02:48:00.000Z",
+        0.132
+       ],
+       [
+        "2027-01-03T02:54:00.000Z",
+        0.094
+       ],
+       [
+        "2027-01-03T03:00:00.000Z",
+        0.057
+       ],
+       [
+        "2027-01-03T03:06:00.000Z",
+        0.021
+       ],
+       [
+        "2027-01-03T03:12:00.000Z",
+        -0.013
+       ],
+       [
+        "2027-01-03T03:18:00.000Z",
+        -0.044
+       ],
+       [
+        "2027-01-03T03:24:00.000Z",
+        -0.074
+       ],
+       [
+        "2027-01-03T03:30:00.000Z",
+        -0.1
+       ],
+       [
+        "2027-01-03T03:36:00.000Z",
+        -0.124
+       ],
+       [
+        "2027-01-03T03:42:00.000Z",
+        -0.144
+       ],
+       [
+        "2027-01-03T03:48:00.000Z",
+        -0.161
+       ],
+       [
+        "2027-01-03T03:54:00.000Z",
+        -0.175
+       ],
+       [
+        "2027-01-03T04:00:00.000Z",
+        -0.184
+       ],
+       [
+        "2027-01-03T04:06:00.000Z",
+        -0.189
+       ],
+       [
+        "2027-01-03T04:12:00.000Z",
+        -0.19
+       ],
+       [
+        "2027-01-03T04:18:00.000Z",
+        -0.186
+       ],
+       [
+        "2027-01-03T04:24:00.000Z",
+        -0.178
+       ],
+       [
+        "2027-01-03T04:30:00.000Z",
+        -0.166
+       ],
+       [
+        "2027-01-03T04:36:00.000Z",
+        -0.148
+       ],
+       [
+        "2027-01-03T04:42:00.000Z",
+        -0.127
+       ],
+       [
+        "2027-01-03T04:48:00.000Z",
+        -0.101
+       ],
+       [
+        "2027-01-03T04:54:00.000Z",
+        -0.07
+       ]
+      ],
+      "vs_prediction": {
+       "diff": 1.0020000000000002,
+       "at": "2027-01-02T09:24:00.000Z"
+      }
+     }
+    },
+    {
+     "id": "8635027",
+     "name": "Dahlgren",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8635027",
+     "lat": 38.3198,
+     "lon": -77.0366,
+     "readings": {
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 44.8,
+       "unit": "°F",
+       "flagged": false,
+       "week_ago": {
+        "value": 48.4,
+        "at": "2026-12-26T09:00:00.000Z"
+       },
+       "month_ago": {
+        "value": 50.7,
+        "at": "2026-12-03T09:00:00.000Z"
+       }
+      },
+      "air_pressure": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 1014.8,
+       "unit": "mb",
+       "flagged": false
+      },
+      "water_level": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 0.843,
+       "unit": "ft",
+       "flagged": false
+      }
+     },
+     "tide": {
+      "ok": true,
+      "next": {
+       "at": "2027-01-02T09:33:00.000Z",
+       "ft": -0.145,
+       "type": "low"
+      },
+      "events": [
+       {
+        "at": "2027-01-02T09:33:00.000Z",
+        "ft": -0.145,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-02T15:50:00.000Z",
+        "ft": 1.41,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-02T22:30:00.000Z",
+        "ft": 0.011,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-03T04:13:00.000Z",
+        "ft": 1.145,
+        "type": "high"
+       }
+      ],
+      "curve": [
+       [
+        "2027-01-02T05:00:00.000Z",
+        0.917
+       ],
+       [
+        "2027-01-02T05:06:00.000Z",
+        0.889
+       ],
+       [
+        "2027-01-02T05:12:00.000Z",
+        0.86
+       ],
+       [
+        "2027-01-02T05:18:00.000Z",
+        0.83
+       ],
+       [
+        "2027-01-02T05:24:00.000Z",
+        0.8
+       ],
+       [
+        "2027-01-02T05:30:00.000Z",
+        0.768
+       ],
+       [
+        "2027-01-02T05:36:00.000Z",
+        0.736
+       ],
+       [
+        "2027-01-02T05:42:00.000Z",
+        0.704
+       ],
+       [
+        "2027-01-02T05:48:00.000Z",
+        0.671
+       ],
+       [
+        "2027-01-02T05:54:00.000Z",
+        0.639
+       ],
+       [
+        "2027-01-02T06:00:00.000Z",
+        0.606
+       ],
+       [
+        "2027-01-02T06:06:00.000Z",
+        0.572
+       ],
+       [
+        "2027-01-02T06:12:00.000Z",
+        0.54
+       ],
+       [
+        "2027-01-02T06:18:00.000Z",
+        0.507
+       ],
+       [
+        "2027-01-02T06:24:00.000Z",
+        0.474
+       ],
+       [
+        "2027-01-02T06:30:00.000Z",
+        0.442
+       ],
+       [
+        "2027-01-02T06:36:00.000Z",
+        0.41
+       ],
+       [
+        "2027-01-02T06:42:00.000Z",
+        0.379
+       ],
+       [
+        "2027-01-02T06:48:00.000Z",
+        0.348
+       ],
+       [
+        "2027-01-02T06:54:00.000Z",
+        0.318
+       ],
+       [
+        "2027-01-02T07:00:00.000Z",
+        0.288
+       ],
+       [
+        "2027-01-02T07:06:00.000Z",
+        0.259
+       ],
+       [
+        "2027-01-02T07:12:00.000Z",
+        0.231
+       ],
+       [
+        "2027-01-02T07:18:00.000Z",
+        0.204
+       ],
+       [
+        "2027-01-02T07:24:00.000Z",
+        0.177
+       ],
+       [
+        "2027-01-02T07:30:00.000Z",
+        0.151
+       ],
+       [
+        "2027-01-02T07:36:00.000Z",
+        0.126
+       ],
+       [
+        "2027-01-02T07:42:00.000Z",
+        0.102
+       ],
+       [
+        "2027-01-02T07:48:00.000Z",
+        0.079
+       ],
+       [
+        "2027-01-02T07:54:00.000Z",
+        0.056
+       ],
+       [
+        "2027-01-02T08:00:00.000Z",
+        0.035
+       ],
+       [
+        "2027-01-02T08:06:00.000Z",
+        0.014
+       ],
+       [
+        "2027-01-02T08:12:00.000Z",
+        -0.005
+       ],
+       [
+        "2027-01-02T08:18:00.000Z",
+        -0.023
+       ],
+       [
+        "2027-01-02T08:24:00.000Z",
+        -0.041
+       ],
+       [
+        "2027-01-02T08:30:00.000Z",
+        -0.057
+       ],
+       [
+        "2027-01-02T08:36:00.000Z",
+        -0.072
+       ],
+       [
+        "2027-01-02T08:42:00.000Z",
+        -0.086
+       ],
+       [
+        "2027-01-02T08:48:00.000Z",
+        -0.098
+       ],
+       [
+        "2027-01-02T08:54:00.000Z",
+        -0.109
+       ],
+       [
+        "2027-01-02T09:00:00.000Z",
+        -0.119
+       ],
+       [
+        "2027-01-02T09:06:00.000Z",
+        -0.127
+       ],
+       [
+        "2027-01-02T09:12:00.000Z",
+        -0.134
+       ],
+       [
+        "2027-01-02T09:18:00.000Z",
+        -0.139
+       ],
+       [
+        "2027-01-02T09:24:00.000Z",
+        -0.143
+       ],
+       [
+        "2027-01-02T09:30:00.000Z",
+        -0.145
+       ],
+       [
+        "2027-01-02T09:36:00.000Z",
+        -0.145
+       ],
+       [
+        "2027-01-02T09:42:00.000Z",
+        -0.143
+       ],
+       [
+        "2027-01-02T09:48:00.000Z",
+        -0.139
+       ],
+       [
+        "2027-01-02T09:54:00.000Z",
+        -0.134
+       ],
+       [
+        "2027-01-02T10:00:00.000Z",
+        -0.126
+       ],
+       [
+        "2027-01-02T10:06:00.000Z",
+        -0.117
+       ],
+       [
+        "2027-01-02T10:12:00.000Z",
+        -0.105
+       ],
+       [
+        "2027-01-02T10:18:00.000Z",
+        -0.092
+       ],
+       [
+        "2027-01-02T10:24:00.000Z",
+        -0.076
+       ],
+       [
+        "2027-01-02T10:30:00.000Z",
+        -0.058
+       ],
+       [
+        "2027-01-02T10:36:00.000Z",
+        -0.039
+       ],
+       [
+        "2027-01-02T10:42:00.000Z",
+        -0.017
+       ],
+       [
+        "2027-01-02T10:48:00.000Z",
+        0.007
+       ],
+       [
+        "2027-01-02T10:54:00.000Z",
+        0.032
+       ],
+       [
+        "2027-01-02T11:00:00.000Z",
+        0.059
+       ],
+       [
+        "2027-01-02T11:06:00.000Z",
+        0.088
+       ],
+       [
+        "2027-01-02T11:12:00.000Z",
+        0.119
+       ],
+       [
+        "2027-01-02T11:18:00.000Z",
+        0.151
+       ],
+       [
+        "2027-01-02T11:24:00.000Z",
+        0.185
+       ],
+       [
+        "2027-01-02T11:30:00.000Z",
+        0.219
+       ],
+       [
+        "2027-01-02T11:36:00.000Z",
+        0.255
+       ],
+       [
+        "2027-01-02T11:42:00.000Z",
+        0.292
+       ],
+       [
+        "2027-01-02T11:48:00.000Z",
+        0.33
+       ],
+       [
+        "2027-01-02T11:54:00.000Z",
+        0.369
+       ],
+       [
+        "2027-01-02T12:00:00.000Z",
+        0.408
+       ],
+       [
+        "2027-01-02T12:06:00.000Z",
+        0.448
+       ],
+       [
+        "2027-01-02T12:12:00.000Z",
+        0.488
+       ],
+       [
+        "2027-01-02T12:18:00.000Z",
+        0.529
+       ],
+       [
+        "2027-01-02T12:24:00.000Z",
+        0.569
+       ],
+       [
+        "2027-01-02T12:30:00.000Z",
+        0.609
+       ],
+       [
+        "2027-01-02T12:36:00.000Z",
+        0.65
+       ],
+       [
+        "2027-01-02T12:42:00.000Z",
+        0.69
+       ],
+       [
+        "2027-01-02T12:48:00.000Z",
+        0.729
+       ],
+       [
+        "2027-01-02T12:54:00.000Z",
+        0.768
+       ],
+       [
+        "2027-01-02T13:00:00.000Z",
+        0.807
+       ],
+       [
+        "2027-01-02T13:06:00.000Z",
+        0.844
+       ],
+       [
+        "2027-01-02T13:12:00.000Z",
+        0.881
+       ],
+       [
+        "2027-01-02T13:18:00.000Z",
+        0.917
+       ],
+       [
+        "2027-01-02T13:24:00.000Z",
+        0.952
+       ],
+       [
+        "2027-01-02T13:30:00.000Z",
+        0.987
+       ],
+       [
+        "2027-01-02T13:36:00.000Z",
+        1.02
+       ],
+       [
+        "2027-01-02T13:42:00.000Z",
+        1.052
+       ],
+       [
+        "2027-01-02T13:48:00.000Z",
+        1.082
+       ],
+       [
+        "2027-01-02T13:54:00.000Z",
+        1.112
+       ],
+       [
+        "2027-01-02T14:00:00.000Z",
+        1.141
+       ],
+       [
+        "2027-01-02T14:06:00.000Z",
+        1.168
+       ],
+       [
+        "2027-01-02T14:12:00.000Z",
+        1.194
+       ],
+       [
+        "2027-01-02T14:18:00.000Z",
+        1.218
+       ],
+       [
+        "2027-01-02T14:24:00.000Z",
+        1.242
+       ],
+       [
+        "2027-01-02T14:30:00.000Z",
+        1.263
+       ],
+       [
+        "2027-01-02T14:36:00.000Z",
+        1.284
+       ],
+       [
+        "2027-01-02T14:42:00.000Z",
+        1.303
+       ],
+       [
+        "2027-01-02T14:48:00.000Z",
+        1.321
+       ],
+       [
+        "2027-01-02T14:54:00.000Z",
+        1.337
+       ],
+       [
+        "2027-01-02T15:00:00.000Z",
+        1.351
+       ],
+       [
+        "2027-01-02T15:06:00.000Z",
+        1.364
+       ],
+       [
+        "2027-01-02T15:12:00.000Z",
+        1.376
+       ],
+       [
+        "2027-01-02T15:18:00.000Z",
+        1.386
+       ],
+       [
+        "2027-01-02T15:24:00.000Z",
+        1.394
+       ],
+       [
+        "2027-01-02T15:30:00.000Z",
+        1.4
+       ],
+       [
+        "2027-01-02T15:36:00.000Z",
+        1.405
+       ],
+       [
+        "2027-01-02T15:42:00.000Z",
+        1.408
+       ],
+       [
+        "2027-01-02T15:48:00.000Z",
+        1.41
+       ],
+       [
+        "2027-01-02T15:54:00.000Z",
+        1.409
+       ],
+       [
+        "2027-01-02T16:00:00.000Z",
+        1.407
+       ],
+       [
+        "2027-01-02T16:06:00.000Z",
+        1.403
+       ],
+       [
+        "2027-01-02T16:12:00.000Z",
+        1.398
+       ],
+       [
+        "2027-01-02T16:18:00.000Z",
+        1.39
+       ],
+       [
+        "2027-01-02T16:24:00.000Z",
+        1.381
+       ],
+       [
+        "2027-01-02T16:30:00.000Z",
+        1.37
+       ],
+       [
+        "2027-01-02T16:36:00.000Z",
+        1.357
+       ],
+       [
+        "2027-01-02T16:42:00.000Z",
+        1.342
+       ],
+       [
+        "2027-01-02T16:48:00.000Z",
+        1.326
+       ],
+       [
+        "2027-01-02T16:54:00.000Z",
+        1.308
+       ],
+       [
+        "2027-01-02T17:00:00.000Z",
+        1.289
+       ],
+       [
+        "2027-01-02T17:06:00.000Z",
+        1.268
+       ],
+       [
+        "2027-01-02T17:12:00.000Z",
+        1.245
+       ],
+       [
+        "2027-01-02T17:18:00.000Z",
+        1.222
+       ],
+       [
+        "2027-01-02T17:24:00.000Z",
+        1.197
+       ],
+       [
+        "2027-01-02T17:30:00.000Z",
+        1.171
+       ],
+       [
+        "2027-01-02T17:36:00.000Z",
+        1.143
+       ],
+       [
+        "2027-01-02T17:42:00.000Z",
+        1.115
+       ],
+       [
+        "2027-01-02T17:48:00.000Z",
+        1.086
+       ],
+       [
+        "2027-01-02T17:54:00.000Z",
+        1.057
+       ],
+       [
+        "2027-01-02T18:00:00.000Z",
+        1.026
+       ],
+       [
+        "2027-01-02T18:06:00.000Z",
+        0.995
+       ],
+       [
+        "2027-01-02T18:12:00.000Z",
+        0.964
+       ],
+       [
+        "2027-01-02T18:18:00.000Z",
+        0.932
+       ],
+       [
+        "2027-01-02T18:24:00.000Z",
+        0.9
+       ],
+       [
+        "2027-01-02T18:30:00.000Z",
+        0.868
+       ],
+       [
+        "2027-01-02T18:36:00.000Z",
+        0.836
+       ],
+       [
+        "2027-01-02T18:42:00.000Z",
+        0.803
+       ],
+       [
+        "2027-01-02T18:48:00.000Z",
+        0.771
+       ],
+       [
+        "2027-01-02T18:54:00.000Z",
+        0.739
+       ],
+       [
+        "2027-01-02T19:00:00.000Z",
+        0.708
+       ],
+       [
+        "2027-01-02T19:06:00.000Z",
+        0.676
+       ],
+       [
+        "2027-01-02T19:12:00.000Z",
+        0.645
+       ],
+       [
+        "2027-01-02T19:18:00.000Z",
+        0.615
+       ],
+       [
+        "2027-01-02T19:24:00.000Z",
+        0.584
+       ],
+       [
+        "2027-01-02T19:30:00.000Z",
+        0.555
+       ],
+       [
+        "2027-01-02T19:36:00.000Z",
+        0.525
+       ],
+       [
+        "2027-01-02T19:42:00.000Z",
+        0.497
+       ],
+       [
+        "2027-01-02T19:48:00.000Z",
+        0.468
+       ],
+       [
+        "2027-01-02T19:54:00.000Z",
+        0.441
+       ],
+       [
+        "2027-01-02T20:00:00.000Z",
+        0.414
+       ],
+       [
+        "2027-01-02T20:06:00.000Z",
+        0.387
+       ],
+       [
+        "2027-01-02T20:12:00.000Z",
+        0.361
+       ],
+       [
+        "2027-01-02T20:18:00.000Z",
+        0.336
+       ],
+       [
+        "2027-01-02T20:24:00.000Z",
+        0.311
+       ],
+       [
+        "2027-01-02T20:30:00.000Z",
+        0.287
+       ],
+       [
+        "2027-01-02T20:36:00.000Z",
+        0.264
+       ],
+       [
+        "2027-01-02T20:42:00.000Z",
+        0.241
+       ],
+       [
+        "2027-01-02T20:48:00.000Z",
+        0.219
+       ],
+       [
+        "2027-01-02T20:54:00.000Z",
+        0.198
+       ],
+       [
+        "2027-01-02T21:00:00.000Z",
+        0.178
+       ],
+       [
+        "2027-01-02T21:06:00.000Z",
+        0.158
+       ],
+       [
+        "2027-01-02T21:12:00.000Z",
+        0.14
+       ],
+       [
+        "2027-01-02T21:18:00.000Z",
+        0.122
+       ],
+       [
+        "2027-01-02T21:24:00.000Z",
+        0.105
+       ],
+       [
+        "2027-01-02T21:30:00.000Z",
+        0.09
+       ],
+       [
+        "2027-01-02T21:36:00.000Z",
+        0.076
+       ],
+       [
+        "2027-01-02T21:42:00.000Z",
+        0.063
+       ],
+       [
+        "2027-01-02T21:48:00.000Z",
+        0.051
+       ],
+       [
+        "2027-01-02T21:54:00.000Z",
+        0.04
+       ],
+       [
+        "2027-01-02T22:00:00.000Z",
+        0.031
+       ],
+       [
+        "2027-01-02T22:06:00.000Z",
+        0.024
+       ],
+       [
+        "2027-01-02T22:12:00.000Z",
+        0.018
+       ],
+       [
+        "2027-01-02T22:18:00.000Z",
+        0.014
+       ],
+       [
+        "2027-01-02T22:24:00.000Z",
+        0.012
+       ],
+       [
+        "2027-01-02T22:30:00.000Z",
+        0.011
+       ],
+       [
+        "2027-01-02T22:36:00.000Z",
+        0.012
+       ],
+       [
+        "2027-01-02T22:42:00.000Z",
+        0.015
+       ],
+       [
+        "2027-01-02T22:48:00.000Z",
+        0.019
+       ],
+       [
+        "2027-01-02T22:54:00.000Z",
+        0.026
+       ],
+       [
+        "2027-01-02T23:00:00.000Z",
+        0.034
+       ],
+       [
+        "2027-01-02T23:06:00.000Z",
+        0.045
+       ],
+       [
+        "2027-01-02T23:12:00.000Z",
+        0.057
+       ],
+       [
+        "2027-01-02T23:18:00.000Z",
+        0.071
+       ],
+       [
+        "2027-01-02T23:24:00.000Z",
+        0.086
+       ],
+       [
+        "2027-01-02T23:30:00.000Z",
+        0.104
+       ],
+       [
+        "2027-01-02T23:36:00.000Z",
+        0.123
+       ],
+       [
+        "2027-01-02T23:42:00.000Z",
+        0.143
+       ],
+       [
+        "2027-01-02T23:48:00.000Z",
+        0.165
+       ],
+       [
+        "2027-01-02T23:54:00.000Z",
+        0.189
+       ],
+       [
+        "2027-01-03T00:00:00.000Z",
+        0.213
+       ],
+       [
+        "2027-01-03T00:06:00.000Z",
+        0.239
+       ],
+       [
+        "2027-01-03T00:12:00.000Z",
+        0.266
+       ],
+       [
+        "2027-01-03T00:18:00.000Z",
+        0.294
+       ],
+       [
+        "2027-01-03T00:24:00.000Z",
+        0.323
+       ],
+       [
+        "2027-01-03T00:30:00.000Z",
+        0.352
+       ],
+       [
+        "2027-01-03T00:36:00.000Z",
+        0.382
+       ],
+       [
+        "2027-01-03T00:42:00.000Z",
+        0.413
+       ],
+       [
+        "2027-01-03T00:48:00.000Z",
+        0.444
+       ],
+       [
+        "2027-01-03T00:54:00.000Z",
+        0.475
+       ],
+       [
+        "2027-01-03T01:00:00.000Z",
+        0.506
+       ],
+       [
+        "2027-01-03T01:06:00.000Z",
+        0.537
+       ],
+       [
+        "2027-01-03T01:12:00.000Z",
+        0.569
+       ],
+       [
+        "2027-01-03T01:18:00.000Z",
+        0.6
+       ],
+       [
+        "2027-01-03T01:24:00.000Z",
+        0.63
+       ],
+       [
+        "2027-01-03T01:30:00.000Z",
+        0.661
+       ],
+       [
+        "2027-01-03T01:36:00.000Z",
+        0.691
+       ],
+       [
+        "2027-01-03T01:42:00.000Z",
+        0.72
+       ],
+       [
+        "2027-01-03T01:48:00.000Z",
+        0.749
+       ],
+       [
+        "2027-01-03T01:54:00.000Z",
+        0.777
+       ],
+       [
+        "2027-01-03T02:00:00.000Z",
+        0.805
+       ],
+       [
+        "2027-01-03T02:06:00.000Z",
+        0.832
+       ],
+       [
+        "2027-01-03T02:12:00.000Z",
+        0.858
+       ],
+       [
+        "2027-01-03T02:18:00.000Z",
+        0.883
+       ],
+       [
+        "2027-01-03T02:24:00.000Z",
+        0.907
+       ],
+       [
+        "2027-01-03T02:30:00.000Z",
+        0.931
+       ],
+       [
+        "2027-01-03T02:36:00.000Z",
+        0.953
+       ],
+       [
+        "2027-01-03T02:42:00.000Z",
+        0.975
+       ],
+       [
+        "2027-01-03T02:48:00.000Z",
+        0.995
+       ],
+       [
+        "2027-01-03T02:54:00.000Z",
+        1.014
+       ],
+       [
+        "2027-01-03T03:00:00.000Z",
+        1.032
+       ],
+       [
+        "2027-01-03T03:06:00.000Z",
+        1.049
+       ],
+       [
+        "2027-01-03T03:12:00.000Z",
+        1.065
+       ],
+       [
+        "2027-01-03T03:18:00.000Z",
+        1.079
+       ],
+       [
+        "2027-01-03T03:24:00.000Z",
+        1.093
+       ],
+       [
+        "2027-01-03T03:30:00.000Z",
+        1.104
+       ],
+       [
+        "2027-01-03T03:36:00.000Z",
+        1.115
+       ],
+       [
+        "2027-01-03T03:42:00.000Z",
+        1.124
+       ],
+       [
+        "2027-01-03T03:48:00.000Z",
+        1.131
+       ],
+       [
+        "2027-01-03T03:54:00.000Z",
+        1.137
+       ],
+       [
+        "2027-01-03T04:00:00.000Z",
+        1.141
+       ],
+       [
+        "2027-01-03T04:06:00.000Z",
+        1.144
+       ],
+       [
+        "2027-01-03T04:12:00.000Z",
+        1.145
+       ],
+       [
+        "2027-01-03T04:18:00.000Z",
+        1.145
+       ],
+       [
+        "2027-01-03T04:24:00.000Z",
+        1.142
+       ],
+       [
+        "2027-01-03T04:30:00.000Z",
+        1.138
+       ],
+       [
+        "2027-01-03T04:36:00.000Z",
+        1.132
+       ],
+       [
+        "2027-01-03T04:42:00.000Z",
+        1.125
+       ],
+       [
+        "2027-01-03T04:48:00.000Z",
+        1.115
+       ],
+       [
+        "2027-01-03T04:54:00.000Z",
+        1.104
+       ]
+      ],
+      "vs_prediction": {
+       "diff": 0.988,
+       "at": "2027-01-02T09:30:00.000Z"
+      }
+     }
+    },
+    {
+     "id": "8635750",
+     "name": "Lewisetta",
+     "source": "coops",
+     "link": "https://tidesandcurrents.noaa.gov/stationhome.html?id=8635750",
+     "lat": 37.9961,
+     "lon": -76.4644,
+     "readings": {
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 45.3,
+       "unit": "°F",
+       "flagged": false,
+       "week_ago": {
+        "value": 48.9,
+        "at": "2026-12-26T09:00:00.000Z"
+       },
+       "month_ago": {
+        "value": 51.1,
+        "at": "2026-12-03T09:00:00.000Z"
+       }
+      },
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "speed": 1.75,
+       "gust": 2.33,
+       "dir": "ENE",
+       "deg": 69,
+       "unit": "kn",
+       "flagged": false
+      },
+      "air_pressure": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 1014.8,
+       "unit": "mb",
+       "flagged": false
+      },
+      "salinity": {
+       "ok": false,
+       "why": "NOAA: No data was found. This product may not be offered at this station at the requested time.",
+       "last_good": "2026-12-13T10:42:00.000Z",
+       "text": "not reporting since Sun 13 Dec, 5:42 am"
+      },
+      "water_level": {
+       "ok": true,
+       "at": "2027-01-02T09:30:00.000Z",
+       "value": 1.049,
+       "unit": "ft",
+       "flagged": false
+      }
+     },
+     "tide": {
+      "ok": true,
+      "next": {
+       "at": "2027-01-02T14:23:00.000Z",
+       "ft": 0.955,
+       "type": "high"
+      },
+      "events": [
+       {
+        "at": "2027-01-02T07:57:00.000Z",
+        "ft": -0.272,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-02T14:23:00.000Z",
+        "ft": 0.955,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-02T20:50:00.000Z",
+        "ft": -0.188,
+        "type": "low"
+       },
+       {
+        "at": "2027-01-03T02:45:00.000Z",
+        "ft": 0.726,
+        "type": "high"
+       },
+       {
+        "at": "2027-01-03T08:51:00.000Z",
+        "ft": -0.261,
+        "type": "low"
+       }
+      ],
+      "curve": [
+       [
+        "2027-01-02T05:00:00.000Z",
+        0.2
+       ],
+       [
+        "2027-01-02T05:06:00.000Z",
+        0.176
+       ],
+       [
+        "2027-01-02T05:12:00.000Z",
+        0.152
+       ],
+       [
+        "2027-01-02T05:18:00.000Z",
+        0.128
+       ],
+       [
+        "2027-01-02T05:24:00.000Z",
+        0.105
+       ],
+       [
+        "2027-01-02T05:30:00.000Z",
+        0.082
+       ],
+       [
+        "2027-01-02T05:36:00.000Z",
+        0.06
+       ],
+       [
+        "2027-01-02T05:42:00.000Z",
+        0.037
+       ],
+       [
+        "2027-01-02T05:48:00.000Z",
+        0.015
+       ],
+       [
+        "2027-01-02T05:54:00.000Z",
+        -0.006
+       ],
+       [
+        "2027-01-02T06:00:00.000Z",
+        -0.027
+       ],
+       [
+        "2027-01-02T06:06:00.000Z",
+        -0.048
+       ],
+       [
+        "2027-01-02T06:12:00.000Z",
+        -0.068
+       ],
+       [
+        "2027-01-02T06:18:00.000Z",
+        -0.088
+       ],
+       [
+        "2027-01-02T06:24:00.000Z",
+        -0.107
+       ],
+       [
+        "2027-01-02T06:30:00.000Z",
+        -0.125
+       ],
+       [
+        "2027-01-02T06:36:00.000Z",
+        -0.143
+       ],
+       [
+        "2027-01-02T06:42:00.000Z",
+        -0.16
+       ],
+       [
+        "2027-01-02T06:48:00.000Z",
+        -0.175
+       ],
+       [
+        "2027-01-02T06:54:00.000Z",
+        -0.19
+       ],
+       [
+        "2027-01-02T07:00:00.000Z",
+        -0.204
+       ],
+       [
+        "2027-01-02T07:06:00.000Z",
+        -0.217
+       ],
+       [
+        "2027-01-02T07:12:00.000Z",
+        -0.229
+       ],
+       [
+        "2027-01-02T07:18:00.000Z",
+        -0.239
+       ],
+       [
+        "2027-01-02T07:24:00.000Z",
+        -0.248
+       ],
+       [
+        "2027-01-02T07:30:00.000Z",
+        -0.256
+       ],
+       [
+        "2027-01-02T07:36:00.000Z",
+        -0.262
+       ],
+       [
+        "2027-01-02T07:42:00.000Z",
+        -0.267
+       ],
+       [
+        "2027-01-02T07:48:00.000Z",
+        -0.27
+       ],
+       [
+        "2027-01-02T07:54:00.000Z",
+        -0.272
+       ],
+       [
+        "2027-01-02T08:00:00.000Z",
+        -0.272
+       ],
+       [
+        "2027-01-02T08:06:00.000Z",
+        -0.27
+       ],
+       [
+        "2027-01-02T08:12:00.000Z",
+        -0.266
+       ],
+       [
+        "2027-01-02T08:18:00.000Z",
+        -0.261
+       ],
+       [
+        "2027-01-02T08:24:00.000Z",
+        -0.254
+       ],
+       [
+        "2027-01-02T08:30:00.000Z",
+        -0.245
+       ],
+       [
+        "2027-01-02T08:36:00.000Z",
+        -0.235
+       ],
+       [
+        "2027-01-02T08:42:00.000Z",
+        -0.223
+       ],
+       [
+        "2027-01-02T08:48:00.000Z",
+        -0.209
+       ],
+       [
+        "2027-01-02T08:54:00.000Z",
+        -0.194
+       ],
+       [
+        "2027-01-02T09:00:00.000Z",
+        -0.177
+       ],
+       [
+        "2027-01-02T09:06:00.000Z",
+        -0.159
+       ],
+       [
+        "2027-01-02T09:12:00.000Z",
+        -0.139
+       ],
+       [
+        "2027-01-02T09:18:00.000Z",
+        -0.118
+       ],
+       [
+        "2027-01-02T09:24:00.000Z",
+        -0.096
+       ],
+       [
+        "2027-01-02T09:30:00.000Z",
+        -0.073
+       ],
+       [
+        "2027-01-02T09:36:00.000Z",
+        -0.049
+       ],
+       [
+        "2027-01-02T09:42:00.000Z",
+        -0.024
+       ],
+       [
+        "2027-01-02T09:48:00.000Z",
+        0.002
+       ],
+       [
+        "2027-01-02T09:54:00.000Z",
+        0.029
+       ],
+       [
+        "2027-01-02T10:00:00.000Z",
+        0.056
+       ],
+       [
+        "2027-01-02T10:06:00.000Z",
+        0.084
+       ],
+       [
+        "2027-01-02T10:12:00.000Z",
+        0.112
+       ],
+       [
+        "2027-01-02T10:18:00.000Z",
+        0.14
+       ],
+       [
+        "2027-01-02T10:24:00.000Z",
+        0.169
+       ],
+       [
+        "2027-01-02T10:30:00.000Z",
+        0.198
+       ],
+       [
+        "2027-01-02T10:36:00.000Z",
+        0.227
+       ],
+       [
+        "2027-01-02T10:42:00.000Z",
+        0.255
+       ],
+       [
+        "2027-01-02T10:48:00.000Z",
+        0.284
+       ],
+       [
+        "2027-01-02T10:54:00.000Z",
+        0.313
+       ],
+       [
+        "2027-01-02T11:00:00.000Z",
+        0.341
+       ],
+       [
+        "2027-01-02T11:06:00.000Z",
+        0.37
+       ],
+       [
+        "2027-01-02T11:12:00.000Z",
+        0.397
+       ],
+       [
+        "2027-01-02T11:18:00.000Z",
+        0.425
+       ],
+       [
+        "2027-01-02T11:24:00.000Z",
+        0.452
+       ],
+       [
+        "2027-01-02T11:30:00.000Z",
+        0.479
+       ],
+       [
+        "2027-01-02T11:36:00.000Z",
+        0.506
+       ],
+       [
+        "2027-01-02T11:42:00.000Z",
+        0.532
+       ],
+       [
+        "2027-01-02T11:48:00.000Z",
+        0.558
+       ],
+       [
+        "2027-01-02T11:54:00.000Z",
+        0.583
+       ],
+       [
+        "2027-01-02T12:00:00.000Z",
+        0.608
+       ],
+       [
+        "2027-01-02T12:06:00.000Z",
+        0.632
+       ],
+       [
+        "2027-01-02T12:12:00.000Z",
+        0.655
+       ],
+       [
+        "2027-01-02T12:18:00.000Z",
+        0.679
+       ],
+       [
+        "2027-01-02T12:24:00.000Z",
+        0.701
+       ],
+       [
+        "2027-01-02T12:30:00.000Z",
+        0.723
+       ],
+       [
+        "2027-01-02T12:36:00.000Z",
+        0.744
+       ],
+       [
+        "2027-01-02T12:42:00.000Z",
+        0.765
+       ],
+       [
+        "2027-01-02T12:48:00.000Z",
+        0.785
+       ],
+       [
+        "2027-01-02T12:54:00.000Z",
+        0.804
+       ],
+       [
+        "2027-01-02T13:00:00.000Z",
+        0.822
+       ],
+       [
+        "2027-01-02T13:06:00.000Z",
+        0.839
+       ],
+       [
+        "2027-01-02T13:12:00.000Z",
+        0.855
+       ],
+       [
+        "2027-01-02T13:18:00.000Z",
+        0.87
+       ],
+       [
+        "2027-01-02T13:24:00.000Z",
+        0.885
+       ],
+       [
+        "2027-01-02T13:30:00.000Z",
+        0.898
+       ],
+       [
+        "2027-01-02T13:36:00.000Z",
+        0.909
+       ],
+       [
+        "2027-01-02T13:42:00.000Z",
+        0.92
+       ],
+       [
+        "2027-01-02T13:48:00.000Z",
+        0.929
+       ],
+       [
+        "2027-01-02T13:54:00.000Z",
+        0.937
+       ],
+       [
+        "2027-01-02T14:00:00.000Z",
+        0.944
+       ],
+       [
+        "2027-01-02T14:06:00.000Z",
+        0.949
+       ],
+       [
+        "2027-01-02T14:12:00.000Z",
+        0.952
+       ],
+       [
+        "2027-01-02T14:18:00.000Z",
+        0.954
+       ],
+       [
+        "2027-01-02T14:24:00.000Z",
+        0.955
+       ],
+       [
+        "2027-01-02T14:30:00.000Z",
+        0.954
+       ],
+       [
+        "2027-01-02T14:36:00.000Z",
+        0.951
+       ],
+       [
+        "2027-01-02T14:42:00.000Z",
+        0.947
+       ],
+       [
+        "2027-01-02T14:48:00.000Z",
+        0.942
+       ],
+       [
+        "2027-01-02T14:54:00.000Z",
+        0.935
+       ],
+       [
+        "2027-01-02T15:00:00.000Z",
+        0.926
+       ],
+       [
+        "2027-01-02T15:06:00.000Z",
+        0.916
+       ],
+       [
+        "2027-01-02T15:12:00.000Z",
+        0.904
+       ],
+       [
+        "2027-01-02T15:18:00.000Z",
+        0.892
+       ],
+       [
+        "2027-01-02T15:24:00.000Z",
+        0.878
+       ],
+       [
+        "2027-01-02T15:30:00.000Z",
+        0.862
+       ],
+       [
+        "2027-01-02T15:36:00.000Z",
+        0.846
+       ],
+       [
+        "2027-01-02T15:42:00.000Z",
+        0.828
+       ],
+       [
+        "2027-01-02T15:48:00.000Z",
+        0.81
+       ],
+       [
+        "2027-01-02T15:54:00.000Z",
+        0.79
+       ],
+       [
+        "2027-01-02T16:00:00.000Z",
+        0.77
+       ],
+       [
+        "2027-01-02T16:06:00.000Z",
+        0.749
+       ],
+       [
+        "2027-01-02T16:12:00.000Z",
+        0.727
+       ],
+       [
+        "2027-01-02T16:18:00.000Z",
+        0.705
+       ],
+       [
+        "2027-01-02T16:24:00.000Z",
+        0.682
+       ],
+       [
+        "2027-01-02T16:30:00.000Z",
+        0.658
+       ],
+       [
+        "2027-01-02T16:36:00.000Z",
+        0.635
+       ],
+       [
+        "2027-01-02T16:42:00.000Z",
+        0.61
+       ],
+       [
+        "2027-01-02T16:48:00.000Z",
+        0.586
+       ],
+       [
+        "2027-01-02T16:54:00.000Z",
+        0.561
+       ],
+       [
+        "2027-01-02T17:00:00.000Z",
+        0.537
+       ],
+       [
+        "2027-01-02T17:06:00.000Z",
+        0.512
+       ],
+       [
+        "2027-01-02T17:12:00.000Z",
+        0.487
+       ],
+       [
+        "2027-01-02T17:18:00.000Z",
+        0.461
+       ],
+       [
+        "2027-01-02T17:24:00.000Z",
+        0.436
+       ],
+       [
+        "2027-01-02T17:30:00.000Z",
+        0.411
+       ],
+       [
+        "2027-01-02T17:36:00.000Z",
+        0.386
+       ],
+       [
+        "2027-01-02T17:42:00.000Z",
+        0.361
+       ],
+       [
+        "2027-01-02T17:48:00.000Z",
+        0.335
+       ],
+       [
+        "2027-01-02T17:54:00.000Z",
+        0.31
+       ],
+       [
+        "2027-01-02T18:00:00.000Z",
+        0.285
+       ],
+       [
+        "2027-01-02T18:06:00.000Z",
+        0.261
+       ],
+       [
+        "2027-01-02T18:12:00.000Z",
+        0.236
+       ],
+       [
+        "2027-01-02T18:18:00.000Z",
+        0.211
+       ],
+       [
+        "2027-01-02T18:24:00.000Z",
+        0.187
+       ],
+       [
+        "2027-01-02T18:30:00.000Z",
+        0.163
+       ],
+       [
+        "2027-01-02T18:36:00.000Z",
+        0.139
+       ],
+       [
+        "2027-01-02T18:42:00.000Z",
+        0.115
+       ],
+       [
+        "2027-01-02T18:48:00.000Z",
+        0.092
+       ],
+       [
+        "2027-01-02T18:54:00.000Z",
+        0.069
+       ],
+       [
+        "2027-01-02T19:00:00.000Z",
+        0.047
+       ],
+       [
+        "2027-01-02T19:06:00.000Z",
+        0.025
+       ],
+       [
+        "2027-01-02T19:12:00.000Z",
+        0.004
+       ],
+       [
+        "2027-01-02T19:18:00.000Z",
+        -0.016
+       ],
+       [
+        "2027-01-02T19:24:00.000Z",
+        -0.036
+       ],
+       [
+        "2027-01-02T19:30:00.000Z",
+        -0.055
+       ],
+       [
+        "2027-01-02T19:36:00.000Z",
+        -0.073
+       ],
+       [
+        "2027-01-02T19:42:00.000Z",
+        -0.089
+       ],
+       [
+        "2027-01-02T19:48:00.000Z",
+        -0.105
+       ],
+       [
+        "2027-01-02T19:54:00.000Z",
+        -0.12
+       ],
+       [
+        "2027-01-02T20:00:00.000Z",
+        -0.133
+       ],
+       [
+        "2027-01-02T20:06:00.000Z",
+        -0.145
+       ],
+       [
+        "2027-01-02T20:12:00.000Z",
+        -0.156
+       ],
+       [
+        "2027-01-02T20:18:00.000Z",
+        -0.165
+       ],
+       [
+        "2027-01-02T20:24:00.000Z",
+        -0.173
+       ],
+       [
+        "2027-01-02T20:30:00.000Z",
+        -0.179
+       ],
+       [
+        "2027-01-02T20:36:00.000Z",
+        -0.184
+       ],
+       [
+        "2027-01-02T20:42:00.000Z",
+        -0.187
+       ],
+       [
+        "2027-01-02T20:48:00.000Z",
+        -0.188
+       ],
+       [
+        "2027-01-02T20:54:00.000Z",
+        -0.188
+       ],
+       [
+        "2027-01-02T21:00:00.000Z",
+        -0.186
+       ],
+       [
+        "2027-01-02T21:06:00.000Z",
+        -0.182
+       ],
+       [
+        "2027-01-02T21:12:00.000Z",
+        -0.177
+       ],
+       [
+        "2027-01-02T21:18:00.000Z",
+        -0.171
+       ],
+       [
+        "2027-01-02T21:24:00.000Z",
+        -0.162
+       ],
+       [
+        "2027-01-02T21:30:00.000Z",
+        -0.153
+       ],
+       [
+        "2027-01-02T21:36:00.000Z",
+        -0.142
+       ],
+       [
+        "2027-01-02T21:42:00.000Z",
+        -0.129
+       ],
+       [
+        "2027-01-02T21:48:00.000Z",
+        -0.116
+       ],
+       [
+        "2027-01-02T21:54:00.000Z",
+        -0.101
+       ],
+       [
+        "2027-01-02T22:00:00.000Z",
+        -0.085
+       ],
+       [
+        "2027-01-02T22:06:00.000Z",
+        -0.068
+       ],
+       [
+        "2027-01-02T22:12:00.000Z",
+        -0.05
+       ],
+       [
+        "2027-01-02T22:18:00.000Z",
+        -0.031
+       ],
+       [
+        "2027-01-02T22:24:00.000Z",
+        -0.012
+       ],
+       [
+        "2027-01-02T22:30:00.000Z",
+        0.008
+       ],
+       [
+        "2027-01-02T22:36:00.000Z",
+        0.029
+       ],
+       [
+        "2027-01-02T22:42:00.000Z",
+        0.05
+       ],
+       [
+        "2027-01-02T22:48:00.000Z",
+        0.071
+       ],
+       [
+        "2027-01-02T22:54:00.000Z",
+        0.093
+       ],
+       [
+        "2027-01-02T23:00:00.000Z",
+        0.115
+       ],
+       [
+        "2027-01-02T23:06:00.000Z",
+        0.138
+       ],
+       [
+        "2027-01-02T23:12:00.000Z",
+        0.16
+       ],
+       [
+        "2027-01-02T23:18:00.000Z",
+        0.183
+       ],
+       [
+        "2027-01-02T23:24:00.000Z",
+        0.205
+       ],
+       [
+        "2027-01-02T23:30:00.000Z",
+        0.228
+       ],
+       [
+        "2027-01-02T23:36:00.000Z",
+        0.25
+       ],
+       [
+        "2027-01-02T23:42:00.000Z",
+        0.273
+       ],
+       [
+        "2027-01-02T23:48:00.000Z",
+        0.295
+       ],
+       [
+        "2027-01-02T23:54:00.000Z",
+        0.317
+       ],
+       [
+        "2027-01-03T00:00:00.000Z",
+        0.339
+       ],
+       [
+        "2027-01-03T00:06:00.000Z",
+        0.36
+       ],
+       [
+        "2027-01-03T00:12:00.000Z",
+        0.382
+       ],
+       [
+        "2027-01-03T00:18:00.000Z",
+        0.403
+       ],
+       [
+        "2027-01-03T00:24:00.000Z",
+        0.424
+       ],
+       [
+        "2027-01-03T00:30:00.000Z",
+        0.445
+       ],
+       [
+        "2027-01-03T00:36:00.000Z",
+        0.465
+       ],
+       [
+        "2027-01-03T00:42:00.000Z",
+        0.485
+       ],
+       [
+        "2027-01-03T00:48:00.000Z",
+        0.504
+       ],
+       [
+        "2027-01-03T00:54:00.000Z",
+        0.523
+       ],
+       [
+        "2027-01-03T01:00:00.000Z",
+        0.542
+       ],
+       [
+        "2027-01-03T01:06:00.000Z",
+        0.56
+       ],
+       [
+        "2027-01-03T01:12:00.000Z",
+        0.577
+       ],
+       [
+        "2027-01-03T01:18:00.000Z",
+        0.594
+       ],
+       [
+        "2027-01-03T01:24:00.000Z",
+        0.61
+       ],
+       [
+        "2027-01-03T01:30:00.000Z",
+        0.625
+       ],
+       [
+        "2027-01-03T01:36:00.000Z",
+        0.64
+       ],
+       [
+        "2027-01-03T01:42:00.000Z",
+        0.653
+       ],
+       [
+        "2027-01-03T01:48:00.000Z",
+        0.666
+       ],
+       [
+        "2027-01-03T01:54:00.000Z",
+        0.677
+       ],
+       [
+        "2027-01-03T02:00:00.000Z",
+        0.688
+       ],
+       [
+        "2027-01-03T02:06:00.000Z",
+        0.697
+       ],
+       [
+        "2027-01-03T02:12:00.000Z",
+        0.705
+       ],
+       [
+        "2027-01-03T02:18:00.000Z",
+        0.712
+       ],
+       [
+        "2027-01-03T02:24:00.000Z",
+        0.718
+       ],
+       [
+        "2027-01-03T02:30:00.000Z",
+        0.722
+       ],
+       [
+        "2027-01-03T02:36:00.000Z",
+        0.725
+       ],
+       [
+        "2027-01-03T02:42:00.000Z",
+        0.726
+       ],
+       [
+        "2027-01-03T02:48:00.000Z",
+        0.726
+       ],
+       [
+        "2027-01-03T02:54:00.000Z",
+        0.725
+       ],
+       [
+        "2027-01-03T03:00:00.000Z",
+        0.721
+       ],
+       [
+        "2027-01-03T03:06:00.000Z",
+        0.717
+       ],
+       [
+        "2027-01-03T03:12:00.000Z",
+        0.711
+       ],
+       [
+        "2027-01-03T03:18:00.000Z",
+        0.703
+       ],
+       [
+        "2027-01-03T03:24:00.000Z",
+        0.695
+       ],
+       [
+        "2027-01-03T03:30:00.000Z",
+        0.684
+       ],
+       [
+        "2027-01-03T03:36:00.000Z",
+        0.673
+       ],
+       [
+        "2027-01-03T03:42:00.000Z",
+        0.66
+       ],
+       [
+        "2027-01-03T03:48:00.000Z",
+        0.646
+       ],
+       [
+        "2027-01-03T03:54:00.000Z",
+        0.63
+       ],
+       [
+        "2027-01-03T04:00:00.000Z",
+        0.614
+       ],
+       [
+        "2027-01-03T04:06:00.000Z",
+        0.597
+       ],
+       [
+        "2027-01-03T04:12:00.000Z",
+        0.578
+       ],
+       [
+        "2027-01-03T04:18:00.000Z",
+        0.559
+       ],
+       [
+        "2027-01-03T04:24:00.000Z",
+        0.539
+       ],
+       [
+        "2027-01-03T04:30:00.000Z",
+        0.519
+       ],
+       [
+        "2027-01-03T04:36:00.000Z",
+        0.498
+       ],
+       [
+        "2027-01-03T04:42:00.000Z",
+        0.476
+       ],
+       [
+        "2027-01-03T04:48:00.000Z",
+        0.454
+       ],
+       [
+        "2027-01-03T04:54:00.000Z",
+        0.431
+       ]
+      ],
+      "vs_prediction": {
+       "diff": 1.1219999999999999,
+       "at": "2027-01-02T09:30:00.000Z"
+      }
+     }
+    },
+    {
+     "id": "44061",
+     "name": "Upper Potomac buoy",
+     "source": "ndbc",
+     "link": "https://www.ndbc.noaa.gov/station_page.php?station=44061",
+     "lat": 38.788,
+     "lon": -77.036,
+     "readings": {
+      "water_temperature": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "wind": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "waves": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "salinity": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "oxygen": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "turbidity": {
+       "ok": false,
+       "why": "answered 404",
+       "last_good": null,
+       "text": "not reporting"
+      }
+     },
+     "tide": null
+    },
+    {
+     "id": "44042",
+     "name": "Potomac buoy (river mouth)",
+     "source": "ndbc",
+     "link": "https://www.ndbc.noaa.gov/station_page.php?station=44042",
+     "lat": 38.033,
+     "lon": -76.335,
+     "readings": {
+      "wind": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "speed": 3.887688,
+       "gust": 5.831531999999999,
+       "dir": "WSW",
+       "deg": 240,
+       "unit": "kn",
+       "converted": true
+      },
+      "water_temperature": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "value": 45.5,
+       "unit": "°F",
+       "converted": true
+      },
+      "waves": {
+       "ok": true,
+       "at": "2027-01-02T09:12:00.000Z",
+       "value": 0.32808400000000004,
+       "unit": "ft",
+       "converted": true
+      },
+      "salinity": {
+       "ok": true,
+       "at": "2027-01-02T09:18:00.000Z",
+       "value": 10.61,
+       "unit": "PSU"
+      },
+      "oxygen": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      },
+      "turbidity": {
+       "ok": false,
+       "why": "no reading",
+       "last_good": null,
+       "text": "not reporting"
+      }
+     },
+     "tide": null
+    }
+   ],
+   "river": {
+    "ok": true,
+    "name": "Potomac River near Washington (Little Falls)",
+    "link": "https://waterdata.usgs.gov/monitoring-location/01646500/",
+    "at": "2027-01-02T08:50:00.000Z",
+    "value": 26900,
+    "unit": "cfs",
+    "provisional": true,
+    "text": "Potomac River near Washington (Little Falls): 26,900 cubic feet a second at 3:50 am (provisional)"
+   },
+   "forecast": {
+    "ok": true,
+    "zone": "ANZ537",
+    "updated": "2027-01-02T08:57:00.000Z",
+    "periods": [
+     {
+      "name": "Rest Of The Overnight",
+      "text": "W winds 10 kt. Waves flat."
+     },
+     {
+      "name": "Today",
+      "text": "NW winds 15 to 20 kt with gusts to 25 kt. Waves 2 ft. Scattered showers."
+     },
+     {
+      "name": "Tonight",
+      "text": "N winds 10 to 15 kt with gusts to 25 kt. Waves 2 ft."
+     }
+    ],
+    "link": "https://forecast.weather.gov/shmrn.php?mz=anz537"
+   },
+   "season": {
+    "status": "unknown",
+    "line": "Striped bass: check PRFC’s current rules.",
+    "link": "https://prfc.us/fishing_potomac.html",
+    "covered": false,
+    "flag": "The season calendar has no entry covering 2027-01-02."
+   },
+   "sun": {
+    "rise": "2027-01-02T12:26:40.468Z",
+    "set": "2027-01-02T21:56:59.463Z",
+    "at": "Washington DC"
+   },
+   "lines": {
+    "water": "Water 44.6°F at Washington DC, 4:24 am",
+    "week": "1° colder than a week ago",
+    "month": "5° colder than a month ago",
+    "tide": "Tides at Washington DC: high 3:37 am, low 10:16 am, high 4:03 pm, low 11:10 pm",
+    "forecast_wind": "Forecast (Today): NW winds 15 to 20 kt with gusts to 25 kt.",
+    "waves": "Waves 0.3 ft at Potomac buoy (river mouth), 4:12 am (converted from metres)",
+    "oxygen": null,
+    "turbidity": null,
+    "level": "Water level 1.0 ft above the prediction at 4:24 am",
+    "wind": "Wind NNW 2.7 kn, gusts 5.1 kn at Washington DC, 4:24 am",
+    "salinity": "Salinity 10.6 PSU at Potomac buoy (river mouth), 4:18 am",
+    "sun": "Sunrise 7:26 am, sunset 4:56 pm"
+   },
+   "has": {
+    "water": true,
+    "tide": true,
+    "wind": true,
+    "forecast_wind": true
+   },
+   "tides_today": [
+    {
+     "type": "high",
+     "at": "2027-01-02T08:37:00.000Z",
+     "ft": 2.042
+    },
+    {
+     "type": "low",
+     "at": "2027-01-02T15:16:00.000Z",
+     "ft": -0.226
+    },
+    {
+     "type": "high",
+     "at": "2027-01-02T21:03:00.000Z",
+     "ft": 2.393
+    },
+    {
+     "type": "low",
+     "at": "2027-01-03T04:10:00.000Z",
+     "ft": -0.19
+    }
+   ]
+  }
+ ],
+ "moon": {
+  "name": "Waning crescent",
+  "lit": 31,
+  "text": "Waning crescent, 31% lit"
+ },
+ "season": {
+  "calendar_checked_at": "2027-01-02T04:32:15-05:00",
+  "calendar_checked_by": "Maryland DNR page (automatic)",
+  "calendar_stale": false,
+  "calendar_empty": false,
+  "flags": [
+   "The season calendar has no entry covering 2027-01-02."
+  ],
+  "no_targeting": false,
+  "calendar": {
+   "_about": "Striped bass season calendar. Each morning the Bay report job reads Maryland DNR's regulations page (src/dnr-season.mjs, a script, no AI) and fills in the periods DNR gives for all areas of the Maryland Bay; rules that vary by area (spring) and the Potomac mainstem (PRFC) are left out. Owners may add periods in NVR HQ. The report shows only the status and DNR's link; a day with no entry, or with entries that disagree, says to check Maryland DNR.",
+   "checked_by": "Corey",
+   "checked_at": "2026-12-17T01:09:36.286Z",
+   "periods": [
+    {
+     "from": "2026-01-01",
+     "to": "2026-02-28",
+     "status": "catch-and-release",
+     "agency": "vmrc",
+     "source": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm",
+     "added_by": "Corey",
+     "added_at": "2026-12-18T16:04:29-05:00",
+     "checked_by": "Corey",
+     "checked_at": "2026-12-18T16:04:29-05:00",
+     "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
+    },
+    {
+     "from": "2026-01-01",
+     "to": "2026-02-28",
+     "status": "catch-and-release",
+     "regions": [
+      "upper",
+      "middle",
+      "lower"
+     ],
+     "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+     "auto": true,
+     "added_by": "Maryland DNR page (automatic)",
+     "added_at": "2026-12-14T09:21:13-05:00"
+    },
+    {
+     "from": "2026-06-01",
+     "to": "2026-07-31",
+     "status": "open",
+     "agency": "vmrc",
+     "source": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm",
+     "added_by": "Corey",
+     "added_at": "2026-12-18T16:04:29-05:00",
+     "checked_by": "Corey",
+     "checked_at": "2026-12-18T16:04:29-05:00",
+     "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
+    },
+    {
+     "from": "2026-06-01",
+     "to": "2026-07-31",
+     "status": "open",
+     "regions": [
+      "upper",
+      "middle",
+      "lower"
+     ],
+     "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+     "auto": true,
+     "added_by": "Maryland DNR page (automatic)",
+     "added_at": "2026-12-14T09:21:13-05:00"
+    },
+    {
+     "from": "2026-08-01",
+     "to": "2026-08-31",
+     "status": "no-targeting",
+     "agency": "vmrc",
+     "source": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm",
+     "added_by": "Corey",
+     "added_at": "2026-12-18T16:04:29-05:00",
+     "checked_by": "Corey",
+     "checked_at": "2026-12-18T16:04:29-05:00",
+     "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
+    },
+    {
+     "from": "2026-08-01",
+     "to": "2026-08-31",
+     "status": "no-targeting",
+     "regions": [
+      "upper",
+      "middle",
+      "lower"
+     ],
+     "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+     "auto": true,
+     "added_by": "Maryland DNR page (automatic)",
+     "added_at": "2026-12-14T09:21:13-05:00"
+    },
+    {
+     "from": "2026-09-01",
+     "to": "2026-12-05",
+     "status": "open",
+     "agency": "vmrc",
+     "source": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm",
+     "added_by": "Corey",
+     "added_at": "2026-12-18T16:04:29-05:00",
+     "checked_by": "Corey",
+     "checked_at": "2026-12-18T16:04:29-05:00",
+     "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
+    },
+    {
+     "from": "2026-09-01",
+     "to": "2026-12-05",
+     "status": "open",
+     "regions": [
+      "upper",
+      "middle",
+      "lower"
+     ],
+     "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+     "auto": true,
+     "added_by": "Maryland DNR page (automatic)",
+     "added_at": "2026-12-14T09:21:13-05:00"
+    },
+    {
+     "from": "2026-12-06",
+     "to": "2026-12-31",
+     "status": "catch-and-release",
+     "agency": "vmrc",
+     "source": "https://mrc.virginia.gov/regulations/swrecfishingrules.shtm",
+     "added_by": "Corey",
+     "added_at": "2026-12-18T16:04:29-05:00",
+     "checked_by": "Corey",
+     "checked_at": "2026-12-18T16:04:29-05:00",
+     "note": "Corey, 18 Dec 2026: VMRC's striped bass schedule is the same as Maryland's; these are Maryland DNR's 2026 periods entered for VMRC, every Virginia region."
+    },
+    {
+     "from": "2026-12-06",
+     "to": "2026-12-31",
+     "status": "catch-and-release",
+     "regions": [
+      "upper",
+      "middle",
+      "lower"
+     ],
+     "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+     "auto": true,
+     "added_by": "Maryland DNR page (automatic)",
+     "added_at": "2026-12-14T09:21:13-05:00"
+    }
+   ],
+   "auto": {
+    "checked_at": "2027-01-02T04:32:15-05:00",
+    "ok": true,
+    "note": "5 whole-Bay periods for 2026 read from DNR’s page.",
+    "source": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+    "last_ok_at": "2027-01-02T04:32:15-05:00"
+   },
+   "checked_by_agency": {
+    "vmrc": {
+     "at": "2026-12-18T16:04:29-05:00",
+     "by": "Corey"
+    }
+   }
+  }
+ },
+ "health": [
+  {
+   "name": "National Weather Service",
+   "ok": 5,
+   "failed": 0,
+   "notes": []
+  },
+  {
+   "name": "NOAA tides and currents",
+   "ok": 26,
+   "failed": 20,
+   "notes": [
+    "Tolchester Beach water temperature: answered 504",
+    "Tolchester Beach wind: answered 504",
+    "Tolchester Beach air pressure: answered 504",
+    "Tolchester Beach water level: answered 504",
+    "Tolchester Beach tide predictions: answered 504",
+    "Baltimore water temperature: answered 504"
+   ]
+  },
+  {
+   "name": "U.S. Geological Survey",
+   "ok": 2,
+   "failed": 0,
+   "notes": []
+  },
+  {
+   "name": "NOAA buoys (NDBC)",
+   "ok": 2,
+   "failed": 1,
+   "notes": [
+    "Thomas Point Light water temperature: no reading"
+   ]
+  }
+ ],
+ "optional_buoys": [
+  {
+   "id": "44042",
+   "name": "Potomac buoy (river mouth)",
+   "reporting": [
+    "wind",
+    "water_temperature",
+    "waves",
+    "salinity"
+   ]
+  },
+  {
+   "id": "44043",
+   "name": "Patapsco buoy",
+   "reporting": []
+  },
+  {
+   "id": "44057",
+   "name": "Susquehanna buoy",
+   "reporting": []
+  },
+  {
+   "id": "44061",
+   "name": "Upper Potomac buoy",
+   "reporting": []
+  },
+  {
+   "id": "44062",
+   "name": "Gooses Reef buoy",
+   "reporting": [
+    "wind",
+    "water_temperature",
+    "waves",
+    "salinity"
+   ]
+  },
+  {
+   "id": "44063",
+   "name": "Annapolis buoy",
+   "reporting": [
+    "wind",
+    "water_temperature",
+    "waves",
+    "salinity"
+   ]
+  }
+ ],
+ "post": {
+  "skip": false,
+  "reasons": []
+ },
+ "footer": "Not for navigation. Check the official marine forecast before you go.",
+ "credits": "Data: NOAA National Ocean Service (tides and currents), NOAA National Data Buoy Center, National Weather Service, U.S. Geological Survey (provisional data, subject to revision). Sun and moon worked out by NVR. Times are Maryland time.",
+ "links": {
+  "dnr_striped_bass": "https://dnr.maryland.gov/fisheries/Pages/striped_bass.aspx",
+  "dnr_regulations": "https://dnr.maryland.gov/fisheries/Pages/sb_reg_maps.aspx",
+  "dnr_advisory": "https://dnr.maryland.gov/fisheries/Pages/SB_forecast.aspx",
+  "dnr_habitat": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/StripedBassHabitatConditions.cfm",
+  "dnr_catch_and_release": "https://dnr.maryland.gov/fisheries/pages/catch-and-release.aspx",
+  "dnr_fishing_report": "https://dnr.maryland.gov/fisheries/Pages/fishingreport/index.aspx",
+  "dnr_click_before_you_cast": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/ClickBeforeCast.cfm",
+  "eyes_on_the_bay": "https://eyesonthebay.dnr.maryland.gov/",
+  "waiting_list": "https://nvrbaits.com",
+  "eotb_gauges": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/m/index.cfm",
+  "eotb_satellite": "https://eyesonthebay.dnr.maryland.gov/eyesonthebay/satellite.cfm"
+ },
+ "last_good": {
+  "8573364:water_temperature": "2026-12-30T09:24:00.000Z",
+  "8573364:wind": "2026-12-30T09:24:00.000Z",
+  "8573364:air_pressure": "2026-12-30T09:24:00.000Z",
+  "8573364:water_level": "2026-12-30T09:24:00.000Z",
+  "8574680:water_temperature": "2026-12-30T09:24:00.000Z",
+  "8574680:wind": "2026-12-30T09:24:00.000Z",
+  "8574680:air_pressure": "2026-12-30T09:24:00.000Z",
+  "8574680:salinity": "2026-12-30T09:24:00.000Z",
+  "8574680:water_level": "2026-12-30T09:24:00.000Z",
+  "USGS-01578310": "2027-01-02T09:15:00.000Z",
+  "8575512:water_temperature": "2026-12-30T09:24:00.000Z",
+  "8575512:wind": "2026-12-30T09:24:00.000Z",
+  "8575512:air_pressure": "2026-12-30T09:24:00.000Z",
+  "8575512:water_level": "2026-12-30T09:24:00.000Z",
+  "TPLM2:wind": "2027-01-02T09:00:00.000Z",
+  "TPLM2:air_pressure": "2027-01-02T09:00:00.000Z",
+  "8571892:water_temperature": "2026-12-31T09:30:00.000Z",
+  "8571892:wind": "2026-12-31T09:30:00.000Z",
+  "8571892:air_pressure": "2026-12-31T09:30:00.000Z",
+  "8571892:water_level": "2027-01-02T09:30:00.000Z",
+  "44063:wind": "2027-01-02T09:12:00.000Z",
+  "44063:water_temperature": "2027-01-02T09:12:00.000Z",
+  "44063:waves": "2027-01-02T09:12:00.000Z",
+  "44063:salinity": "2027-01-02T09:18:00.000Z",
+  "44062:wind": "2027-01-02T09:06:00.000Z",
+  "44062:water_temperature": "2027-01-02T09:06:00.000Z",
+  "44062:waves": "2027-01-02T09:06:00.000Z",
+  "44062:salinity": "2027-01-02T09:06:00.000Z",
+  "8577330:water_temperature": "2027-01-02T09:30:00.000Z",
+  "8577330:wind": "2027-01-02T09:30:00.000Z",
+  "8577330:air_pressure": "2027-01-02T09:30:00.000Z",
+  "8577330:water_level": "2027-01-02T09:30:00.000Z",
+  "8571421:water_temperature": "2027-01-02T09:30:00.000Z",
+  "8571421:wind": "2027-01-02T09:30:00.000Z",
+  "8571421:air_pressure": "2027-01-02T09:30:00.000Z",
+  "8571421:water_level": "2027-01-02T09:30:00.000Z",
+  "44042:wind": "2027-01-02T09:12:00.000Z",
+  "44042:water_temperature": "2027-01-02T09:12:00.000Z",
+  "44042:waves": "2027-01-02T09:12:00.000Z",
+  "44042:salinity": "2027-01-02T09:18:00.000Z",
+  "8594900:water_temperature": "2027-01-02T09:24:00.000Z",
+  "8594900:wind": "2027-01-02T09:24:00.000Z",
+  "8594900:air_pressure": "2027-01-02T09:24:00.000Z",
+  "8594900:water_level": "2027-01-02T09:24:00.000Z",
+  "8635027:water_temperature": "2027-01-02T09:30:00.000Z",
+  "8635027:air_pressure": "2027-01-02T09:30:00.000Z",
+  "8635027:water_level": "2027-01-02T09:30:00.000Z",
+  "8635750:water_temperature": "2027-01-02T09:30:00.000Z",
+  "8635750:wind": "2027-01-02T09:30:00.000Z",
+  "8635750:air_pressure": "2027-01-02T09:30:00.000Z",
+  "8635750:salinity": "2026-12-13T10:42:00.000Z",
+  "8635750:water_level": "2027-01-02T09:30:00.000Z",
+  "USGS-01646500": "2027-01-02T08:50:00.000Z"
+ },
+ "run": {
+  "id": "2027-01-02T04:30",
+  "day": "2027-01-02",
+  "key": "0430",
+  "slot": "04:30",
+  "at": "2027-01-02T04:30:00-05:00",
+  "label": "4:30 am",
+  "next": {
+   "id": "2027-01-02T12:30",
+   "at": "2027-01-02T12:30:00-05:00",
+   "label": "12:30 pm"
+  }
+ },
+ "card": {
+  "caption": "Chesapeake Bay report, Sat 2 Jan.\n⚠️ Small Craft Advisory issued January 2 at 1:18AM EST until January 3 at 6:00PM EST by NWS Baltimore MD/Washington DC\n⚠️ Small Craft Advisory issued January 2 at 1:18AM EST until January 3 at 10:00AM EST by NWS Baltimore MD/Washington DC\n\nUpper Bay and Baltimore: Water temperature: not reporting since Wed 30 Dec, 4:24 am. Tide: not reporting. Forecast (Today): N winds 10 to 15 kt with gusts to 20 kt.\nMiddle Bay: Water 44.2°F at Annapolis buoy, 4:12 am. Tides at Cambridge: low 5:48 am, high 12:12 pm, low 6:55 pm. Forecast (Today): NW winds 15 to 20 kt with gusts to 25 kt.\nLower Bay (Maryland): Water 47.1°F at Solomons Island, 4:30 am. Tides at Solomons Island: low 3:45 am, high 10:16 am, low 4:39 pm, high 10:21 pm. Forecast (Today): NW winds 15 to 20 kt.\nTidal Potomac: Water 44.6°F at Washington DC, 4:24 am. Tides at Washington DC: high 3:37 am, low 10:16 am, high 4:03 pm, low 11:10 pm. Forecast (Today): NW winds 15 to 20 kt with gusts to 25 kt.\n\nUpper Bay and Baltimore: Striped bass: check Maryland DNR’s current rules.\nMiddle Bay: Striped bass: check Maryland DNR’s current rules.\nLower Bay (Maryland): Striped bass: check Maryland DNR’s current rules.\nTidal Potomac: Striped bass: check PRFC’s current rules.\n\nNot for navigation. Check the official marine forecast before you go.\n\n#ChesapeakeBay #MarylandFishing #NVRBaits #BayReport",
+  "fingerprint": "97ec8dcbff635ff49a2b65c808d4c90629fa5575a90f98aa492c14a8a436ac1e",
+  "image": "archive/2027/01/02/card.png"
+ }
+}
